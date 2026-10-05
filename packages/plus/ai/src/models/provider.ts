@@ -75,11 +75,26 @@ export interface AIProviderResponse<T> {
 	readonly toolsRejected?: boolean;
 
 	readonly usage?: {
+		/** All input tokens, including cache reads and writes */
 		readonly promptTokens?: number;
 		readonly completionTokens?: number;
 		readonly totalTokens?: number;
+		/** Of `promptTokens`, those read from the provider's prompt cache */
+		readonly cacheReadTokens?: number;
+		/** Of `promptTokens`, those written to the provider's prompt cache */
+		readonly cacheWriteTokens?: number;
+		/** Reasoning tokens as the provider reports them; whether `completionTokens` includes them varies by provider */
+		readonly reasoningTokens?: number;
+		/** Cost the provider reports for the request (only OpenRouter does, in its USD-denominated credits) */
+		readonly cost?: number;
 
-		readonly limits?: { readonly used: number; readonly limit: number; readonly resetsOn: Date };
+		readonly limits?: {
+			readonly used: number;
+			/** Credits that overflowed to the organization's shared pool once `used` reached `limit`; not counted in `used` */
+			readonly sharedUsed?: number;
+			readonly limit: number;
+			readonly resetsOn: Date;
+		};
 	};
 
 	readonly result: T;

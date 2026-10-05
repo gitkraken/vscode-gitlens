@@ -65,6 +65,10 @@ function getRequestErrorMessage(action: AIActionType, providerName: string, mess
 	}
 }
 
+function asNumber(value: unknown): number | undefined {
+	return typeof value === 'number' ? value : undefined;
+}
+
 export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implements AIProvider<T> {
 	constructor(protected readonly context: AIProviderContext) {}
 
@@ -317,19 +321,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 				model: model,
 				...(toolCalls?.length ? { toolCalls: toolCalls } : undefined),
 				...(toolsRejected ? { toolsRejected: true } : undefined),
-				usage: {
-					promptTokens: data.usage?.prompt_tokens ?? data.usage?.input_tokens,
-					completionTokens: data.usage?.completion_tokens ?? data.usage?.output_tokens,
-					totalTokens: data.usage?.total_tokens,
-					limits:
-						data?.usage?.gk != null
-							? {
-									used: data.usage.gk.used,
-									limit: data.usage.gk.limit,
-									resetsOn: new Date(data.usage.gk.resets_on),
-								}
-							: undefined,
-				},
+				usage: this.extractUsage(data),
 				result: undefined,
 			};
 			return result;
@@ -439,6 +431,45 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 			throw new AIRequestError('Unexpected response: not a JSON object', rsp.status);
 		}
 		return data as TResponse;
+	}
+
+	/** Maps the provider's usage block (OpenAI-style or Anthropic-style) onto {@link AIProviderResponse.usage} */
+	protected extractUsage(data: ChatCompletionResponse): NonNullable<AIProviderResponse<void>['usage']> {
+		// Every count goes through `asNumber`: Anthropic's cache counts can be `null` and a user-configured
+		// OpenAI-compatible server can put anything in these fields, while consumers sum them
+		const usage = data.usage;
+
+		// Anthropic reports cache reads/writes BESIDE `input_tokens`, while OpenAI-style `prompt_tokens`
+		// already includes cached tokens
+		const inputTokens = asNumber(usage?.input_tokens);
+		const promptTokens =
+			asNumber(usage?.prompt_tokens) ??
+			(inputTokens != null
+				? inputTokens +
+					(asNumber(usage?.cache_read_input_tokens) ?? 0) +
+					(asNumber(usage?.cache_creation_input_tokens) ?? 0)
+				: undefined);
+
+		return {
+			promptTokens: promptTokens,
+			completionTokens: asNumber(usage?.completion_tokens ?? usage?.output_tokens),
+			totalTokens: asNumber(usage?.total_tokens),
+			cacheReadTokens: asNumber(usage?.prompt_tokens_details?.cached_tokens ?? usage?.cache_read_input_tokens),
+			cacheWriteTokens: asNumber(
+				usage?.prompt_tokens_details?.cache_write_tokens ?? usage?.cache_creation_input_tokens,
+			),
+			reasoningTokens: asNumber(usage?.completion_tokens_details?.reasoning_tokens),
+			cost: asNumber(usage?.cost),
+			limits:
+				usage?.gk != null
+					? {
+							used: usage.gk.used,
+							sharedUsed: asNumber(usage.gk.shared_used),
+							limit: usage.gk.limit,
+							resetsOn: new Date(usage.gk.resets_on),
+						}
+					: undefined,
+		};
 	}
 
 	/** Normalizes abnormal completion signals (all arrive as HTTP 200) so consumers can
@@ -723,14 +754,20 @@ export interface ChatCompletionResponse {
 		prompt_tokens?: number;
 		completion_tokens?: number;
 		total_tokens?: number;
+		prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
+		completion_tokens_details?: { reasoning_tokens?: number };
+		cost?: number;
 
 		/** Anthropic */
 		input_tokens?: number;
 		output_tokens?: number;
+		cache_read_input_tokens?: number | null;
+		cache_creation_input_tokens?: number | null;
 
 		/** GitKraken */
 		gk: {
 			used: number;
+			shared_used?: number;
 			limit: number;
 			resets_on: string;
 		};

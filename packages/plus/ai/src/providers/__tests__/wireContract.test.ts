@@ -227,6 +227,110 @@ suite('wire contract — OpenAI tool calls', () => {
 	});
 });
 
+suite('wire contract — usage mapping', () => {
+	const userMessage: AIChatMessage<AIChatMessageRole>[] = [{ role: 'user', content: 'hi' }];
+
+	test('maps OpenAI-shaped cache, reasoning and cost fields', async () => {
+		const { context } = createTransport([
+			{
+				choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
+				usage: {
+					prompt_tokens: 100,
+					completion_tokens: 20,
+					total_tokens: 120,
+					prompt_tokens_details: { cached_tokens: 60 },
+					completion_tokens_details: { reasoning_tokens: 5 },
+					cost: 0.01,
+				},
+			},
+		]);
+		const rsp = await send(new OpenAIProvider(context), openaiModel, userMessage);
+
+		assert.strictEqual(rsp?.usage?.promptTokens, 100);
+		assert.strictEqual(rsp?.usage?.completionTokens, 20);
+		assert.strictEqual(rsp?.usage?.totalTokens, 120);
+		assert.strictEqual(rsp?.usage?.cacheReadTokens, 60);
+		assert.strictEqual(rsp?.usage?.reasoningTokens, 5);
+		assert.strictEqual(rsp?.usage?.cost, 0.01);
+	});
+
+	test('folds Anthropic cache reads and writes into promptTokens', async () => {
+		const { context } = createTransport([
+			{
+				content: [{ type: 'text', text: 'ok' }],
+				usage: {
+					input_tokens: 10,
+					cache_read_input_tokens: 60,
+					cache_creation_input_tokens: 30,
+					output_tokens: 20,
+				},
+			},
+		]);
+		const rsp = await send(new AnthropicProvider(context), anthropicModel, userMessage);
+
+		assert.strictEqual(rsp?.usage?.promptTokens, 100);
+		assert.strictEqual(rsp?.usage?.cacheReadTokens, 60);
+		assert.strictEqual(rsp?.usage?.cacheWriteTokens, 30);
+		assert.strictEqual(rsp?.usage?.completionTokens, 20);
+	});
+
+	test('drops null cache counts and a non-numeric cost', async () => {
+		const { context } = createTransport([
+			{
+				content: [{ type: 'text', text: 'ok' }],
+				usage: {
+					input_tokens: 10,
+					cache_read_input_tokens: null,
+					cache_creation_input_tokens: null,
+					output_tokens: 20,
+					cost: { total_cost: 0.005 },
+				},
+			},
+		]);
+		const rsp = await send(new AnthropicProvider(context), anthropicModel, userMessage);
+
+		assert.strictEqual(rsp?.usage?.promptTokens, 10);
+		assert.strictEqual(rsp?.usage?.cacheReadTokens, undefined);
+		assert.strictEqual(rsp?.usage?.cacheWriteTokens, undefined);
+		assert.strictEqual(rsp?.usage?.cost, undefined);
+	});
+
+	test('maps the GitKraken credit block, including credits that overflowed to the shared pool', async () => {
+		const { context } = createTransport([
+			{
+				choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
+				usage: {
+					prompt_tokens: 10,
+					completion_tokens: 2,
+					total_tokens: 12,
+					gk: { used: 1200, shared_used: 200, limit: 5000, resets_on: '2026-11-16T00:00:00Z' },
+				},
+			},
+		]);
+		const rsp = await send(new OpenAIProvider(context), openaiModel, userMessage);
+
+		assert.deepStrictEqual(rsp?.usage?.limits, {
+			used: 1200,
+			sharedUsed: 200,
+			limit: 5000,
+			resetsOn: new Date('2026-11-16T00:00:00Z'),
+		});
+	});
+
+	test('never sums or passes through a non-numeric token count', async () => {
+		const { context } = createTransport([
+			{
+				content: [{ type: 'text', text: 'ok' }],
+				usage: { input_tokens: 10, cache_read_input_tokens: '60', output_tokens: '20' },
+			},
+		]);
+		const rsp = await send(new AnthropicProvider(context), anthropicModel, userMessage);
+
+		assert.strictEqual(rsp?.usage?.promptTokens, 10);
+		assert.strictEqual(rsp?.usage?.completionTokens, undefined);
+	});
+});
+
 suite('wire contract — failures', () => {
 	const userMessage: AIChatMessage<AIChatMessageRole>[] = [{ role: 'user', content: 'hi' }];
 
