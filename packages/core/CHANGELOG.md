@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Adds `AIRequestError`, thrown by `sendRequest` when a provider refuses a request, or answers with a body that isn't JSON or holds no reply, and nothing more specific classifies it: `status` is the HTTP status and `code` the provider's own code, such as GitKraken's `500.1`, so a host can tell these from a bug, which stays a plain `Error` (plus/ai)
 
+### Changed
+
+- **Breaking (plus/ai)** — `AIActionType` gains `compose-changes` and `generate-taskName`, the GitKraken AI actions for commit composition from GitKraken Desktop and `gk compose` and for naming a task or branch, so an exhaustive `switch` over it needs two more cases. The backend allow-lists both, and prices `compose-changes` separately from `generate-commits`
+
 ### Fixed
 
 - Fixes an expired GitKraken session not stopping a driven run: `sendRequest` wrapped the `401`'s `AuthenticationRequiredError` in a plain `Error`, so `isAIUnavailableError` missed it. It now throws the `AuthenticationRequiredError` itself (plus/ai)

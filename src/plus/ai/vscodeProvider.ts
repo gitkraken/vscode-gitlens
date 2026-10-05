@@ -327,10 +327,14 @@ function getRequestErrorMessage(
 				return l10n.t('Unable to Create Pull Request Details: ({provider}:{code}) {message}', args);
 			case 'generate-commits':
 				return l10n.t('Unable to Generate Commits: ({provider}:{code}) {message}', args);
+			case 'compose-changes':
+				return l10n.t('Unable to Compose Changes: ({provider}:{code}) {message}', args);
 			case 'conflict-resolution':
 				return l10n.t('Unable to Resolve Conflicts (Preview): ({provider}:{code}) {message}', args);
 			case 'generate-searchQuery':
 				return l10n.t('Unable to Generate Search Query: ({provider}:{code}) {message}', args);
+			case 'generate-taskName':
+				return l10n.t('Unable to Generate Task Name: ({provider}:{code}) {message}', args);
 		}
 	}
 
@@ -354,10 +358,14 @@ function getRequestErrorMessage(
 			return l10n.t('Unable to Create Pull Request Details: ({provider}) {message}', args);
 		case 'generate-commits':
 			return l10n.t('Unable to Generate Commits: ({provider}) {message}', args);
+		case 'compose-changes':
+			return l10n.t('Unable to Compose Changes: ({provider}) {message}', args);
 		case 'conflict-resolution':
 			return l10n.t('Unable to Resolve Conflicts (Preview): ({provider}) {message}', args);
 		case 'generate-searchQuery':
 			return l10n.t('Unable to Generate Search Query: ({provider}) {message}', args);
+		case 'generate-taskName':
+			return l10n.t('Unable to Generate Task Name: ({provider}) {message}', args);
 	}
 }
 

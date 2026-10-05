@@ -54,9 +54,11 @@ export type ProAIFeatures =
 	| 'generate-changelog'
 	| 'generate-create-pullRequest'
 	| 'generate-commits'
+	| 'compose-changes'
 	| 'generate-commitMessage'
 	| 'conflict-resolution'
-	| 'generate-searchQuery';
+	| 'generate-searchQuery'
+	| 'generate-taskName';
 
 export type AdvancedFeatures = never;
 

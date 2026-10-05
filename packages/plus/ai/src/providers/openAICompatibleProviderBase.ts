@@ -54,10 +54,14 @@ function getRequestErrorMessage(action: AIActionType, providerName: string, mess
 			return l10n.t('Unable to Create Pull Request Details: ({provider}) {message}', args);
 		case 'generate-commits':
 			return l10n.t('Unable to Generate Commits: ({provider}) {message}', args);
+		case 'compose-changes':
+			return l10n.t('Unable to Compose Changes: ({provider}) {message}', args);
 		case 'conflict-resolution':
 			return l10n.t('Unable to Resolve Conflicts (Preview): ({provider}) {message}', args);
 		case 'generate-searchQuery':
 			return l10n.t('Unable to Generate Search Query: ({provider}) {message}', args);
+		case 'generate-taskName':
+			return l10n.t('Unable to Generate Task Name: ({provider}) {message}', args);
 	}
 }
 

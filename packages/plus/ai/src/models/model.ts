@@ -36,8 +36,12 @@ export type AIActionType =
 	| 'generate-changelog'
 	| `generate-create-${'cloudPatch' | 'pullRequest'}`
 	| 'generate-commits'
+	// Commit composition from GitKraken Desktop and `gk compose`; the backend prices it separately from
+	// `generate-commits`, which GitLens sends for the same feature, compose-tools path included
+	| 'compose-changes'
 	| 'conflict-resolution'
-	| 'generate-searchQuery';
+	| 'generate-searchQuery'
+	| 'generate-taskName';
 
 export interface AIProviderDescriptor<T extends AIProviders = AIProviders> {
 	readonly id: T;

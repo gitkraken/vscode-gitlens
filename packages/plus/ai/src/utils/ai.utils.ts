@@ -33,10 +33,14 @@ export function getActionName(action: AIActionType): string {
 			return 'Create Pull Request Details';
 		case 'generate-commits':
 			return 'Generate Commits';
+		case 'compose-changes':
+			return 'Compose Changes';
 		case 'conflict-resolution':
 			return 'Resolve Conflicts (Preview)';
 		case 'generate-searchQuery':
 			return 'Generate Search Query';
+		case 'generate-taskName':
+			return 'Generate Task Name';
 	}
 }
 
