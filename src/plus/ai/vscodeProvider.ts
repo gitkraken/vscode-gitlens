@@ -232,7 +232,7 @@ export class VSCodeAIProvider implements AIProvider<typeof provider.id> {
 
 					if (errorNames.includes('ChatQuotaExceeded')) {
 						scope?.error(ex, `Usage limit reached for ${model.provider.name}`);
-						throw new AIError(AIErrorReason.UserQuotaExceeded, ex, model.provider);
+						throw new AIError(AIErrorReason.UserQuotaExceeded, ex, { provider: model.provider });
 					}
 
 					// `Blocked` is Copilot temporarily throttling the extension for making too many requests, not a
@@ -260,7 +260,7 @@ export class VSCodeAIProvider implements AIProvider<typeof provider.id> {
 							(ex.cause instanceof Error && ex.cause.message.startsWith('Endpoint not found for model')))
 					) {
 						scope?.error(ex, `Model no longer available in ${model.provider.name}`);
-						throw new AIError(AIErrorReason.ModelUnavailable, ex, model.provider);
+						throw new AIError(AIErrorReason.ModelUnavailable, ex, { provider: model.provider });
 					}
 
 					if (ex instanceof Error && 'cause' in ex && ex.cause instanceof Error) {

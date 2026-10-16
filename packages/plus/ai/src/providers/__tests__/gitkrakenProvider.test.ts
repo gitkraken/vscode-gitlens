@@ -245,6 +245,43 @@ class TestFailureProvider extends GitKrakenProvider {
 	}
 }
 
+suite('GitKrakenProvider entitlement denial', () => {
+	const provider = () => new TestFailureProvider(context);
+
+	function denial(entitlementValue: number, currentValue: number): unknown {
+		return {
+			error: {
+				code: '403.2',
+				message: 'AI request denied: Reached your weekly allotted amount',
+				data: {
+					entitlementId: 'ai.tokens',
+					entitlementValue: entitlementValue,
+					subscriptionType: 'pro',
+					currentValue: currentValue,
+				},
+			},
+		};
+	}
+
+	test('carries the allowance and usage of an exhausted quota as data', async () => {
+		await assert.rejects(provider().fail(403, denial(1000, 1200)), (ex: unknown) => {
+			assert.ok(ex instanceof AIError);
+			assert.strictEqual(ex.reason, AIErrorReason.UserQuotaExceeded);
+			assert.deepStrictEqual(ex.entitlement, { id: 'ai.tokens', limit: 1000, used: 1200 });
+			return true;
+		});
+	});
+
+	test('carries a missing entitlement as a zero allowance', async () => {
+		await assert.rejects(provider().fail(403, denial(0, 0)), (ex: unknown) => {
+			assert.ok(ex instanceof AIError);
+			assert.strictEqual(ex.reason, AIErrorReason.NoEntitlement);
+			assert.deepStrictEqual(ex.entitlement, { id: 'ai.tokens', limit: 0, used: 0 });
+			return true;
+		});
+	});
+});
+
 suite('GitKrakenProvider upstream-error envelope', () => {
 	const provider = () => new TestFailureProvider(context);
 

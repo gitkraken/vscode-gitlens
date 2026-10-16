@@ -188,6 +188,10 @@ A loop over many requests should stop on `isAIUnavailableError(ex)`, which answe
 would fail the same way: an `AuthenticationRequiredError`, or an `AIError` other than `RequestTooLarge` and
 `NoRequestData`.
 
+A GitKraken entitlement denial (`403.2`) is an `AIError` with `reason` `UserQuotaExceeded` when the
+entitlement has an allowance, or `NoEntitlement` when it is `0`. Either way, `entitlement` carries what the
+backend reported: the entitlement's `id`, its allowance (`limit`) and what has been used against it (`used`).
+
 **Cancellation.** Abort through `options.signal`. The provider turns the `AbortError` that `fetch` rejects
 with into a `CancellationError` (`isCancellationError()` from `utils/cancellation.js`). Call `controller.abort()`
 without a reason: given one, `fetch` rejects with that reason instead of an `AbortError`, and it surfaces as an

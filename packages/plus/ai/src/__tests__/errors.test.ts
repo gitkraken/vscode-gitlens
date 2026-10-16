@@ -43,7 +43,9 @@ suite('AIError diagnostics', () => {
 
 	test('does not send an exhausted quota on an external provider to GitKraken plans or credits', () => {
 		const original = new Error('synthetic provider quota failure');
-		const error = new AIError(AIErrorReason.UserQuotaExceeded, original, { id: 'vscode', name: 'Copilot' });
+		const error = new AIError(AIErrorReason.UserQuotaExceeded, original, {
+			provider: { id: 'vscode', name: 'Copilot' },
+		});
 
 		assert.strictEqual(
 			error.message,
@@ -56,15 +58,16 @@ suite('AIError diagnostics', () => {
 
 	test('keeps the weekly plan message for an explicit GitKraken provider', () => {
 		const error = new AIError(AIErrorReason.UserQuotaExceeded, undefined, {
-			id: 'gitkraken',
-			name: 'GitKraken AI',
+			provider: { id: 'gitkraken', name: 'GitKraken AI' },
 		});
 
 		assert.strictEqual(error.message, 'You’ve reached the weekly AI usage included in your plan.');
 	});
 
 	test('names the provider in the model-unavailable message when one is given', () => {
-		const withProvider = new AIError(AIErrorReason.ModelUnavailable, undefined, { id: 'vscode', name: 'Copilot' });
+		const withProvider = new AIError(AIErrorReason.ModelUnavailable, undefined, {
+			provider: { id: 'vscode', name: 'Copilot' },
+		});
 		const without = new AIError(AIErrorReason.ModelUnavailable);
 
 		assert.strictEqual(
@@ -79,7 +82,9 @@ suite('AIError diagnostics', () => {
 	});
 
 	test('a provider does not change the message of other reasons', () => {
-		const error = new AIError(AIErrorReason.RateLimitExceeded, undefined, { id: 'vscode', name: 'Copilot' });
+		const error = new AIError(AIErrorReason.RateLimitExceeded, undefined, {
+			provider: { id: 'vscode', name: 'Copilot' },
+		});
 
 		assert.strictEqual(error.message, 'Rate limit exceeded.');
 	});

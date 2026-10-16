@@ -222,22 +222,28 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 
 				// Entitlement Error
 				if (code === 2) {
+					// The backend's `EntitlementErrorData` (go-service-common), sent with every `403.2`
 					type EntitlementErrorData = {
 						entitlementId?: string;
-						entitlementValue?: string | number;
-						currentValue?: string | number;
+						entitlementValue?: number;
+						subscriptionType?: string;
+						currentValue?: number;
 					};
 
-					const data = json?.error?.data as EntitlementErrorData;
+					const data = json?.error?.data as EntitlementErrorData | undefined;
 					const entitlementId = data?.entitlementId;
-					if (entitlementId != null) {
-						message += `; entitlement=${data.entitlementId} ${JSON.stringify(data)}`;
-					}
-
 					throw new AIError(
 						// If there is an `entitlementValue` then we are over the limit, otherwise it is an entitlement error
 						data?.entitlementValue ? AIErrorReason.UserQuotaExceeded : AIErrorReason.NoEntitlement,
 						new Error(`(${this.name}) ${status}.${code}: ${message}`),
+						{
+							entitlement:
+								typeof entitlementId === 'string' &&
+								typeof data?.entitlementValue === 'number' &&
+								typeof data.currentValue === 'number'
+									? { id: entitlementId, limit: data.entitlementValue, used: data.currentValue }
+									: undefined,
+						},
 					);
 				} else if (code === 3) {
 					throw new AIError(

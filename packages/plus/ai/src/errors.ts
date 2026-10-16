@@ -2,7 +2,7 @@ import * as l10n from '@vscode/l10n';
 import { gitKrakenProviderDescriptor } from './constants.js';
 import type { AIModel } from './models/model.js';
 
-export const enum AIErrorReason {
+export enum AIErrorReason {
 	DeniedByOrganization,
 	DeniedByUser,
 	NoEntitlement,
@@ -19,6 +19,15 @@ export const enum AIErrorReason {
 	ModelUnavailable,
 }
 
+/** The GitKraken AI entitlement a request was denied on (a `403.2`), as the backend reported it */
+export interface AIEntitlementDenial {
+	readonly id: string;
+	/** The entitlement's value: the allowance for a quota, `0` when the plan doesn't include it */
+	readonly limit: number;
+	/** What has been used against `limit` */
+	readonly used: number;
+}
+
 export class AIError extends Error {
 	readonly diagnosticMessage: string;
 	readonly original?: Error;
@@ -27,8 +36,14 @@ export class AIError extends Error {
 	 *  non-GitKraken provider must pass its own to get provider-neutral text (and no credit offers). Also names
 	 *  the provider in the model-unavailable message. */
 	readonly provider?: AIModel['provider'];
+	readonly entitlement?: AIEntitlementDenial;
 
-	constructor(reason: AIErrorReason, original?: Error, provider?: AIModel['provider']) {
+	constructor(
+		reason: AIErrorReason,
+		original?: Error,
+		options?: { readonly provider?: AIModel['provider']; readonly entitlement?: AIEntitlementDenial },
+	) {
+		const provider = options?.provider;
 		let message: string;
 		let diagnosticMessage: string;
 		switch (reason) {
@@ -114,6 +129,7 @@ export class AIError extends Error {
 		this.original = original;
 		this.reason = reason;
 		this.provider = provider;
+		this.entitlement = options?.entitlement;
 		Error.captureStackTrace?.(this, new.target);
 	}
 

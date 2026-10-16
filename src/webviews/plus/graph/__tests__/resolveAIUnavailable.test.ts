@@ -15,7 +15,7 @@ const copilotQuotaMessage =
 function copilotQuota(filePath: string) {
 	return {
 		filePath: filePath,
-		error: new AIError(AIErrorReason.UserQuotaExceeded, undefined, { id: 'vscode', name: 'Copilot' }),
+		error: new AIError(AIErrorReason.UserQuotaExceeded, undefined, { provider: { id: 'vscode', name: 'Copilot' } }),
 	};
 }
 
@@ -99,7 +99,9 @@ suite('resolveAIUnavailable — classifyResolveRunErrors', () => {
 			assert.strictEqual(isAIQuotaExceededError(quota('a.ts').error), true, 'no provider means GitKraken');
 			assert.strictEqual(
 				isAIQuotaExceededError(
-					new AIError(AIErrorReason.UserQuotaExceeded, undefined, { id: 'gitkraken', name: 'GitKraken AI' }),
+					new AIError(AIErrorReason.UserQuotaExceeded, undefined, {
+						provider: { id: 'gitkraken', name: 'GitKraken AI' },
+					}),
 				),
 				true,
 			);
@@ -134,8 +136,7 @@ suite('resolveAIUnavailable — classifyResolveRunErrors', () => {
 					{
 						filePath: 'a.ts',
 						error: new AIError(AIErrorReason.UserQuotaExceeded, undefined, {
-							id: 'gitkraken',
-							name: 'GitKraken AI',
+							provider: { id: 'gitkraken', name: 'GitKraken AI' },
 						}),
 					},
 				],
