@@ -552,7 +552,7 @@
 	"Auto-Rebase paused at step {0} — {1}": "Auto-Rebase paused at step {0} — {1}",
 	"Auto-Rebase paused — the rebase needs your attention.": "Auto-Rebase paused — the rebase needs your attention.",
 	"Auto-Rebase paused — {0}": "Auto-Rebase paused — {0}",
-	"Auto-Rebase stopped — {error} This step’s conflicts are still unresolved.": "Auto-Rebase stopped — {error} This step’s conflicts are still unresolved.",
+	"Auto-Rebase stopped, so this step’s conflicts are still unresolved: {error}": "Auto-Rebase stopped, so this step’s conflicts are still unresolved: {error}",
 	"Auto-Rebase summary": "Auto-Rebase summary",
 	"Auto-Rebase undo": "Auto-Rebase undo",
 	"Auto-compose a sprawling working tree into logical commits, get a review pass before you push, resolve conflicts, and explain unfamiliar history - with whatever model you pick.": "Auto-compose a sprawling working tree into logical commits, get a review pass before you push, resolve conflicts, and explain unfamiliar history - with whatever model you pick.",

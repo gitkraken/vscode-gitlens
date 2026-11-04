@@ -532,7 +532,7 @@
 	"Auto-Rebase paused at step {0} — {1}": "自动变基已在第 {0} 步暂停 — {1}",
 	"Auto-Rebase paused — the rebase needs your attention.": "自动变基已暂停 — 变基需要你的关注。",
 	"Auto-Rebase paused — {0}": "自动变基已暂停 — {0}",
-	"Auto-Rebase stopped — {error} This step’s conflicts are still unresolved.": "自动变基已停止 — {error} 此步骤的冲突仍未解决。",
+	"Auto-Rebase stopped, so this step’s conflicts are still unresolved: {error}": "自动变基已停止，此步骤的冲突仍未解决：{error}",
 	"Auto-Rebase summary": "自动变基摘要",
 	"Auto-Rebase undo": "撤消自动变基",
 	"Auto-compose a sprawling working tree into logical commits, get a review pass before you push, resolve conflicts, and explain unfamiliar history - with whatever model you pick.": "将庞杂的工作树自动撰写为逻辑提交，在推送前进行审查，解决冲突，并解释陌生的历史 - 模型任你选择。",

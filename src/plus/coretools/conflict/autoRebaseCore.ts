@@ -435,11 +435,15 @@ export async function runAutoRebaseLoop(
 				return escalate(
 					{
 						reason: 'ai-unavailable',
-						message: l10n.t('Auto-Rebase stopped — {error} This step’s conflicts are still unresolved.', {
-							error: unavailable.error.message,
+						// The reason goes last: not every error's text ends a sentence, so it can't run into another one
+						message: l10n.t('Auto-Rebase stopped, so this step’s conflicts are still unresolved: {error}', {
+							error: getPresentableErrorMessage(unavailable.error),
 						}),
 						stepNumber: stepNumber,
-						files: result.errors.map(e => ({ path: e.filePath, error: e.error.message })),
+						files: result.errors.map(e => ({
+							path: e.filePath,
+							error: getPresentableErrorMessage(e.error),
+						})),
 					},
 					handoff,
 				);
@@ -455,7 +459,7 @@ export async function runAutoRebaseLoop(
 						{ file: result.errors[0].filePath, count: result.errors.length },
 					),
 					stepNumber: stepNumber,
-					files: result.errors.map(e => ({ path: e.filePath, error: e.error.message })),
+					files: result.errors.map(e => ({ path: e.filePath, error: getPresentableErrorMessage(e.error) })),
 				},
 				handoff,
 			);

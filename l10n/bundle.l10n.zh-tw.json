@@ -532,7 +532,7 @@
 	"Auto-Rebase paused at step {0} — {1}": "自動重定基底已在第 {0} 步暫停 — {1}",
 	"Auto-Rebase paused — the rebase needs your attention.": "自動重定基底已暫停 — 重定基底需要你的關注。",
 	"Auto-Rebase paused — {0}": "自動重定基底已暫停 — {0}",
-	"Auto-Rebase stopped — {error} This step’s conflicts are still unresolved.": "自動重定基底已停止 — {error} 此步驟的衝突仍未解決。",
+	"Auto-Rebase stopped, so this step’s conflicts are still unresolved: {error}": "自動重定基底已停止，此步驟的衝突仍未解決：{error}",
 	"Auto-Rebase summary": "自動重定基底摘要",
 	"Auto-Rebase undo": "復原自動重定基底",
 	"Auto-compose a sprawling working tree into logical commits, get a review pass before you push, resolve conflicts, and explain unfamiliar history - with whatever model you pick.": "將龐雜的工作樹自動撰寫為邏輯認可，在推送前進行審查，解決衝突，並解釋陌生的歷史 - 模型任你選擇。",

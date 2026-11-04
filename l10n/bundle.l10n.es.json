@@ -532,7 +532,7 @@
 	"Auto-Rebase paused at step {0} — {1}": "Auto-Rebase en pausa en el paso {0} — {1}",
 	"Auto-Rebase paused — the rebase needs your attention.": "Auto-Rebase en pausa — el rebase necesita su atención.",
 	"Auto-Rebase paused — {0}": "Auto-Rebase en pausa — {0}",
-	"Auto-Rebase stopped — {error} This step’s conflicts are still unresolved.": "Auto-Rebase detenido — {error} Los conflictos de este paso siguen sin resolverse.",
+	"Auto-Rebase stopped, so this step’s conflicts are still unresolved: {error}": "Auto-Rebase se detuvo, por lo que los conflictos de este paso siguen sin resolverse: {error}",
 	"Auto-Rebase summary": "Resumen del Auto-Rebase",
 	"Auto-Rebase undo": "Deshacer Auto-Rebase",
 	"Auto-compose a sprawling working tree into logical commits, get a review pass before you push, resolve conflicts, and explain unfamiliar history - with whatever model you pick.": "Convierta automáticamente un árbol de trabajo extenso en commits lógicos, obtenga una revisión antes de hacer push, resuelva conflictos y le explique un historial que no conoce - con el modelo que elija.",

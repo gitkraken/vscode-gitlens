@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { AIError, AIErrorReason } from '@gitlens/ai/errors.js';
+import { AIError, AIErrorReason, AuthenticationRequiredError } from '@gitlens/ai/errors.js';
 import { PausedOperationContinueError } from '@gitlens/git/errors.js';
 import type { GitPausedOperationStatus } from '@gitlens/git/models/pausedOperationStatus.js';
 import type { AutoRebaseSession } from '../autoRebase.types.js';
@@ -279,6 +279,29 @@ suite('coretools/conflict/autoRebaseCore', () => {
 		// Nothing written, and the rebase is left paused for the user — not aborted over a billing state.
 		assert.strictEqual(repo.applied.length, 0);
 		assert.strictEqual(repo.continues.length, 0);
+	});
+
+	test('states an expired session as the stop reason, whether or not its text ends a sentence', async () => {
+		const repo = makeRepo({ 1: ['service.py'] });
+		const session = makeSession();
+
+		const result = await run(
+			session,
+			makePorts(repo, {
+				resolveConflicts: () =>
+					Promise.resolve({
+						resolutions: [],
+						errors: [{ filePath: 'service.py', error: new AuthenticationRequiredError() }],
+						skipped: [],
+					}),
+			}),
+		);
+
+		assert.strictEqual(result.type === 'escalated' && result.escalation.reason, 'ai-unavailable');
+		assert.strictEqual(
+			result.type === 'escalated' && result.escalation.message,
+			'Auto-Rebase stopped, so this step’s conflicts are still unresolved: Authentication required',
+		);
 	});
 
 	test('still escalates a genuine per-file failure as resolve-errors', async () => {
