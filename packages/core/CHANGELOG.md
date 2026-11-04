@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds `AIRequestError`, thrown by `sendRequest` when a provider refuses a request, or answers with a body that isn't JSON or holds no reply, and nothing more specific classifies it: `status` is the HTTP status and `code` the provider's own code, such as GitKraken's `500.1`, so a host can tell these from a bug, which stays a plain `Error` (plus/ai)
+
+### Fixed
+
+- Fixes an expired GitKraken session not stopping a driven run: `sendRequest` wrapped the `401`'s `AuthenticationRequiredError` in a plain `Error`, so `isAIUnavailableError` missed it. It now throws the `AuthenticationRequiredError` itself (plus/ai)
+- Fixes a GitKraken AI failure whose error code isn't `<status>.<code>` escaping as a `TypeError` (a number) or ignoring the HTTP status (a word), which hid an expired session; it now classifies by the HTTP status (plus/ai)
+- Fixes failed AI requests naming the provider twice, as in `Unable to Compose Changes: (GitKraken AI) (GitKraken AI) 400.1: …` (plus/ai)
+- Fixes a network failure reaching the caller as a plain `Error` that only `classifyNetworkError` could read: `sendRequest` now throws an `AIError` with `reason` `NoNetwork` or `Unreachable`, which `isAIUnavailableError` counts, so a driven run stops once the network is gone (plus/ai)
+
 ## [0.72.0] - 2026-12-10
 
 ### Changed

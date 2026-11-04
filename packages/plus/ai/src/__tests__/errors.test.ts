@@ -3,6 +3,7 @@ import * as l10n from '@vscode/l10n';
 import {
 	AIError,
 	AIErrorReason,
+	AIRequestError,
 	AuthenticationRequiredError,
 	classifyNetworkError,
 	isAIUnavailableError,
@@ -174,6 +175,17 @@ suite('classifyNetworkError', () => {
 		const err = new Error('weird') as Error & { code: unknown };
 		(err as { code: unknown }).code = 42;
 		assert.strictEqual(classifyNetworkError(err), undefined);
+	});
+});
+
+suite('AIRequestError', () => {
+	test('is not read as a network failure whatever code the provider sent', () => {
+		assert.strictEqual(classifyNetworkError(new AIRequestError('x', 502, 'ECONNREFUSED')), undefined);
+	});
+
+	test('is not read as a network failure when another error wraps it', () => {
+		const wrapped = new Error('x', { cause: new AIRequestError('y', 502, 'ECONNREFUSED') });
+		assert.strictEqual(classifyNetworkError(wrapped), undefined);
 	});
 });
 

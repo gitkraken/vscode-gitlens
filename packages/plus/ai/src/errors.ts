@@ -122,6 +122,23 @@ export class AIError extends Error {
 	}
 }
 
+/** A provider answered and refused the request, or answered with nothing usable, and nothing more specific classifies
+ *  it (that's {@link AIError}). Lets a host tell these from a bug, which stays a plain `Error` */
+export class AIRequestError extends Error {
+	/** The response's HTTP status */
+	readonly status: number;
+	/** The provider's own error code as it sent it, such as GitKraken's `500.1` */
+	readonly code: string | undefined;
+
+	constructor(message: string, status: number, code?: string | number, options?: ErrorOptions) {
+		super(message, options);
+
+		this.status = status;
+		this.code = code != null ? String(code) : undefined;
+		Error.captureStackTrace?.(this, new.target);
+	}
+}
+
 export class AuthenticationRequiredError extends Error {
 	constructor() {
 		super(l10n.t('Authentication required'));
@@ -155,6 +172,8 @@ export function classifyNetworkError(ex: unknown): AIErrorReason.NoNetwork | AIE
 	let sawFetchFailed = false;
 	for (let depth = 0; depth < 5 && current != null; depth++) {
 		if (!(current instanceof Error)) break;
+		// The provider answered, so whatever its `code` says the network worked
+		if (current instanceof AIRequestError) return undefined;
 
 		if (current.name === 'TypeError' && current.message === 'fetch failed') {
 			sawFetchFailed = true;

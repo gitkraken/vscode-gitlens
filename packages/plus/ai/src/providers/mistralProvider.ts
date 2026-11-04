@@ -1,5 +1,5 @@
 import { mistralProviderDescriptor as provider } from '../constants.js';
-import { AIError, AIErrorReason } from '../errors.js';
+import { AIError, AIErrorReason, AIRequestError } from '../errors.js';
 import type { AIActionType, AIModel } from '../models/model.js';
 import { getReducedMaxInputTokens } from '../utils/ai.utils.js';
 import { OpenAICompatibleProviderBase } from './openAICompatibleProviderBase.js';
@@ -191,7 +191,7 @@ export class MistralProvider extends OpenAICompatibleProviderBase<typeof provide
 				return { retry: true, maxInputTokens: maxInputTokens, withoutTools: true };
 			}
 
-			throw new Error(`(${this.name}) ${rsp.status}: ${message || rsp.statusText}`);
+			throw new AIRequestError(`${rsp.status}: ${message || rsp.statusText}`, rsp.status, json?.type);
 		}
 
 		return super.handleFetchFailure(rsp, action, model, retries, maxInputTokens, body, sentTools);

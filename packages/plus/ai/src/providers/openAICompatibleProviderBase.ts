@@ -4,7 +4,13 @@ import { uuid } from '@gitlens/utils/crypto.js';
 import { getLoggableName, Logger } from '@gitlens/utils/logger.js';
 import { maybeStartScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import type { AIProviders } from '../constants.js';
-import { AIError, AIErrorReason } from '../errors.js';
+import {
+	AIError,
+	AIErrorReason,
+	AIRequestError,
+	AuthenticationRequiredError,
+	classifyNetworkError,
+} from '../errors.js';
 import type { AIActionType, AIModel, AIProviderDescriptor } from '../models/model.js';
 import type {
 	AIChatMessage,
@@ -161,10 +167,16 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 			}
 
 			scope?.error(ex, `Unable to ${getActionName(action)}: (${model.provider.name})`);
-			if (ex instanceof AIError) throw ex;
+			if (ex instanceof AIError || ex instanceof AuthenticationRequiredError) throw ex;
+
+			const networkReason = classifyNetworkError(ex);
+			if (networkReason != null) throw new AIError(networkReason, ex);
 
 			debugger;
-			throw new Error(getRequestErrorMessage(action, model.provider.name, ex.message), { cause: ex });
+			const message = getRequestErrorMessage(action, model.provider.name, ex.message);
+			if (ex instanceof AIRequestError) throw new AIRequestError(message, ex.status, ex.code, { cause: ex });
+
+			throw new Error(message, { cause: ex });
 		}
 	}
 
@@ -270,7 +282,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 				}
 			}
 
-			const data: ChatCompletionResponse = (await rsp.json()) as ChatCompletionResponse;
+			const data = await this.readResponseJson<ChatCompletionResponse>(rsp);
 			const toolCalls = this.parseToolCalls(data);
 			// A tool-call-only turn carries no text, which `extractContent` correctly reports as '' — it
 			// selects the text block by type, so a `tool_use` (or thinking) block is never mistaken for one.
@@ -285,7 +297,13 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 						new Error(`(${this.name}) ${data.error.message || 'Rate limit exceeded'}`),
 					);
 				}
-				throw new Error(`(${this.name}) ${data.error.message || 'Unknown error'}`);
+				throw new AIRequestError(data.error.message || 'Unknown error', rsp.status, data.error.code);
+			}
+
+			// Neither shape: not an answer. An empty `choices[0]` text or an empty Anthropic `content`
+			// array is still legitimate (a refusal or bare stop) — callers read `finishReason` for those.
+			if (!data.choices?.length && !Array.isArray(data.content)) {
+				throw new AIRequestError('Unexpected response: no choices', rsp.status);
 			}
 
 			const result: AIProviderResponse<void> = {
@@ -396,6 +414,27 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 			data.content?.find(b => b.type === 'text')?.text?.trim() ??
 			''
 		);
+	}
+
+	/** Reads a successful response's body, which must be a JSON object: anything else is the provider's
+	 *  failure ({@link AIRequestError}), and an abort mid-read is a cancellation */
+	protected async readResponseJson<TResponse extends object>(rsp: Response): Promise<TResponse> {
+		let data: unknown;
+		try {
+			data = await rsp.json();
+		} catch (ex) {
+			if (ex instanceof SyntaxError) {
+				throw new AIRequestError(`Unreadable response: ${ex.message}`, rsp.status, undefined, { cause: ex });
+			}
+			if (ex instanceof Error && ex.name === 'AbortError') throw new CancellationError(ex);
+
+			throw ex;
+		}
+
+		if (data == null || typeof data !== 'object' || Array.isArray(data)) {
+			throw new AIRequestError('Unexpected response: not a JSON object', rsp.status);
+		}
+		return data as TResponse;
 	}
 
 	/** Normalizes abnormal completion signals (all arrive as HTTP 200) so consumers can
@@ -569,7 +608,11 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 			return { retry: true, maxInputTokens: maxInputTokens, withoutTools: true };
 		}
 
-		throw new Error(`(${this.name}) ${rsp.status}: ${json?.error?.message || rsp.statusText}`);
+		throw new AIRequestError(
+			`${rsp.status}: ${json?.error?.message || rsp.statusText}`,
+			rsp.status,
+			json?.error?.code,
+		);
 	}
 
 	protected async fetchCore<TAction extends AIActionType>(
@@ -582,7 +625,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 	): Promise<Response> {
 		const url = this.getUrl(model);
 		if (!url) {
-			throw new Error(`(${this.name}) ${getActionName(action)}: No URL configured`);
+			throw new Error(`${getActionName(action)}: No URL configured`);
 		}
 
 		const body = JSON.stringify(request);

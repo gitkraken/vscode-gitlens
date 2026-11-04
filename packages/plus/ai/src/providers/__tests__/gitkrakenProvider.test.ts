@@ -1,6 +1,12 @@
 import * as assert from 'assert';
 import { gitKrakenProviderDescriptor } from '../../constants.js';
-import { AIError, AIErrorReason } from '../../errors.js';
+import {
+	AIError,
+	AIErrorReason,
+	AIRequestError,
+	AuthenticationRequiredError,
+	isAIUnavailableError,
+} from '../../errors.js';
 import type { AIModel } from '../../models/model.js';
 import { GitKrakenProvider } from '../gitkrakenProvider.js';
 import { OpenAICompatibleProviderBase } from '../openAICompatibleProviderBase.js';
@@ -132,6 +138,84 @@ suite('GitKrakenProvider handleFetchFailure', () => {
 	test('other wrapped upstream failures stay generic', async () => {
 		await assert.rejects(fail('upstream AI provider error (Gemini HTTP 503)'), (ex: unknown) => {
 			return ex instanceof Error && !(ex instanceof AIError) && ex.message.includes('500.1');
+		});
+	});
+});
+
+suite('GitKrakenProvider authentication failure', () => {
+	test('a 401 reaches the caller as an AuthenticationRequiredError, so a driven loop stops', async () => {
+		const provider = new GitKrakenProvider({
+			...context,
+			fetch: () =>
+				Promise.resolve(new Response(JSON.stringify({ error: 'failed to validate token' }), { status: 401 })),
+		});
+
+		await assert.rejects(
+			provider.sendRequest(
+				'conflict-resolution',
+				model,
+				'test-token',
+				() => Promise.resolve([{ role: 'user', content: 'hi' }]),
+				{ signal: new AbortController().signal },
+			),
+			(ex: unknown) => {
+				assert.ok(ex instanceof AuthenticationRequiredError);
+				assert.ok(isAIUnavailableError(ex));
+				return true;
+			},
+		);
+	});
+});
+
+suite('GitKrakenProvider refused requests', () => {
+	function refuse(status: number, error: unknown): Promise<unknown> {
+		const provider = new GitKrakenProvider({
+			...context,
+			fetch: () => Promise.resolve(new Response(JSON.stringify({ error: error }), { status: status })),
+		});
+		return provider.sendRequest(
+			'conflict-resolution',
+			model,
+			'test-token',
+			() => Promise.resolve([{ role: 'user', content: 'hi' }]),
+			{ signal: new AbortController().signal },
+		);
+	}
+
+	test('a 500 rejects with an AIRequestError carrying its status and code', async () => {
+		await assert.rejects(refuse(500, { code: '500.1', message: 'boom' }), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.ok(!(ex instanceof AIError));
+			assert.strictEqual(ex.status, 500);
+			assert.strictEqual(ex.code, '500.1');
+			assert.strictEqual(ex.message, 'Unable to Resolve Conflicts (Preview): (GitKraken AI) 500.1: boom');
+			return true;
+		});
+	});
+
+	test('a 400 names the provider once', async () => {
+		await assert.rejects(refuse(400, { code: '400.1', message: 'invalid model' }), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.strictEqual(ex.status, 400);
+			assert.strictEqual(ex.code, '400.1');
+			assert.strictEqual(ex.message.split('GitKraken AI').length - 1, 1);
+			return true;
+		});
+	});
+
+	test('a numeric code still rejects with an AIRequestError', async () => {
+		await assert.rejects(refuse(500, { code: 500, message: 'boom' }), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.strictEqual(ex.status, 500);
+			assert.strictEqual(ex.code, '500');
+			return true;
+		});
+	});
+
+	test('a code that is not a status classifies by the HTTP status', async () => {
+		await assert.rejects(refuse(401, { code: 'invalid_token', message: 'nope' }), (ex: unknown) => {
+			assert.ok(ex instanceof AuthenticationRequiredError);
+			return true;
 		});
 	});
 });

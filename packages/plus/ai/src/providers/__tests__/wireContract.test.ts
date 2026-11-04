@@ -1,9 +1,12 @@
 import * as assert from 'assert';
-import { anthropicProviderDescriptor, openAIProviderDescriptor } from '../../constants.js';
+import { isCancellationError } from '@gitlens/utils/cancellation.js';
+import { anthropicProviderDescriptor, ollamaProviderDescriptor, openAIProviderDescriptor } from '../../constants.js';
+import { AIError, AIErrorReason, AIRequestError, isAIUnavailableError } from '../../errors.js';
 import type { AIModel } from '../../models/model.js';
 import type { AIChatMessage, AIChatMessageRole, AIToolDefinition } from '../../models/provider.js';
 import { AnthropicProvider } from '../anthropicProvider.js';
 import type { AIProviderContext } from '../context.js';
+import { OllamaProvider } from '../ollamaProvider.js';
 import { OpenAIProvider } from '../openaiProvider.js';
 
 /**
@@ -221,5 +224,171 @@ suite('wire contract — OpenAI tool calls', () => {
 
 		assert.deepStrictEqual(rsp?.toolCalls, [{ id: 'call-3', name: 'grep', args: { pattern: 'y' } }]);
 		assert.strictEqual(rsp?.content, '', 'a tool-call-only turn carries no text');
+	});
+});
+
+suite('wire contract — failures', () => {
+	const userMessage: AIChatMessage<AIChatMessageRole>[] = [{ role: 'user', content: 'hi' }];
+
+	function providerWith(fetch: AIProviderContext['fetch']): OpenAIProvider {
+		return new OpenAIProvider({
+			fetch: fetch,
+			getApiKey: () => Promise.resolve('test-key'),
+			getProviderConfig: () => ({ enabled: true }),
+			getOrPromptUrl: () => Promise.resolve(undefined),
+		});
+	}
+
+	test('a refusal rejects with an AIRequestError carrying status and code', async () => {
+		const provider = providerWith(() =>
+			Promise.resolve(
+				new Response(JSON.stringify({ error: { code: 'invalid_thing', message: 'nope' } }), { status: 400 }),
+			),
+		);
+
+		await assert.rejects(send(provider, openaiModel, userMessage), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.strictEqual(ex.status, 400);
+			assert.strictEqual(ex.code, 'invalid_thing');
+			assert.strictEqual(ex.message, 'Unable to Resolve Conflicts (Preview): (OpenAI) 400: nope');
+			return true;
+		});
+	});
+
+	test('an error envelope on an OK response rejects with an AIRequestError', async () => {
+		const provider = providerWith(() =>
+			Promise.resolve(
+				new Response(JSON.stringify({ error: { code: 502, message: 'upstream down' } }), { status: 200 }),
+			),
+		);
+
+		await assert.rejects(send(provider, openaiModel, userMessage), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.strictEqual(ex.code, '502');
+			return true;
+		});
+	});
+
+	test('a network failure rejects with an AIError that reports no network', async () => {
+		const provider = providerWith(() =>
+			Promise.reject(
+				Object.assign(new TypeError('fetch failed'), {
+					cause: Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }),
+				}),
+			),
+		);
+
+		await assert.rejects(send(provider, openaiModel, userMessage), (ex: unknown) => {
+			assert.ok(ex instanceof AIError);
+			assert.strictEqual(ex.reason, AIErrorReason.NoNetwork);
+			assert.ok(isAIUnavailableError(ex));
+			return true;
+		});
+	});
+
+	test('an OK response whose body is not JSON rejects with an AIRequestError', async () => {
+		const provider = providerWith(() => Promise.resolve(new Response('not json', { status: 200 })));
+
+		await assert.rejects(send(provider, openaiModel, userMessage), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.strictEqual(ex.status, 200);
+			return true;
+		});
+	});
+
+	test('an OK response that is neither response shape rejects with an AIRequestError', async () => {
+		const provider = providerWith(() => Promise.resolve(new Response('{}', { status: 200 })));
+
+		await assert.rejects(send(provider, openaiModel, userMessage), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.strictEqual(ex.status, 200);
+			return true;
+		});
+	});
+
+	test('an OK response whose body is JSON null rejects with an AIRequestError', async () => {
+		const provider = providerWith(() => Promise.resolve(new Response('null', { status: 200 })));
+
+		await assert.rejects(send(provider, openaiModel, userMessage), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.strictEqual(ex.status, 200);
+			return true;
+		});
+	});
+
+	test('an empty reply is a legitimate response', async () => {
+		const { context } = createTransport([{ choices: [{ message: { content: '' }, finish_reason: 'stop' }] }]);
+
+		const rsp = await send(new OpenAIProvider(context), openaiModel, userMessage);
+		assert.strictEqual(rsp?.content, '');
+	});
+
+	test('an Anthropic response with an empty content array resolves', async () => {
+		const { context } = createTransport([{ content: [], stop_reason: 'end_turn' }]);
+
+		const rsp = await send(new AnthropicProvider(context), anthropicModel, userMessage);
+		assert.strictEqual(rsp?.content, '');
+	});
+
+	test('a body read aborted mid-flight rejects as a cancellation', async () => {
+		const response = Object.assign(new Response('{}', { status: 200 }), {
+			json: () => Promise.reject(new DOMException('aborted', 'AbortError')),
+		});
+		const provider = providerWith(() => Promise.resolve(response));
+
+		await assert.rejects(send(provider, openaiModel, userMessage), (ex: unknown) => isCancellationError(ex));
+	});
+});
+
+suite('wire contract — Ollama failures', () => {
+	const userMessage: AIChatMessage<AIChatMessageRole>[] = [{ role: 'user', content: 'hi' }];
+
+	const ollamaModel = {
+		id: 'llama3',
+		name: 'llama3',
+		maxTokens: { input: 8192, output: 8192 },
+		provider: ollamaProviderDescriptor,
+	} as unknown as AIModel<'ollama'>;
+
+	function sendTo(response: Response) {
+		const provider = new OllamaProvider({
+			gkApiBaseUrl: 'https://api.example.test',
+			fetch: () => Promise.resolve(response),
+			getApiKey: () => Promise.resolve('test-key'),
+			getProviderConfig: () => ({ enabled: true }),
+			getOrPromptUrl: () => Promise.resolve(undefined),
+		});
+		return provider.sendRequest(
+			'conflict-resolution',
+			ollamaModel,
+			'test-key',
+			() => Promise.resolve(userMessage),
+			{
+				signal: new AbortController().signal,
+			},
+		);
+	}
+
+	test('a body that is not JSON rejects with an AIRequestError', async () => {
+		await assert.rejects(sendTo(new Response('not json', { status: 200 })), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.strictEqual(ex.status, 200);
+			return true;
+		});
+	});
+
+	test('a reply with no content rejects with an AIRequestError', async () => {
+		await assert.rejects(
+			sendTo(new Response(JSON.stringify({ message: { content: '' } }), { status: 200 })),
+			(ex: unknown) => ex instanceof AIRequestError,
+		);
+	});
+
+	test('a body read aborted mid-flight rejects as a cancellation', async () => {
+		const response = Object.assign(new Response('{}', { status: 200 }), {
+			json: () => Promise.reject(new DOMException('aborted', 'AbortError')),
+		});
+
+		await assert.rejects(sendTo(response), (ex: unknown) => isCancellationError(ex));
 	});
 });
