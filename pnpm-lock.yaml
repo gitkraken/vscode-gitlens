@@ -40,8 +40,8 @@ catalogs:
       specifier: 3.0.3
       version: 3.0.3
     ignore:
-      specifier: 7.0.9
-      version: 7.0.9
+      specifier: 7.0.12
+      version: 7.0.12
     lit:
       specifier: 3.3.3
       version: 3.3.3
@@ -205,7 +205,7 @@ importers:
         version: 0.8.3
       ignore:
         specifier: 'catalog:'
-        version: 7.0.9
+        version: 7.0.12
       lit:
         specifier: 'catalog:'
         version: 3.3.3
@@ -513,7 +513,7 @@ importers:
         version: 3.0.3
       ignore:
         specifier: 'catalog:'
-        version: 7.0.9
+        version: 7.0.12
       vscode-uri:
         specifier: 'catalog:'
         version: 3.2.0
@@ -541,7 +541,7 @@ importers:
         version: 0.0.18
       ignore:
         specifier: 'catalog:'
-        version: 7.0.9
+        version: 7.0.12
     devDependencies:
       '@types/mocha':
         specifier: 'catalog:'
@@ -645,6 +645,9 @@ importers:
       '@vscode/l10n':
         specifier: 'catalog:'
         version: 0.0.18
+      ignore:
+        specifier: 'catalog:'
+        version: 7.0.12
     devDependencies:
       '@types/mocha':
         specifier: 'catalog:'
@@ -5308,8 +5311,8 @@ packages:
     resolution: {integrity: sha512-hsBTNUqQTDwkWtcdYI2i06Y/nUBEsNEDJKjWdigLvegy8kDuJAS8uRlpkkcQpyEXL0Z/pjDy5HBmMjRCJ2gq+g==}
     engines: {node: '>= 4'}
 
-  ignore@7.0.9:
-    resolution: {integrity: sha512-brTTsvFRt5C1gGHtPst/281UjPD5t9fBqbgoMPlVWy11ZLTPfu7HxK4ZYqO9H7o/yC9rSTCI85EaQ4OoY12qYw==}
+  ignore@7.0.12:
+    resolution: {integrity: sha512-/8UvqAPU9DGTI9k4mxtf49U37Isfwr8Uts96+SBHIkFxPJnHS0Ew4f00sM4Scd8V8EjM0jUNtVDdv1kPdt35lg==}
     engines: {node: '>= 4'}
 
   image-minimizer-webpack-plugin@5.0.0:
@@ -12268,7 +12271,7 @@ snapshots:
     dependencies:
       '@sindresorhus/merge-streams': 2.3.0
       fast-glob: 3.3.3
-      ignore: 7.0.9
+      ignore: 7.0.12
       path-type: 6.0.0
       slash: 5.1.0
       unicorn-magic: 0.3.0
@@ -12277,7 +12280,7 @@ snapshots:
     dependencies:
       '@sindresorhus/merge-streams': 4.0.0
       fast-glob: 3.3.3
-      ignore: 7.0.9
+      ignore: 7.0.12
       is-path-inside: 4.0.0
       micromatch: 4.0.8
       slash: 5.1.0
@@ -12510,7 +12513,7 @@ snapshots:
 
   ignore@5.3.2: {}
 
-  ignore@7.0.9: {}
+  ignore@7.0.12: {}
 
   image-minimizer-webpack-plugin@5.0.0(sharp@0.35.5(@types/node@22.15.35))(svgo@4.1.0)(webpack@5.111.0):
     dependencies:
@@ -15067,7 +15070,7 @@ snapshots:
       globby: 16.2.4
       globjoin: 0.1.4
       html-tags: 5.1.0
-      ignore: 7.0.9
+      ignore: 7.0.12
       import-meta-resolve: 4.2.0
       mathml-tag-names: 4.0.0
       meow: 14.1.0

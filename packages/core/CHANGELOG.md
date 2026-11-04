@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- Changes the `ignore` dependency from 7.0.9 to 7.0.12, so a consumer on 7.0.12 shares one copy with core. 7.0.9 misses matches git makes, including `f*o/*/*` against `foo/b/c` and a pattern with a trailing space such as `bar/ ` against `x/bar/y`; `GitIgnoreFilter` now matches them too (git)
+
 ## [0.72.0] - 2026-12-10
 
 ### Changed

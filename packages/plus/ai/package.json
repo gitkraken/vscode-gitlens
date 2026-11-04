@@ -23,9 +23,10 @@
 		"test": "mocha --require ../../../scripts/tsxTsconfig.cjs --require tsx --ui tdd --timeout 30000 \"src/**/__tests__/**/*.test.ts\""
 	},
 	"dependencies": {
-		"@gitlens/utils": "workspace:*",
 		"@gitlens/git": "workspace:*",
-		"@vscode/l10n": "catalog:"
+		"@gitlens/utils": "workspace:*",
+		"@vscode/l10n": "catalog:",
+		"ignore": "catalog:"
 	},
 	"devDependencies": {
 		"@types/mocha": "catalog:",

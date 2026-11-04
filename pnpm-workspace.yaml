@@ -39,7 +39,7 @@ catalog:
     # Only @gitlens/utils depends on this, but it flows into the published @gitkraken/core-gitlens
     # manifest, which must never carry a version of its own to drift from.
     fast-string-truncated-width: 3.0.3
-    ignore: 7.0.9
+    ignore: 7.0.12
     lit: 3.3.3
     mocha: 11.8.0
     publint: 0.3.24
