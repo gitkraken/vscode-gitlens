@@ -99,8 +99,20 @@ suite('MistralProvider refused requests', () => {
 				assert.ok(ex instanceof AIRequestError);
 				assert.strictEqual(ex.status, 422);
 				assert.strictEqual(ex.code, 'invalid_request_error');
+				assert.strictEqual(ex.message, '422: invalid_request_error');
 				return true;
 			},
+		);
+	});
+
+	test('keeps the text of an error whose message is a plain string', async () => {
+		await assert.rejects(
+			new TestFailureProvider(context).fail(400, {
+				object: 'error',
+				type: 'invalid_model',
+				message: 'Invalid model: test-model',
+			}),
+			/400: invalid_model: Invalid model: test-model/,
 		);
 	});
 });

@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes a GitKraken AI failure whose error code isn't `<status>.<code>` escaping as a `TypeError` (a number) or ignoring the HTTP status (a word), which hid an expired session; it now classifies by the HTTP status (plus/ai)
 - Fixes failed AI requests naming the provider twice, as in `Unable to Compose Changes: (GitKraken AI) (GitKraken AI) 400.1: …` (plus/ai)
 - Fixes a network failure reaching the caller as a plain `Error` that only `classifyNetworkError` could read: `sendRequest` now throws an `AIError` with `reason` `NoNetwork` or `Unreachable`, which `isAIUnavailableError` counts, so a driven run stops once the network is gone (plus/ai)
+- Fixes Mistral failures reading `invalid_model: undefined`: an error whose `message` is a plain string now keeps that text (plus/ai)
 - Fixes non-object tool arguments reaching the caller: `"null"`, arrays, strings and numbers now arrive as `{}`, as unparseable arguments already did, so the tool can report the problem to the model instead of a consumer throwing on `args.reason` (plus/ai)
 - Fixes `GitKrakenProvider` depending on the host's `fetch` for what the provider owns: chat completions state `Content-Type: application/json`, and `getModels` sends the account token the models endpoint requires (plus/ai)
 - Fixes `AIErrorReason` being unusable from a consumer that compiles with `isolatedModules`, which can't read an ambient `const enum`; it is now a regular enum (plus/ai)

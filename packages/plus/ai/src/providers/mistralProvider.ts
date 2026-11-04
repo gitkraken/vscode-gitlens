@@ -168,9 +168,11 @@ export class MistralProvider extends OpenAICompatibleProviderBase<typeof provide
 
 			debugger;
 
-			const message = `${json?.type}: ${json?.message?.detail
-				?.map(d => `${d.msg} (${d.type} @ ${d.loc.join(',')})`)
-				.join(', ')}`;
+			const text =
+				typeof json?.message === 'string'
+					? json.message
+					: json?.message?.detail?.map(d => `${d.msg} (${d.type} @ ${d.loc.join(',')})`).join(', ');
+			const message = [json?.type, text].filter(Boolean).join(': ');
 
 			if (json?.type === 'invalid_request_error') {
 				if (message?.includes('prompt is too long')) {
@@ -201,14 +203,17 @@ export class MistralProvider extends OpenAICompatibleProviderBase<typeof provide
 interface MistralError {
 	object: 'error';
 	type: 'invalid_request_error' | string;
-	message: {
-		detail: {
-			type: string;
-			msg: string;
-			loc: string[];
-			input: number;
-		}[];
-	};
+	/** A plain string, except for a request validation failure */
+	message:
+		| string
+		| {
+				detail: {
+					type: string;
+					msg: string;
+					loc: string[];
+					input: number;
+				}[];
+		  };
 	code: unknown | null;
 	param: unknown | null;
 }
