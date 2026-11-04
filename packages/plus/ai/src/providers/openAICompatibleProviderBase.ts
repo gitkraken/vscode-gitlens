@@ -23,7 +23,7 @@ import type {
 	AIToolDefinition,
 	JSONSchema,
 } from '../models/provider.js';
-import { getActionName, getReducedMaxInputTokens, getValidatedTemperature } from '../utils/ai.utils.js';
+import { asToolArgs, getActionName, getReducedMaxInputTokens, getValidatedTemperature } from '../utils/ai.utils.js';
 import type { AIProviderContext } from './context.js';
 import { isResponseFormatRejected, rememberResponseFormatRejection } from './responseFormatCache.js';
 
@@ -522,7 +522,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 			let args: Record<string, unknown> = {};
 			try {
 				// Providers can emit '' for a no-argument call
-				args = call.function.arguments ? (JSON.parse(call.function.arguments) as Record<string, unknown>) : {};
+				args = call.function.arguments ? asToolArgs(JSON.parse(call.function.arguments)) : {};
 			} catch {
 				// Leave args empty — the tool dispatcher reports the resulting validation error back to
 				// the model, which is more recoverable than failing the whole request here.
@@ -539,7 +539,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 		for (const block of data.content ?? []) {
 			if (block.type !== 'tool_use' || block.id == null || block.name == null) continue;
 
-			calls.push({ id: block.id, name: block.name, args: block.input ?? {} });
+			calls.push({ id: block.id, name: block.name, args: asToolArgs(block.input) });
 		}
 
 		return calls.length ? calls : undefined;

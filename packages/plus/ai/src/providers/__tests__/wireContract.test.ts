@@ -392,3 +392,45 @@ suite('wire contract — Ollama failures', () => {
 		await assert.rejects(sendTo(response), (ex: unknown) => isCancellationError(ex));
 	});
 });
+
+suite('wire contract — non-object tool arguments', () => {
+	function openAIToolCall(args: string): unknown {
+		return {
+			choices: [
+				{
+					message: {
+						content: null,
+						tool_calls: [{ id: 'c', type: 'function', function: { name: 'grep', arguments: args } }],
+					},
+				},
+			],
+		};
+	}
+
+	for (const args of ['null', '[1,2]', '"text"', '3']) {
+		test(`OpenAI arguments ${args} become {}`, async () => {
+			const { context } = createTransport([openAIToolCall(args)]);
+			const rsp = await send(new OpenAIProvider(context), openaiModel, conversation);
+
+			assert.deepStrictEqual(rsp?.toolCalls?.[0].args, {});
+		});
+	}
+
+	test('OpenAI object arguments still come through', async () => {
+		const { context } = createTransport([openAIToolCall('{"pattern":"z"}')]);
+		const rsp = await send(new OpenAIProvider(context), openaiModel, conversation);
+
+		assert.deepStrictEqual(rsp?.toolCalls?.[0].args, { pattern: 'z' });
+	});
+
+	for (const input of [null, []]) {
+		test(`Anthropic tool_use input ${JSON.stringify(input)} becomes {}`, async () => {
+			const { context } = createTransport([
+				{ content: [{ type: 'tool_use', id: 'c', name: 'grep', input: input }] },
+			]);
+			const rsp = await send(new AnthropicProvider(context), anthropicModel, conversation);
+
+			assert.deepStrictEqual(rsp?.toolCalls?.[0].args, {});
+		});
+	}
+});

@@ -22,7 +22,12 @@ import type {
 	AIToolDefinition,
 } from '@gitlens/ai/models/provider.js';
 import type { AIProviderContext } from '@gitlens/ai/providers/context.js';
-import { getActionName, getReducedMaxInputTokens, getValidatedTemperature } from '@gitlens/ai/utils/ai.utils.js';
+import {
+	asToolArgs,
+	getActionName,
+	getReducedMaxInputTokens,
+	getValidatedTemperature,
+} from '@gitlens/ai/utils/ai.utils.js';
 import { CancellationError, isCancellationError } from '@gitlens/utils/cancellation.js';
 import { uuid } from '@gitlens/utils/crypto.js';
 import type { Event } from '@gitlens/utils/event.js';
@@ -193,7 +198,7 @@ export class VSCodeAIProvider implements AIProvider<typeof provider.id> {
 							toolCalls.push({
 								id: part.callId,
 								name: part.name,
-								args: (part.input ?? {}) as Record<string, unknown>,
+								args: asToolArgs(part.input),
 							});
 						}
 					}

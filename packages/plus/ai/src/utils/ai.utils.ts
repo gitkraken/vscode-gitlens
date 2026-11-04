@@ -1,6 +1,13 @@
 import type { AIActionType, AIModel } from '../models/model.js';
 import type { AIFinishReason } from '../models/provider.js';
 
+/** A tool call's arguments as the object its consumers read them from; anything else counts as no arguments */
+export function asToolArgs(value: unknown): Record<string, unknown> {
+	return value != null && typeof value === 'object' && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: {};
+}
+
 /** Whether the model declined to fulfill the request (refused or content-filtered) */
 export function didModelDecline(finishReason: AIFinishReason | undefined): boolean {
 	return finishReason === 'refusal' || finishReason === 'content_filter';
