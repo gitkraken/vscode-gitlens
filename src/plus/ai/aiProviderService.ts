@@ -614,6 +614,7 @@ export class AIProviderService implements AIService, Disposable {
 
 	private createAIProviderContext(providerId?: AIProviders): AIProviderContext {
 		const baseContext: AIProviderContext = {
+			gkApiBaseUrl: this.container.urls.getGkApiUrl(),
 			defaultTemperature: configuration.get('ai.modelOptions.temperature'),
 			// node-fetch types are structurally compatible but nominally different from the standard Fetch API,
 			// so we bridge the types here to satisfy the platform-agnostic AIProviderContext interface
@@ -738,18 +739,10 @@ export class AIProviderService implements AIService, Disposable {
 			return {
 				...baseContext,
 				fetch: async (url: string | URL, init?: RequestInit): Promise<Response> => {
-					const urlStr = typeof url === 'string' ? url : url.toString();
-					// Resolve relative URLs against the GK AI API base URL and inject GK auth/telemetry headers
-					if (!urlStr.startsWith('http://') && !urlStr.startsWith('https://')) {
-						const fullUrl = this.container.urls.getGkAIApiUrl(urlStr);
-						// Extract apiKey from the Authorization header if present
-						const headers = (init?.headers ?? {}) as Record<string, string>;
-						const authHeader = headers['Authorization'] ?? headers['authorization'];
-						const apiKey = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
-						const gkHeaders = await this.connection.getGkHeaders(apiKey, undefined, headers);
-						return fetch(fullUrl, { ...init, headers: gkHeaders });
-					}
-					return fetch(url, init);
+					// Adds the GK identity headers; `false` keeps the provider's own Authorization header in place
+					const headers = (init?.headers ?? {}) as Record<string, string>;
+					const gkHeaders = await this.connection.getGkHeaders(false, undefined, headers);
+					return fetch(url, { ...init, headers: gkHeaders });
 				},
 				getApiKey: async (
 					_config: {

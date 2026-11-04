@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Changed
 
 - **Breaking (plus/ai)** — `AIActionType` gains `compose-changes` and `generate-taskName`, the GitKraken AI actions for commit composition from GitKraken Desktop and `gk compose` and for naming a task or branch, so an exhaustive `switch` over it needs two more cases. The backend allow-lists both, and prices `compose-changes` separately from `generate-commits`
+- **Breaking (plus/ai)** — `AIProviderContext` requires `gkApiBaseUrl`, the GitKraken API base URL for the environment, and `GitKrakenProvider` requests absolute `{gkApiBaseUrl}/v1/ai-tasks/…` URLs instead of relative paths the host's `fetch` had to resolve. A host `fetch` that added the GitKraken headers only to relative URLs must now add them to every request this provider makes. The headers the host still owns (`gk-org-id`, `Client-Name`, `Client-Version`, `User-Agent`) and the rest of the host contract are in [`docs/ai.md`](./docs/ai.md)
 - Changes Anthropic's `usage.promptTokens` to include cache reads and writes, which Anthropic counts beside `input_tokens`, so `promptTokens` means all input tokens for every provider. GitLens's BYOK usage reports, which send it, now count cached Anthropic input too (plus/ai)
 
 ### Fixed
@@ -23,6 +24,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes failed AI requests naming the provider twice, as in `Unable to Compose Changes: (GitKraken AI) (GitKraken AI) 400.1: …` (plus/ai)
 - Fixes a network failure reaching the caller as a plain `Error` that only `classifyNetworkError` could read: `sendRequest` now throws an `AIError` with `reason` `NoNetwork` or `Unreachable`, which `isAIUnavailableError` counts, so a driven run stops once the network is gone (plus/ai)
 - Fixes non-object tool arguments reaching the caller: `"null"`, arrays, strings and numbers now arrive as `{}`, as unparseable arguments already did, so the tool can report the problem to the model instead of a consumer throwing on `args.reason` (plus/ai)
+- Fixes `GitKrakenProvider` depending on the host's `fetch` for what the provider owns: chat completions state `Content-Type: application/json`, and `getModels` sends the account token the models endpoint requires (plus/ai)
 
 ## [0.72.0] - 2026-12-10
 

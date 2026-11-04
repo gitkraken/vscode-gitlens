@@ -1,5 +1,6 @@
 import { trace } from '@gitlens/utils/decorators/log.js';
 import { getScopedLogger } from '@gitlens/utils/logger.scoped.js';
+import { trimTrailingSlashes } from '@gitlens/utils/path.js';
 import { gitKrakenProviderDescriptor as provider } from '../constants.js';
 import { AIError, AIErrorReason, AIRequestError, AuthenticationRequiredError } from '../errors.js';
 import type { AIActionType, AIModel } from '../models/model.js';
@@ -36,8 +37,11 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 		const scope = getScopedLogger();
 
 		try {
-			const rsp = await this.context.fetch('providers/message-prompt', {
-				headers: { Accept: 'application/json' },
+			const apiKey = await this.getApiKey(true);
+			if (!apiKey) return [];
+
+			const rsp = await this.context.fetch(this.getEndpoint('providers/message-prompt'), {
+				headers: { Accept: 'application/json', Authorization: `Bearer ${apiKey}` },
 			});
 			if (!rsp.ok) {
 				throw new Error(`Getting models failed: ${rsp.status} (${rsp.statusText})`);
@@ -91,7 +95,11 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 	}
 
 	protected getUrl(_model: AIModel<typeof provider.id>): string {
-		return 'chat/completions';
+		return this.getEndpoint('chat/completions');
+	}
+
+	private getEndpoint(path: string): string {
+		return `${trimTrailingSlashes(this.context.gkApiBaseUrl)}/v1/ai-tasks/${path}`;
 	}
 
 	protected override isToolsRejection(status: number, message: string | undefined): boolean {
@@ -126,8 +134,11 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 		_url: string,
 		conversationId?: string,
 	): Record<string, string> {
+		// Identity headers (`gk-org-id`, `Client-Name`, `Client-Version`, `User-Agent`) are the host fetch's job:
+		// they describe the host and its signed-in user, and ride on every GitKraken API call it makes
 		return {
 			Accept: 'application/json',
+			'Content-Type': 'application/json',
 			Authorization: `Bearer ${apiKey}`,
 			'GK-Action': getBackendActionType(action),
 			// Scopes the backend's once-per-conversation feature fee — without it every request in a

@@ -8,6 +8,7 @@ import {
 	isAIUnavailableError,
 } from '../../errors.js';
 import type { AIModel } from '../../models/model.js';
+import type { AIProviderContext } from '../context.js';
 import { GitKrakenProvider } from '../gitkrakenProvider.js';
 import { OpenAICompatibleProviderBase } from '../openAICompatibleProviderBase.js';
 import { createStubProviderContext } from './fixtures.js';
@@ -74,6 +75,7 @@ suite('GitKrakenProvider structured-output support for proxied models', () => {
 		return new GitKrakenProvider({
 			...context,
 			fetch: () => Promise.resolve(new Response(JSON.stringify({ data: data }))),
+			getApiKey: () => Promise.resolve('test-token'),
 		});
 	}
 
@@ -351,5 +353,55 @@ suite('GitKrakenProvider tools fallback', () => {
 		);
 
 		assert.strictEqual(result.withoutTools, true);
+	});
+});
+
+suite('GitKrakenProvider requests', () => {
+	function capturingContext(responseBody: unknown): {
+		context: AIProviderContext;
+		sent: { url: string; headers: Record<string, string> }[];
+	} {
+		const sent: { url: string; headers: Record<string, string> }[] = [];
+		return {
+			sent: sent,
+			context: {
+				...context,
+				gkApiBaseUrl: 'https://api.example.test/',
+				fetch: (url: string | URL, init?: RequestInit) => {
+					sent.push({ url: String(url), headers: (init?.headers ?? {}) as Record<string, string> });
+					return Promise.resolve(new Response(JSON.stringify(responseBody), { status: 200 }));
+				},
+				getApiKey: () => Promise.resolve('test-token'),
+			},
+		};
+	}
+
+	test('sends chat completions to the absolute ai-tasks URL with its own content headers', async () => {
+		const { context: ctx, sent } = capturingContext({
+			id: 'rsp-1',
+			choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+			usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+		});
+
+		await new GitKrakenProvider(ctx).sendRequest(
+			'generate-commits',
+			model,
+			'test-token',
+			() => Promise.resolve([{ role: 'user', content: 'hi' }]),
+			{ signal: new AbortController().signal },
+		);
+
+		assert.strictEqual(sent[0].url, 'https://api.example.test/v1/ai-tasks/chat/completions');
+		assert.strictEqual(sent[0].headers['Content-Type'], 'application/json');
+		assert.strictEqual(sent[0].headers['GK-Action'], 'generate-commits');
+	});
+
+	test('fetches models from the absolute URL with its own bearer token', async () => {
+		const { context: ctx, sent } = capturingContext({ data: [], error: null });
+
+		await new GitKrakenProvider(ctx).getModels();
+
+		assert.strictEqual(sent[0].url, 'https://api.example.test/v1/ai-tasks/providers/message-prompt');
+		assert.strictEqual(sent[0].headers.Authorization, 'Bearer test-token');
 	});
 });

@@ -6,6 +6,7 @@ import type { AIProviderContext } from '../context.js';
 import { OpenAICompatibleProviderBase } from '../openAICompatibleProviderBase.js';
 
 const context: AIProviderContext = {
+	gkApiBaseUrl: 'https://api.example.test',
 	fetch: () => Promise.reject(new Error('not used by the serialization hooks')),
 	getApiKey: () => Promise.resolve(undefined),
 	getProviderConfig: () => ({ enabled: true }),

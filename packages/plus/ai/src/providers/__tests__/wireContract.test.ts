@@ -31,6 +31,7 @@ function createTransport(responses: unknown[]) {
 	let call = 0;
 
 	const context: AIProviderContext = {
+		gkApiBaseUrl: 'https://api.example.test',
 		fetch: (url: string | URL, init?: RequestInit) => {
 			sent.push({
 				url: String(url),
@@ -336,6 +337,7 @@ suite('wire contract — failures', () => {
 
 	function providerWith(fetch: AIProviderContext['fetch']): OpenAIProvider {
 		return new OpenAIProvider({
+			gkApiBaseUrl: 'https://api.example.test',
 			fetch: fetch,
 			getApiKey: () => Promise.resolve('test-key'),
 			getProviderConfig: () => ({ enabled: true }),
