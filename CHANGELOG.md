@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes the GitKraken MCP _Launchpad_ tool returning pull requests without GitLens Pro &mdash; it now refuses with a sign-in, email verification, or upgrade message ([#5681](https://github.com/gitkraken/vscode-gitlens/issues/5681))
 - Fixes GitLens downloading the GitKraken CLI again on every startup when it can't read the CLI's version output &mdash; GitLens now also reads a single version, as upcoming CLI releases report, instead of requiring separate core and installer versions ([#6103](https://github.com/gitkraken/vscode-gitlens/issues/6103))
 - Fixes toggling the _Commit Graph_'s _Only Follow First Parent_ setting not refreshing the graph until the repository changed
+- Fixes the _Commit Graph_'s _Review Changes_ scope presets disappearing on a pushed branch with a clean working tree, and after _Load more commits_ &mdash; _Branch_ stays one click away to bring the scope back to the branch's own commits
 - Fixes jumping to a commit in the _Commit Graph_ stopping short of its row when rows update while the jump is still travelling
 - Fixes translucent theme colors in the _Commit Graph_ being flattened onto the editor background instead of showing as the theme defines them
 - Fixes <kbd>Escape</kbd> not closing the _Commit Graph_'s overlay side bar while focus is on the rows and nothing is selected
