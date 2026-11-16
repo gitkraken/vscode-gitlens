@@ -69,9 +69,11 @@ export interface GitDiffSubProvider {
 			/**
 			 * `true` detects renames (`-M`, at `similarityThreshold` or the configured one) and `false` turns them
 			 * off (`--no-renames`), whatever `diff.renames` says; omitted, `diff.renames` decides. `getDiffStatus`
-			 * always detects them, so pass `true` for the hunks to agree with its list
+			 * always detects them, so pass `true` for the hunks to agree with its list. `'copies'` detects copies too
+			 * (`-C`, at `similarityThreshold` or the configured one), whatever `diff.renames` says, where `true`'s
+			 * `-M` turns off a `diff.renames=copies`
 			 */
-			renames?: boolean;
+			renames?: boolean | 'copies';
 			similarityThreshold?: number;
 			uris?: (string | Uri)[];
 			/**
@@ -111,7 +113,7 @@ export interface GitDiffSubProvider {
 			context?: number;
 			notation?: GitRevisionRangeNotation;
 			/** As on `getDiff` */
-			renames?: boolean;
+			renames?: boolean | 'copies';
 			similarityThreshold?: number;
 			uris?: (string | Uri)[];
 			/** As on `getDiff` */
