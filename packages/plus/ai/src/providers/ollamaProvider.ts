@@ -156,7 +156,7 @@ export class OllamaProvider extends OpenAICompatibleProviderBase<typeof provider
 		model: AIModel<typeof provider.id>,
 		apiKey: string,
 		messages: (maxInputTokens: number, retries: number) => Promise<AIChatMessage<AIChatMessageRole>[]>,
-		modelOptions?: { outputTokens?: number; temperature?: number },
+		modelOptions?: { outputTokens?: number; temperature?: number | null },
 		responseFormat?: AIResponseFormat,
 		signal?: AbortSignal,
 	): Promise<AIProviderResponse<void>> {
@@ -174,7 +174,10 @@ export class OllamaProvider extends OpenAICompatibleProviderBase<typeof provider
 			}));
 
 			// Ensure temperature is within valid range for Ollama (0.0-1.0)
-			const temperature = Math.min(Math.max(modelOptions?.temperature ?? 0.7, 0), 1);
+			const temperature =
+				modelOptions?.temperature === null
+					? undefined
+					: Math.min(Math.max(modelOptions?.temperature ?? 0.7, 0), 1);
 
 			const format =
 				responseFormat != null &&
@@ -190,7 +193,7 @@ export class OllamaProvider extends OpenAICompatibleProviderBase<typeof provider
 				// Ollama takes the bare JSON schema (grammar-constrained sampling, any model)
 				format: format,
 				options: {
-					temperature: temperature,
+					...(temperature != null ? { temperature: temperature } : {}),
 					// Add num_predict if outputTokens is specified
 					...(modelOptions?.outputTokens ? { num_predict: modelOptions.outputTokens } : {}),
 				},

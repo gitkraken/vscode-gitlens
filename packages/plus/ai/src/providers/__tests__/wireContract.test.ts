@@ -540,3 +540,51 @@ suite('wire contract — non-object tool arguments', () => {
 		});
 	}
 });
+
+suite('wire contract — temperature', () => {
+	const okResponse = { choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] };
+
+	async function sendWithTemperature(
+		model: AIModel<never>,
+		modelOptions: { outputTokens?: number; temperature?: number | null },
+	): Promise<Record<string, unknown>> {
+		const { context, sent } = createTransport([okResponse]);
+		await new OpenAIProvider(context).sendRequest(
+			'generate-commitMessage',
+			model,
+			'test-key',
+			() => Promise.resolve([{ role: 'user', content: 'hi' }]),
+			{ signal: new AbortController().signal, modelOptions: modelOptions },
+		);
+		return sent[0].body;
+	}
+
+	test('a request temperature of null sends none', async () => {
+		const body = await sendWithTemperature(openaiModel, { temperature: null });
+
+		assert.ok(!('temperature' in body));
+	});
+
+	test('a request temperature is sent', async () => {
+		const body = await sendWithTemperature(openaiModel, { temperature: 0.3 });
+
+		assert.strictEqual(body.temperature, 0.3);
+	});
+
+	test('no request temperature sends the 0.7 default', async () => {
+		const body = await sendWithTemperature(openaiModel, { outputTokens: 4096 });
+
+		assert.strictEqual(body.temperature, 0.7);
+	});
+
+	test('a model temperature of null sends none even when the request passes one', async () => {
+		const body = await sendWithTemperature(
+			{ ...openaiModel, temperature: null },
+			{
+				temperature: 0.3,
+			},
+		);
+
+		assert.ok(!('temperature' in body));
+	});
+});

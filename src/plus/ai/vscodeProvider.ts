@@ -100,7 +100,7 @@ export class VSCodeAIProvider implements AIProvider<typeof provider.id> {
 		getMessages: (maxInputTokens: number, retries: number) => Promise<AIChatMessage<AIChatMessageRole>[]>,
 		options: {
 			signal: AbortSignal;
-			modelOptions?: { outputTokens?: number; temperature?: number };
+			modelOptions?: { outputTokens?: number; temperature?: number | null };
 			tools?: readonly AIToolDefinition[];
 		},
 	): Promise<AIProviderResponse<void> | undefined> {

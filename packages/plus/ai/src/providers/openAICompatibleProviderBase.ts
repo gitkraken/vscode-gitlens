@@ -147,7 +147,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 		getMessages: (maxInputTokens: number, retries: number) => Promise<AIChatMessage<AIChatMessageRole>[]>,
 		options: {
 			signal: AbortSignal;
-			modelOptions?: { outputTokens?: number; temperature?: number };
+			modelOptions?: { outputTokens?: number; temperature?: number | null };
 			conversationId?: string;
 			responseFormat?: AIResponseFormat;
 			tools?: readonly AIToolDefinition[];
@@ -193,7 +193,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 		model: AIModel<T>,
 		apiKey: string,
 		messages: (maxInputTokens: number, retries: number) => Promise<AIChatMessage<AIChatMessageRole>[]>,
-		modelOptions?: { outputTokens?: number; temperature?: number },
+		modelOptions?: { outputTokens?: number; temperature?: number | null },
 		responseFormat?: AIResponseFormat,
 		signal?: AbortSignal,
 		conversationId?: string,
@@ -219,7 +219,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 					: modelOptions?.outputTokens,
 				temperature: getValidatedTemperature(
 					model,
-					modelOptions?.temperature ?? model.temperature,
+					modelOptions?.temperature !== undefined ? modelOptions.temperature : model.temperature,
 					this.context.defaultTemperature,
 				),
 			};

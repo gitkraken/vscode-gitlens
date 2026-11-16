@@ -144,7 +144,7 @@ export class SimulatorProvider implements AIProvider<'simulator'> {
 		getMessages: (maxInputTokens: number, retries: number) => Promise<AIChatMessage<AIChatMessageRole>[]>,
 		options: {
 			signal: AbortSignal;
-			modelOptions?: { outputTokens?: number; temperature?: number };
+			modelOptions?: { outputTokens?: number; temperature?: number | null };
 			tools?: readonly { name: string }[];
 		},
 	): Promise<AIProviderResponse<void> | undefined> {

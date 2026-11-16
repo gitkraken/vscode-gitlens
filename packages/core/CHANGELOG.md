@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Adds `AIRequestError`, thrown by `sendRequest` when a provider refuses a request, or answers with a body that isn't JSON or holds no reply, and nothing more specific classifies it: `status` is the HTTP status and `code` the provider's own code, such as GitKraken's `500.1`, so a host can tell these from a bug, which stays a plain `Error` (plus/ai)
 - Adds `cacheReadTokens`, `cacheWriteTokens`, `reasoningTokens` and `cost` to `AIProviderResponse.usage`, and `sharedUsed` (credits that overflowed to the organization's shared pool once the user's allowance ran out) to its GitKraken `limits`, filled from each provider's response where it reports them: OpenAI-style `prompt_tokens_details.cached_tokens` and `completion_tokens_details.reasoning_tokens`, OpenRouter's `cache_write_tokens` and `cost`, and Anthropic's cache counts. The GitKraken AI backend reports reasoning tokens only (plus/ai)
 - Adds `entitlement` to `AIError`: on a GitKraken AI entitlement denial (`403.2`) it carries the entitlement's `id`, allowance (`limit`) and usage (`used`) as data, which were only in the error message before (plus/ai)
+- Adds `null` to `sendRequest`'s `modelOptions.temperature`, which sends no temperature for that request. Leaving it out still sends `context.defaultTemperature` or `0.7`, and a model's own `temperature: null` still sends none whatever the request passes (plus/ai)
 
 ### Changed
 
