@@ -1,4 +1,7 @@
 import * as assert from 'assert';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as sinon from 'sinon';
 import type { CommentController, CommentThread } from 'vscode';
 import { commands, comments, EventEmitter, TabInputTextDiff, Uri, window } from 'vscode';
@@ -171,7 +174,7 @@ suite('graphInspectServices — getDiffForScope untracked handling (#5586, #5604
 
 		sinon.assert.calledOnceWithExactly(m.createTemporaryIndex, 'current');
 		sinon.assert.calledOnceWithExactly(m.stageFiles, ['new.txt'], { index: m.tempIndex, intentToAdd: true });
-		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, { index: m.tempIndex });
+		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, { index: m.tempIndex, renames: 'copies' });
 		// The repository index is never mutated, so there is nothing to unstage.
 		sinon.assert.notCalled(m.unstageFiles);
 		sinon.assert.calledOnce(m.dispose);
@@ -202,7 +205,7 @@ suite('graphInspectServices — getDiffForScope untracked handling (#5586, #5604
 		sinon.assert.notCalled(m.unstageFiles);
 		// The staged diff reads the real index, which the scratch-index staging never touched — no `index`
 		// option, and no ordering constraint needed to keep intent-to-add entries out of it.
-		sinon.assert.calledWithExactly(m.getDiff, uncommittedStaged);
+		sinon.assert.calledWithExactly(m.getDiff, uncommittedStaged, undefined, { renames: 'copies' });
 		assert.deepStrictEqual(m.order, [
 			'getUntracked',
 			'createIndex',
@@ -220,7 +223,7 @@ suite('graphInspectServices — getDiffForScope untracked handling (#5586, #5604
 
 		sinon.assert.notCalled(m.createTemporaryIndex);
 		sinon.assert.notCalled(m.stageFiles);
-		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, undefined);
+		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, { renames: 'copies' });
 		assert.deepStrictEqual(m.order, ['getUntracked', 'diff:unstaged']);
 	});
 
@@ -238,7 +241,7 @@ suite('graphInspectServices — getDiffForScope untracked handling (#5586, #5604
 
 		sinon.assert.calledOnceWithExactly(m.stageFiles, ['new.txt'], { index: m.tempIndex, intentToAdd: true });
 		// The unexcluded file still needs the scratch index, so the rest of the sequence is unchanged.
-		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, { index: m.tempIndex });
+		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, { index: m.tempIndex, renames: 'copies' });
 		assert.deepStrictEqual(m.order, ['getUntracked', 'createIndex', 'stage', 'diff:unstaged', 'dispose']);
 	});
 
@@ -253,7 +256,7 @@ suite('graphInspectServices — getDiffForScope untracked handling (#5586, #5604
 
 		sinon.assert.notCalled(m.createTemporaryIndex);
 		sinon.assert.notCalled(m.stageFiles);
-		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, undefined);
+		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, { renames: 'copies' });
 		assert.deepStrictEqual(m.order, ['getUntracked', 'diff:unstaged']);
 	});
 
@@ -311,7 +314,7 @@ suite('graphInspectServices — getDiffForScope untracked handling (#5586, #5604
 		// than falling back to mutating the real index.
 		sinon.assert.notCalled(m.stageFiles);
 		sinon.assert.notCalled(m.unstageFiles);
-		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, undefined);
+		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, { renames: 'copies' });
 		assert.deepStrictEqual(m.order, ['getUntracked', 'createIndex', 'diff:unstaged']);
 		assert.ok(result?.diff.includes('tracked.txt'), 'the review still covers the tracked change');
 	});
@@ -327,7 +330,7 @@ suite('graphInspectServices — getDiffForScope untracked handling (#5586, #5604
 
 		// `stageFiles` batches, so the scratch index could hold any subset — degrade to the plain unstaged
 		// diff instead of reviewing a silently partial set of untracked files.
-		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, undefined);
+		sinon.assert.calledWithExactly(m.getDiff, uncommitted, undefined, { renames: 'copies' });
 		// Disposed eagerly on the failure, and not a second time from the `finally`.
 		sinon.assert.calledOnce(m.dispose);
 		assert.deepStrictEqual(m.order, ['getUntracked', 'createIndex', 'stage', 'dispose', 'diff:unstaged']);
@@ -464,7 +467,7 @@ function createReviewFake(
 		.returns({ promise: Promise.resolve({ result: { mode: 'two-pass', focusAreas: [] } }) });
 
 	const container = {
-		git: { getRepositoryService: () => svc },
+		git: { getAbsoluteUri: (path: string) => Uri.file(path), getRepositoryService: () => svc },
 		ai: {
 			// No model → the conservative single-pass (8000-token) threshold. `diffWithNestedRepoGitlink`
 			// clears it, so the existing single-pass assertions can read the diff straight off that
@@ -627,6 +630,25 @@ suite('graphInspectServices — review finding lines', () => {
 });
 
 suite('graphInspectServices — review exclusions across path shapes (#5603)', () => {
+	test('an ignore file that cannot be read excludes every file and names the file to the user', async () => {
+		// A directory is a read failure that isn't "not found", on every platform and for any user
+		const dir = await mkdtemp(join(tmpdir(), 'gitlens-graph-aiignore-'));
+		await mkdir(join(dir, '.aiignore'));
+		const showErrorMessage = sinon.stub(window, 'showErrorMessage').resolves(undefined);
+		try {
+			const m = createReviewFake();
+
+			const excluded = await m.graphInspect.getAiExcludedFiles(dir, ['src/a.ts', 'src/b.ts']);
+
+			assert.deepStrictEqual(excluded, ['src/a.ts', 'src/b.ts']);
+			assert.strictEqual(showErrorMessage.callCount, 1);
+			assert.ok(showErrorMessage.firstCall.args[0].includes('.aiignore'));
+		} finally {
+			showErrorMessage.restore();
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
 	test('excluding an untracked nested repository drops its gitlink entry from the reviewed diff', async () => {
 		const m = createReviewFake();
 
@@ -640,6 +662,29 @@ suite('graphInspectServices — review exclusions across path shapes (#5603)', (
 		assert.ok(!diff.includes('nested-repo'), 'the excluded nested repository must not reach the AI');
 		assert.ok(diff.includes('changed.txt'), 'the still-included change must survive the filter');
 		assert.ok(diff.includes('new.txt'), 'the still-included untracked file must survive the filter');
+	});
+
+	test('a rename out of an AI-ignored path never reaches the AI, though the webview only knows the new name', async () => {
+		const rename = [
+			'diff --git a/dist/secret.js b/src/moved.js',
+			'similarity index 87%',
+			'rename from dist/secret.js',
+			'rename to src/moved.js',
+			'--- a/dist/secret.js',
+			'+++ b/src/moved.js',
+			'@@ -1,2 +1,2 @@',
+			' API_KEY=hunter2',
+			'-old',
+			'+new',
+			'',
+		].join('\n');
+		const m = createReviewFake(`${rename}${diffWithNestedRepoGitlink}`);
+
+		await m.graphInspect.reviewChanges('/repo', wipScope({ includeUnstaged: true }), undefined, undefined);
+
+		const diff = reviewedDiff(m.reviewChanges);
+		assert.ok(!diff.includes('hunter2'), 'the renamed file’s lines must not reach the AI');
+		assert.ok(diff.includes('changed.txt'), 'the allowed change must survive the filter');
 	});
 
 	test('excluding a plain untracked file still works', async () => {

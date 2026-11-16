@@ -11,11 +11,12 @@ import type {
 	AIProviderResponse,
 	AIToolDefinition,
 } from '@gitlens/ai/models/provider.js';
-import { filterDiffFiles } from '@gitlens/git/parsers/diffParser.js';
+import type { AIIgnore } from '@gitlens/ai/utils/aiIgnore.utils.js';
+import { gitConfigsDiff } from '@gitlens/git-cli/exec/git.js';
 import type { Source } from '../../../constants.telemetry.js';
 import type { Container } from '../../../container.js';
 import type { GitRepositoryService } from '../../../git/gitRepositoryService.js';
-import { AIIgnoreCache } from '../../ai/aiIgnoreCache.js';
+import { loadRepoAIIgnore } from '../../ai/aiIgnore.js';
 import type { AIRequestProvider } from '../../ai/aiProviderService.js';
 import type { AiTokenUsage, GitExecOptions } from '../compose/types.js';
 import type { DetectedEncoding } from './encoding.js';
@@ -372,6 +373,11 @@ const diffMaxLines = 1000;
  *  looks elsewhere rather than retrying the same path. */
 const excludedMessage = '[Path excluded by the AI file-exclusion rules. Do not retry this path.]';
 
+/** Returned instead of running git for a ref that doesn't resolve to a commit — see `resolveCommit` in
+ *  {@link createConflictGitPort}. */
+const invalidRefMessage =
+	'[Not a commit. Pass a commit SHA, branch or tag (log also takes A..B), put any file path in its own argument, and read files with show_file_at_ref.]';
+
 /** Returned for a `grep` that ran cleanly and matched nothing — see the `grep` op for why the empty
  *  result can't be left to surface as the exit-1 failure git reports it as. */
 const noMatchesMessage = '[No matches. The pattern does not appear anywhere in the searched scope.]';
@@ -405,23 +411,89 @@ function createConflictGitPort(
 			stdin: options?.stdin,
 			cancellation: options?.signal,
 			errors: 'throw',
+			// The always-forced `color.ui=false` loses to the color settings if a user sets them, and escape codes
+			// around a path or a diff header stop the exclusion checks from recognizing it. A custom or missing
+			// `a/`/`b/` prefix makes the diff filter judge the wrong path.
+			configs: [...gitConfigsDiff, '-c', 'color.grep=false'],
 		});
 		return result.stdout;
 	};
 
-	// Built on first use rather than per port — most port instances (apply, unmerged listing) never
-	// run a repo-inspection tool, and the cache eagerly loads patterns in its constructor.
-	let aiIgnore: AIIgnoreCache | undefined;
-	const isExcluded = (path: string | undefined): Promise<boolean> => {
-		if (!path || inScope?.has(path)) return Promise.resolve(false);
+	// Tool arguments reach git only as the commit SHA this resolves them to: a model-chosen string could
+	// otherwise be read as an option, a pathspec, or a `<rev>:<path>` naming an excluded file or a subtree.
+	// Built lazily for the same reason as `aiIgnore` below.
+	let resolvedCommits: Map<string, Promise<string | undefined>> | undefined;
+	const readObject = async (
+		name: string,
+		signal: AbortSignal | undefined,
+	): Promise<{ type: string; sha: string } | undefined> => {
+		const output = await run(['cat-file', '--batch-check=%(objecttype) %(objectname)'], {
+			stdin: `${name}\n`,
+			signal: signal,
+		});
+		const match = /^(\w+) ([0-9a-f]{40}|[0-9a-f]{64})\n?$/.exec(output);
+		return match != null ? { type: match[1], sha: match[2] } : undefined;
+	};
+	const lookupCommit = async (ref: string, signal: AbortSignal | undefined): Promise<string | undefined> => {
+		// A line break would feed `cat-file` a second name
+		if (!ref || hasControlCharacter(ref)) return undefined;
 
-		aiIgnore ??= new AIIgnoreCache(container, svc.path);
-		return aiIgnore.isIgnored(path);
+		// Not `<ref>^{commit}` in one lookup: `:/<text>` would search for the suffix as part of the text, and
+		// `@{<date>` would read up to the suffix's brace
+		let object = await readObject(ref, signal);
+		if (object?.type === 'tag') {
+			object = await readObject(`${object.sha}^{commit}`, signal);
+		}
+		return object?.type === 'commit' ? object.sha : undefined;
 	};
-	const excludeIgnored = (paths: string[]): Promise<string[]> => {
-		aiIgnore ??= new AIIgnoreCache(container, svc.path);
-		return aiIgnore.excludeIgnored(paths);
+	const resolveCommit = (ref: string, signal: AbortSignal | undefined): Promise<string | undefined> => {
+		resolvedCommits ??= new Map();
+		let sha = resolvedCommits.get(ref);
+		if (sha == null) {
+			sha = lookupCommit(ref, signal);
+			// A cancelled or failed lookup must not answer the next call
+			sha.catch(() => resolvedCommits?.delete(ref));
+			resolvedCommits.set(ref, sha);
+		}
+		return sha;
 	};
+	const resolveRange = async (range: string, signal: AbortSignal | undefined): Promise<string | undefined> => {
+		const sha = await resolveCommit(range, signal);
+		if (sha != null) return sha;
+
+		for (const separator of ['...', '..']) {
+			const index = range.indexOf(separator);
+			if (index === -1) continue;
+
+			// Git reads a bare `..` as a path
+			const from = range.substring(0, index);
+			const to = range.substring(index + separator.length);
+			if (!from && !to) return undefined;
+
+			const fromSha = from ? await resolveCommit(from, signal) : '';
+			if (fromSha == null) return undefined;
+
+			const toSha = to ? await resolveCommit(to, signal) : '';
+			if (toSha == null) return undefined;
+
+			return `${fromSha}${separator}${toSha}`;
+		}
+
+		return undefined;
+	};
+
+	// Built on first use rather than per port — most port instances (apply, unmerged listing) never
+	// run a repo-inspection tool. A failed load stays rejected, so every tool call on this port fails
+	// rather than returning content the rules couldn't be checked against.
+	let aiIgnore: Promise<AIIgnore> | undefined;
+	const getAIIgnore = (): Promise<AIIgnore> => (aiIgnore ??= loadRepoAIIgnore(container, svc.path));
+	const isExcluded = async (path: string | undefined): Promise<boolean> => {
+		if (!path || inScope?.has(path)) return false;
+
+		return (await getAIIgnore()).isIgnored(path);
+	};
+	const excludeIgnored = async (paths: string[]): Promise<string[]> => (await getAIIgnore()).excludeIgnored(paths);
+	const filterIgnoredFromDiff = async (diff: string): Promise<string> => (await getAIIgnore()).filterDiff(diff).diff;
 
 	// `readFile` and `writeFile` are required because the library has no `exec` fallback for them —
 	// they read/write the working-tree file directly, bypassing git. We resolve relative paths
@@ -487,11 +559,20 @@ function createConflictGitPort(
 		showFile: async (ref: string, path: string, options?: ShowFileOptions): Promise<string> => {
 			if (await isExcluded(path)) return excludedMessage;
 
-			const content = await run(['show', `${ref}:${path}`], { signal: options?.signal });
+			const sha = await resolveCommit(ref, options?.signal);
+			if (sha == null) return invalidRefMessage;
+
+			const content = await run(['show', `${sha}:${path}`], { signal: options?.signal });
 			return sliceLines(content, options?.startLine, options?.endLine);
 		},
 		blame: async (path: string, options?: BlameOptions): Promise<string> => {
 			if (await isExcluded(path)) return excludedMessage;
+
+			let sha;
+			if (options?.ref) {
+				sha = await resolveCommit(options.ref, options.signal);
+				if (sha == null) return invalidRefMessage;
+			}
 
 			const args = ['blame', '--porcelain'];
 			const start = options?.startLine;
@@ -503,8 +584,8 @@ function createConflictGitPort(
 			} else if (end != null) {
 				args.push('-L', `1,${Math.max(1, end)}`);
 			}
-			if (options?.ref) {
-				args.push(options.ref);
+			if (sha != null) {
+				args.push(sha);
 			}
 			args.push('--', path);
 			return run(args, { signal: options?.signal });
@@ -513,11 +594,18 @@ function createConflictGitPort(
 			// `-I` skips binary files: their matches are useless to the model, and git reports them as
 			// `Binary file <path> matches` — a line the exclusion filter below can't parse a path out of,
 			// so an excluded binary's name would survive it. `-z` NUL-terminates the path and line number
-			// so the filter can parse paths containing `:` instead of splitting on the first colon.
-			const args = ['grep', '-I', '-n', '-z', '--', pattern];
+			// so the filter can parse paths containing `:` or a line break. `-e` and the trailing `--` keep
+			// the pattern from reading as an option and the SHA from reading as a pathspec.
+			const args = ['grep', '-I', '-n', '-z', '-e', pattern];
+			let prefixes: GrepPrefixes | undefined;
 			if (options?.ref) {
-				args.push(options.ref);
+				const sha = await resolveCommit(options.ref, options.signal);
+				if (sha == null) return invalidRefMessage;
+
+				args.push(sha);
+				prefixes = { searched: `${sha}:`, shown: `${options.ref}:` };
 			}
+			args.push('--');
 
 			let output;
 			try {
@@ -526,23 +614,28 @@ function createConflictGitPort(
 				// `git grep` exits 1 with no output when nothing matched. That's an *answer* — usually the
 				// most informative one ("this symbol is referenced nowhere else") — but `run` throws on any
 				// non-zero exit, which would hand the model an opaque command-failure string flagged as an
-				// error. Anything else (bad ref, bad pattern, cancellation) still propagates: the library
-				// reports it to the model as a tool error, which is correct for a genuine failure.
+				// error. Anything else (bad pattern, cancellation) still propagates: the library reports it
+				// to the model as a tool error, which is correct for a genuine failure.
 				if (isNoMatchExit(ex)) return noMatchesMessage;
 
 				throw ex;
 			}
 
-			// `grep` takes no path argument, so exclusions have to be applied to its results. `-z` output
-			// is `path\0line\0text` (or `ref:path\0line\0text` when searching a ref).
-			return filterGrepOutput(output, options?.ref != null, excludeIgnored);
+			// `grep` takes no path argument, so exclusions have to be applied to its results
+			return filterGrepOutput(output, prefixes, excludeIgnored);
 		},
 		log: async (options?: LogOptions): Promise<string> => {
 			if (await isExcluded(options?.path)) return excludedMessage;
 
-			const args = ['log', '--oneline', '-n', String(options?.maxCount ?? 100)];
+			let range;
 			if (options?.ref) {
-				args.push(options.ref);
+				range = await resolveRange(options.ref, options.signal);
+				if (range == null) return invalidRefMessage;
+			}
+
+			const args = ['log', '--oneline', '-n', String(options?.maxCount ?? 100)];
+			if (range != null) {
+				args.push(range);
 			}
 			if (options?.path) {
 				args.push('--', options.path);
@@ -552,35 +645,64 @@ function createConflictGitPort(
 		show: async (sha: string, options?: ShowOptions): Promise<string> => {
 			if (await isExcluded(options?.path)) return excludedMessage;
 
-			const args = ['show', sha];
+			// Only a commit: a blob or tree prints content the diff filter can't attribute to a path
+			const commit = await resolveCommit(sha, options?.signal);
+			if (commit == null) return invalidRefMessage;
+
+			// For a merge, the default `--cc` output never names a file's path on the side that renamed it,
+			// while still printing that file's lines, so the filter couldn't tell it came from an excluded
+			// path; `-c --combined-all-paths` makes git name every side. `-C` rather than `-M`, which would
+			// turn off a user's `diff.renames=copies`, so that a rename or a copy never reads as a new file
+			// the filter would clear. `--pretty` as `format.pretty` could replace the header the filter keeps.
+			const args = ['show', '--pretty=medium', '-c', '--combined-all-paths', '-C', commit];
+			const inScopePath = options?.path != null && inScope?.has(options.path) === true;
 			if (options?.path) {
-				args.push('--', options.path);
+				// The in-scope path skips the filter below, so it must match only that file, not a glob
+				args.push('--', inScopePath ? `:(literal)${options.path}` : options.path);
 			}
 			const output = await run(args, { signal: options?.signal });
+			if (inScopePath) return output;
 
-			// Unscoped, `git show` emits a patch spanning every file in the commit, so excluded files
-			// have to be stripped from the diff body.
-			return options?.path ? output : filterDiffFiles(output, excludeIgnored);
+			// `git show` emits a patch spanning every file in the commit, and `path` is a pathspec that can
+			// match many of them (a directory, a glob), so excluded files have to be stripped from the diff
+			// body.
+			return (await filterIgnoredFromDiff(output)) || excludedMessage;
 		},
 		diff: async (from: string, to: string, options?: ConflictDiffOptions): Promise<string> => {
 			if (await isExcluded(options?.path)) return excludedMessage;
 
-			const args = ['diff', from, to];
-			if (options?.path) {
-				args.push('--', options.path);
-			}
-			const output = await run(args, { signal: options?.signal });
 			// This op is the only one the library also calls internally — `buildThreeWayDiff` computes
 			// `base..ours` / `base..theirs` for the conflicted file — and that diff is the prompt's primary
 			// evidence, so it must not be filtered or capped. `inScope` separates the two callers exactly:
 			// the library only ever diffs the file being resolved, which is what `inScopePaths` holds, and
-			// no other port instance calls `diff` at all.
-			if (options?.path != null && inScope?.has(options.path)) return output;
+			// no other port instance calls `diff` at all. As for `show`, that path must match only itself.
+			const inScopePath = options?.path != null && inScope?.has(options.path) === true;
 
-			// Everything else is a tool call. `diff` is also the one tool the library doesn't cap, so even
-			// a path-scoped diff over a wide ref range could return an unbounded patch — filter and cap it
-			// here in the library's style.
-			const filtered = options?.path ? output : await filterDiffFiles(output, excludeIgnored);
+			// Only commits: over a tree, `diff` prints paths relative to it, which no rule can recognize. For the
+			// library's own call a side that doesn't resolve fails as git would, or the prompt would carry this
+			// message as the file's evidence.
+			const fromSha = await resolveCommit(from, options?.signal);
+			const toSha = fromSha != null ? await resolveCommit(to, options?.signal) : undefined;
+			if (fromSha == null || toSha == null) {
+				if (inScopePath) throw new Error(invalidRefMessage);
+
+				return invalidRefMessage;
+			}
+
+			// `git diff` alone among these runs a `diff.external` tool, whose output names nothing the filter
+			// could judge. `-C` as for `show`.
+			const args = ['diff', '--no-ext-diff', '-C', fromSha, toSha];
+			if (options?.path) {
+				args.push('--', inScopePath ? `:(literal)${options.path}` : options.path);
+			}
+			const output = await run(args, { signal: options?.signal });
+			if (inScopePath) return output;
+
+			// Everything else is a tool call. `path` is a pathspec that can match many files (a directory, a
+			// glob), and `diff` is the one tool the library doesn't cap, so even a path-scoped diff over a wide
+			// ref range could return excluded files or an unbounded patch — filter and cap it here in the
+			// library's style.
+			const filtered = await filterIgnoredFromDiff(output);
 			return truncateLines(
 				filtered,
 				diffMaxLines,
@@ -590,6 +712,15 @@ function createConflictGitPort(
 			);
 		},
 	};
+}
+
+function hasControlCharacter(value: string): boolean {
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code < 0x20 || code === 0x7f) return true;
+	}
+
+	return false;
 }
 
 /** Extracts 1-indexed inclusive `startLine`..`endLine`, matching the library's exec-fallback behavior
@@ -630,33 +761,56 @@ function truncateLines(content: string, maxLines: number, hint: string): string 
 	return `[${hint}]\n\n${lines.slice(0, maxLines).join('\n')}`;
 }
 
-/** Drops `git grep -z` result lines whose file is excluded by the AI file-exclusion rules, and
- *  restores the conventional `path:line:text` format. `-z` NUL-terminates the path and line number
- *  (`path\0line\0text`, or `ref:path\0line\0text` for a ref search), so a path containing `:` can't
- *  be mis-split and slip past the exclusion check — ref names can never contain `:`, so the first
- *  colon of the prefix always separates ref from path. */
+/** The object-name prefix `git grep` puts on every result path when searching a commit, and the one shown to the
+ *  model in its place. */
+interface GrepPrefixes {
+	searched: string;
+	shown: string;
+}
+
+/** Drops `git grep -z` results whose file is excluded by the AI file-exclusion rules, and restores the
+ *  conventional `path:line:text` format. Each `-z` record is `path\0line\0text\n`, the path carrying the
+ *  searched commit's `<sha>:` prefix for a commit search, and read in sequence it stays exact for a path
+ *  holding a `:` or a line break. Anything that doesn't parse ends the read, so nothing reaches the model
+ *  unjudged. */
 async function filterGrepOutput(
 	output: string,
-	hasRef: boolean,
+	prefixes: GrepPrefixes | undefined,
 	excludeIgnored: (paths: string[]) => Promise<string[]>,
 ): Promise<string> {
 	if (!output) return output;
 
-	const lines = output.split('\n');
-	const pathOf = (line: string): string | undefined => {
-		const [prefix] = line.split('\0', 1);
-		const path = hasRef ? prefix.substring(prefix.indexOf(':') + 1) : prefix;
-		return path || undefined;
-	};
+	const records: { path: string; rest: string }[] = [];
+	let start = 0;
+	while (start < output.length) {
+		const pathEnd = output.indexOf('\0', start);
+		if (pathEnd === -1) break;
 
-	const paths = [...new Set(lines.map(pathOf).filter(p => p != null))];
-	if (!paths.length) return output;
+		let path = output.substring(start, pathEnd);
+		if (prefixes != null) {
+			if (!path.startsWith(prefixes.searched)) break;
 
-	const allowed = new Set(await excludeIgnored(paths));
-	return lines
-		.filter(l => !l || allowed.has(pathOf(l) ?? ''))
-		.map(l => l.replaceAll('\0', ':'))
-		.join('\n');
+			path = path.substring(prefixes.searched.length);
+		}
+		if (!path) break;
+
+		const lineEnd = output.indexOf('\0', pathEnd + 1);
+		if (lineEnd === -1 || !/^\d+$/.test(output.substring(pathEnd + 1, lineEnd))) break;
+
+		let end = output.indexOf('\n', lineEnd + 1);
+		if (end === -1) {
+			end = output.length;
+		}
+		records.push({ path: path, rest: output.substring(pathEnd + 1, end).replaceAll('\0', ':') });
+		start = end + 1;
+	}
+	if (!records.length) return excludedMessage;
+
+	const allowed = new Set(await excludeIgnored([...new Set(records.map(r => r.path))]));
+	return records
+		.filter(r => allowed.has(r.path))
+		.map(r => `${prefixes?.shown ?? ''}${r.path}:${r.rest}\n`)
+		.join('');
 }
 
 function createAiModelPort(

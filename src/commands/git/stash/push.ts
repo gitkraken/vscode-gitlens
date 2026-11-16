@@ -20,6 +20,7 @@ import { createConfirmToggleQuickPickItem } from '../../../quickpicks/items/dire
 import type { FlagsQuickPickItem } from '../../../quickpicks/items/flags.js';
 import { createFlagsQuickPickItem } from '../../../quickpicks/items/flags.js';
 import { formatPath } from '../../../system/-webview/formatPath.js';
+import { loadChunk } from '../../../system/-webview/loadChunk.js';
 import type {
 	AsyncStepResultGenerator,
 	PartialStepState,
@@ -278,17 +279,20 @@ export class StashPushGitCommand extends QuickCommand<State> {
 					using resume = step.freeze?.();
 
 					try {
-						const uris = state.uris?.length ? { uris: state.uris } : undefined;
+						const diffOptions = {
+							renames: 'copies' as const,
+							uris: state.uris?.length ? state.uris : undefined,
+						};
 
 						let contents: string | undefined;
 						if (state.flags.includes('--staged')) {
-							const diff = await state.repo.git.diff.getDiff?.(uncommittedStaged, undefined, uris);
+							const diff = await state.repo.git.diff.getDiff?.(uncommittedStaged, undefined, diffOptions);
 							contents = diff?.contents;
 						} else {
 							// `git stash push` (without --staged) captures both staged and unstaged tracked changes
 							const [stagedDiff, unstagedDiff] = await Promise.all([
-								state.repo.git.diff.getDiff?.(uncommittedStaged, undefined, uris),
-								state.repo.git.diff.getDiff?.(uncommitted, undefined, uris),
+								state.repo.git.diff.getDiff?.(uncommittedStaged, undefined, diffOptions),
+								state.repo.git.diff.getDiff?.(uncommitted, undefined, diffOptions),
 							]);
 							const parts: string[] = [];
 							if (stagedDiff?.contents) {
@@ -298,6 +302,15 @@ export class StashPushGitCommand extends QuickCommand<State> {
 								parts.push(unstagedDiff.contents);
 							}
 							contents = parts.length ? parts.join('\n') : undefined;
+						}
+
+						if (contents) {
+							// A raw diff skips the AI ignore rules the service applies to a repository
+							const { loadRepoAIIgnore } = await loadChunk(
+								() => import(/* webpackChunkName: "ai" */ '../../../plus/ai/aiIgnore.js'),
+							);
+							const aiIgnore = await loadRepoAIIgnore(this.container, state.repo.path);
+							contents = aiIgnore.filterDiff(contents).diff;
 						}
 
 						if (!contents) {

@@ -46,7 +46,6 @@ import type { AIProviderContext } from '@gitlens/ai/providers/context.js';
 import { clearResponseFormatRejections } from '@gitlens/ai/providers/responseFormatCache.js';
 import { getBackendActionType } from '@gitlens/ai/utils/ai.utils.js';
 import { uncommitted, uncommittedStaged } from '@gitlens/git/models/revision.js';
-import { filterDiffFiles } from '@gitlens/git/parsers/diffParser.js';
 import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import { debounce } from '@gitlens/utils/debounce.js';
 import { debug, trace } from '@gitlens/utils/decorators/log.js';
@@ -92,7 +91,7 @@ import {
 	isSubscriptionTrial,
 } from '../gk/utils/subscription.utils.js';
 import { AIActions } from './aiActions.js';
-import { AIIgnoreCache } from './aiIgnoreCache.js';
+import { loadRepoAIIgnore } from './aiIgnore.js';
 import type { AIService } from './aiService.js';
 import type { AIProviderConstructor, AIProviderDescriptorWithType } from './models/model.js';
 import {
@@ -2292,9 +2291,10 @@ export class AIProviderService implements AIService, Disposable {
 			changes = changesOrRepo.join('\n');
 		} else {
 			repoPath = changesOrRepo.path;
-			let diff = await changesOrRepo.git.diff.getDiff?.(uncommittedStaged);
+			// The rules can drop a rename out of an excluded path only if the diff names it, which `diff.renames=false` stops
+			let diff = await changesOrRepo.git.diff.getDiff?.(uncommittedStaged, undefined, { renames: 'copies' });
 			if (!diff?.contents) {
-				diff = await changesOrRepo.git.diff.getDiff?.(uncommitted);
+				diff = await changesOrRepo.git.diff.getDiff?.(uncommitted, undefined, { renames: 'copies' });
 				if (!diff?.contents) {
 					throw new AINoRequestDataError(l10n.t('No changes to generate a commit message from.'));
 				}
@@ -2306,8 +2306,10 @@ export class AIProviderService implements AIService, Disposable {
 
 		// Filter ignored files when we have a repository path
 		if (repoPath != null && changes) {
-			const aiIgnore = new AIIgnoreCache(this.container, repoPath);
-			changes = await filterDiffFiles(changes, paths => aiIgnore.excludeIgnored(paths));
+			const aiIgnore = await loadRepoAIIgnore(this.container, repoPath);
+			changes = aiIgnore.filterDiff(changes).diff;
+			// Every file excluded leaves nothing to ask about, which callers report as having no changes
+			if (!changes) return undefined;
 		}
 
 		return changes;

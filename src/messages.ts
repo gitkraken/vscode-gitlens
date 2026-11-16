@@ -134,6 +134,11 @@ export async function showDebugLoggingWarningMessage(): Promise<boolean> {
 }
 
 export async function showGenericErrorMessage(message: string): Promise<void> {
+	// Both templates below end the message themselves, and a presentable error's text may already
+	if (message.endsWith('.') || message.endsWith('。')) {
+		message = message.slice(0, -1);
+	}
+
 	if (Logger.enabled('error')) {
 		const result = await showMessage(
 			'error',

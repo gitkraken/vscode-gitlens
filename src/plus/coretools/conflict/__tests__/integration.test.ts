@@ -1,7 +1,8 @@
 import * as assert from 'assert';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Uri } from 'vscode';
 import { AIError, AIErrorReason } from '@gitlens/ai/errors.js';
 import type { Container } from '../../../../container.js';
 import type { GitRepositoryService } from '../../../../git/gitRepositoryService.js';
@@ -244,7 +245,10 @@ function makeAiFakes(responses: ScriptedResponse[], options?: { supportsTools?: 
 	};
 
 	return {
-		container: { ai: ai } as unknown as Container,
+		container: {
+			ai: ai,
+			git: { getAbsoluteUri: (path: string) => Uri.file(path) },
+		} as unknown as Container,
 		seenMessages: seenMessages,
 		seenTools: seenTools,
 		seenReporting: seenReporting,
@@ -264,6 +268,50 @@ function gitFailure(exitCode: number, stderr = ''): Promise<never> {
 	);
 }
 
+/** The commits the fake `cat-file` of {@link makeToolGitFakes} resolves, by the names the tests pass. */
+const fakeShas = {
+	HEAD: '1'.repeat(40),
+	a: '2'.repeat(40),
+	b: '3'.repeat(40),
+	abc123: '4'.repeat(40),
+	REBASE_HEAD: '5'.repeat(40),
+	':/fix': '6'.repeat(40),
+	'HEAD^{/fix: typo}': '7'.repeat(40),
+	mergeBase: '8'.repeat(40),
+} as const;
+const fakeTagSha = '9'.repeat(40);
+const fakeBlobSha = 'a'.repeat(40);
+const fakeTreeSha = 'c'.repeat(40);
+
+/** Names the fake `cat-file` answers as something other than a commit, as git does. */
+const fakeObjects: Record<string, string> = {
+	v1: `tag ${fakeTagSha}`,
+	[`${fakeTagSha}^{commit}`]: `commit ${fakeShas.abc123}`,
+	[fakeBlobSha]: `blob ${fakeBlobSha}`,
+	[fakeTreeSha]: `tree ${fakeTreeSha}`,
+	'HEAD:dist/bundle.js': `blob ${fakeBlobSha}`,
+	':0:dist/bundle.js': `blob ${fakeBlobSha}`,
+	'HEAD^{/fix: typo}:dist/bundle.js': `blob ${fakeBlobSha}`,
+	'HEAD@{10:30}:dist/bundle.js': `blob ${fakeBlobSha}`,
+	'HEAD:./secrets.env': `blob ${fakeBlobSha}`,
+	':./secrets.env': `blob ${fakeBlobSha}`,
+	'HEAD^{/[:/]*}:config/secret.env': `blob ${fakeBlobSha}`,
+	'HEAD:dist': `tree ${fakeTreeSha}`,
+	'HEAD~1:dist': `tree ${fakeTreeSha}`,
+};
+
+const fakeCommitsByName = new Map<string, string>(Object.entries(fakeShas));
+const fakeCommits = new Set<string>(Object.values(fakeShas));
+
+/** What `git cat-file --batch-check=%(objecttype) %(objectname)` prints for one input line: a commit SHA names
+ *  itself, as the library's `merge-base` output does when fed back into `diff`. */
+function catFileLine(name: string): string {
+	const sha = fakeCommitsByName.get(name) ?? (fakeCommits.has(name) ? name : undefined);
+	if (sha != null) return `commit ${sha}`;
+
+	return fakeObjects[name] ?? `${name} missing`;
+}
+
 /**
  * A repo-rooted fake whose git runner answers the read commands the resolver's tools issue.
  *
@@ -276,21 +324,37 @@ function makeToolGitFakes(
 	run?: (args: string[]) => Promise<{ stdout: string }> | undefined,
 ) {
 	const execs: string[][] = [];
+	const stdins: (string | undefined)[] = [];
+	const configs: (readonly string[] | undefined)[] = [];
 	const svc = {
 		path: repoPath,
 		createUnsafeGit: () => ({
-			run: (args: string[]) => {
+			run: (args: string[], options?: { configs?: readonly string[]; stdin?: string }) => {
 				execs.push(args);
+				stdins.push(options?.stdin);
+				configs.push(options?.configs);
 				const scripted = run?.(args);
 				if (scripted != null) return scripted;
 
+				if (args[0] === 'cat-file') {
+					const names = (options?.stdin ?? '').split('\n').slice(0, -1);
+					return Promise.resolve({ stdout: names.map(n => `${catFileLine(n)}\n`).join('') });
+				}
+				if (args[0] === 'merge-base') return Promise.resolve({ stdout: `${fakeShas.mergeBase}\n` });
 				if (args[0] === 'grep') return Promise.resolve({ stdout: 'src/other.ts\x0012\x00useTimeout()\n' });
 				return Promise.resolve({ stdout: '' });
 			},
 		}),
 	} as unknown as GitRepositoryService;
 
-	return { integration: new ConflictToolsIntegration(container), svc: svc, execs: execs };
+	return {
+		integration: new ConflictToolsIntegration(container),
+		svc: svc,
+		execs: execs,
+		stdins: stdins,
+		configs: configs,
+		shas: fakeShas,
+	};
 }
 
 suite('coretools/conflict repo-consultation tool loop', () => {
@@ -333,7 +397,7 @@ suite('coretools/conflict repo-consultation tool loop', () => {
 		);
 		assert.deepStrictEqual(
 			execs.filter(a => a[0] === 'grep'),
-			[['grep', '-I', '-n', '-z', '--', 'useTimeout']],
+			[['grep', '-I', '-n', '-z', '-e', 'useTimeout', '--']],
 			'the tool call should reach git as a read-only grep',
 		);
 		assert.strictEqual(resolution.metrics?.toolCallCount, 1);
@@ -468,7 +532,7 @@ suite('coretools/conflict repo-consultation tool loop', () => {
 			},
 			{ text: takeTheirsResponse },
 		]);
-		const { integration, svc, execs } = makeToolGitFakes(dir, ai.container);
+		const { integration, svc, execs, shas } = makeToolGitFakes(dir, ai.container);
 		const conflict = await extractOne(integration, svc);
 
 		await integration.resolveSingle(
@@ -484,15 +548,521 @@ suite('coretools/conflict repo-consultation tool loop', () => {
 			'a default-excluded path (dist/**) must not be read',
 		);
 		assert.strictEqual(
-			execs.some(a => a[0] === 'show' && a[1] === 'HEAD:dist/bundle.js'),
+			execs.some(a => a[0] === 'show' && a.some(arg => arg.endsWith('dist/bundle.js'))),
 			false,
 			'the excluded path must never reach git',
 		);
 		assert.strictEqual(
-			execs.some(a => a[0] === 'show' && a[1] === 'HEAD:server.conf'),
+			execs.some(a => a[0] === 'show' && a[1] === `${shas.HEAD}:server.conf`),
 			true,
-			'the file being resolved stays readable',
+			'the file being resolved stays readable, at the commit its ref resolved to',
 		);
+	});
+
+	test('strips a rename out of an excluded path from an unscoped show, and asks git to name every side of a merge', async () => {
+		await writeFile(join(dir, '.aiignore'), 'secrets.env\n');
+		const ai = makeAiFakes([
+			{ toolCalls: [{ id: 'c1', name: 'show', args: { reason: 'what changed', sha: 'abc123' } }] },
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs, shas } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'show' && args.at(-1) === fakeShas.abc123
+				? Promise.resolve({
+						stdout: [
+							'commit abc123',
+							'',
+							'    Moves the config',
+							'',
+							'diff --git a/secrets.env b/config copy.txt',
+							'similarity index 87%',
+							'rename from secrets.env',
+							'rename to config copy.txt',
+							'--- a/secrets.env',
+							'+++ b/config copy.txt\t',
+							'@@ -1,2 +1,2 @@',
+							' API_KEY=hunter2',
+							'-old',
+							'+new',
+							'diff --git a/src/a.ts b/src/a.ts',
+							'--- a/src/a.ts',
+							'+++ b/src/a.ts',
+							'@@ -1 +1 @@',
+							'-one',
+							'+two',
+							'',
+						].join('\n'),
+					})
+				: undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		const content = ai.seenMessages[1].find(m => m.toolCallId === 'c1')?.content ?? '';
+		assert.strictEqual(content.includes('hunter2'), false, 'the renamed file’s lines must not reach the model');
+		assert.strictEqual(content.includes('Moves the config'), true, 'the commit header stays');
+		assert.strictEqual(content.includes('src/a.ts'), true, 'the allowed file stays');
+		assert.deepStrictEqual(
+			execs.find(a => a[0] === 'show' && a.at(-1) === shas.abc123),
+			['show', '--pretty=medium', '-c', '--combined-all-paths', '-C', shas.abc123],
+		);
+	});
+
+	test('forces the color and diff-prefix settings that would hide or move paths from the exclusion checks', async () => {
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{ id: 'c1', name: 'grep', args: { reason: 'still used?', pattern: 'useTimeout' } },
+					{ id: 'c2', name: 'diff', args: { reason: 'what changed', from: 'a', to: 'b' } },
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs, configs } = makeToolGitFakes(dir, ai.container);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		for (const command of ['cat-file', 'diff', 'grep']) {
+			assert.strictEqual(
+				execs.some(a => a[0] === command),
+				true,
+				command,
+			);
+		}
+		for (const config of configs) {
+			const forced = (config ?? []).filter((_, i, all) => all[i - 1] === '-c');
+			for (const setting of [
+				'color.diff=false',
+				'color.grep=false',
+				// A user's `o/x/` prefix would make the diff filter judge `x/<path>` instead of `<path>`
+				'diff.noprefix=false',
+				'diff.mnemonicPrefix=false',
+				'diff.srcPrefix=a/',
+				'diff.dstPrefix=b/',
+			]) {
+				assert.strictEqual(forced.includes(setting), true, setting);
+			}
+		}
+	});
+
+	test('refuses a show whose object name reads a file directly, and reads files only through show_file_at_ref', async () => {
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{ id: 'c1', name: 'show', args: { reason: 'read it', sha: 'HEAD:dist/bundle.js' } },
+					{ id: 'c2', name: 'show', args: { reason: 'read it', sha: ':0:dist/bundle.js' } },
+					{
+						id: 'c3',
+						name: 'show_file_at_ref',
+						args: { reason: 'read it', ref: 'HEAD', path: 'src/app.ts' },
+					},
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs, shas } = makeToolGitFakes(dir, ai.container);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		const results = ai.seenMessages[1].filter(m => m.role === 'tool');
+		for (const id of ['c1', 'c2']) {
+			assert.strictEqual(results.find(m => m.toolCallId === id)?.content.includes('Not a commit'), true, id);
+		}
+		assert.strictEqual(
+			execs.some(a => a[0] === 'show' && a.some(arg => arg.endsWith('dist/bundle.js'))),
+			false,
+			'the excluded path must never reach git',
+		);
+		assert.strictEqual(
+			execs.some(a => a[0] === 'show' && a.at(-1) === `${shas.HEAD}:src/app.ts`),
+			true,
+			'an allowed file stays readable',
+		);
+	});
+
+	test('refuses an object name whose rev holds a colon of its own', async () => {
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{ id: 'c1', name: 'show', args: { reason: 'read it', sha: 'HEAD^{/fix: typo}:dist/bundle.js' } },
+					{ id: 'c2', name: 'show', args: { reason: 'read it', sha: 'HEAD@{10:30}:dist/bundle.js' } },
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs } = makeToolGitFakes(dir, ai.container);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		const results = ai.seenMessages[1].filter(m => m.role === 'tool');
+		for (const id of ['c1', 'c2']) {
+			assert.strictEqual(results.find(m => m.toolCallId === id)?.content.includes('Not a commit'), true, id);
+		}
+		assert.strictEqual(
+			execs.some(a => a[0] === 'show'),
+			false,
+			'the excluded path must never reach git',
+		);
+	});
+
+	test('returns an allowed file read at a ref as is, though its lines read like a diff', async () => {
+		const file =
+			'title\n--- a heading\n@@ -1 +1 @@\n\u001b[1mbold\u001b[m\ndiff --git a/dist/x.js b/dist/x.js\n+kept\n';
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{ id: 'c1', name: 'show_file_at_ref', args: { reason: 'read it', ref: 'HEAD', path: 'notes.md' } },
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'show' ? Promise.resolve({ stdout: file }) : undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		assert.strictEqual(ai.seenMessages[1].find(m => m.toolCallId === 'c1')?.content, file);
+	});
+
+	test('sends nothing for a blob or tree named by its id, which has no path to judge', async () => {
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{ id: 'c1', name: 'show', args: { reason: 'read it', sha: fakeBlobSha } },
+					{ id: 'c2', name: 'show', args: { reason: 'read it', sha: fakeTreeSha } },
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'show' ? Promise.resolve({ stdout: 'API_KEY=hunter2\n' }) : undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		for (const id of ['c1', 'c2']) {
+			const content = ai.seenMessages[1].find(m => m.toolCallId === id)?.content ?? '';
+			assert.strictEqual(content.includes('hunter2'), false, `${id}: the object must not reach the model`);
+			assert.strictEqual(content.includes('Not a commit'), true, content);
+		}
+		assert.strictEqual(
+			execs.some(a => a[0] === 'show'),
+			false,
+			'neither object may reach git',
+		);
+	});
+
+	test('strips excluded files from a show or diff whose path matches more than one file', async () => {
+		await writeFile(join(dir, '.aiignore'), 'config/secrets.env\n');
+		const patch = [
+			'diff --git a/config/secrets.env b/config/secrets.env',
+			'--- a/config/secrets.env',
+			'+++ b/config/secrets.env',
+			'@@ -1 +1 @@',
+			'-API_KEY=hunter1',
+			'+API_KEY=hunter2',
+			'diff --git a/config/app.json b/config/app.json',
+			'--- a/config/app.json',
+			'+++ b/config/app.json',
+			'@@ -1 +1 @@',
+			'-one',
+			'+two',
+			'',
+		].join('\n');
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{ id: 'c1', name: 'show', args: { reason: 'a directory', sha: 'abc123', path: 'config' } },
+					{ id: 'c2', name: 'diff', args: { reason: 'a directory', from: 'a', to: 'b', path: 'config' } },
+					{ id: 'c3', name: 'diff', args: { reason: 'a glob', from: 'a', to: 'b', path: 'config/*' } },
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'show' || args[0] === 'diff' ? Promise.resolve({ stdout: patch }) : undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		for (const id of ['c1', 'c2', 'c3']) {
+			const content = ai.seenMessages[1].find(m => m.toolCallId === id)?.content ?? '';
+			assert.strictEqual(content.includes('hunter2'), false, `${id}: the excluded file must not reach the model`);
+			assert.strictEqual(content.includes('config/app.json'), true, `${id}: the allowed file stays`);
+		}
+	});
+
+	test('keeps a show of the file being resolved out of the exclusion filter', async () => {
+		await writeFile(join(dir, '.aiignore'), 'server.conf\n');
+		const patch = 'diff --git a/server.conf b/server.conf\n@@ -1 +1 @@\n-old\n+new\n';
+		const ai = makeAiFakes([
+			{ toolCalls: [{ id: 'c1', name: 'show', args: { reason: 'r', sha: 'abc123', path: 'server.conf' } }] },
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'show' ? Promise.resolve({ stdout: patch }) : undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		assert.strictEqual(ai.seenMessages[1].find(m => m.toolCallId === 'c1')?.content, patch);
+	});
+
+	test('runs `git diff` for a tool call with copy detection and without an external diff tool', async () => {
+		const ai = makeAiFakes([
+			{ toolCalls: [{ id: 'c1', name: 'diff', args: { reason: 'r', from: 'a', to: 'b' } }] },
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs, shas } = makeToolGitFakes(dir, ai.container);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		assert.deepStrictEqual(
+			execs.find(a => a[0] === 'diff'),
+			['diff', '--no-ext-diff', '-C', shas.a, shas.b],
+		);
+	});
+
+	test('refuses a ref that would reach git as an option', async () => {
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{ id: 'c1', name: 'log', args: { reason: 'r', ref: '-p' } },
+					{ id: 'c2', name: 'show', args: { reason: 'r', sha: '--output=pwned' } },
+					{ id: 'c3', name: 'diff', args: { reason: 'r', from: '--output=pwned', to: 'HEAD' } },
+					{ id: 'c4', name: 'diff', args: { reason: 'r', from: 'HEAD', to: '--no-index' } },
+					{ id: 'c5', name: 'blame', args: { reason: 'r', path: 'src/a.ts', ref: '--contents=/etc/passwd' } },
+					{ id: 'c6', name: 'show_file_at_ref', args: { reason: 'r', path: 'a.ts', ref: '--output=pwned' } },
+					{ id: 'c7', name: 'grep', args: { reason: 'r', pattern: 'x', ref: '--output=pwned' } },
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs } = makeToolGitFakes(dir, ai.container);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		const results = ai.seenMessages[1].filter(m => m.role === 'tool');
+		for (const id of ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7']) {
+			assert.strictEqual(results.find(m => m.toolCallId === id)?.content.includes('Not a commit'), true, id);
+		}
+		assert.strictEqual(
+			execs.some(a => a.some(arg => arg === '-p' || arg.includes('--output') || arg.includes('--contents'))),
+			false,
+			'an option must never reach git',
+		);
+	});
+
+	test('refuses a diff or grep over a `<rev>:<dir>`, whose paths no rule can recognize', async () => {
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{ id: 'c1', name: 'diff', args: { reason: 'r', from: 'HEAD~1:dist', to: 'HEAD:dist' } },
+					{ id: 'c2', name: 'grep', args: { reason: 'r', pattern: 'API_KEY', ref: 'HEAD:dist' } },
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs } = makeToolGitFakes(dir, ai.container);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		const results = ai.seenMessages[1].filter(m => m.role === 'tool');
+		for (const id of ['c1', 'c2']) {
+			assert.strictEqual(results.find(m => m.toolCallId === id)?.content.includes('Not a commit'), true, id);
+		}
+		assert.strictEqual(
+			execs.some(a => a[0] === 'diff' || a[0] === 'grep'),
+			false,
+			'neither may reach git',
+		);
+	});
+
+	test('filters a show of a `:/<text>` commit search, and refuses a range, which show does not take', async () => {
+		await writeFile(join(dir, '.aiignore'), 'secrets.env\n');
+		const patch = [
+			'commit abc123',
+			'Author: A <a@example.com>',
+			'',
+			'    fix: rotate keys',
+			'',
+			'diff --git a/secrets.env b/secrets.env',
+			'--- a/secrets.env',
+			'+++ b/secrets.env',
+			'@@ -1 +1 @@',
+			'-API_KEY=hunter1',
+			'+API_KEY=hunter2',
+			'diff --git a/app.json b/app.json',
+			'--- a/app.json',
+			'+++ b/app.json',
+			'@@ -1 +1 @@',
+			'-one',
+			'+two',
+			'',
+		].join('\n');
+		const shas = [':/fix', 'HEAD~1..:/fix', ':/fix..HEAD'];
+		const ai = makeAiFakes([
+			{ toolCalls: shas.map((sha, i) => ({ id: `c${i}`, name: 'show', args: { reason: 'r', sha: sha } })) },
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'show' ? Promise.resolve({ stdout: patch }) : undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		for (const sha of shas) {
+			const content = ai.seenMessages[1].find(m => m.toolCallId === `c${shas.indexOf(sha)}`)?.content ?? '';
+			assert.strictEqual(
+				content.includes('hunter2'),
+				false,
+				`${sha}: the excluded file must not reach the model`,
+			);
+			if (sha === ':/fix') {
+				assert.strictEqual(content.includes('app.json'), true, `${sha}: the allowed file stays`);
+			} else {
+				assert.strictEqual(content.includes('Not a commit'), true, `${sha}: a range is refused`);
+			}
+		}
+		assert.deepStrictEqual(
+			execs.filter(a => a[0] === 'show').map(a => a.at(-1)),
+			[fakeShas[':/fix']],
+			'only the resolved search reaches git, as its SHA',
+		);
+	});
+
+	test('refuses a show of an excluded file spelled with a leading `./`', async () => {
+		await writeFile(join(dir, '.aiignore'), 'secrets.env\n');
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{ id: 'c1', name: 'show', args: { reason: 'r', sha: 'HEAD:./secrets.env' } },
+					{ id: 'c2', name: 'show', args: { reason: 'r', sha: ':./secrets.env' } },
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'show' ? Promise.resolve({ stdout: 'API_KEY=hunter2\n' }) : undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		for (const id of ['c1', 'c2']) {
+			const content = ai.seenMessages[1].find(m => m.toolCallId === id)?.content ?? '';
+			assert.strictEqual(content.includes('hunter2'), false, `${id}: the excluded file must not reach the model`);
+		}
+		assert.strictEqual(
+			execs.some(a => a[0] === 'show'),
+			false,
+			'neither read may reach git',
+		);
+	});
+
+	test('filters grep results under a ref that holds a colon of its own', async () => {
+		const ref = 'HEAD^{/fix: typo}';
+		const ai = makeAiFakes([
+			{ toolCalls: [{ id: 'c1', name: 'grep', args: { reason: 'r', pattern: 'API_KEY', ref: ref } }] },
+			{ text: takeTheirsResponse },
+		]);
+		const sha = fakeShas[ref];
+		const { integration, svc } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'grep'
+				? Promise.resolve({
+						stdout: `${sha}:dist/bundle.js\x001\x00API_KEY=hunter2\n${sha}:src/a.ts\x001\x00API_KEY=allowed\n`,
+					})
+				: undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		const content = ai.seenMessages[1].find(m => m.toolCallId === 'c1')?.content ?? '';
+		assert.strictEqual(content.includes('hunter2'), false, 'the excluded file’s match must not reach the model');
+		assert.strictEqual(
+			content.includes(`${ref}:src/a.ts:1:API_KEY=allowed`),
+			true,
+			'the allowed file’s match stays',
+		);
+	});
+
+	test('returns an error instead of content when an ignore file exists but cannot be read', async () => {
+		// A directory is a read failure that isn't "not found", on every platform and for any user
+		await mkdir(join(dir, '.aiignore'));
+		const ai = makeAiFakes([
+			{ toolCalls: [{ id: 'c1', name: 'show', args: { reason: 'what changed', sha: 'abc123' } }] },
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'show' && args.at(-1) === fakeShas.abc123
+				? Promise.resolve({ stdout: 'diff --git a/src/a.ts b/src/a.ts\n+API_KEY=hunter2\n' })
+				: undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		const content = ai.seenMessages[1].find(m => m.toolCallId === 'c1')?.content ?? '';
+		assert.strictEqual(content.includes('hunter2'), false, 'nothing may reach the model');
+		assert.strictEqual(content.includes('.aiignore'), true, 'the error names the file');
 	});
 
 	test('reports an empty grep as "no matches" rather than as a tool error', async () => {
@@ -522,19 +1092,17 @@ suite('coretools/conflict repo-consultation tool loop', () => {
 	});
 
 	test('still surfaces a genuine grep failure as an error', async () => {
-		// Only a clean exit-1-with-no-output is an empty result. A bad ref exits 128 and writes to
+		// Only a clean exit-1-with-no-output is an empty result. A failure exits 128 and writes to
 		// stderr — that has to keep reaching the model as the failure it is, or it would read as proof
 		// the symbol is absent.
 		const ai = makeAiFakes([
 			{
-				toolCalls: [
-					{ id: 'c1', name: 'grep', args: { reason: 'still used?', pattern: 'x', ref: 'no-such-ref' } },
-				],
+				toolCalls: [{ id: 'c1', name: 'grep', args: { reason: 'still used?', pattern: 'x', ref: 'HEAD' } }],
 			},
 			{ text: takeTheirsResponse },
 		]);
 		const { integration, svc } = makeToolGitFakes(dir, ai.container, args =>
-			args[0] === 'grep' ? gitFailure(128, "fatal: bad revision 'no-such-ref'") : undefined,
+			args[0] === 'grep' ? gitFailure(128, 'fatal: unable to read tree') : undefined,
 		);
 		const conflict = await extractOne(integration, svc);
 
@@ -544,7 +1112,7 @@ suite('coretools/conflict repo-consultation tool loop', () => {
 		);
 
 		const result = ai.seenMessages[1].find(m => m.role === 'tool');
-		assert.strictEqual(result?.content, "fatal: bad revision 'no-such-ref'");
+		assert.strictEqual(result?.content, 'fatal: unable to read tree');
 	});
 
 	test('filters excluded paths out of grep results, including paths containing colons', async () => {
@@ -587,9 +1155,9 @@ suite('coretools/conflict repo-consultation tool loop', () => {
 		assert.strictEqual(result?.content.includes('src/plain.ts:3:useTimeout()'), true);
 	});
 
-	test('filters excluded paths out of a ref-scoped grep, splitting the ref off the first colon', async () => {
-		// A ref search prefixes every result with `ref:` — ref names can never contain `:`, so the
-		// first colon of the NUL-terminated prefix always separates ref from path.
+	test('filters excluded paths out of a ref-scoped grep, stripping the searched SHA off each path', async () => {
+		// A commit search prefixes every result with `<sha>:`, the SHA the ref resolved to, so stripping exactly
+		// that leaves the path whatever colons it holds. The model sees its own ref in its place.
 		const ai = makeAiFakes([
 			{
 				toolCalls: [
@@ -602,8 +1170,8 @@ suite('coretools/conflict repo-consultation tool loop', () => {
 			args[0] === 'grep'
 				? Promise.resolve({
 						stdout:
-							'HEAD:dist/a:b.js\x001\x00useTimeout()\n' +
-							'HEAD:src/uses:colons.ts\x0012\x00useTimeout()\n',
+							`${fakeShas.HEAD}:dist/a:b.js\x001\x00useTimeout()\n` +
+							`${fakeShas.HEAD}:src/uses:colons.ts\x0012\x00useTimeout()\n`,
 					})
 				: undefined,
 		);
@@ -619,11 +1187,265 @@ suite('coretools/conflict repo-consultation tool loop', () => {
 		assert.strictEqual(result?.content.includes('HEAD:src/uses:colons.ts:12:useTimeout()'), true);
 	});
 
+	test('refuses a grep ref that git would read as a pathspec or an object other than a commit', async () => {
+		// Git reads a non-revision as a pathspec and prints `path\0line\0text` with no ref prefix, which a
+		// filter expecting one couldn't judge; a tree or blob prints paths relative to itself.
+		const refs = ['.', 'config', '*.env', fakeTreeSha, fakeBlobSha];
+		const ai = makeAiFakes([
+			{
+				toolCalls: refs.map((ref, i) => ({
+					id: `c${i}`,
+					name: 'grep',
+					args: { reason: 'r', pattern: 'API_KEY', ref: ref },
+				})),
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'grep' ? Promise.resolve({ stdout: 'config/secret.env\x001\x00API_KEY=hunter2\n' }) : undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		for (const [i, ref] of refs.entries()) {
+			const content = ai.seenMessages[1].find(m => m.toolCallId === `c${i}`)?.content ?? '';
+			assert.strictEqual(content.includes('hunter2'), false, `${ref}: nothing may reach the model`);
+			assert.strictEqual(content.includes('Not a commit'), true, `${ref}: ${content}`);
+		}
+		assert.strictEqual(
+			execs.some(a => a[0] === 'grep'),
+			false,
+			'none may reach git',
+		);
+	});
+
+	test('refuses a show of a file named through a brace form or by its blob id, even scoped to the file being resolved', async () => {
+		// Scoped to the file being resolved, a show skips the exclusion filter, so its object must be a commit:
+		// `git show <blob> -- <path>` prints the blob whatever the path.
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{
+						id: 'c1',
+						name: 'show',
+						args: { reason: 'r', sha: 'HEAD^{/[:/]*}:config/secret.env', path: 'server.conf' },
+					},
+					{ id: 'c2', name: 'show', args: { reason: 'r', sha: fakeBlobSha, path: 'server.conf' } },
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'show' ? Promise.resolve({ stdout: 'API_KEY=hunter2\n' }) : undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		for (const id of ['c1', 'c2']) {
+			const content = ai.seenMessages[1].find(m => m.toolCallId === id)?.content ?? '';
+			assert.strictEqual(content.includes('hunter2'), false, `${id}: the blob must not reach the model`);
+			assert.strictEqual(content.includes('Not a commit'), true, `${id}: ${content}`);
+		}
+		assert.strictEqual(
+			execs.some(a => a[0] === 'show'),
+			false,
+			'neither may reach git',
+		);
+	});
+
+	test('reads a file at the commit its ref resolves to, so the ref cannot carry part of the path', async () => {
+		// Joined as `<ref>:<path>`, `HEAD@{now` and `}:config/secret.env` read `HEAD@{now:}:config/secret.env`,
+		// while the exclusion check judged `}:config/secret.env`. A line break would feed `cat-file` a second name.
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{
+						id: 'c1',
+						name: 'show_file_at_ref',
+						args: { reason: 'r', ref: 'HEAD@{now', path: '}:config/secret.env' },
+					},
+					{
+						id: 'c2',
+						name: 'show_file_at_ref',
+						args: { reason: 'r', ref: 'HEAD\nHEAD:config/secret.env', path: 'server.conf' },
+					},
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs, stdins } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'show' ? Promise.resolve({ stdout: 'API_KEY=hunter2\n' }) : undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		for (const id of ['c1', 'c2']) {
+			const content = ai.seenMessages[1].find(m => m.toolCallId === id)?.content ?? '';
+			assert.strictEqual(content.includes('hunter2'), false, `${id}: the file must not reach the model`);
+			assert.strictEqual(content.includes('Not a commit'), true, `${id}: ${content}`);
+		}
+		assert.strictEqual(
+			execs.some(a => a[0] === 'show'),
+			false,
+			'neither may reach git',
+		);
+		assert.strictEqual(
+			stdins.some(s => s?.includes('config/secret.env')),
+			false,
+			'the second line never reaches cat-file',
+		);
+	});
+
+	test('passes the file being resolved to git as a literal path, and any other path as a pathspec', async () => {
+		// The file being resolved skips the exclusion filter, so a glob character in its name must not widen
+		// what git matches. Any other path stays a pathspec, whose output the filter judges.
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{ id: 'c1', name: 'show', args: { reason: 'r', sha: 'abc123', path: 'server.conf' } },
+					{ id: 'c2', name: 'diff', args: { reason: 'r', from: 'a', to: 'b', path: 'config/*' } },
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs, shas } = makeToolGitFakes(dir, ai.container);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{
+				svc: svc,
+				conflict: conflict,
+				context: { refs: { ours: 'HEAD', theirs: 'REBASE_HEAD' } },
+				conversationId: 'conv-1',
+			},
+			{ source: 'graph' },
+		);
+
+		assert.deepStrictEqual(
+			execs.find(a => a[0] === 'show'),
+			['show', '--pretty=medium', '-c', '--combined-all-paths', '-C', shas.abc123, '--', ':(literal)server.conf'],
+		);
+		const diffs = execs.filter(a => a[0] === 'diff');
+		for (const theirs of [shas.HEAD, shas.REBASE_HEAD]) {
+			assert.strictEqual(
+				diffs.some(
+					a =>
+						JSON.stringify(a) ===
+						JSON.stringify([
+							'diff',
+							'--no-ext-diff',
+							'-C',
+							shas.mergeBase,
+							theirs,
+							'--',
+							':(literal)server.conf',
+						]),
+				),
+				true,
+				`the prompt's three-way diff against ${theirs}`,
+			);
+		}
+		assert.strictEqual(
+			diffs.some(
+				a =>
+					JSON.stringify(a) ===
+					JSON.stringify(['diff', '--no-ext-diff', '-C', shas.a, shas.b, '--', 'config/*']),
+			),
+			true,
+			'the tool call’s glob stays a pathspec',
+		);
+	});
+
+	test('resolves both sides of a log range, peels a tag, and refuses any other form', async () => {
+		const refs = ['a..b', 'a...b', 'a..', 'v1', '..', 'a..nope', '^a', 'a^!', '-p'];
+		const ai = makeAiFakes([
+			{ toolCalls: refs.map((ref, i) => ({ id: `c${i}`, name: 'log', args: { reason: 'r', ref: ref } })) },
+			{ text: takeTheirsResponse },
+		]);
+		const { integration, svc, execs, stdins, shas } = makeToolGitFakes(dir, ai.container);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		assert.deepStrictEqual(
+			execs
+				.filter(a => a[0] === 'log')
+				.map(a => a.slice(4))
+				.sort(),
+			[[`${shas.a}..${shas.b}`], [`${shas.a}...${shas.b}`], [`${shas.a}..`], [shas.abc123]].sort(),
+			'only SHAs reach git',
+		);
+		for (const [i, ref] of refs.entries()) {
+			if (i < 4) continue;
+
+			const content = ai.seenMessages[1].find(m => m.toolCallId === `c${i}`)?.content ?? '';
+			assert.strictEqual(content.includes('Not a commit'), true, `${ref}: ${content}`);
+		}
+		assert.strictEqual(stdins.filter(s => s === 'a\n').length, 1, 'a ref is looked up once per port');
+	});
+
+	test('drops grep results that do not carry the searched SHA, and never returns output it cannot read', async () => {
+		const ai = makeAiFakes([
+			{
+				toolCalls: [
+					{ id: 'c1', name: 'grep', args: { reason: 'r', pattern: 'p1', ref: 'HEAD' } },
+					{ id: 'c2', name: 'grep', args: { reason: 'r', pattern: 'p2' } },
+					{ id: 'c3', name: 'grep', args: { reason: 'r', pattern: 'p3' } },
+				],
+			},
+			{ text: takeTheirsResponse },
+		]);
+		const outputs: Record<string, string> = {
+			p1: `${fakeShas.HEAD}:src/a.ts\x001\x00ok\nHEAD:src/b.ts\x001\x00API_KEY=hunter2\n`,
+			// A line break in a path splits its record across lines
+			p2: 'dist/a\nb.env\x001\x00API_KEY=hunter2\nsrc/ok.ts\x002\x00fine\n',
+			p3: 'Binary file dist/bundle.js matches: API_KEY=hunter2\n',
+		};
+		const { integration, svc } = makeToolGitFakes(dir, ai.container, args =>
+			args[0] === 'grep' ? Promise.resolve({ stdout: outputs[args[args.indexOf('-e') + 1]] }) : undefined,
+		);
+		const conflict = await extractOne(integration, svc);
+
+		await integration.resolveSingle(
+			{ svc: svc, conflict: conflict, conversationId: 'conv-1' },
+			{ source: 'graph' },
+		);
+
+		const contentOf = (id: string) => ai.seenMessages[1].find(m => m.toolCallId === id)?.content ?? '';
+		for (const id of ['c1', 'c2', 'c3']) {
+			assert.strictEqual(contentOf(id).includes('hunter2'), false, `${id}: ${contentOf(id)}`);
+		}
+		assert.strictEqual(contentOf('c1').includes('HEAD:src/a.ts:1:ok'), true, contentOf('c1'));
+		assert.strictEqual(contentOf('c2').includes('src/ok.ts:2:fine'), true, contentOf('c2'));
+		assert.strictEqual(contentOf('c3').includes('excluded by the AI file-exclusion rules'), true, contentOf('c3'));
+	});
+
 	test('caps a path-scoped diff from a tool call but not the prompt’s three-way diff', async () => {
 		// `diff` is the one tool the library never caps, and it is also the op the library calls itself to
 		// build the prompt's three-way diff. Exempting every path-scoped diff (the previous behavior) left
 		// tool calls uncapped; the file being resolved is what separates the two callers.
-		const huge = Array.from({ length: 2500 }, (_, i) => `+line ${i + 1}`).join('\n');
+		const huge = [
+			'diff --git a/src/other.ts b/src/other.ts',
+			'--- a/src/other.ts',
+			'+++ b/src/other.ts',
+			'@@ -0,0 +1,2500 @@',
+			...Array.from({ length: 2500 }, (_, i) => `+line ${i + 1}`),
+		].join('\n');
 		const ai = makeAiFakes([
 			{
 				toolCalls: [

@@ -479,13 +479,19 @@ export class GraphInspectServices {
 		return {
 			graphInspect: {
 				getAiExcludedFiles: async (repoPath: string, filePaths: string[]) => {
-					const { AIIgnoreCache } = await loadChunk(
-						() => import(/* webpackChunkName: "ai" */ '../../../plus/ai/aiIgnoreCache.js'),
-					);
-					const aiIgnore = new AIIgnoreCache(this.container, repoPath);
-					const included = await aiIgnore.excludeIgnored(filePaths);
-					const includedSet = new Set(included);
-					return filePaths.filter(p => !includedSet.has(p));
+					try {
+						const { loadRepoAIIgnore } = await loadChunk(
+							() => import(/* webpackChunkName: "ai" */ '../../../plus/ai/aiIgnore.js'),
+						);
+						const aiIgnore = await loadRepoAIIgnore(this.container, repoPath);
+						return filePaths.filter(p => aiIgnore.isIgnored(p));
+					} catch (ex) {
+						// Rules that can't be read can't clear any file. A list of nothing but excluded files disables
+						// the review, so no request is left to report this, and the list alone doesn't say why
+						Logger.error(ex, 'graph.getAiExcludedFiles');
+						void showGenericErrorMessage(getPresentableErrorMessage(ex));
+						return filePaths;
+					}
 				},
 				getScopeFiles: async (repoPath: string, scope: ScopeSelection, signal?: AbortSignal) =>
 					getScopeFiles(this.container, repoPath, scope, signal),
@@ -1383,10 +1389,8 @@ export class GraphInspectServices {
 				// filtered). `getDiffForScope` already kept excluded untracked files out of the
 				// collection, so this covers what it can't: tracked working-tree files, and
 				// commit/compare diffs.
-				if (excluded != null) {
-					data.diff = await this.filterExcludedFromDiff(data.diff, excluded, signal);
-					if (!data.diff?.trim()) return { error: { message: l10n.t('No changes found.') } };
-				}
+				data.diff = await this.filterExcludedFromDiff(repoPath, data.diff, excluded, signal);
+				if (!data.diff?.trim()) return { error: { message: l10n.t('No changes found.') } };
 
 				this._graphDetailsDiffCache.set(diffCacheKey, {
 					diff: data.diff,
@@ -1625,7 +1629,7 @@ export class GraphInspectServices {
 			if (!data) return { error: { message: l10n.t('No changes found.') } };
 
 			if (cachedData == null) {
-				data.diff = await this.filterExcludedFromDiff(data.diff, excluded, signal);
+				data.diff = await this.filterExcludedFromDiff(repoPath, data.diff, excluded, signal);
 				if (!data.diff?.trim()) return { error: { message: l10n.t('No changes found.') } };
 
 				this._graphDetailsDiffCache.set(diffCacheKey, {
@@ -2367,7 +2371,9 @@ export class GraphInspectServices {
 				// same key. The focus-area filter below would keep excluded files out of *this*
 				// request's prompt regardless, but a cache entry that still carried them would be
 				// handed to a later `reviewChanges` refine, which trusts cached entries as filtered.
-				data.diff = await this.filterExcludedFromDiff(data.diff, excluded, signal);
+				data.diff = await this.filterExcludedFromDiff(repoPath, data.diff, excluded, signal);
+				if (!data.diff?.trim()) return { error: { message: l10n.t('No changes found for this focus area.') } };
+
 				this._graphDetailsDiffCache.set(diffCacheKey, data);
 			} else {
 				this._graphDetailsDiffCache.touch(diffCacheKey);
@@ -2598,14 +2604,28 @@ export class GraphInspectServices {
 				let diff = await repo.git.diff.getDiff?.(
 					amend.all ? uncommitted : uncommittedStaged,
 					from,
-					undefined,
+					{ renames: 'copies' },
 					cancellationSignal,
 				);
 				if (!diff?.contents) {
-					diff = await repo.git.diff.getDiff?.(amend.sha, undefined, undefined, cancellationSignal);
+					diff = await repo.git.diff.getDiff?.(
+						amend.sha,
+						undefined,
+						{ renames: 'copies' },
+						cancellationSignal,
+					);
 				}
 				if (diff?.contents) {
-					changesOrRepo = diff.contents;
+					// A raw diff skips the AI ignore rules the service applies to a Repository
+					const { loadRepoAIIgnore } = await loadChunk(
+						() => import(/* webpackChunkName: "ai" */ '../../../plus/ai/aiIgnore.js'),
+					);
+					const aiIgnore = await loadRepoAIIgnore(this.container, repoPath);
+					changesOrRepo = aiIgnore.filterDiff(diff.contents).diff;
+					if (!changesOrRepo) {
+						void window.showInformationMessage(l10n.t('No changes to generate a commit message from.'));
+						return undefined;
+					}
 				}
 			}
 
@@ -4293,24 +4313,28 @@ export class GraphInspectServices {
 		});
 	}
 
-	/** Drops the user's excluded paths from an assembled diff — the backstop for content that can't be
-	 *  kept out of the collection in the first place: tracked working-tree files, and commit/compare
-	 *  diffs. `getDiffForScope` handles untracked files earlier, before they're staged and read.
-	 *  Returns `diff` unchanged when nothing is excluded. */
+	/** Drops AI-ignored files and the user's excluded paths from an assembled diff — the backstop for
+	 *  content that can't be kept out of the collection in the first place: tracked working-tree files,
+	 *  and commit/compare diffs. `getDiffForScope` handles untracked files earlier, before they're staged
+	 *  and read. The rules are applied here as well as through `excluded` because the webview only knows
+	 *  each file's new name, and a rename out of an ignored path still carries that file's lines (the diffs
+	 *  are read with `renames: 'copies'` so such a rename names its old path). */
 	private async filterExcludedFromDiff(
+		repoPath: string,
 		diff: string,
 		excluded: Set<string> | undefined,
 		signal?: AbortSignal,
 	): Promise<string> {
-		if (!excluded?.size) return diff;
-
-		const { filterDiffFiles } = await loadChunk(
+		const { filterDiffChunks } = await loadChunk(
 			() => import(/* webpackChunkName: "ai" */ '@gitlens/git/parsers/diffParser.js'),
 		);
-		const filtered = await filterDiffFiles(diff, paths => paths.filter(p => !excluded.has(normalizePath(p))));
+		const { loadRepoAIIgnore } = await loadChunk(
+			() => import(/* webpackChunkName: "ai" */ '../../../plus/ai/aiIgnore.js'),
+		);
+		const aiIgnore = await loadRepoAIIgnore(this.container, repoPath);
 		signal?.throwIfAborted();
 
-		return filtered;
+		return filterDiffChunks(diff, p => aiIgnore.isIgnored(p) || excluded?.has(normalizePath(p)) === true).diff;
 	}
 
 	/** Records a completed review exchange for follow-up (refine) replay — appending to the
@@ -4338,7 +4362,7 @@ export class GraphInspectServices {
 		const svc = this.container.git.getRepositoryService(repoPath);
 
 		if (scope.type === 'commit') {
-			const diffResult = await svc.diff?.getDiff?.(scope.sha);
+			const diffResult = await svc.diff?.getDiff?.(scope.sha, undefined, { renames: 'copies' });
 			signal?.throwIfAborted();
 			if (!diffResult?.contents) return undefined;
 
@@ -4371,7 +4395,7 @@ export class GraphInspectServices {
 				const shaResults = await Promise.allSettled(
 					scope.includeShas.map(async sha => {
 						const [diffResult, commitResult] = await Promise.allSettled([
-							svc.diff?.getDiff?.(sha),
+							svc.diff?.getDiff?.(sha, undefined, { renames: 'copies' }),
 							svc.commits.getCommit(sha),
 						]);
 						signal?.throwIfAborted();
@@ -4508,7 +4532,7 @@ export class GraphInspectServices {
 				const d = await svc.diff?.getDiff?.(
 					uncommitted,
 					undefined,
-					index != null ? { index: index } : undefined,
+					index != null ? { index: index, renames: 'copies' } : { renames: 'copies' },
 				);
 				signal?.throwIfAborted();
 				if (d?.contents) {
@@ -4520,7 +4544,7 @@ export class GraphInspectServices {
 			}
 		}
 		if (scope.includeStaged) {
-			const d = await svc.diff?.getDiff?.(uncommittedStaged);
+			const d = await svc.diff?.getDiff?.(uncommittedStaged, undefined, { renames: 'copies' });
 			signal?.throwIfAborted();
 			if (d?.contents) {
 				parts.push(d.contents);
@@ -4533,7 +4557,7 @@ export class GraphInspectServices {
 		const shaResults = await Promise.allSettled(
 			scope.includeShas.map(async sha => {
 				const [diffResult, commitResult] = await Promise.allSettled([
-					svc.diff?.getDiff?.(sha),
+					svc.diff?.getDiff?.(sha, undefined, { renames: 'copies' }),
 					svc.commits.getCommit(sha),
 				]);
 				signal?.throwIfAborted();
