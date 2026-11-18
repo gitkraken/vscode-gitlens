@@ -468,7 +468,7 @@ export class CliBinaryInstaller implements Disposable {
 			const currentVersions = await getCLIVersions();
 			if (currentVersions == null) {
 				return {
-					needsUpdate: 'proxy',
+					needsUpdate: undefined,
 					core: undefined,
 					proxy: undefined,
 				};
@@ -543,8 +543,11 @@ export class CliBinaryInstaller implements Disposable {
 				const { needsUpdate, core, proxy } = await this.checkUpdateRequired();
 				let currentCoreVersion = core;
 				if (needsUpdate !== undefined) {
+					const outdatedVersion = needsUpdate === 'core' ? currentCoreVersion : proxy;
 					Logger.info(
-						`${formatLoggableScopeBlock('CLI')} CLI ${needsUpdate} version ${(needsUpdate === 'core' ? currentCoreVersion : proxy) ?? 'unknown'} is outdated, forcing reinstall`,
+						outdatedVersion != null
+							? `${formatLoggableScopeBlock('CLI')} CLI ${needsUpdate} version ${outdatedVersion} is outdated, forcing reinstall`
+							: `${formatLoggableScopeBlock('CLI')} Couldn't run the CLI version check, forcing reinstall`,
 					);
 					forceInstall = true;
 				} else {
@@ -557,17 +560,19 @@ export class CliBinaryInstaller implements Disposable {
 						}
 					}
 
-					if (currentCoreVersion != null) {
-						Logger.info(`${formatLoggableScopeBlock('CLI')} CLI core version is ${currentCoreVersion}`);
-						void setContext('gitlens:gk:cli:installed', true);
-						return {
-							cliVersion: currentCoreVersion,
-							cliPath: this.container.context.globalStorageUri.fsPath,
-							status: 'completed',
-							// No install ran (binary present, version current). Caller must not fire change events.
-							changed: false,
-						};
-					}
+					Logger.info(
+						currentCoreVersion != null
+							? `${formatLoggableScopeBlock('CLI')} CLI core version is ${currentCoreVersion}`
+							: `${formatLoggableScopeBlock('CLI')} Couldn't read CLI version; keeping the installed CLI (installed version: ${cliInstall.version ?? 'not recorded'})`,
+					);
+					void setContext('gitlens:gk:cli:installed', true);
+					return {
+						cliVersion: currentCoreVersion ?? cliInstall.version,
+						cliPath: this.container.context.globalStorageUri.fsPath,
+						status: 'completed',
+						// No install ran (binary present, version current). Caller must not fire change events.
+						changed: false,
+					};
 				}
 			}
 		}
