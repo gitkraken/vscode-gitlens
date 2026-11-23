@@ -19,6 +19,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Shows a specific error on macOS when Git can't run because the Xcode license agreement hasn't been accepted, with the command to accept it, instead of reporting that Git couldn't be found ([#6343](https://github.com/gitkraken/vscode-gitlens/issues/6343))
 - Hides VS Code agent checkpoint commits (`refs/agents/*`) and Git maintenance prefetch commits (`refs/prefetch/*`) from the _Commit Graph_, _Search & Compare_ and _Search Commits_ &mdash; commits on a branch, remote, tag or stash are never hidden, and jumping to a hidden commit explains why and offers to open it in _Commit Details_ or show the hidden commits ([#5929](https://github.com/gitkraken/vscode-gitlens/issues/5929))
 - Replaces the third-party component library behind GitLens' tooltips, popovers, dropdowns, sliders and switches with lighter built-in controls &mdash; webviews load less code, dropdown lists follow the VS Code theme, and the _Interactive Rebase Editor_ renders large rebases faster ([#6326](https://github.com/gitkraken/vscode-gitlens/issues/6326))
+- Improves _Commit Graph_ scrolling performance by cutting the style and layout work done while rows scroll
+- Improves _Commit Graph_ performance by requesting pull request and upstream details only for the branches on screen, and by redrawing only the rows an answer affects
 
 ### Fixed
 
@@ -31,6 +33,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes GitKraken MCP _Start Work_ waiting on a base branch picker when the issue's repository is open but GitLens only remembers clones that have since moved or been deleted &mdash; GitLens now finds the open clone, and when it can't find the repository or its default branch, _Start Work_ over MCP returns an error instead of asking ([#6122](https://github.com/gitkraken/vscode-gitlens/issues/6122))
 - Fixes the GitKraken MCP _Launchpad_ tool returning pull requests without GitLens Pro &mdash; it now refuses with a sign-in, email verification, or upgrade message ([#5681](https://github.com/gitkraken/vscode-gitlens/issues/5681))
 - Fixes toggling the _Commit Graph_'s _Only Follow First Parent_ setting not refreshing the graph until the repository changed
+- Fixes jumping to a commit in the _Commit Graph_ stopping short of its row when rows update while the jump is still travelling
+- Fixes translucent theme colors in the _Commit Graph_ being flattened onto the editor background instead of showing as the theme defines them
+- Fixes <kbd>Escape</kbd> not closing the _Commit Graph_'s overlay side bar while focus is on the rows and nothing is selected
+- Fixes the _Commit Graph_ never retrying avatars that failed to load
 
 ## [19.7.0] - 2026-11-24
 

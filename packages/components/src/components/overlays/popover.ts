@@ -1,10 +1,11 @@
 import * as l10n from '@vscode/l10n';
 import type { CSSResultGroup, PropertyValues } from 'lit';
 import { css, html, LitElement } from 'lit';
-import { customElement, property, query, state } from 'lit/decorators.js';
+import { property, query, state } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { createRef, ref } from 'lit/directives/ref.js';
 import { parseDuration, waitForEvent } from '@gitlens/utils/dom.js';
+import { customElementIfFree } from '../../customElementIfFree.js';
 import { GlElement, observe } from '../element.js';
 import { scrollableBase } from '../styles/lit/base.css.js';
 import { elevatedSurface } from '../styles/lit/elevation.css.js';
@@ -181,7 +182,7 @@ function isVirtualAnchor(value: unknown): value is PopupVirtualAnchor {
  * @fires gl-popover-after-hide - Fired after the popover is hidden
  */
 
-@customElement('gl-popover')
+@customElementIfFree('gl-popover')
 export class GlPopover extends GlElement {
 	static override shadowRootOptions: ShadowRootInit = {
 		...LitElement.shadowRootOptions,
