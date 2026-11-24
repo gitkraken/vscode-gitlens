@@ -368,14 +368,7 @@ export class GlRebaseEditor extends SignalWatcherWebviewApp {
 				return;
 			}
 
-			// If already selected, open the action dropdown
-			const actionSelect = focusedEntry.shadowRoot?.querySelector<GlSelect>('.action-select');
-			if (actionSelect != null) {
-				actionSelect.focus();
-				// Use requestAnimationFrame to ensure focus is processed before show
-				requestAnimationFrame(() => void actionSelect.show());
-			}
-
+			focusedEntry.shadowRoot?.querySelector<GlSelect>('.action-select')?.focus();
 			return;
 		}
 
@@ -1389,8 +1382,10 @@ export class GlRebaseEditor extends SignalWatcherWebviewApp {
 		// Preserve focus if not already set by a move operation
 		if (this.pendingFocusId == null) {
 			const focused = this.shadowRoot?.activeElement?.closest<GlRebaseEntryElement>('gl-rebase-entry');
-			// Use data-id attribute instead of .entry property to avoid stale references from virtualizer
-			this.pendingFocusId = focused?.dataset.id;
+			if (!focused?.shadowRoot?.activeElement?.matches('.action-select')) {
+				// KEEP: data-id, not .entry — the virtualizer recycles elements, so .entry can be stale
+				this.pendingFocusId = focused?.dataset.id;
+			}
 		}
 	}
 
