@@ -189,18 +189,18 @@ export const titlebarStyles = css`
 	}
 
 	/* Full-bleed banner across the top of the scoped pill's tooltip. Bleeds past the tooltip body's padding
-	   (--wa-tooltip-padding is a two-value shorthand, so its halves are named here rather than calc'd) and
+	   (--gl-tooltip-padding is a two-value shorthand, so its halves are named here rather than calc'd) and
 	   rounds its own top corners — the popup doesn't clip. Text is the page background: the chip color is
 	   picked to read against it, so the inverse holds too. */
 	.scope-banner {
 		display: flex;
 		gap: var(--gl-space-6);
 		align-items: flex-start;
-		padding: var(--gl-space-6) var(--wa-spacing-x-small);
-		margin: calc(-1 * var(--wa-spacing-2x-small)) calc(-1 * var(--wa-spacing-x-small)) var(--gl-space-8);
+		padding: var(--gl-space-6) var(--gl-space-8);
+		margin: calc(-1 * var(--gl-space-4)) calc(-1 * var(--gl-space-8)) var(--gl-space-8);
 		color: var(--color-background);
 		background: var(--gl-chip-scoped-color);
-		border-radius: var(--wa-tooltip-border-radius) var(--wa-tooltip-border-radius) 0 0;
+		border-radius: var(--gl-tooltip-border-radius) var(--gl-tooltip-border-radius) 0 0;
 	}
 
 	.scope-banner code-icon {
@@ -506,36 +506,7 @@ export const graphHeaderControlStyles = css`
 	}
 
 	gl-search-box::part(search) {
-		--gl-search-input-border: var(--wa-input-border-color);
-	}
-
-	wa-option::part(base) {
-		padding: var(--gl-space-2) var(--gl-space-4);
-	}
-
-	wa-option::part(checked-icon) {
-		display: none;
-	}
-
-	wa-select::part(listbox) {
-		display: flex;
-		flex-direction: column;
-		gap: 0.1rem;
-		width: max-content;
-		padding-block: var(--gl-space-2) 0;
-	}
-
-	wa-select::part(combobox) {
-		padding: 0 0.75rem;
-		border-radius: var(--wa-border-radius-small);
-	}
-
-	wa-select::part(display-input) {
-		field-sizing: content;
-	}
-
-	wa-select::part(expand-icon) {
-		margin-inline-start: var(--wa-spacing-x-small);
+		--gl-search-input-border: color-mix(in srgb, var(--vscode-foreground) 30%, var(--vscode-editor-background));
 	}
 
 	/* Details split toggle: main half toggles show/hide, chevron half opens the placement popover.

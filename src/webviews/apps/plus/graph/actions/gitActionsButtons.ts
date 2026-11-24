@@ -652,7 +652,7 @@ export class PushPullButton extends SignalWatcher(LitElement) {
    makes the footer's degradation reachable at all. */
 				--max-width: 34rem;
 				/* Regions own their padding (see .pull-popover). */
-				--wa-tooltip-padding: 0;
+				--gl-tooltip-padding: 0;
 			}
 
 			/* Zero the popover's own body padding and let each region supply its own, so the banner and footer

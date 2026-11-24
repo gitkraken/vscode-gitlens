@@ -29,8 +29,11 @@ export class GlTooltip extends LitElement {
 			}
 
 			.tooltip {
-				--arrow-size: var(--wa-tooltip-arrow-size);
-				--arrow-color: var(--wa-tooltip-background-color);
+				--arrow-size: var(--gl-tooltip-arrow-size, 6px);
+				--arrow-color: var(
+					--gl-tooltip-background-color,
+					var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background))
+				);
 				--popup-border-width: 1px;
 			}
 
@@ -40,22 +43,28 @@ export class GlTooltip extends LitElement {
 
 			.tooltip__body {
 				--gl-elevation: var(--gl-shadow-tooltip);
-				--gl-elevation-border-color: var(--gl-tooltip-border-color);
+				--gl-elevation-border-color: var(
+					--gl-tooltip-border-color,
+					var(--vscode-editorHoverWidget-border, var(--color-contrast-border))
+				);
 
 				max-width: min(var(--auto-size-available-width, 100vw), var(--max-width));
-				padding: var(--wa-tooltip-padding);
-				font-family: var(--wa-tooltip-font-family);
-				font-size: var(--wa-tooltip-font-size);
-				font-weight: var(--wa-tooltip-font-weight);
-				line-height: var(--wa-tooltip-line-height);
-				color: var(--wa-tooltip-color);
+				padding: var(--gl-tooltip-padding, 0.4rem 0.8rem);
+				font-family: var(--gl-tooltip-font-family, var(--vscode-font-family, system-ui, sans-serif));
+				font-size: var(--gl-tooltip-font-size, 12px);
+				font-weight: var(--gl-tooltip-font-weight, 400);
+				line-height: var(--gl-tooltip-line-height, 1.4);
+				color: var(--gl-tooltip-color, var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)));
 				text-align: start;
 				text-transform: var(--gl-tooltip-text-transform, none);
 				white-space: normal;
 				-webkit-user-select: none;
 				user-select: none;
-				background-color: var(--wa-tooltip-background-color);
-				border-radius: var(--wa-tooltip-border-radius);
+				background-color: var(
+					--gl-tooltip-background-color,
+					var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background))
+				);
+				border-radius: var(--gl-tooltip-border-radius, 0.3rem);
 
 				${elevatedSurface}
 			}

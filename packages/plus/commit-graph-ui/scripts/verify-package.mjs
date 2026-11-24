@@ -78,7 +78,6 @@ await verifyPackedPackage({
 		{ from: packageRoot, name: 'fast-string-truncated-width' },
 		{ from: packageRoot, name: 'vscode-uri' },
 		{ from: packageRoot, name: '@lit-labs/virtualizer' },
-		{ from: packageRoot, name: '@awesome.me/webawesome' },
 	],
 	beforeTsc: async ({ repoRoot, consumerDir }) => {
 		await linkLitFamily(repoRoot, consumerDir);

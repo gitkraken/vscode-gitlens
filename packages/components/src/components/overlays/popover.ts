@@ -219,8 +219,11 @@ export class GlPopover extends GlElement {
 			}
 
 			.popover {
-				--arrow-size: var(--wa-tooltip-arrow-size);
-				--arrow-color: var(--wa-tooltip-background-color);
+				--arrow-size: var(--gl-tooltip-arrow-size, 6px);
+				--arrow-color: var(
+					--gl-tooltip-background-color,
+					var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background))
+				);
 				--popup-border-width: 1px;
 			}
 
@@ -242,26 +245,32 @@ export class GlPopover extends GlElement {
 
 			.popover__body {
 				--gl-elevation: var(--gl-shadow-popover);
-				--gl-elevation-border-color: var(--gl-tooltip-border-color);
+				--gl-elevation-border-color: var(
+					--gl-tooltip-border-color,
+					var(--vscode-editorHoverWidget-border, var(--color-contrast-border))
+				);
 
 				display: block;
 				width: fit-content;
 				min-width: 0;
 				max-width: min(var(--auto-size-available-width), var(--max-width, 70vw));
-				padding: var(--wa-tooltip-padding);
+				padding: var(--gl-tooltip-padding, 0.4rem 0.8rem);
 				overflow: hidden;
-				font-family: var(--wa-tooltip-font-family);
-				font-size: var(--wa-tooltip-font-size);
-				font-weight: var(--wa-tooltip-font-weight);
-				line-height: var(--wa-tooltip-line-height);
-				color: var(--wa-tooltip-color);
+				font-family: var(--gl-tooltip-font-family, var(--vscode-font-family, system-ui, sans-serif));
+				font-size: var(--gl-tooltip-font-size, 12px);
+				font-weight: var(--gl-tooltip-font-weight, 400);
+				line-height: var(--gl-tooltip-line-height, 1.4);
+				color: var(--gl-tooltip-color, var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)));
 				text-align: start;
 				white-space: normal;
 				pointer-events: all;
 				-webkit-user-select: none;
 				user-select: none;
-				background-color: var(--wa-tooltip-background-color);
-				border-radius: var(--wa-tooltip-border-radius);
+				background-color: var(
+					--gl-tooltip-background-color,
+					var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background))
+				);
+				border-radius: var(--gl-tooltip-border-radius, 0.3rem);
 
 				${elevatedSurface}
 			}
@@ -418,9 +427,9 @@ export class GlPopover extends GlElement {
 	   custom-property inheritance into a tooltip slotted as the anchor (which
 	   would wrongly paint that tooltip with the menu background). */
 			:host([appearance='menu']) .popover__body {
-				--wa-tooltip-padding: var(--wa-spacing-2x-small);
-				--wa-tooltip-font-size: var(--font-size, 12px);
-				--wa-tooltip-background-color: var(--color-menu-background, var(--color-elevated-background));
+				--gl-tooltip-padding: var(--gl-space-4);
+				--gl-tooltip-font-size: var(--font-size, 12px);
+				--gl-tooltip-background-color: var(--color-menu-background, var(--color-elevated-background));
 			}
 
 			:host([appearance='menu']) .popover {

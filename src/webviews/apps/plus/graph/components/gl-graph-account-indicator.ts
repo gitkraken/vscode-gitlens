@@ -276,7 +276,7 @@ export class GlGraphAccountIndicator extends SignalWatcher(LitElement) {
 
   font-size anchors the whole panel's type scale. The popover has no base size of its own, so
   without this every --gl-font-* here would be measured against the 13px --gl-font-base while
-  the panel actually renders at the 12px gl-popover inherits from --wa-tooltip-font-size. Setting
+  the panel actually renders at the 12px gl-popover inherits from --gl-tooltip-font-size. Setting
   --gl-font-md states that 12px explicitly, so the scale's steps now sit around what the panel
   really is instead of around a size borrowed from a tooltip. */
 			.rollup {

@@ -4416,7 +4416,7 @@ gl-commit-graph {
 		overflow: visible;
 	}
 
-	// The gl-popover body (`--wa-tooltip-padding: 0`) is the bordered, rounded container; the list
+	// The gl-popover body (`--gl-tooltip-padding: 0`) is the bordered, rounded container; the list
 	// + rows fill it edge-to-edge (no padding/gaps), and the body's `overflow: hidden` rounds the
 	// first/last rows' corners. Rows are flush menu-items — no per-row border/radius — so the hover
 	// fill spans the full width with no chopped edges.

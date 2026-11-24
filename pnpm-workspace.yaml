@@ -24,7 +24,6 @@ catalog:
     # Publish gates for the two @gitkraken/* graph packages: attw resolves the packed tarball's types
     # under every module-resolution mode, publint lints the manifest a consumer actually installs.
     '@arethetypeswrong/cli': 0.18.5
-    '@awesome.me/webawesome': 3.12.0
     '@lit-labs/virtualizer': 2.1.1
     '@gitkraken/provider-apis': 0.70.0
     '@floating-ui/dom': 1.8.0

@@ -307,8 +307,7 @@ export const entryStyles = css`
 
 		/* Tooltip-style behavior: pointer events on the rendered popup pass through,
 		   so the hover state ends as soon as the cursor leaves the anchor — matching
-		   the file tree hover-popover. The wa-popup's popup part is re-exported from
-		   gl-popover as base__popup (see popover.ts exportparts mapping). */
+		   the file tree hover-popover. */
 		&::part(base__popup),
 		&::part(base__hover-bridge),
 		&::part(body) {

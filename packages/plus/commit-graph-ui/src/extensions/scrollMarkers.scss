@@ -55,9 +55,9 @@ gl-commit-graph {
 
 	.gl-graph__scroll-marker-tooltip {
 		--max-width: 44rem;
-		--wa-tooltip-padding: 0.4rem 0.7rem;
-		--wa-tooltip-line-height: 1.5;
-		--wa-tooltip-border-radius: 0.3rem;
+		--gl-tooltip-padding: 0.4rem 0.7rem;
+		--gl-tooltip-line-height: 1.5;
+		--gl-tooltip-border-radius: 0.3rem;
 
 		pointer-events: none;
 

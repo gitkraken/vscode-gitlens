@@ -720,7 +720,7 @@ export function renderRefPill(
 			placement="bottom-start"
 			trigger="hover focus"
 			.distance=${1}
-			style=${cspStyleMap({ '--show-delay': '120ms', '--hide-delay': '180ms', '--wa-tooltip-padding': '0' })}
+			style=${cspStyleMap({ '--show-delay': '120ms', '--hide-delay': '180ms', '--gl-tooltip-padding': '0' })}
 		>
 			<span slot="anchor" class="gl-graph__ref-popover-anchor">${pills[last]}</span>
 			<div slot="content" class="gl-graph__ref-popover-list" role="menu" @mousedown=${stopEvent}>

@@ -1,20 +1,20 @@
 {
 	"schemaVersion": 2,
 	"producer": "webpack --mode production --config-name webviews:common --config-name webviews --env analyzeBundle --env quick",
-	"sourceCommit": "758176b6c18e6575ad83c1bf094af3e28dceaa2d",
+	"sourceCommit": "85988486dc0ba1cbf417437b67c8e60d8f55f2ce",
 	"entrypoint": "graph",
 	"enforcedMetrics": ["entrypoint", "graph.css", "shared.js"],
-	"budgetRationale": "Re-pinned for hidden ref patterns (#5929): the entrypoint grows +12.4 KiB against the three-quick-fixes pin, but only about 1.8 KiB of it is this change (graph.js +1,854 bytes; graph.css and shared.js unchanged): main measured 3,268,878 bytes at 758176b, inside its ceiling, so +10.6 KiB (mostly graph.js) had already accrued there since caaf7ef. This change's bytes are the hidden-commit jump outcome (a refPattern failure reason threaded through the reveal and load-row paths), the jump toast's ordered multi-action list replacing its single action, the Open Details / Show Hidden Commits / Settings actions and their configuration-service calls, and the toast's wrapping layout for narrow graphs. Not a new dependency or a module moving between chunks. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js (loaded by every webview), and graph.css's accounted allowance.",
+	"budgetRationale": "Re-pinned for replacing Web Awesome (#6326): the entrypoint shrinks by 207,257 bytes (-6.3%) against the hidden-ref-patterns pin, from 3,270,663 to 3,063,406. shared.js drops 193,991 bytes as Web Awesome's components, popup and base styles leave the chunk; graph.css drops 12,883 bytes with the --wa-* tokens and Web Awesome part overrides; graph.js drops 383 bytes. The replacements are a GitLens popup controller over Floating UI for gl-popover and gl-tooltip, and native select, range and checkbox-switch inputs. Re-pinned on the smaller sizes so later growth can't silently reclaim the saving. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js (loaded by every webview), and graph.css's accounted allowance.",
 	"baselineBytes": {
-		"entrypoint": 3270663,
-		"graph.js": 2114392,
-		"graph.css": 165824,
-		"shared.js": 990447
+		"entrypoint": 3063406,
+		"graph.js": 2114009,
+		"graph.css": 152941,
+		"shared.js": 796456
 	},
 	"maximumBytes": {
-		"entrypoint": 3282951,
-		"graph.js": 2114392,
-		"graph.css": 172705,
-		"shared.js": 994543
+		"entrypoint": 3075694,
+		"graph.js": 2114009,
+		"graph.css": 159822,
+		"shared.js": 800552
 	}
 }
