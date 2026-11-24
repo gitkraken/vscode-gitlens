@@ -5200,10 +5200,7 @@ export class GlCommitGraph extends LitElement {
 		// threshold: the "Show" text button is ~57px, so it can't fit until well past the cells' 44px icon
 		// stage — below `changesStageCompact` it renders as a bare glyph and the tooltip carries all the copy.
 		const collapsed = zone.width < changesStageCompact;
-		// `gl-tooltip` is `display: contents`, so its slotted buttons stay flex items of the overlay stack.
-		// wa-popup anchors to the FIRST slotted element (the Show button), while the button's `::before`
-		// expands its hit area to the whole overlay surface (see graph.scss) — hover/click anywhere on the
-		// dormant column triggers the button + its tooltip, but the tooltip stays pinned above the button.
+		// KEEP: gl-tooltip anchors to its first slotted element, so the Show button must stay first
 		return html`<div
 			${ref(this.changesOptInRef)}
 			class="gl-graph__changes-optin${narrow ? ' gl-graph__changes-optin--narrow' : ''}${
@@ -10880,9 +10877,7 @@ export class GlCommitGraph extends LitElement {
 	}
 
 	private readonly onChangesModePopoverShow = (): void => {
-		// wa-popup commits the native `showPopover()` on its own (async) update — a single-frame focus
-		// attempt can land while the popover is still unfocusable and silently no-op (live-verified).
-		// Bounded per-frame retry until focus actually sticks.
+		// KEEP: after-show fires before the popup's first position resolves (hidden until then), so retry focus per frame
 		const tryFocus = (attempts: number): void => {
 			const btn = this.changesModeMenuRef.value?.querySelector<HTMLElement>('[tabindex="0"]');
 			if (btn != null) {

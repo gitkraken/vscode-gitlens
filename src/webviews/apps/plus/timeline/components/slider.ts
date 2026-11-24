@@ -168,7 +168,7 @@ export class GlChartSlider extends GlElement {
 	private _tooltipOpen = false;
 
 	@state()
-	private _anchor: { getBoundingClientRect: () => DOMRect } | undefined;
+	private _anchor: { getBoundingClientRect: () => DOMRect; contextElement: Element } | undefined;
 
 	override disconnectedCallback(): void {
 		this.removeWindowDragListeners();
@@ -216,7 +216,6 @@ export class GlChartSlider extends GlElement {
 
 	private _dragging = false;
 
-	// SEE: isVirtualElement in @awesome.me/webawesome 3.12 chunk.64OG2H45.js ignores a virtual anchor that has a contextElement
 	private createAnchor(): NonNullable<typeof this._anchor> {
 		const slider = this._slider;
 		return {
@@ -227,6 +226,7 @@ export class GlChartSlider extends GlElement {
 				const x = rect.left + ratio * Math.max(rect.width - thumbSize, 0);
 				return new DOMRect(x, rect.top, thumbSize, rect.height);
 			},
+			contextElement: slider,
 		};
 	}
 

@@ -87,6 +87,7 @@
 	},
 	"dependencies": {
 		"@awesome.me/webawesome": "catalog:",
+		"@floating-ui/dom": "catalog:",
 		"@gitkraken/commit-graph": "workspace:*",
 		"@lit-labs/virtualizer": "catalog:",
 		"fast-string-truncated-width": "catalog:",

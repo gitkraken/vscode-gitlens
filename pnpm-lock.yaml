@@ -12,6 +12,9 @@ catalogs:
     '@awesome.me/webawesome':
       specifier: 3.12.0
       version: 3.12.0
+    '@floating-ui/dom':
+      specifier: 1.8.0
+      version: 1.8.0
     '@gitkraken/provider-apis':
       specifier: 0.70.0
       version: 0.70.0
@@ -465,6 +468,9 @@ importers:
       '@awesome.me/webawesome':
         specifier: 'catalog:'
         version: 3.12.0(@floating-ui/utils@0.2.12)(@types/node@22.15.35)(@types/react@19.2.17)
+      '@floating-ui/dom':
+        specifier: 'catalog:'
+        version: 1.8.0
       '@gitlens/utils':
         specifier: workspace:*
         version: link:../utils
@@ -695,6 +701,9 @@ importers:
       '@awesome.me/webawesome':
         specifier: 'catalog:'
         version: 3.12.0(@floating-ui/utils@0.2.12)(@types/node@22.15.35)(@types/react@19.2.17)
+      '@floating-ui/dom':
+        specifier: 'catalog:'
+        version: 1.8.0
       '@gitkraken/commit-graph':
         specifier: workspace:*
         version: link:../commit-graph
