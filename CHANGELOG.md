@@ -10,10 +10,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Adds an offer to delete the local branch or worktree after merging its pull request from _Launchpad_ or the _Commit Graph_, when the merge carried all of the branch's work &mdash; turn it off with `gitlens.advanced.messages` ([#6336](https://github.com/gitkraken/vscode-gitlens/issues/6336))
 - Adds _Delete Branch_ or _Delete Worktree_ to a merged pull request's details in the _Commit Graph_ when its local branch's work has landed ([#6403](https://github.com/gitkraken/vscode-gitlens/issues/6403))
+- Adds a `gitlens.hiddenRefPatterns` setting to choose which tool-generated ref namespaces stay out of the _Commit Graph_ and commit search &mdash; set a pattern to `false` to show it again ([#5929](https://github.com/gitkraken/vscode-gitlens/issues/5929))
 
 ### Changed
 
 - Shows a specific error on macOS when Git can't run because the Xcode license agreement hasn't been accepted, with the command to accept it, instead of reporting that Git couldn't be found ([#6343](https://github.com/gitkraken/vscode-gitlens/issues/6343))
+- Hides VS Code agent checkpoint commits (`refs/agents/*`) and Git maintenance prefetch commits (`refs/prefetch/*`) from the _Commit Graph_, _Search & Compare_ and _Search Commits_ &mdash; commits on a branch, remote, tag or stash are never hidden, and jumping to a hidden commit explains why and offers to open it in _Commit Details_ ([#5929](https://github.com/gitkraken/vscode-gitlens/issues/5929))
 
 ### Fixed
 
@@ -25,6 +27,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes the AI model shown for composing commits, reviewing changes, and resolving conflicts staying on the previous default after you change the default AI model in GitLens, until the window is reloaded ([#6353](https://github.com/gitkraken/vscode-gitlens/issues/6353))
 - Fixes GitKraken MCP _Start Work_ waiting on a base branch picker when the issue's repository is open but GitLens only remembers clones that have since moved or been deleted &mdash; GitLens now finds the open clone, and when it can't find the repository or its default branch, _Start Work_ over MCP returns an error instead of asking ([#6122](https://github.com/gitkraken/vscode-gitlens/issues/6122))
 - Fixes the GitKraken MCP _Launchpad_ tool returning pull requests without GitLens Pro &mdash; it now refuses with a sign-in, email verification, or upgrade message ([#5681](https://github.com/gitkraken/vscode-gitlens/issues/5681))
+- Fixes toggling the _Commit Graph_'s _Only Follow First Parent_ setting not refreshing the graph until the repository changed
 
 ## [19.7.0] - 2026-11-24
 

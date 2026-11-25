@@ -7491,6 +7491,8 @@
 		"comment": ["{suggestion} is the styled label “Suggestion”."]
 	},
 	"{target} can't be shown on the graph right now": "{target} can't be shown on the graph right now",
+	"{target} is hidden by the Hidden Refs setting": "{target} is hidden by the Hidden Refs setting",
+	"{target} is hidden by the Hidden Refs setting ({pattern})": "{target} is hidden by the Hidden Refs setting ({pattern})",
 	"{target} is hidden by the search filter": "{target} is hidden by the search filter",
 	"{target} is hidden on the graph": "{target} is hidden on the graph",
 	"{target} is hidden while following only first parents": "{target} is hidden while following only first parents",

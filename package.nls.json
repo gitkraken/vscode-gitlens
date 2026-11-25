@@ -1603,6 +1603,7 @@
 	"config.heatmap.toggleMode.enumDescriptions.0": "Toggles each file individually",
 	"config.heatmap.toggleMode.enumDescriptions.1": "Toggles the window, i.e. all files at once",
 	"config.heatmap.toggleMode.markdownDescription": "Specifies how the file heatmap annotations will be toggled",
+	"config.hiddenRefPatterns.markdownDescription": "Specifies the ref patterns (full ref names, e.g. `refs/agents/*`) whose commits are hidden when they aren't reachable from any branch, remote, tag, or stash. Set a pattern to `false` to show it. Patterns that would hide branches, remotes, tags, or stashes are ignored. Applies to local repositories.",
 	"config.hovers.annotations.changes.markdownDescription": "Specifies whether to provide a _changes (diff)_ hover for all lines when showing blame annotations",
 	"config.hovers.annotations.details.markdownDescription": "Specifies whether to provide a _commit details_ hover for all lines when showing blame annotations",
 	"config.hovers.annotations.enabled.markdownDescription": "Specifies whether to provide any hovers when showing blame annotations",

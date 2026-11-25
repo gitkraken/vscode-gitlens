@@ -118,7 +118,7 @@ suite('GraphDataController — superseded pages are reported, not swallowed', ()
 		let classified = false;
 		priv(t).classifyLoadRowFailure = () => {
 			classified = true;
-			return Promise.resolve('notFound');
+			return Promise.resolve({ reason: 'notFound' });
 		};
 
 		const result = await proto.loadRow.call(t, 'a'.repeat(40));
@@ -153,7 +153,7 @@ suite('GraphDataController — superseded pages are reported, not swallowed', ()
 		let classified = false;
 		priv(t).classifyLoadRowFailure = () => {
 			classified = true;
-			return Promise.resolve('notFound');
+			return Promise.resolve({ reason: 'notFound' });
 		};
 
 		const result = await proto.loadRow.call(t, id);
@@ -187,7 +187,7 @@ suite('GraphDataController — superseded pages are reported, not swallowed', ()
 		let classified = false;
 		priv(t).classifyLoadRowFailure = () => {
 			classified = true;
-			return Promise.resolve('notFound');
+			return Promise.resolve({ reason: 'notFound' });
 		};
 
 		const result = await proto.loadRow.call(t, id);

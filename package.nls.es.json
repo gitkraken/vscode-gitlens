@@ -1593,6 +1593,7 @@
 	"config.heatmap.toggleMode.enumDescriptions.0": "Alterna cada archivo individualmente",
 	"config.heatmap.toggleMode.enumDescriptions.1": "Alterna la ventana, es decir, todos los archivos a la vez",
 	"config.heatmap.toggleMode.markdownDescription": "Especifica cómo se alternarán las anotaciones de mapa de calor del archivo",
+	"config.hiddenRefPatterns.markdownDescription": "Especifica los patrones de referencia (nombres completos de referencia, p. ej. `refs/agents/*`) cuyos commits se ocultan cuando no son accesibles desde ninguna rama, remoto, etiqueta o stash. Establezca un patrón en `false` para mostrarlo. Se ignoran los patrones que ocultarían ramas, remotos, etiquetas o stashes. Se aplica a repositorios locales.",
 	"config.hovers.annotations.changes.markdownDescription": "Especifica si se proporciona una vista previa de _cambios (diff)_ para todas las líneas al mostrar anotaciones de blame",
 	"config.hovers.annotations.details.markdownDescription": "Especifica si se proporciona una vista previa de _detalles del commit_ para todas las líneas al mostrar anotaciones de blame",
 	"config.hovers.annotations.enabled.markdownDescription": "Especifica si se proporcionan vistas previas al pasar el puntero al mostrar anotaciones de blame",

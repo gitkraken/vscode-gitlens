@@ -4,6 +4,7 @@ import { CancellationTokenSource } from 'vscode';
 import type { GitGraph } from '@gitlens/git/models/graph.js';
 import type { GitGraphSearch } from '@gitlens/git/models/graphSearch.js';
 import type {
+	GitGraphCommitVisibility,
 	GitGraphSession,
 	GitGraphSessionChangedChannels,
 	GitGraphSessionMoreResult,
@@ -624,16 +625,21 @@ export class GraphDataController {
 			let targetId = id;
 
 			if (!id && search?.results.size) {
-				// If there are a small number of results and we're filtering, load them all at once
+				const unreachable = await this.getUnreachableSearchResults(session, search, cancellation);
+				if (cancellation.isCancellationRequested || this._graphSession !== session) return;
+
 				if (search.results.size < 50 && search.query.filter) {
-					targetId = lastSearchResultId;
-					limit = 0;
+					targetId = [...search.results.keys()]
+						.reverse()
+						.find(sha => !unreachable.has(sha) && !isWipRowId(sha));
+					if (targetId != null) {
+						limit = 0;
+					}
 				} else {
-					// Determine the next unloaded search result (if any)
-					const nextUnloadedResultId = search?.results.size
-						? find(search.results.keys(), sha => !session.current.ids.has(sha))
-						: undefined;
-					targetId = nextUnloadedResultId;
+					targetId = find(
+						search.results.keys(),
+						sha => !session.current.ids.has(sha) && !unreachable.has(sha),
+					);
 				}
 			}
 
@@ -651,6 +657,20 @@ export class GraphDataController {
 			}
 
 			pageShape = { limit: limit, targetId: targetId };
+		}
+
+		if (pageShape.limit === 0 && pageShape.targetId != null) {
+			let visibility: GitGraphCommitVisibility;
+			try {
+				visibility = await this.getTargetVisibility(pageShape.targetId, toAbortSignal(cancellation));
+			} catch (ex) {
+				if (isCancellationError(ex) || cancellation.isCancellationRequested) return;
+
+				Logger.error(ex, 'GraphDataController', 'getTargetVisibility');
+				return 'none';
+			}
+			if (cancellation.isCancellationRequested || this._graphSession !== session) return;
+			if (visibility.status !== 'visible') return 'none';
 		}
 
 		// The session pages into its window and swaps `current` to the page view. `'superseded'` means it
@@ -740,6 +760,33 @@ export class GraphDataController {
 		}
 
 		return result;
+	}
+
+	getTargetVisibility(id: string, signal?: AbortSignal): Promise<GitGraphCommitVisibility> {
+		const session = this._graphSession;
+		if (session?.getCommitVisibility == null || session.current.ids.has(id)) {
+			return Promise.resolve({ status: 'visible' });
+		}
+
+		return session.getCommitVisibility(id, signal);
+	}
+
+	private async getUnreachableSearchResults(
+		session: GitGraphSession,
+		search: GitGraphSearch,
+		cancellation: CancellationToken,
+	): Promise<ReadonlySet<string>> {
+		if (session.getUnreachableCommits == null) return new Set();
+
+		const unloaded = [...search.results.keys()].filter(sha => !session.current.ids.has(sha) && !isWipRowId(sha));
+		try {
+			return await session.getUnreachableCommits(unloaded, toAbortSignal(cancellation));
+		} catch (ex) {
+			if (isCancellationError(ex) || cancellation.isCancellationRequested) throw ex;
+
+			Logger.error(ex, 'GraphDataController', 'getUnreachableSearchResults');
+			return new Set();
+		}
 	}
 
 	/** Pages an explicit real-commit selection target in if a (capped) cold-start `getGraph` walk didn't
@@ -883,14 +930,7 @@ export class GraphDataController {
 			let pageOutcome: GitGraphSessionMoreResult | undefined;
 			this._graphSync.hold();
 			try {
-				// Targeted, UNCAPPED load: `more(0, id)` walks until the SHA is found with no
-				// unreachable-SHA cap. The default-limit path caps each walk at `pageItemLimit*10`
-				// (~2000) and re-walks from the frontier without advancing across retries, so it can
-				// never reach a deeper-but-reachable selection target (nav/search/deep-link/overview).
-				// A real selection target IS reachable; an unreachable one bounds at history end
-				// (`hasMore` goes false). That cap (added in 0ffbf5d for the scope-anchor pagination
-				// path) caught this select-a-row path collaterally — `limit=0` restores the pre-cap
-				// "find the SHA then select it" behavior for the explicit-target case.
+				// KEEP: limit 0; a capped page re-walks from the frontier and never reaches a deep target
 				pageOutcome = await this.updateGraphWithMoreRows(id, this._search, 0);
 				if (this._graphSession?.current.ids.has(id)) {
 					loadedId = id;
@@ -920,7 +960,7 @@ export class GraphDataController {
 			// the honest "Couldn't load <target>" and leaves re-triggerable.
 			if (pageOutcome === 'superseded') return { id: undefined };
 
-			return { id: undefined, reason: await this.classifyLoadRowFailure(repoPath, id) };
+			return { id: undefined, ...(await this.classifyLoadRowFailure(repoPath, id)) };
 		} catch (ex) {
 			Logger.error(ex, 'GraphDataController', 'loadRow');
 			return { id: undefined, error: getPresentableErrorMessage(ex) };
@@ -929,13 +969,19 @@ export class GraphDataController {
 		}
 	}
 
-	/** Classifies why a targeted {@link loadRow} walk failed to find `id`, so the webview can
-	 *  tell the user why the jump didn't land instead of failing silently. Distinguishes a commit that
-	 *  genuinely doesn't exist from one that exists but is unreachable because the graph only walks
-	 *  first-parent history (`gitlens.graph.onlyFollowFirstParent`) — an unreachable-but-existing commit
-	 *  with first-parent OFF is bucketed as `notFound` too; an `--all` walk can't otherwise tell "exists
-	 *  but unreachable" apart from "doesn't exist". */
-	private async classifyLoadRowFailure(repoPath: string, id: string): Promise<'notFound' | 'firstParent'> {
+	private async classifyLoadRowFailure(
+		repoPath: string,
+		id: string,
+	): Promise<Pick<DidLoadRowParams, 'reason' | 'pattern'>> {
+		try {
+			const visibility = await this.getTargetVisibility(id);
+			if (visibility.status === 'hidden') return { reason: 'hiddenRefPattern', pattern: visibility.pattern };
+		} catch (ex) {
+			if (!isCancellationError(ex)) {
+				Logger.error(ex, 'GraphDataController', 'classifyLoadRowFailure');
+			}
+		}
+
 		let exists = false;
 		try {
 			exists = (await this.container.git.getRepositoryService(repoPath).refs.validateReference(id)) != null;
@@ -944,14 +990,14 @@ export class GraphDataController {
 				Logger.error(ex, 'GraphDataController', 'classifyLoadRowFailure');
 			}
 
-			return 'notFound';
+			return { reason: 'notFound' };
 		}
 
-		if (!exists) return 'notFound';
+		if (!exists) return { reason: 'notFound' };
 
 		const { onlyFollowFirstParent } = configuration.get('graph');
 
-		return onlyFollowFirstParent ? 'firstParent' : 'notFound';
+		return { reason: onlyFollowFirstParent ? 'firstParent' : 'notFound' };
 	}
 
 	async onGetCounts(): Promise<

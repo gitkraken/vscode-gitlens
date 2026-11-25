@@ -30,6 +30,7 @@ export interface Config {
 	readonly gitOptimizations: GitOptimizationsConfig;
 	readonly graph: GraphConfig;
 	readonly heatmap: HeatmapConfig;
+	readonly hiddenRefPatterns: Record<string, boolean>;
 	readonly hovers: HoversConfig;
 	readonly integrations: IntegrationsConfig;
 	readonly keymap: KeyMap;

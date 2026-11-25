@@ -7099,6 +7099,8 @@
 	"{suggested} — optimizations this repo would benefit from/{suggested} is the styled label “Suggested”.": "{suggested} — 此儲存庫可從中受益的最佳化",
 	"{suggestion} — nice to have/{suggestion} is the styled label “Suggestion”.": "{suggestion} — 錦上添花",
 	"{target} can't be shown on the graph right now": "{target} 目前無法在圖表上顯示",
+	"{target} is hidden by the Hidden Refs setting": "{target} 已被「隱藏參照」設定隱藏",
+	"{target} is hidden by the Hidden Refs setting ({pattern})": "{target} 已被「隱藏參照」設定隱藏（{pattern}）",
 	"{target} is hidden by the search filter": "{target} 已被搜尋篩選器隱藏",
 	"{target} is hidden on the graph": "{target} 已在圖表上隱藏",
 	"{target} is hidden while following only first parents": "僅跟隨第一父認可時，{target} 會被隱藏",

@@ -1,4 +1,4 @@
-import { createWipRowId } from '@gitkraken/commit-graph/wip/identity.js';
+import { createWipRowId, isWipRowId } from '@gitkraken/commit-graph/wip/identity.js';
 import type { CancellationTokenSource } from 'vscode';
 import { l10n } from 'vscode';
 import { GitSearchError } from '@gitlens/git/errors.js';
@@ -365,6 +365,7 @@ export class GraphSearchService {
 	/** One `AbortController` per in-flight `search()`/`continueInBackground()`/`repair()` call, so
 	 *  `dispose()`/`clear()` can abort whatever is still running. */
 	private readonly _operations = new Set<AbortController>();
+	private _walkGeneration = 0;
 	/** `fromAbortSignal` bridges created for in-flight AI round-trips (NL conversion, repair), tracked so
 	 *  `dispose()` can cancel them even though their driving operation signal already fires the abort. */
 	private readonly _aiCancellations = new Set<CancellationTokenSource>();
@@ -542,6 +543,39 @@ export class GraphSearchService {
 		this._paused = true;
 		for (const operation of this._operations) {
 			operation.abort();
+		}
+	}
+
+	invalidateWalk(): void {
+		this._walkGeneration++;
+		for (const operation of this._operations) {
+			operation.abort();
+		}
+
+		const current = this._current;
+		const rerun =
+			current != null && (this._search != null || (this._searching && current.results == null))
+				? current.query
+				: undefined;
+		this._paused = false;
+		if (rerun == null) return;
+
+		this.resetSearchTracking();
+		void this.rerunSearch(rerun);
+	}
+
+	private async rerunSearch(query: SearchQuery): Promise<void> {
+		const operation = new AbortController();
+		this._operations.add(operation);
+		try {
+			await this.searchGraphOrContinue({ search: query }, operation.signal, true, { reveal: false });
+		} catch (ex) {
+			if (isCancellationError(ex) || operation.signal.aborted) return;
+
+			this._current = { query: query, results: toGraphSearchResultsError(ex) };
+			this._searchStateEvent.fire(this.buildSearchState(false));
+		} finally {
+			this._operations.delete(operation);
 		}
 	}
 
@@ -1110,7 +1144,7 @@ export class GraphSearchService {
 		e: SearchParams,
 		signal: AbortSignal,
 		progressive: boolean = true,
-		options?: { suppressFallback?: boolean },
+		options?: { suppressFallback?: boolean; reveal?: boolean },
 	): Promise<string | undefined> {
 		// `type:wip` rows are synthetic webview-only rows that never appear in `git log`,
 		// so they're enumerated host-side instead of going through the regular search path.
@@ -1118,6 +1152,8 @@ export class GraphSearchService {
 		if (wip != null) return wip.revealSha;
 
 		let search = this._search;
+		const walkGeneration = this._walkGeneration;
+		const isStale = () => signal.aborted || walkGeneration !== this._walkGeneration;
 
 		const graph = this.context.getSession()!.current;
 
@@ -1145,7 +1181,7 @@ export class GraphSearchService {
 				seed: search,
 			}));
 
-			if (signal.aborted) return undefined;
+			if (isStale()) return undefined;
 
 			if (search != null) {
 				this._search = updateSearchMode(this.container, search);
@@ -1197,7 +1233,7 @@ export class GraphSearchService {
 					signal,
 					progressive,
 					graph,
-					{ selectFirstResult: true },
+					{ selectFirstResult: options?.reveal !== false, reveal: options?.reveal },
 				));
 
 				if (search == null) {
@@ -1236,7 +1272,7 @@ export class GraphSearchService {
 							signal,
 							progressive,
 							graph,
-							{ selectFirstResult: true },
+							{ selectFirstResult: options?.reveal !== false, reveal: options?.reveal },
 						));
 
 						if (search == null) {
@@ -1263,7 +1299,7 @@ export class GraphSearchService {
 				}
 			}
 
-			if (!signal.aborted) {
+			if (!isStale()) {
 				this._search = updateSearchMode(this.container, search);
 				this.syncCurrent();
 			}
@@ -1475,8 +1511,11 @@ export class GraphSearchService {
 		signal: AbortSignal,
 		progressive: boolean,
 		graph: GitGraph,
-		options?: { selectFirstResult?: boolean; seed?: GitGraphSearch },
+		options?: { selectFirstResult?: boolean; seed?: GitGraphSearch; reveal?: boolean },
 	): Promise<{ search: GitGraphSearch | undefined; firstResultSelected: boolean; revealSha: string | undefined }> {
+		const walkGeneration = this._walkGeneration;
+		const isStale = () => signal.aborted || walkGeneration !== this._walkGeneration;
+
 		// A continuation seeds accumulation with the results it continues FROM — otherwise its first
 		// batch replaces the shown totals with just its own few rows (a resume visibly dropping from the
 		// paused count to ~1 before climbing back) until the final value restores the full set.
@@ -1520,7 +1559,7 @@ export class GraphSearchService {
 			// Side effects stop the moment the caller aborts, but the loop keeps draining: the provider
 			// answers a cancelled stream with a final value carrying the resumable cursor, and breaking
 			// out here would throw that away — a paused search could then never continue, only restart.
-			if (signal.aborted) continue;
+			if (isStale()) continue;
 
 			this._search = updateSearchMode(this.container, search);
 			ourLastWrite = this._search;
@@ -1530,7 +1569,7 @@ export class GraphSearchService {
 			// `setSelectedRows` is a blind write that would stomp a newer search.
 			if (options?.selectFirstResult && !firstResultSelected) {
 				const firstResult = await this.ensureSearchStartsInRange(graph, progress.results);
-				if (firstResult != null && !signal.aborted) {
+				if (firstResult != null && !isStale()) {
 					this.context.setSelectedRows(firstResult);
 					firstResultSelected = true;
 					revealSha = firstResult;
@@ -1538,7 +1577,7 @@ export class GraphSearchService {
 				}
 			}
 
-			if (progressive) {
+			if (progressive && !isStale()) {
 				// The accumulated results so far — `onDidChange` is `save-last`, so a delta here would
 				// silently lose whatever batch a hidden webview's buffer drops.
 				this._searchStateEvent.fire(this.buildSearchState(true));
@@ -1553,29 +1592,25 @@ export class GraphSearchService {
 			// a newer search that already claimed `_search`, which identity settles without any id.
 			// (One provider path — sha resolution — returns no cursor when cancelled; a `commit:` search
 			// paused there restarts, exactly as it did before.)
-			if (!signal.aborted || this._search === ourLastWrite) {
+			if (walkGeneration === this._walkGeneration && (!signal.aborted || this._search === ourLastWrite)) {
 				this._search = updateSearchMode(this.container, search);
 				this.syncCurrent();
 			}
-			// Nothing below is state the caller keeps — an aborted operation reveals nothing and emits
-			// nothing, so its results reach no one until a `more` picks them up from the cursor above.
-			if (signal.aborted) {
+			if (isStale()) {
 				return { search: search, firstResultSelected: firstResultSelected, revealSha: revealSha };
 			}
 
-			// Last chance to select: a per-batch attempt above misses whenever a concurrent paging walk
-			// supersedes its page-in, and without a selection here nothing ever reveals the match. Re-check
-			// abort after the await — `setSelectedRows` is a blind write that would stomp a newer search.
-			const firstResult = await this.ensureSearchStartsInRange(graph, search.results);
-			if (options?.selectFirstResult && !firstResultSelected && firstResult != null && !signal.aborted) {
-				this.context.setSelectedRows(firstResult);
-				firstResultSelected = true;
-				revealSha = firstResult;
-				this.context.notifyDidChangeRows(true);
+			if (options?.reveal !== false) {
+				const firstResult = await this.ensureSearchStartsInRange(graph, search.results);
+				if (options?.selectFirstResult && !firstResultSelected && firstResult != null && !isStale()) {
+					this.context.setSelectedRows(firstResult);
+					firstResultSelected = true;
+					revealSha = firstResult;
+					this.context.notifyDidChangeRows(true);
+				}
 			}
 
-			// Send the final, complete state
-			if (progressive) {
+			if (progressive && !isStale()) {
 				this._searchStateEvent.fire(this.buildSearchState(false));
 			}
 		}
@@ -1644,10 +1679,14 @@ export class GraphSearchService {
 			}
 		}
 
-		// Find the first result that is in the graph
+		const first = results.keys().next().value;
+		if (first == null || graph.ids.has(first)) return first;
+
+		const unreachable = await this.getUnreachableResults(graph, results);
 		let firstResult: string | undefined;
 		for (const id of results.keys()) {
 			if (graph.ids.has(id)) return id;
+			if (unreachable.has(id)) continue;
 
 			firstResult = id;
 			break;
@@ -1655,10 +1694,7 @@ export class GraphSearchService {
 
 		if (firstResult == null) return undefined;
 
-		// `limit: 0` for an UNCAPPED targeted walk, matching the other two targeted page-ins (`revealRow`,
-		// `ensureSelectedTargetLoaded`). The default page size caps a walk at `pageItemLimit*10`, which
-		// stops at the frontier instead of the match, leaving a deeper hit unloaded and so unselectable —
-		// the search finds it and then never jumps to it. The walk stops as soon as it reaches the sha.
+		// KEEP: limit 0; a capped page stops at the frontier and never reaches a deeper match
 		await this.context.updateGraphWithMoreRows(firstResult, 0);
 		this.context.notifyDidChangeRows();
 
@@ -1666,6 +1702,21 @@ export class GraphSearchService {
 		// can swap the session's graph out from under the `graph` captured before the await.
 		const currentGraph = this.context.getSession()?.current;
 		return currentGraph?.ids.has(firstResult) ? firstResult : undefined;
+	}
+
+	private async getUnreachableResults(graph: GitGraph, results: GitGraphSearchResults): Promise<ReadonlySet<string>> {
+		const session = this.context.getSession();
+		if (session?.getUnreachableCommits == null) return new Set();
+
+		const unloaded = [...results.keys()].filter(id => !graph.ids.has(id) && !isWipRowId(id));
+		try {
+			return await session.getUnreachableCommits(unloaded);
+		} catch (ex) {
+			if (isCancellationError(ex)) throw ex;
+
+			Logger.error(ex, 'GraphSearchService', 'getUnreachableResults');
+			return new Set();
+		}
 	}
 
 	getSearchContext(id: string | undefined): GitCommitSearchContext | undefined {
