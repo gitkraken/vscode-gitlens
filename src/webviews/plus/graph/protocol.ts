@@ -1110,8 +1110,10 @@ export interface DidLoadRowParams {
 	/** Set only when `id` is undefined — why the targeted row load failed:
 	 *  - `notFound`: the walk exhausted history and the commit doesn't exist in the repository.
 	 *  - `firstParent`: the commit exists, but `gitlens.graph.onlyFollowFirstParent` excludes it from the walk.
-	 *  - `invalidRef`: the requested id couldn't resolve to a commit at all. */
-	reason?: 'notFound' | 'firstParent' | 'invalidRef';
+	 *  - `invalidRef`: the requested id couldn't resolve to a commit at all.
+	 *  - `hiddenRefPattern`: the commit is reachable only from refs the `gitlens.hiddenRefPatterns` setting hides. */
+	reason?: 'notFound' | 'firstParent' | 'invalidRef' | 'hiddenRefPattern';
+	pattern?: string;
 }
 export interface DidSearchHistoryGetParams {
 	history: SearchQuery[];
@@ -1611,7 +1613,8 @@ export interface GraphRowsPayload {
 export interface DidFailRevealParams {
 	/** The ref/sha the host was asked to reveal. */
 	id: string;
-	reason: 'invalidRef' | 'notFound';
+	reason: 'invalidRef' | 'notFound' | 'hiddenRefPattern';
+	pattern?: string;
 }
 
 export interface DidRequestOpenCompareModeParams {

@@ -1591,6 +1591,7 @@
 	"config.heatmap.toggleMode.enumDescriptions.0": "单独切换每个文件",
 	"config.heatmap.toggleMode.enumDescriptions.1": "切换整个窗口，即一次切换所有文件",
 	"config.heatmap.toggleMode.markdownDescription": "指定文件热力图标注的切换方式",
+	"config.hiddenRefPatterns.markdownDescription": "指定引用模式（完整引用名称，例如 `refs/agents/*`），当其提交无法从任何分支、远程、标签或 stash 到达时将被隐藏。将某个模式设置为 `false` 即可显示它。会隐藏分支、远程、标签或 stash 的模式将被忽略。适用于本地仓库。",
 	"config.hovers.annotations.changes.markdownDescription": "指定显示追溯标注时是否为所有行提供 _更改（差异）_ 悬停",
 	"config.hovers.annotations.details.markdownDescription": "指定显示追溯标注时是否为所有行提供 _提交详细信息_ 悬停",
 	"config.hovers.annotations.enabled.markdownDescription": "指定显示追溯标注时是否提供任何悬停",

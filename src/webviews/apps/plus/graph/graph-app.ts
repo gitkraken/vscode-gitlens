@@ -16,6 +16,7 @@ import { uncommitted } from '@gitlens/git/models/revision.js';
 import type { SearchQuery } from '@gitlens/git/models/search.js';
 import type { GitCommitReachability } from '@gitlens/git/providers/commits.js';
 import { getPullRequestNumberFromUrl } from '@gitlens/git/utils/pullRequest.utils.js';
+import { createReference } from '@gitlens/git/utils/reference.utils.js';
 import { isUncommitted } from '@gitlens/git/utils/revision.utils.js';
 import { getScopedCounter } from '@gitlens/utils/counter.js';
 import type { Deferrable } from '@gitlens/utils/debounce.js';
@@ -26,11 +27,13 @@ import type { OverlayEntry } from '@gitlens/utils/keys/keybinding.js';
 import type { KeymapDispatcher } from '@gitlens/utils/keys/keymapDispatcher.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { basename } from '@gitlens/utils/path.js';
+import type { InspectCommandArgs } from '../../../../commands/inspect.js';
 import type { GlExtensionCommands } from '../../../../constants.commands.js';
 import type { GraphDetailsMode, TrackedUsageKeys } from '../../../../constants.telemetry.js';
 import { mergeWebviewItems } from '../../../../system/webview.js';
 import type { CommitDetails } from '../../../commitDetails/protocol.js';
 import type {
+	DidFailRevealParams,
 	DidGetRowHoverParams,
 	DidGetSidebarDataParams,
 	DidRequestOpenCompareModeParams,
@@ -369,11 +372,26 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		getFiltersService: () => this.getFiltersService(),
 		graphHeader: () => this.graphHeader,
 		waitForState: (predicate, timeoutMs) => this.waitForState(predicate, timeoutMs),
+		showCommitDetails: sha => this.showCommitDetails(sha),
 	});
 
-	/** Routed from {@link GraphAppHost} for the host's `reveal/didFail` notification. */
-	handleRevealFailed(id: string): void {
-		this.jumpToast.revealFailed(id);
+	private async showCommitDetails(sha: string): Promise<void> {
+		const repoPath = this.fallbackRepoPath;
+		if (repoPath == null) return;
+
+		const commands = await this.services?.commands;
+		await commands?.execute('gitlens.showInDetailsView', {
+			ref: createReference(sha, repoPath, { refType: 'revision' }),
+		} satisfies InspectCommandArgs);
+	}
+
+	handleRevealFailed(params: DidFailRevealParams): void {
+		if (params.reason === 'hiddenRefPattern') {
+			this.jumpToast.revealHidden(params.id, params.pattern);
+			return;
+		}
+
+		this.jumpToast.revealFailed(params.id);
 	}
 
 	/** A worktree Scope the host refused (or that threw) — the state provider has already rolled the

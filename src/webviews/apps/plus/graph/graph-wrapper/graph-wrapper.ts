@@ -155,6 +155,7 @@ export type GraphNavigationOptions = {
  *  newer intent took over, which is nobody's failure and stays silent. */
 export type GraphNavigationFailureReason =
 	| { kind: 'hidden'; hidden: GraphRowHiddenReason }
+	| { kind: 'hidden'; hidden: 'refPattern'; pattern?: string }
 	| { kind: 'not-found' }
 	| { kind: 'first-parent' }
 	| { kind: 'invalid-ref' }
@@ -215,8 +216,6 @@ const maxUnreachableAnchorPageAttempts = 3;
 const wipStatsMaxRetries = 2;
 const wipStatsRetryDelayMs = 2000;
 
-/** How the host explained a `rows.loadRow` that came back without a row — an unloadable ref, a
- *  commit only reachable off the first-parent walk, or a plain miss. */
 function toNavigationFailureReason(result: DidLoadRowParams | undefined): GraphNavigationFailureReason {
 	if (result?.error != null) return { kind: 'error', message: result.error };
 
@@ -225,6 +224,8 @@ function toNavigationFailureReason(result: DidLoadRowParams | undefined): GraphN
 			return { kind: 'first-parent' };
 		case 'invalidRef':
 			return { kind: 'invalid-ref' };
+		case 'hiddenRefPattern':
+			return { kind: 'hidden', hidden: 'refPattern', pattern: result.pattern };
 		default:
 			return { kind: 'not-found' };
 	}

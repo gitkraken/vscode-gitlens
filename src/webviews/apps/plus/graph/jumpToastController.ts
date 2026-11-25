@@ -72,6 +72,7 @@ export type JumpToastHostDeps = {
 	getFiltersService(): Promise<GraphFiltersService | undefined>;
 	graphHeader(): GlGraphHeader | undefined;
 	waitForState(predicate: () => boolean, timeoutMs?: number): Promise<void>;
+	showCommitDetails(sha: string): Promise<void>;
 };
 /**
  * The jump feedback toast (issue #5699).
@@ -216,6 +217,20 @@ export class JumpToastController implements ReactiveController {
 		emitTelemetrySentEvent(this._host, {
 			name: 'graph/jump/failed',
 			data: { reason: 'invalid-ref', source: 'host' },
+		});
+	}
+
+	revealHidden(id: string, pattern: string | undefined): void {
+		this.clearToast();
+
+		const toast = { ...this.buildHiddenRefPatternToast(id, undefined, id.slice(0, 7), pattern), sha: undefined };
+		this._failedJumpToast = toast;
+		this.armJumpToastTimer(10000);
+		this._host.requestUpdate();
+
+		emitTelemetrySentEvent(this._host, {
+			name: 'graph/jump/failed',
+			data: { reason: 'refPattern', source: 'host' },
 		});
 	}
 
@@ -377,7 +392,9 @@ export class JumpToastController implements ReactiveController {
 
 		switch (reason.kind) {
 			case 'hidden':
-				return this.buildHiddenJumpFailureToast(sha, ref, label, source, reason.hidden);
+				return reason.hidden === 'refPattern'
+					? this.buildHiddenRefPatternToast(sha, ref, label, reason.pattern)
+					: this.buildHiddenJumpFailureToast(sha, ref, label, source, reason.hidden);
 			case 'first-parent':
 				return {
 					kind: 'hidden',
@@ -417,6 +434,29 @@ export class JumpToastController implements ReactiveController {
 					sha: sha,
 				};
 		}
+	}
+
+	private buildHiddenRefPatternToast(
+		sha: string,
+		ref: string | undefined,
+		label: string,
+		pattern: string | undefined,
+	): GraphJumpToastState {
+		return {
+			kind: 'hidden',
+			message:
+				pattern != null
+					? html`${localizedContent(l10n.t('{target} is hidden by the Hidden Refs setting ({pattern})'), {
+							target: jumpTargetLabel(ref, label),
+							pattern: html`<code>${pattern}</code>`,
+						})}`
+					: jumpTargetMessage(l10n.t('{target} is hidden by the Hidden Refs setting'), ref, label),
+			actionLabel: l10n.t('Open Details'),
+			sha: sha,
+			onAction: () => {
+				void this.deps.showCommitDetails(sha).then(() => this.clearToast(), noop);
+			},
+		};
 	}
 
 	private buildHiddenJumpFailureToast(

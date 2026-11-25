@@ -447,6 +447,44 @@ suite('Search Utils Test Suite', () => {
 			assert.ok(result.filters.refs);
 		});
 
+		test('hiddenRefExcludes are placed before --all', () => {
+			const excludes = ['--exclude=refs/agents/*', '--exclude=refs/prefetch/*'];
+			const result = parseSearchQueryGitCommand(q('=:bugfix'), undefined, { hiddenRefExcludes: excludes });
+			const allIndex = result.args.indexOf('--all');
+			assert.notStrictEqual(allIndex, -1);
+			for (const exclude of excludes) {
+				const index = result.args.indexOf(exclude);
+				assert.notStrictEqual(index, -1);
+				assert.ok(index < allIndex);
+			}
+		});
+
+		test('no hiddenRefExcludes leaves --all as the first arg', () => {
+			assert.strictEqual(parseSearchQueryGitCommand(q('=:bugfix'), undefined).args[0], '--all');
+			assert.strictEqual(
+				parseSearchQueryGitCommand(q('=:bugfix'), undefined, { hiddenRefExcludes: [] }).args[0],
+				'--all',
+			);
+		});
+
+		test('ref: removes hiddenRefExcludes along with --all', () => {
+			const excludes = ['--exclude=refs/agents/*', '--exclude=refs/prefetch/*'];
+			const result = parseSearchQueryGitCommand(q('^:main'), undefined, { hiddenRefExcludes: excludes });
+			assert.ok(result.args.includes('main'));
+			assert.ok(!result.args.includes('--all'));
+			for (const exclude of excludes) {
+				assert.ok(!result.args.includes(exclude));
+			}
+		});
+
+		test('commit: lookups are unaffected by hiddenRefExcludes', () => {
+			const excludes = ['--exclude=refs/agents/*'];
+			const result = parseSearchQueryGitCommand(q('#:abc1234'), undefined, { hiddenRefExcludes: excludes });
+			assert.ok(result.shas?.has('abc1234'));
+			assert.ok(!result.args.includes('--all'));
+			assert.ok(!result.args.includes(excludes[0]));
+		});
+
 		test('ref: drops a value starting with - to avoid injecting a git option', () => {
 			const result = parseSearchQueryGitCommand(q('^:--author=x'), undefined);
 			assert.ok(!result.args.includes('--author=x'));

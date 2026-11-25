@@ -1898,7 +1898,8 @@ interface GraphActionSidebarEvent extends GraphContextEventData {
 }
 
 interface GraphJumpFailedEvent extends GraphContextEventData {
-	/** The classified failure kind — a hidden row's sub-reason when applicable, else the top-level kind
+	/** The classified failure kind — a hidden row's sub-reason when applicable (`refPattern` when the
+	 *  `gitlens.hiddenRefPatterns` setting hides the commit), else the top-level kind
 	 *  (`not-found`, `invalid-ref`, `first-parent`, `timeout`, `error`). */
 	reason: string;
 	/** Diagnostic origin of the navigation that failed (a `GraphNavigationSource`, or `'host'` for a

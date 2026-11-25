@@ -7093,6 +7093,8 @@
 	"{suggested} — optimizations this repo would benefit from/{suggested} is the styled label “Suggested”.": "{suggested} — 此仓库可从中受益的优化",
 	"{suggestion} — nice to have/{suggestion} is the styled label “Suggestion”.": "{suggestion} — 锦上添花",
 	"{target} can't be shown on the graph right now": "{target} 目前无法在图表上显示",
+	"{target} is hidden by the Hidden Refs setting": "{target} 已被“隐藏引用”设置隐藏",
+	"{target} is hidden by the Hidden Refs setting ({pattern})": "{target} 已被“隐藏引用”设置隐藏（{pattern}）",
 	"{target} is hidden by the search filter": "{target} 已被搜索筛选器隐藏",
 	"{target} is hidden on the graph": "{target} 已在图表上隐藏",
 	"{target} is hidden while following only first parents": "仅跟随第一父提交时，{target} 会被隐藏",
