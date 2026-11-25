@@ -3555,6 +3555,7 @@
 	"Rebase Current Branch onto Commit...": "将当前分支变基到提交...",
 	"Rebase Paused": "变基已暂停",
 	"Rebase aborted": "变基已中止",
+	"Rebase action": "变基操作",
 	"Rebase and Merge": "变基并合并",
 	"Rebase and Merge {count} Pull Requests": "变基并合并 {count} 个拉取请求",
 	"Rebase and Merge...": "变基并合并...",

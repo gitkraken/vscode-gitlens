@@ -246,6 +246,7 @@ export class GlRebaseEntryElement extends LitElement {
 						? html`<div class="entry-action">
 								<gl-select
 									class="action-select"
+									label=${l10n.t('Rebase action')}
 									value=${action}
 									.options=${this.availableActions.map(a => ({ value: a, label: a }))}
 									@change=${this.onActionChanged}
@@ -333,6 +334,7 @@ export class GlRebaseEntryElement extends LitElement {
 				<div class="entry-action">
 					<gl-select
 						class="action-select"
+						label=${l10n.t('Rebase action')}
 						value=${action}
 						.options=${[{ value: action, label: action }]}
 						disabled

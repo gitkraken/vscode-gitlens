@@ -3555,6 +3555,7 @@
 	"Rebase Current Branch onto Commit...": "Rebase de la rama actual sobre un commit...",
 	"Rebase Paused": "Rebase en pausa",
 	"Rebase aborted": "Rebase anulado",
+	"Rebase action": "Acción de rebase",
 	"Rebase and Merge": "Rebase y fusión",
 	"Rebase and Merge {count} Pull Requests": "Rebase y fusión de {count} solicitudes de incorporación de cambios",
 	"Rebase and Merge...": "Rebase y fusión...",

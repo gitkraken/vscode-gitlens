@@ -3555,6 +3555,7 @@
 	"Rebase Current Branch onto Commit...": "將目前分支重定基底到認可...",
 	"Rebase Paused": "重定基底已暫停",
 	"Rebase aborted": "重定基底已中止",
+	"Rebase action": "重定基底操作",
 	"Rebase and Merge": "重定基底併合並",
 	"Rebase and Merge {count} Pull Requests": "重定基底併合並 {count} 個提取要求",
 	"Rebase and Merge...": "重定基底併合並...",

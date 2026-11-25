@@ -3660,6 +3660,7 @@
 	"Rebase Stack...": "Rebase Stack...",
 	"Rebase Stack...{count}": "Rebase Stack...{count}",
 	"Rebase aborted": "Rebase aborted",
+	"Rebase action": "Rebase action",
 	"Rebase and Merge": "Rebase and Merge",
 	"Rebase and Merge {count} Pull Requests": "Rebase and Merge {count} Pull Requests",
 	"Rebase and Merge...": "Rebase and Merge...",
