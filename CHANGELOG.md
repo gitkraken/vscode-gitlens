@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Changed
 
 - Shows a specific error on macOS when Git can't run because the Xcode license agreement hasn't been accepted, with the command to accept it, instead of reporting that Git couldn't be found ([#6343](https://github.com/gitkraken/vscode-gitlens/issues/6343))
-- Hides VS Code agent checkpoint commits (`refs/agents/*`) and Git maintenance prefetch commits (`refs/prefetch/*`) from the _Commit Graph_, _Search & Compare_ and _Search Commits_ &mdash; commits on a branch, remote, tag or stash are never hidden, and jumping to a hidden commit explains why and offers to open it in _Commit Details_ ([#5929](https://github.com/gitkraken/vscode-gitlens/issues/5929))
+- Hides VS Code agent checkpoint commits (`refs/agents/*`) and Git maintenance prefetch commits (`refs/prefetch/*`) from the _Commit Graph_, _Search & Compare_ and _Search Commits_ &mdash; commits on a branch, remote, tag or stash are never hidden, and jumping to a hidden commit explains why and offers to open it in _Commit Details_ or show the hidden commits ([#5929](https://github.com/gitkraken/vscode-gitlens/issues/5929))
 
 ### Fixed
 

@@ -56,7 +56,9 @@ import { getLoggableName, Logger } from '@gitlens/utils/logger.js';
 import { maybeStartScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { filterMap as filterMapObject, flatten, hasKeys, updateRecordValue } from '@gitlens/utils/object.js';
 import { normalizePath } from '@gitlens/utils/path.js';
+import type { Deferred } from '@gitlens/utils/promise.js';
 import {
+	defer,
 	getSettledValue,
 	pauseOnCancelOrTimeout,
 	pauseOnCancelOrTimeoutMapTuplePromise,
@@ -144,6 +146,7 @@ import { onDidChangeContext, setContext } from '../../../system/-webview/context
 import { isFolderUri } from '../../../system/-webview/path.js';
 import type { StorageChangeEvent } from '../../../system/-webview/storage.js';
 import { isDarkTheme, isLightTheme } from '../../../system/-webview/vscode.js';
+import { openSettingsEditor } from '../../../system/-webview/vscode/editors.js';
 import { openUrl } from '../../../system/-webview/vscode/uris.js';
 import { getWebviewCommand } from '../../../system/decorators/command.js';
 import { gate } from '../../../system/decorators/gate.js';
@@ -184,6 +187,7 @@ import type { GraphCommandsContext } from './graphCommands.js';
 import { getGraphCommands, GraphCommands } from './graphCommands.js';
 import type { GraphDataControllerContext } from './graphDataController.js';
 import { GraphDataController } from './graphDataController.js';
+import { showHiddenCommits } from './graphHiddenRefPatterns.js';
 import type { GraphInspectServicesContext } from './graphInspectServices.js';
 import { GraphInspectServices } from './graphInspectServices.js';
 import type { GraphMergeTargetServiceContext } from './graphMergeTargetService.js';
@@ -507,6 +511,8 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	// The graph session/window, loading promise, and restart-persistence store now live on `_data`
 	// (GraphDataController); the provider reaches them via `this._data.session` / `.loading` / `.store`.
 	private _lastGraphLoadKey?: string;
+	private _builtHiddenRefsKey?: string;
+	private _graphBuildWaiter?: { hiddenRefsKey: string; deferred: Deferred<boolean> };
 	/**
 	 * One-shot latch: the next getState must FULLY rebuild rows (skip both the graph-reuse gate and the
 	 * incremental fast path) because a host-known input baked into row contexts changed without any repo
@@ -1113,6 +1119,8 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 
 	dispose(): void {
 		this._disposed = true;
+		this._graphBuildWaiter?.deferred.fulfill(false);
+		this._graphBuildWaiter = undefined;
 		this.clearAutoFetchTimer();
 		this._data.clearStateFreshnessRetryTimer();
 		// Cancel + dispose every in-flight cancellation source, else the awaitee resolves and its
@@ -1302,6 +1310,8 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			configuration: {
 				update: changes => this.updateGraphConfig(changes),
 				setDisplayMode: mode => this.setDisplayMode(mode),
+				showHiddenCommits: (repoPath, sha, pattern) => this.showHiddenCommits(repoPath, sha, pattern),
+				openHiddenRefPatternsSettings: () => openSettingsEditor('@id:gitlens.hiddenRefPatterns'),
 				onDidChange: this._configurationChangedEvent.subscribe(buffer, tracker),
 			},
 			filters: {
@@ -3723,6 +3733,46 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		return proxied;
 	}
 
+	private showHiddenCommits(repoPath: string, sha: string, pattern: string): Promise<boolean> {
+		return showHiddenCommits(sha, pattern, {
+			waitForRebuild: hiddenRefsKey => this.waitForGraphBuild(hiddenRefsKey),
+			reveal: id => this.revealHiddenCommit(repoPath, id),
+		});
+	}
+
+	private waitForGraphBuild(hiddenRefsKey: string): Promise<boolean> {
+		if (this._builtHiddenRefsKey === hiddenRefsKey) return Promise.resolve(true);
+
+		this._graphBuildWaiter?.deferred.fulfill(false);
+		const deferred = defer<boolean>();
+		this._graphBuildWaiter = { hiddenRefsKey: hiddenRefsKey, deferred: deferred };
+		return deferred.promise;
+	}
+
+	private settleGraphBuildWaiter(hiddenRefsKey: string): void {
+		this._builtHiddenRefsKey = hiddenRefsKey;
+		if (this._graphBuildWaiter?.hiddenRefsKey !== hiddenRefsKey) return;
+
+		this._graphBuildWaiter.deferred.fulfill(true);
+		this._graphBuildWaiter = undefined;
+	}
+
+	private async revealHiddenCommit(repoPath: string, sha: string): Promise<void> {
+		const repository = this.container.git.getRepository(repoPath);
+		const session = this._data.session;
+		if (repository == null || this.repository == null || session == null) return;
+		if (!isSameRepoFamily(repository, this.repository)) return;
+
+		this.setSelectedRows(sha);
+		if (session.current.ids.has(sha)) {
+			await this._graphSync.flush();
+			this.notifyDidChangeSelection();
+			return;
+		}
+
+		await this.revealRow(sha);
+	}
+
 	private async revealRow(id: string): Promise<void> {
 		// KEEP: limit 0; a capped page re-walks from the frontier and never reaches a deep target
 		await this._data.onGetMoreRows(id, 0, true);
@@ -5744,9 +5794,8 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 
 		const ordering =
 			configuration.get('graph.commitOrdering') ?? configuration.get('advanced.commitOrdering') ?? 'date';
-		const graphLoadKey = `${ordering}|${includeStats}|${configuration.get('graph.onlyFollowFirstParent')}|${
-			normalizeHiddenRefPatterns(configuration.get('hiddenRefPatterns')).key
-		}`;
+		const hiddenRefsKey = normalizeHiddenRefPatterns(configuration.get('hiddenRefPatterns')).key;
+		const graphLoadKey = `${ordering}|${includeStats}|${configuration.get('graph.onlyFollowFirstParent')}|${hiddenRefsKey}`;
 		// `startingCursor == null` restricts reuse to a WHOLE-window graph (a fresh walk): after
 		// paging, `session.current` is the last `more()` result whose `rows` hold ONLY that page — a
 		// reuse-path state push would ship those page rows as a cursor-less REPLACE and truncate the
@@ -5947,6 +5996,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 					// by this rebuild's invalidation.
 					this._firedSidebarEventSeq = this._sidebarEventCounter.current;
 					this._panels.notifySidebarInvalidated();
+					this.settleGraphBuildWaiter(hiddenRefsKey);
 				} catch (ex) {
 					// Cancellation/session-swap aborts are routine; anything else means the deferred bootstrap
 					// died BEFORE setGraph — nothing ships, so tell the webview to swap its spinner for a
@@ -5979,6 +6029,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			// `ensureSelectedTargetLoaded` advances the session's `current` via `more()`, leaving `data` stale.
 			await this._data.ensureSelectedTargetLoaded();
 			data = this._data.session?.current ?? data;
+			this.settleGraphBuildWaiter(hiddenRefsKey);
 		}
 
 		const [accessResult, workingStatsResult, branchResult, lastFetchedResult, wipRowsResult, worktreesResult] =

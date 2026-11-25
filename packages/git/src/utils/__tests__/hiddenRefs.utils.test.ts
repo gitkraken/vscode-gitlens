@@ -1,5 +1,10 @@
 import * as assert from 'assert';
-import { getHiddenRefExcludeArgs, getHiddenRefPatternGroups, normalizeHiddenRefPatterns } from '../hiddenRefs.utils.js';
+import {
+	getHiddenRefExcludeArgs,
+	getHiddenRefPatternDisable,
+	getHiddenRefPatternGroups,
+	normalizeHiddenRefPatterns,
+} from '../hiddenRefs.utils.js';
 
 suite('Hidden Refs Utils Test Suite', () => {
 	suite('normalizeHiddenRefPatterns', () => {
@@ -167,6 +172,120 @@ suite('Hidden Refs Utils Test Suite', () => {
 					['refs/x/a*/*', ['refs/x/a*/*']],
 				],
 			);
+		});
+	});
+
+	suite('getHiddenRefPatternDisable', () => {
+		const defaults = { 'refs/agents/*': true, 'refs/prefetch/*': true };
+
+		test('a default-only pattern writes its default key to user settings', () => {
+			assert.deepStrictEqual(getHiddenRefPatternDisable({ defaultValue: defaults }, 'refs/agents/*'), {
+				target: 'global',
+				keys: ['refs/agents/*'],
+				value: { 'refs/agents/*': false },
+			});
+		});
+
+		test('a default-only pattern merges into the existing user object', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternDisable(
+					{ defaultValue: defaults, globalValue: { 'refs/tool/*': true } },
+					'refs/agents/*',
+				),
+				{ target: 'global', keys: ['refs/agents/*'], value: { 'refs/tool/*': true, 'refs/agents/*': false } },
+			);
+		});
+
+		test('a user true override writes to user settings', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternDisable(
+					{ defaultValue: defaults, globalValue: { 'refs/tool/*': true } },
+					'refs/tool/*',
+				),
+				{ target: 'global', keys: ['refs/tool/*'], value: { 'refs/tool/*': false } },
+			);
+		});
+
+		test('a workspace true override writes to the workspace settings', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternDisable(
+					{
+						defaultValue: defaults,
+						globalValue: { 'refs/other/*': true },
+						workspaceValue: { 'refs/tool/*': true },
+					},
+					'refs/tool/*',
+				),
+				{ target: 'workspace', keys: ['refs/tool/*'], value: { 'refs/tool/*': false } },
+			);
+		});
+
+		test('a pattern enabled in both user and workspace settings writes to the workspace', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternDisable(
+					{
+						defaultValue: defaults,
+						globalValue: { 'refs/agents/*': true, 'refs/other/*': true },
+						workspaceValue: { 'refs/agents/*': true, 'refs/tool/*': false },
+					},
+					'refs/agents/*',
+				),
+				{
+					target: 'workspace',
+					keys: ['refs/agents/*'],
+					value: { 'refs/agents/*': false, 'refs/tool/*': false },
+				},
+			);
+		});
+
+		test('writes the raw key, not its normalized group', () => {
+			const result = getHiddenRefPatternDisable(
+				{ defaultValue: {}, globalValue: { agents: true } },
+				'refs/agents',
+			);
+			assert.deepStrictEqual(result, { target: 'global', keys: ['agents'], value: { agents: false } });
+		});
+
+		test('disables every raw key that feeds the group, across scopes', () => {
+			const result = getHiddenRefPatternDisable(
+				{ defaultValue: defaults, workspaceValue: { agents: true } },
+				'refs/agents',
+			);
+			assert.deepStrictEqual(result, {
+				target: 'workspace',
+				keys: ['refs/agents/*', 'agents'],
+				value: { agents: false, 'refs/agents/*': false },
+			});
+		});
+
+		test('an entry already false is neither matched nor rewritten', () => {
+			const result = getHiddenRefPatternDisable(
+				{
+					defaultValue: defaults,
+					globalValue: { 'refs/agents/*': false },
+					workspaceValue: { 'refs/agents': true },
+				},
+				'refs/agents',
+			);
+			assert.deepStrictEqual(result, {
+				target: 'workspace',
+				keys: ['refs/agents'],
+				value: { 'refs/agents': false },
+			});
+		});
+
+		test('a pattern disabled everywhere has nothing to write', () => {
+			assert.strictEqual(
+				getHiddenRefPatternDisable(
+					{ defaultValue: defaults, globalValue: { 'refs/agents/*': false } },
+					'refs/agents/*',
+				),
+				undefined,
+			);
+		});
+
+		test('an unknown pattern has nothing to write', () => {
+			assert.strictEqual(getHiddenRefPatternDisable({ defaultValue: defaults }, 'refs/missing/*'), undefined);
 		});
 	});
 });

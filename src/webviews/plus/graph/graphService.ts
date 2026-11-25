@@ -1327,6 +1327,8 @@ export interface GraphConfigurationService {
 	 */
 	update(changes: Partial<GraphComponentConfig>): Promise<void>;
 	setDisplayMode(mode: GraphDisplayMode): Promise<void>;
+	showHiddenCommits(repoPath: string, sha: string, pattern: string): Promise<boolean>;
+	openHiddenRefPatternsSettings(): Promise<void>;
 	/** Fires with the complete component config snapshot whenever it changes — a settings write
 	 *  (including one made through {@link update}, once its watcher echo lands) or a relevant
 	 *  workspace/window setting changing out from under the webview. `save-last`: the payload is
