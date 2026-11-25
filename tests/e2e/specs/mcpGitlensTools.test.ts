@@ -25,11 +25,7 @@
  * - A GitLens handler that *throws* comes back as a result with `isError: true` carrying the
  *   extension's own message as plain text rather than as a payload — the CLI answered these with a
  *   JSON-RPC `-32603` until `a9585eb9` ("report every MCP tool failure on one channel with isError
- *   set"), first shipped in v3.1.76. `gitlens_launchpad` throws exactly that way when no integration
- *   is connected (`handleGetLaunchpadCore` throws before reaching Launchpad) — which is this
- *   harness's default state, since it runs signed out. That refusal is therefore a normal outcome
- *   here, and it evidences the round-trip just as well as a payload does: the wording is GitLens',
- *   not the proxy's.
+ *   set"), first shipped in v3.1.76.
  *
  * These tools act on the live instance, so the calls target the VS Code workspace
  * directory (the worker's temp repo), not a throwaway repo.
@@ -52,8 +48,8 @@ type GitlensToolEnvelope = { data: unknown; summary?: string };
 
 const openGraph = 'gitlens_open_graph';
 
-/** GitLens' own refusal when Launchpad is asked for items with no hosting integration connected. */
-const launchpadDisconnected = 'No connected integrations.';
+/** GitLens' own refusal when Launchpad is asked for items while signed out; the access gate runs first. */
+const launchpadSignedOut = 'Sign in to GitLens or start a Pro trial to use Launchpad.';
 
 /** Server mode that publishes `gitlens_open_graph`; every other tool here needs no flags. */
 const experimentalMode = { experimental: true } as const;
@@ -103,11 +99,6 @@ function parseGitlensRefusal(response: McpMessage): GitlensToolEnvelope {
 	return parseGitlensEnvelope(response, true);
 }
 
-/** Unwraps just the `data` payload from a successful `gitlens_*` response. */
-function gitlensToolData(response: McpMessage): unknown {
-	return parseGitlensToolResponse(response).data;
-}
-
 test.describe('MCP — GitLens Tools', () => {
 	test.describe.configure({ mode: 'serial' });
 
@@ -127,36 +118,17 @@ test.describe('MCP — GitLens Tools', () => {
 
 		const response = await mcpClient.callTool('gitlens_launchpad', { directory: directory });
 
-		// Both outcomes evidence the round-trip; which one occurs depends on the account state the
-		// harness happens to have, so both are accepted — but each is pinned to its own exact shape so
-		// an unrelated failure still fails. Signed out with no integration connected (the default),
-		// GitLens' own handler throws and the proxy relays it verbatim as an isError result; the
-		// assertion is on that specific message, so a "server not found" — the symptom of handlers
-		// never registering — is NOT accepted here.
+		// KEEP: the mcp fixture never signs in, so the access gate's sign-in refusal is the only outcome
 		expect(response.error, `unexpected JSON-RPC error: ${JSON.stringify(response.error)}`).toBeUndefined();
 
 		const result = response.result as GitlensToolResult | undefined;
-		if (result?.isError) {
-			const text = result.content?.[0]?.text ?? '';
-			expect(text).toContain(launchpadDisconnected);
-			// GitLens' own message is relayed as plain text; an enveloped body carrying the same words
-			// would mean the CLI answered for it, which is a different outcome than this branch claims.
-			expect(text, `GitLens' refusal is relayed as plain text, not an envelope: ${text}`).not.toMatch(/^\s*\{/);
-			return;
-		}
+		expect(result?.isError, `expected a refusal; text=${result?.content?.[0]?.text}`).toBe(true);
 
-		// With an integration connected the call resolves normally. Validate the payload SHAPE, not the
-		// message wording (which the gk proxy controls and could reword): an empty result yields a
-		// `{ message }` no-op, actionable PRs yield `{ items }`.
-		const data = gitlensToolData(response);
-		// Guard against a null/non-object payload so an unexpected shape fails with the readable
-		// assertion below rather than a TypeError on property access.
-		const payload = (data ?? {}) as { message?: string; items?: unknown[] };
-
-		expect(
-			typeof payload.message === 'string' || Array.isArray(payload.items),
-			`unexpected launchpad payload: ${JSON.stringify(data)}`,
-		).toBeTruthy();
+		const text = result?.content?.[0]?.text ?? '';
+		expect(text).toContain(launchpadSignedOut);
+		// GitLens' own message is relayed as plain text; an enveloped body carrying the same words
+		// would mean the CLI answered for it, which is a different outcome than this branch claims.
+		expect(text, `GitLens' refusal is relayed as plain text, not an envelope: ${text}`).not.toMatch(/^\s*\{/);
 	});
 
 	/**

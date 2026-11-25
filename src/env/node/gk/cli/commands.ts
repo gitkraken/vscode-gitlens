@@ -10,6 +10,7 @@ import type { UnifiedDisposable } from '@gitlens/utils/disposable.js';
 import { defer } from '@gitlens/utils/promise.js';
 import type { CompareWithCommandArgs } from '../../../../commands/compareWith.js';
 import type { ComposerCommandArgs } from '../../../../commands/composer.js';
+import { getAccessGateErrorMessage } from '../../../../commands/quick-wizard/steps/access.js';
 import type { Container } from '../../../../container.js';
 import { cherryPick, merge, rebase } from '../../../../git/actions/repository.js';
 import type { GlRepository } from '../../../../git/models/repository.js';
@@ -271,7 +272,14 @@ export class CliCommandHandlers implements Disposable {
 	private async handleGetLaunchpadCore(
 		prSearch?: string | PullRequest[] | undefined,
 	): Promise<LaunchpadCategorizedResult> {
-		// Check if integrations are connected
+		// KEEP: no repoPath; Launchpad access is account-wide and a repo-scoped result can mask a denial
+		const access = await this.container.git.access('launchpad');
+		if (!access.allowed) {
+			throw new Error(
+				await getAccessGateErrorMessage(this.container, 'launchpad', undefined, 'use Launchpad', access),
+			);
+		}
+
 		const hasConnectedIntegration = await this.container.launchpad.hasConnectedIntegration();
 		if (!hasConnectedIntegration) {
 			throw new Error('No connected integrations. Please connect a GitHub, GitLab, or other integration first.');
