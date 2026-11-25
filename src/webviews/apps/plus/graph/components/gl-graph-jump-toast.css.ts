@@ -10,8 +10,7 @@ export const graphJumpToastStyles = css`
 		left: 50%;
 		z-index: var(--gl-z-popover);
 		display: block;
-		/* Percentages resolve against the positioned rows column, so the card never overflows a narrow
-		   (sidebar) graph — the message ellipsizes instead while the action stays whole. */
+		inline-size: max-content;
 		max-inline-size: min(64rem, calc(100% - 1.6rem));
 		pointer-events: none;
 		translate: -50% 0;
@@ -41,7 +40,8 @@ export const graphJumpToastStyles = css`
 		--gl-elevation-border-color: var(--gl-color-border-overlay);
 
 		display: flex;
-		gap: 0.6rem;
+		flex-wrap: wrap;
+		gap: 0.4rem 0.6rem;
 		align-items: center;
 		padding: 0.7rem 1rem 0.7rem 1.2rem;
 		font-size: var(--gl-font-md);
@@ -60,7 +60,7 @@ export const graphJumpToastStyles = css`
 	}
 
 	.toast__message {
-		flex: 1 1 auto;
+		flex: 1 1 16rem;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -84,6 +84,7 @@ export const graphJumpToastStyles = css`
 		font: inherit;
 		font-size: var(--gl-font-md);
 		color: var(--gl-color-action-link-fg);
+		white-space: nowrap;
 		cursor: pointer;
 		background: none;
 		border: var(--gl-border-width) solid transparent;

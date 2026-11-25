@@ -373,6 +373,10 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		graphHeader: () => this.graphHeader,
 		waitForState: (predicate, timeoutMs) => this.waitForState(predicate, timeoutMs),
 		showCommitDetails: sha => this.showCommitDetails(sha),
+		showHiddenCommits: (sha, pattern) => this.showHiddenCommits(sha, pattern),
+		openHiddenRefPatternsSettings: async () => {
+			await (await this.services?.configuration)?.openHiddenRefPatternsSettings();
+		},
 	});
 
 	private async showCommitDetails(sha: string): Promise<void> {
@@ -383,6 +387,14 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		await commands?.execute('gitlens.showInDetailsView', {
 			ref: createReference(sha, repoPath, { refType: 'revision' }),
 		} satisfies InspectCommandArgs);
+	}
+
+	private async showHiddenCommits(sha: string, pattern: string): Promise<boolean> {
+		const repoPath = this.fallbackRepoPath;
+		if (repoPath == null) return false;
+
+		const configuration = await this.services?.configuration;
+		return (await configuration?.showHiddenCommits(repoPath, sha, pattern)) ?? false;
 	}
 
 	handleRevealFailed(params: DidFailRevealParams): void {
