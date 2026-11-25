@@ -1976,6 +1976,7 @@
 	"Failed to start review: {error}": "Failed to start review: {error}",
 	"Failed to start work: No local repository found for {repository}. Please clone the repository first.": "Failed to start work: No local repository found for {repository}. Please clone the repository first.",
 	"Failed to start work: No local repository found. Please clone the repository first.": "Failed to start work: No local repository found. Please clone the repository first.",
+	"Failed to start work: Unable to resolve the default branch for {repository}. Fetch the remote and make sure its default branch exists locally.": "Failed to start work: Unable to resolve the default branch for {repository}. Fetch the remote and make sure its default branch exists locally.",
 	"Failed to start work: {error}": "Failed to start work: {error}",
 	"Failed to uninstall GitKraken Hooks for {0}: {1}": "Failed to uninstall GitKraken Hooks for {0}: {1}",
 	"Failed to uninstall GitKraken Hooks: {0}": "Failed to uninstall GitKraken Hooks: {0}",

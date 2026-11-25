@@ -1915,6 +1915,7 @@
 	"Failed to regenerate document. See output for more details.": "Error al volver a generar el documento. Consulte la salida para obtener más detalles.",
 	"Failed to review files.": "No se pudieron revisar los archivos.",
 	"Failed to start review: {error}": "Error al iniciar la revisión: {error}",
+	"Failed to start work: Unable to resolve the default branch for {repository}. Fetch the remote and make sure its default branch exists locally.": "Error al iniciar el trabajo: no se pudo resolver la rama predeterminada de {repository}. Haga fetch del remoto y asegúrese de que su rama predeterminada exista localmente.",
 	"Failed to uninstall GitKraken Hooks for {0}: {1}": "No se pudieron desinstalar los hooks de GitKraken para {0}: {1}",
 	"Failed to uninstall GitKraken Hooks: {0}": "Error al desinstalar GitKraken Hooks: {0}",
 	"Failed to uninstall GitKraken MCP for '{0}': {1}": "No se pudo desinstalar GitKraken MCP para '{0}': {1}",

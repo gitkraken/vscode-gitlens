@@ -90,10 +90,7 @@ export class StartWorkCommand extends StartWorkBaseCommand {
 		const hasOpenRepos = this.hasOpenRepositories;
 		let repo = issue && (await this.getIssueRepositoryIfExists(issue));
 
-		// No open repositories and none could be located/opened for this issue — the branch wizard's
-		// repo picker only lists `openRepositories` (empty here) and would dead-end on a Cancel-only
-		// picker. Offer a way to get a repository open instead of proceeding to the wizard.
-		if (repo == null && !hasOpenRepos) {
+		if (repo == null) {
 			// Hard contract (mirrors startReview): never pop an interactive prompt when running
 			// unattended (MCP/CLI pass useDefaults) — fail deterministically instead.
 			if (state.useDefaults) {
@@ -124,10 +121,13 @@ export class StartWorkCommand extends StartWorkBaseCommand {
 				return;
 			}
 
-			const located = yield* this.pickNoRepositoryFoundStep(state, context, issue);
-			if (located === StepResultBreak || located == null) return;
+			// KEEP: the branch wizard's repo picker lists only open repos and dead-ends when there are none
+			if (!hasOpenRepos) {
+				const located = yield* this.pickNoRepositoryFoundStep(state, context, issue);
+				if (located === StepResultBreak || located == null) return;
 
-			repo = located;
+				repo = located;
+			}
 		}
 
 		// Determine defaults when useDefaults is enabled
@@ -145,6 +145,26 @@ export class StartWorkCommand extends StartWorkBaseCommand {
 				if (defaultBranch) {
 					defaultReference = defaultBranch;
 				}
+			}
+
+			if (defaultReference == null) {
+				const repository =
+					issue.repository != null ? `${issue.repository.owner}/${issue.repository.repo}` : repo.name;
+				state.result?.cancel(
+					new Error(
+						`Unable to resolve the default branch for ${repository}. Fetch the remote and make sure its default branch exists locally.`,
+					),
+				);
+				if (this.source.source !== 'mcp') {
+					void window.showErrorMessage(
+						l10n.t(
+							'Failed to start work: Unable to resolve the default branch for {repository}. Fetch the remote and make sure its default branch exists locally.',
+							{ repository: repository },
+						),
+					);
+				}
+
+				return;
 			}
 		}
 

@@ -1915,6 +1915,7 @@
 	"Failed to regenerate document. See output for more details.": "重新產生文件失敗。詳細資料請檢視輸出。",
 	"Failed to review files.": "審查檔案失敗。",
 	"Failed to start review: {error}": "開始審查失敗：{error}",
+	"Failed to start work: Unable to resolve the default branch for {repository}. Fetch the remote and make sure its default branch exists locally.": "開始工作失敗：無法解析 {repository} 的預設分支。請擷取遠端並確認其預設分支存在於本機。",
 	"Failed to uninstall GitKraken Hooks for {0}: {1}": "為 {0} 解除安裝 GitKraken Hooks 失敗：{1}",
 	"Failed to uninstall GitKraken Hooks: {0}": "解除安裝 GitKraken Hooks 失敗：{0}",
 	"Failed to uninstall GitKraken MCP for '{0}': {1}": "為 '{0}' 解除安裝 GitKraken MCP 失敗：{1}",
