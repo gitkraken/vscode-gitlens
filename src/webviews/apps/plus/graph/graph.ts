@@ -399,7 +399,7 @@ export class GraphAppHost extends SignalWatcherWebviewApp {
 	};
 
 	private _handleRequestRevealFailed = (e: CustomEvent<DidFailRevealParams>): void => {
-		this.appElement?.handleRevealFailed(e.detail.id);
+		this.appElement?.handleRevealFailed(e.detail);
 	};
 
 	private _handleRequestRebindFailed = (e: CustomEvent<{ message: string }>): void => {

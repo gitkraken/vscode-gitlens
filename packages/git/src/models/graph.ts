@@ -341,6 +341,7 @@ export interface GraphIncrementalSeed {
 	 * current config of) first-parent forces a full fallback. Absent ⇒ treated as `false`.
 	 */
 	readonly onlyFollowFirstParent?: boolean;
+	readonly hiddenRefsKey?: string;
 	/** The prior window's shallow boundary. Compare contents, since partial deepening stays shallow. */
 	readonly shallowBoundary?: string;
 	/**
@@ -383,6 +384,7 @@ export type IncrementalGraphFallbackReason =
 	| 'ordering-not-date'
 	| 'rev-outside-seed'
 	| 'first-parent'
+	| 'hidden-refs-changed'
 	| 'limit-exceeds-seed'
 	| 'ref-deleted'
 	| 'ref-non-fast-forward'

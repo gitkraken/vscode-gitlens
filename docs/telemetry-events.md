@@ -2357,7 +2357,7 @@ or
   'context.webview.id': string,
   'context.webview.instanceId': string,
   'context.webview.type': string,
-  // The classified failure kind — a hidden row's sub-reason when applicable, else the top-level kind (`not-found`, `invalid-ref`, `first-parent`, `timeout`, `error`).
+  // The classified failure kind — a hidden row's sub-reason when applicable (`refPattern` when the `gitlens.hiddenRefPatterns` setting hides the commit), else the top-level kind (`not-found`, `invalid-ref`, `first-parent`, `timeout`, `error`).
   'reason': string,
   // Diagnostic origin of the navigation that failed (a `GraphNavigationSource`, or `'host'` for a host-initiated reveal that never resolved its ref).
   'source': string

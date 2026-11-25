@@ -20,7 +20,7 @@ import { isWeb } from '@env/platform.js';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import { GitCommit } from '@gitlens/git/models/commit.js';
 import type { GitGraph, GitGraphRow, GitGraphRowKind } from '@gitlens/git/models/graph.js';
-import type { GitGraphSessionChangedChannels } from '@gitlens/git/models/graphSession.js';
+import type { GitGraphCommitVisibility, GitGraphSessionChangedChannels } from '@gitlens/git/models/graphSession.js';
 import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
 import { PullRequestMergeMethod } from '@gitlens/git/models/pullRequest.js';
 import type { GitReference, GitRevisionReference, GitStashReference } from '@gitlens/git/models/reference.js';
@@ -30,6 +30,7 @@ import type { SearchQuery } from '@gitlens/git/models/search.js';
 import { getLocalBranchByUpstream } from '@gitlens/git/utils/branch.utils.js';
 import { getLastFetchedUpdateInterval } from '@gitlens/git/utils/fetch.utils.js';
 import { isConflictStatus } from '@gitlens/git/utils/fileStatus.utils.js';
+import { normalizeHiddenRefPatterns } from '@gitlens/git/utils/hiddenRefs.utils.js';
 import { isPullRequestInMergeQueue, serializePullRequest } from '@gitlens/git/utils/pullRequest.utils.js';
 import { createReference } from '@gitlens/git/utils/reference.utils.js';
 import { isSha, isUncommitted } from '@gitlens/git/utils/revision.utils.js';
@@ -511,8 +512,6 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	private _includedRefTipShas: string[] | undefined;
 	// The graph session/window, loading promise, and restart-persistence store now live on `_data`
 	// (GraphDataController); the provider reaches them via `this._data.session` / `.loading` / `.store`.
-	// The load shape (ordering + stats inclusion) the session was built with — getState reuses the
-	// loaded graph (reads `session.current` without a refresh) only when this AND the repo etag are unchanged.
 	private _lastGraphLoadKey?: string;
 	/**
 	 * One-shot latch: the next getState must FULLY rebuild rows (skip both the graph-reuse gate and the
@@ -2771,6 +2770,11 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			this._data.updateState(true);
 		}
 
+		if (configuration.changed(e, 'hiddenRefPatterns')) {
+			this._searchService.invalidateWalk();
+			this._data.updateState();
+		}
+
 		if (configuration.changed(e, 'graph.commitOrdering')) {
 			this._data.updateState();
 
@@ -3750,20 +3754,30 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		return proxied;
 	}
 
-	/** Pages rows in until a host-initiated reveal/select target `id` is loaded, then ships the selection.
-	 *  Uses `limit: 0` for an UNCAPPED targeted walk: the default page size caps the walk at
-	 *  `pageItemLimit*10` (~2000) and would never reach a commit deeper than that (e.g. "Open in Commit
-	 *  Graph" on an old commit). The scroll/scope-anchor paging keeps the cap — see `onGetMoreRows`. */
 	private async revealRow(id: string): Promise<void> {
+		// KEEP: limit 0; a capped page re-walks from the frontier and never reaches a deep target
 		await this._data.onGetMoreRows(id, 0, true);
 
-		// The rows push above only ever projects a HIGHLIGHT; the selection push is what drives
-		// `ensureRowVisible` → `navigateToCommit`, so the row also scrolls and adopts the anchor. Re-check
-		// `_selectedId`: this walk is uncapped and nothing cancels it, so a click mid-walk would otherwise
-		// make us ship that newer selection and scroll the user back to it.
-		if (this._selectedId === id && this._data.session?.current.ids.has(id)) {
+		// KEEP: re-check the selection; a click during the uncapped walk must win
+		if (this._selectedId !== id) return;
+
+		if (this._data.session?.current.ids.has(id)) {
 			this.notifyDidChangeSelection();
+			return;
 		}
+
+		let visibility: GitGraphCommitVisibility;
+		try {
+			visibility = await this._data.getTargetVisibility(id);
+		} catch (ex) {
+			if (!isCancellationError(ex)) {
+				Logger.error(ex, 'GraphWebviewProvider', 'revealRow');
+			}
+			return;
+		}
+		if (visibility.status !== 'hidden' || this._selectedId !== id) return;
+
+		this._revealFailedEvent.fire({ id: id, reason: 'hiddenRefPattern', pattern: visibility.pattern });
 	}
 
 	private async executeRowAction(params: RowActionParams): Promise<void> {
@@ -4212,9 +4226,6 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			this._wip.resetSendState();
 			this.invalidateScopeAnchors();
 
-			// Sticky for the whole walk regardless of what `getState` does concurrently — the load key can't
-			// carry this, since `getState` reassigns `_lastGraphLoadKey` on EVERY call, so a racing getState
-			// would un-poison it for the next. See its field doc for the one thing it gates.
 			this._rebindInFlight = true;
 			try {
 				const result = await session.rebind(target.path, toAbortSignal(cancellation.token));
@@ -5760,13 +5771,11 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			(this.isChangesColumnStatsEnabled() && !columnSettings.changes.isHidden) ||
 			this._displayMode === 'visualizations';
 
-		// Reuse the loaded graph when NOTHING that feeds it changed — the repo etag is untouched and
-		// the load shape (ordering + stats inclusion) matches. A webview re-resolve (sidebar
-		// hide/show, tab restore) re-runs getState; re-walking + re-processing identical history
-		// costs seconds on large/multi-worktree repos for byte-identical output.
 		const ordering =
 			configuration.get('graph.commitOrdering') ?? configuration.get('advanced.commitOrdering') ?? 'date';
-		const graphLoadKey = `${ordering}|${includeStats}`;
+		const graphLoadKey = `${ordering}|${includeStats}|${configuration.get('graph.onlyFollowFirstParent')}|${
+			normalizeHiddenRefPatterns(configuration.get('hiddenRefPatterns')).key
+		}`;
 		// `startingCursor == null` restricts reuse to a WHOLE-window graph (a fresh walk): after
 		// paging, `session.current` is the last `more()` result whose `rows` hold ONLY that page — a
 		// reuse-path state push would ship those page rows as a cursor-less REPLACE and truncate the
@@ -5792,7 +5801,6 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			// so every other condition above reads "nothing changed, reuse it". Refusing reuse routes this
 			// getState down the refresh branch, whose walk is the repair.
 			!this._data.session.tainted;
-		this._lastGraphLoadKey = graphLoadKey;
 
 		// The (re)walk anchor (bottom-commit `rev` + `limit`) from the current window — see computeRebuildAnchor.
 		// Computed post-WIP-seed so `rev`'s `_selectedId` fallback matches. The refresh branch recomputes after
@@ -5856,9 +5864,9 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 					}
 					throw ex;
 				}
-				// A repo swap/clear disposed+replaced the session mid-refresh — abort rather than committing a
-				// stale graph over the new repo's session (mirrors Core's `_graphSession !== session` guard).
 				if (this._data.session !== session) throw new CancellationError();
+
+				this._lastGraphLoadKey = graphLoadKey;
 
 				refreshChanged = result.changed;
 				// One INFO line per SEEDED rebuild (persisted logs filter debug): the fast head-walk (with
@@ -5899,6 +5907,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 				// and return its graph WITHOUT clobbering the current session.
 				if (this._data.loading === ref.promise && this.repository?.path === repository.path) {
 					this._data.session = session;
+					this._lastGraphLoadKey = graphLoadKey;
 				} else {
 					session.dispose();
 				}

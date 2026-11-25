@@ -665,6 +665,126 @@ suite('GraphSearchService flows', () => {
 		);
 		assert.strictEqual(states.at(-1)?.query.query, 'other');
 	});
+
+	test('a walk change during a pause clears the stale results in one update, re-runs, and a resume skips nothing', async () => {
+		const harness = createSearchHarness();
+		const query: SearchQuery = { query: 'foo', matchRegex: true };
+		const comparisonKey = getSearchQueryComparisonKey(query);
+		const gate = deferredGate();
+
+		harness.queueSearchGraphStream(signal =>
+			pausedStream(
+				[
+					{
+						repoPath: '/repo',
+						query: query,
+						queryFilters: { files: false, refs: false },
+						comparisonKey: comparisonKey,
+						results: new Map([['sha1', { date: 1, i: 0 }]]),
+						runningTotal: 1,
+						hasMore: true,
+					},
+				],
+				() =>
+					buildGitGraphSearch(query, [['sha1', { date: 1, i: 0 }]], {
+						hasMore: true,
+						paging: { limit: 100, cursor: { search: query, state: 'stale-cursor' } },
+					}),
+				gate.promise,
+				signal,
+			),
+		);
+
+		const controller = new AbortController();
+		const searching = harness.search(plainSearch('foo', true), controller.signal);
+		await pollUntil(() => harness.context.setSelectedRows.callCount >= 1);
+
+		harness.rpc.cancel();
+		controller.abort();
+		gate.release();
+		assert.strictEqual(await searching, undefined, 'the paused search answers with no state');
+		assert.ok(harness.service.activeSearch?.paging?.cursor != null, 'the pause kept its cursor');
+
+		const statesBefore = harness.states().length;
+		harness.queueSearchGraphResult(
+			buildGitGraphSearch(query, [
+				['sha2', { date: 2, i: 0 }],
+				['sha3', { date: 1, i: 1 }],
+			]),
+		);
+		harness.service.invalidateWalk();
+		await pollUntil(() => harness.states().length > statesBefore + 1, 500);
+
+		const emitted = harness.states().slice(statesBefore);
+		assert.deepStrictEqual(
+			emitted[0],
+			{ query: query, results: undefined, searching: true, fallback: undefined, relaxations: undefined },
+			'row and minimap highlights clear together in one update',
+		);
+		const settled = emitted.at(-1);
+		assert.strictEqual(settled?.searching, false);
+		assert.ok(settled?.results != null && 'ids' in settled.results);
+		assert.deepStrictEqual(Object.keys(settled.results.ids ?? {}).sort(), ['sha2', 'sha3']);
+		assert.strictEqual(harness.graph.searchGraph.callCount, 2, 'the active query re-ran');
+		assert.strictEqual(harness.context.setSelectedRows.callCount, 1, 'the re-run reveals nothing');
+
+		const rsp = await harness.search({ ...plainSearch('foo', true), more: true });
+
+		assert.strictEqual(harness.graph.continueSearchGraph.callCount, 0, 'the stale cursor is never resumed');
+		assert.ok(rsp?.state.results != null && 'count' in rsp.state.results);
+		assert.strictEqual(rsp.state.results.count, 2);
+		assert.deepStrictEqual(Object.keys(rsp.state.results.ids ?? {}).sort(), ['sha2', 'sha3']);
+	});
+
+	test('a stale stream answering after a walk change is never applied', async () => {
+		const harness = createSearchHarness();
+		const query: SearchQuery = { query: 'foo', matchRegex: true };
+		const staleGate = deferredGate();
+		const rerunGate = deferredGate();
+
+		harness.queueSearchGraphStream(signal =>
+			pausedStream(
+				[],
+				() =>
+					buildGitGraphSearch(query, [['sha1', { date: 1, i: 0 }]], {
+						hasMore: true,
+						paging: { limit: 100, cursor: { search: query, state: 'stale-cursor' } },
+					}),
+				staleGate.promise,
+				signal,
+			),
+		);
+		const searching = harness.search(plainSearch('foo', true));
+		await pollUntil(() => harness.graph.searchGraph.callCount === 1);
+
+		harness.queueSearchGraphStream(signal =>
+			pausedStream(
+				[],
+				() => buildGitGraphSearch(query, [['sha2', { date: 2, i: 0 }]]),
+				rerunGate.promise,
+				signal,
+			),
+		);
+		harness.service.invalidateWalk();
+		await pollUntil(() => harness.graph.searchGraph.callCount === 2);
+
+		staleGate.release();
+		assert.strictEqual(await searching, undefined, 'the stale search answers with no state');
+		assert.strictEqual(harness.service.activeSearch, undefined, 'the stale final value is not applied');
+
+		rerunGate.release();
+		await pollUntil(() => harness.states().at(-1)?.searching === false, 500);
+
+		const rsp = await harness.search({ ...plainSearch('foo', true), more: true });
+
+		assert.strictEqual(harness.graph.continueSearchGraph.callCount, 0, 'the stale cursor is never resumed');
+		assert.ok(rsp?.state.results != null && 'ids' in rsp.state.results);
+		assert.deepStrictEqual(Object.keys(rsp.state.results.ids ?? {}), ['sha2']);
+		assert.ok(
+			harness.states().every(s => s?.results == null || !('ids' in s.results) || !s.results.ids?.sha1),
+			'the stale result is never shown',
+		);
+	});
 });
 
 suite('GraphSearchService search history', () => {

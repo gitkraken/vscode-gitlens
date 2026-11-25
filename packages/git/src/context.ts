@@ -94,6 +94,8 @@ export interface GitServiceConfig {
 		readonly maxSearchItems?: number;
 	};
 
+	readonly hiddenRefPatterns?: Readonly<Record<string, boolean>>;
+
 	/** Auto-tier git-optimization (maintenance) preferences. */
 	readonly maintenance?: {
 		/** Master switch for the auto-tier optimizations (maps to `gitlens.gitOptimizations.enabled`). Defaults to `true`. */

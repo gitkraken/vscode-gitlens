@@ -6127,6 +6127,19 @@
 						"scope": "window",
 						"order": 81
 					},
+					"gitlens.hiddenRefPatterns": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "boolean"
+						},
+						"default": {
+							"refs/agents/*": true,
+							"refs/prefetch/*": true
+						},
+						"markdownDescription": "%config.hiddenRefPatterns.markdownDescription%",
+						"scope": "window",
+						"order": 82
+					},
 					"gitlens.advanced.caching.gitPath": {
 						"type": "boolean",
 						"default": true,
