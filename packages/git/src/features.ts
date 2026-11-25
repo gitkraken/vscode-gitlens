@@ -26,6 +26,7 @@ export type GitFeatures =
 	| 'git:patch-id:verbatim'
 	| 'git:push:force-if-includes'
 	| 'git:rebase:autosquash'
+	| 'git:rev-list:exclude-first-parent-only'
 	| 'git:rev-parse:end-of-options'
 	| 'git:rev-parse:reflog-oldest-old-value'
 	| 'git:signing:ssh'
@@ -116,6 +117,7 @@ export const gitFeaturesByVersion = new Map<GitFeatures, string>([
 	// Interactive rebases support autosquash on every git version GitLens supports, so this floor only
 	// gates the non-interactive path.
 	['git:rebase:autosquash', '2.44'],
+	['git:rev-list:exclude-first-parent-only', '2.38'],
 	['git:rev-parse:end-of-options', '2.30'],
 	// `<ref>@{<n>}` for a reflog of exactly n entries names the value before the oldest one, refusing only a null one
 	// (the entry that created the ref); older ones refuse it either way

@@ -189,6 +189,7 @@ export function parseSearchQuery(search: SearchQuery, validate: boolean = false)
 export function parseSearchQueryGitCommand(
 	search: SearchQuery,
 	currentUser: GitUser | undefined,
+	options?: { hiddenRefExcludes?: readonly string[] },
 ): SearchQueryGitCommand {
 	const { operations } = parseSearchQuery(search);
 
@@ -212,6 +213,9 @@ export function parseSearchQueryGitCommand(
 		}
 		shas = searchArgs;
 	} else {
+		for (const exclude of options?.hiddenRefExcludes ?? []) {
+			searchArgs.add(exclude);
+		}
 		searchArgs.add('--all');
 
 		for ([op, values] of operations.entries()) {
@@ -423,6 +427,9 @@ export function parseSearchQueryGitCommand(
 						filters.refs = true;
 						// Replace --all with the specific ref or ref range
 						searchArgs.delete('--all');
+						for (const exclude of options?.hiddenRefExcludes ?? []) {
+							searchArgs.delete(exclude);
+						}
 						searchArgs.add(value);
 					}
 

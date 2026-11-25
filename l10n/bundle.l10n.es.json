@@ -7099,6 +7099,8 @@
 	"{suggested} — optimizations this repo would benefit from/{suggested} is the styled label “Suggested”.": "{suggested} — optimizaciones de las que se beneficiaría este repositorio",
 	"{suggestion} — nice to have/{suggestion} is the styled label “Suggestion”.": "{suggestion} — deseable",
 	"{target} can't be shown on the graph right now": "{target} no se puede mostrar en el grafo por ahora",
+	"{target} is hidden by the Hidden Refs setting": "{target} está oculto por la configuración de referencias ocultas",
+	"{target} is hidden by the Hidden Refs setting ({pattern})": "{target} está oculto por la configuración de referencias ocultas ({pattern})",
 	"{target} is hidden by the search filter": "{target} está oculto por el filtro de búsqueda",
 	"{target} is hidden on the graph": "{target} está oculto en el grafo",
 	"{target} is hidden while following only first parents": "{target} está oculto al seguir solo los primeros padres",

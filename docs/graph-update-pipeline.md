@@ -109,6 +109,25 @@ undermined by reachability data that silently went stale. `reachableRefKey` fold
 ref is `current` (checked out) specifically so a seeded dictionary can't hand back a stale
 "currently checked out" marker after a checkout changes which ref that is.
 
+## The walk shape, hidden refs, and uncapped walks
+
+Each build captures one walk shape — ordering, first-parent, and the normalized
+`gitlens.hiddenRefPatterns` exclusion key — and the session keeps it until the next build. The
+first walk, every page, the incremental seed gate, and the hidden-commit probe all read that captured
+shape, never live config. Refused patterns are logged once per distinct refusal set at warn level.
+
+- **A key change forces a full rebuild.** The seed gate falls back with `hidden-refs-changed`, and a
+  rebuild anchor (the window's oldest row or the previous selection) that the new shape no longer
+  reaches is dropped rather than walked toward.
+- **A key change invalidates Graph search.** `GraphSearchService.invalidateWalk` aborts in-flight
+  searches, drops stale deliveries, and re-runs the active query without revealing a result.
+- **Hidden targets are probed before uncapped walks.** Every `limit: 0` targeted page-in (reveal,
+  selected-target load, `loadRow`, first search result, filter-mode search paging) classifies the
+  target first as `visible`, `hidden`, `outside`, or `missing`; only `visible` pages in. Search
+  results are classified in one batched `rev-list`. A `hidden` jump reports `hiddenRefPattern` with
+  the pattern whose removal would reveal it, and `outside`/`missing` keep the existing `notFound` /
+  `firstParent` classification.
+
 ## The engine reconciles rather than fully recomputing
 
 `packages/plus/commit-graph/src/engine/session.ts` exports `CommitGraphEngineSession`, the
