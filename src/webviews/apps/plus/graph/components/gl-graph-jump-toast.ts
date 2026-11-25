@@ -16,9 +16,7 @@ declare global {
 	}
 
 	interface GlobalEventHandlersEventMap {
-		/** The toast's action link was clicked — the controller owns what it means for the current state. */
-		'gl-jump-toast-action': CustomEvent<void>;
-		/** The toast's ✕ was clicked. */
+		'gl-jump-toast-action': CustomEvent<{ index: number }>;
 		'gl-jump-toast-dismiss': CustomEvent<void>;
 	}
 }
@@ -40,8 +38,8 @@ export class GlGraphJumpToast extends LitElement {
 	@property({ attribute: false })
 	message!: TemplateResult | string;
 
-	@property({ attribute: 'action-label' })
-	actionLabel?: string;
+	@property({ attribute: false })
+	actions?: readonly string[];
 
 	override connectedCallback(): void {
 		super.connectedCallback?.();
@@ -65,9 +63,11 @@ export class GlGraphJumpToast extends LitElement {
 		}
 	}
 
-	private onActionClick = (): void => {
-		this.dispatchEvent(new CustomEvent('gl-jump-toast-action', { bubbles: true, composed: true }));
-	};
+	private onActionClick(index: number): void {
+		this.dispatchEvent(
+			new CustomEvent('gl-jump-toast-action', { detail: { index: index }, bubbles: true, composed: true }),
+		);
+	}
 
 	private onDismissClick = (): void => {
 		this.dispatchEvent(new CustomEvent('gl-jump-toast-dismiss', { bubbles: true, composed: true }));
@@ -89,11 +89,12 @@ export class GlGraphJumpToast extends LitElement {
 			<span class="toast__icon">${this.renderIcon()}</span>
 			<span class="toast__message">${this.message}</span>
 			${
-				this.actionLabel != null
-					? html`<button type="button" class="toast__action" @click=${this.onActionClick}>
-							${this.actionLabel}
-						</button>`
-					: nothing
+				this.actions?.map(
+					(label, index) =>
+						html`<button type="button" class="toast__action" @click=${() => this.onActionClick(index)}>
+							${label}
+						</button>`,
+				) ?? nothing
 			}
 			<gl-button
 				class="toast__dismiss"

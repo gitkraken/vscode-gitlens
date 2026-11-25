@@ -68,3 +68,39 @@ export function getHiddenRefPatternGroups(patterns: readonly string[]): Map<stri
 	}
 	return groups;
 }
+
+export interface HiddenRefPatternValues {
+	readonly defaultValue?: Readonly<Record<string, boolean>>;
+	readonly globalValue?: Readonly<Record<string, boolean>>;
+	readonly workspaceValue?: Readonly<Record<string, boolean>>;
+}
+
+export interface HiddenRefPatternDisable {
+	readonly target: 'global' | 'workspace';
+	readonly keys: string[];
+	readonly value: Record<string, boolean>;
+}
+
+export function getHiddenRefPatternDisable(
+	values: HiddenRefPatternValues,
+	pattern: string,
+): HiddenRefPatternDisable | undefined {
+	const global = values.globalValue ?? {};
+	const workspace = values.workspaceValue ?? {};
+	const effective: Record<string, boolean> = { ...values.defaultValue, ...global, ...workspace };
+
+	const members = getHiddenRefPatternGroups(normalizeHiddenRefPatterns(effective).patterns).get(pattern);
+	if (members == null) return undefined;
+
+	const keys = Object.keys(effective).filter(
+		k => effective[k] === true && normalizeHiddenRefPatterns({ [k]: true }).patterns.some(p => members.includes(p)),
+	);
+	if (!keys.length) return undefined;
+
+	const target = keys.some(k => workspace[k] === true) ? 'workspace' : 'global';
+	const value: Record<string, boolean> = { ...(target === 'workspace' ? workspace : global) };
+	for (const k of keys) {
+		value[k] = false;
+	}
+	return { target: target, keys: keys, value: value };
+}
