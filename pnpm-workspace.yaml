@@ -25,7 +25,7 @@ catalog:
     # under every module-resolution mode, publint lints the manifest a consumer actually installs.
     '@arethetypeswrong/cli': 0.18.5
     '@lit-labs/virtualizer': 2.1.1
-    '@gitkraken/provider-apis': 0.70.0
+    '@gitkraken/provider-apis': 0.71.0
     '@floating-ui/dom': 1.8.0
     # The @octokit/* packages depend on each other; version them as a family so a lone bump can't
     # split them. @octokit/graphql wants `@octokit/request: ^10.0.6` — see the overrides entry.
