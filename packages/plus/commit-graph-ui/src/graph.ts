@@ -1759,6 +1759,11 @@ export class GlCommitGraph extends LitElement {
 				// moved, so snap and let the scroller's own entry re-confirm on the next delivery.
 				this.snapVirtualizerToPixelGrid();
 			}
+			if (this._revealsAwaitResizeAfterReconnect) {
+				this._revealsAwaitResizeAfterReconnect = false;
+				this.retargetTravellingReveal(true);
+				this.requestUpdate();
+			}
 		});
 		this.resizeObserver.observe(this);
 		this.observeVirtualizerResize();
@@ -1766,6 +1771,8 @@ export class GlCommitGraph extends LitElement {
 		// re-attach the (passive) scroll listener here. First connect is handled by firstUpdated.
 		if (this.hasUpdated) {
 			this.attachScrollListener();
+			// KEEP: geometry stays the old parent's until the observer re-measures, so reveals wait for it.
+			this._revealsAwaitResizeAfterReconnect = true;
 		}
 		window.addEventListener('gl-graph-lane-palette-changed', this.onLanePaletteChanged);
 		this.scheduleRelativeTimeTick();
@@ -8855,17 +8862,38 @@ export class GlCommitGraph extends LitElement {
 	 *  newer reveal or cancel bumps `_revealGeneration`, which invalidates this record implicitly. */
 	private _revealInFlight?: { sha: string; generation: number; rows: readonly ProcessedGraphRow[] };
 	private _revealEndedGeneration = -1;
+	private _revealReassertGeneration = -1;
+	private _revealsAwaitResizeAfterReconnect = false;
 
-	/** Sha of a reveal still queued OR still travelling (animation, or a long-jump settle window). A
-	 *  same-target follow-up navigation (a selection-sync trailing the host reveal it mirrors) must
-	 *  not cancel a reveal it could never re-issue — its `'if-changed'` repeat no-ops against
-	 *  `_lastRevealedSha`, which banks at evaluation, so the cancel would strand the viewport
-	 *  mid-travel (deterministically at the approach point, for a long jump). */
+	private get hasCurrentGeometry(): boolean {
+		return this.isConnected && !this._revealsAwaitResizeAfterReconnect;
+	}
+
+	/** Sha of the reveal still queued, travelling or re-asserting its landing; `undefined` once it has landed
+	 *  or been cancelled. A navigation to this same sha should leave it running: cancelling strands the
+	 *  viewport mid-travel, and an `'if-changed'` repeat of a reveal already issued never re-issues it. */
 	get activeRevealSha(): string | undefined {
+		const travelling = this.travellingRevealSha;
+		if (travelling != null) return travelling;
+
+		// KEEP: a landing still re-asserting counts, so a trailing same-target navigation can't cancel it.
+		const inflight = this._revealInFlight;
+		return inflight != null &&
+			inflight.generation === this._revealGeneration &&
+			inflight.generation === this._revealReassertGeneration
+			? inflight.sha
+			: undefined;
+	}
+
+	private get travellingRevealSha(): string | undefined {
 		if (this._pendingRevealSha != null) return this._pendingRevealSha;
 
 		const inflight = this._revealInFlight;
-		return inflight != null && inflight.generation === this._revealGeneration ? inflight.sha : undefined;
+		return inflight != null &&
+			inflight.generation === this._revealGeneration &&
+			inflight.generation !== this._revealEndedGeneration
+			? inflight.sha
+			: undefined;
 	}
 
 	/**
@@ -9020,6 +9048,8 @@ export class GlCommitGraph extends LitElement {
 	}
 
 	private flushPendingReveal(landingDeferred = false): void {
+		if (!this.hasCurrentGeometry) return;
+
 		const sha = this._pendingRevealSha;
 		if (sha == null) return;
 
@@ -9098,9 +9128,12 @@ export class GlCommitGraph extends LitElement {
 		// where it is; everything else — off screen, or crammed into the bottom third — is scrolled to the
 		// landing. No caller gets a say, because no caller can know where its target currently sits.
 		if (this.isIndexComfortablyPlaced(idx)) {
-			// Nothing to move, so nothing to wait for. Still deferred a tick: this method also runs from
-			// `updated()`, and arming drops the flash class synchronously to restart the animation, which is a
-			// reactive write mid-update that Lit flags in dev.
+			// KEEP: stop a reveal still heading for another row, or it carries the viewport off this one.
+			const active = this.activeRevealSha;
+			if (active != null && active !== sha) {
+				this.stopRevealInFlight();
+			}
+			// KEEP: deferred a tick; arming drops the flash class, a reactive write Lit flags inside `updated()`.
 			if (flash) {
 				void this.updateComplete.then(() => this.armLandingFlash(sha));
 			}
@@ -9131,9 +9164,9 @@ export class GlCommitGraph extends LitElement {
 		});
 	}
 
-	private retargetTravellingReveal(): void {
+	private retargetTravellingReveal(interrupted = false): void {
 		const inflight = this._revealInFlight;
-		if (inflight == null || inflight.rows === this.displayRows) return;
+		if (inflight == null || (!interrupted && inflight.rows === this.displayRows)) return;
 		if (inflight.generation !== this._revealGeneration || inflight.generation === this._revealEndedGeneration) {
 			return;
 		}
@@ -9141,19 +9174,31 @@ export class GlCommitGraph extends LitElement {
 		if (this._pendingRevealSha != null && this._pendingRevealSha !== inflight.sha) return;
 
 		if (!this.indexBySha.has(inflight.sha)) {
-			this.cancelPendingReveal();
+			if (this._pendingRevealSha === inflight.sha) {
+				this.stopRevealInFlight();
+			} else {
+				this.cancelPendingReveal();
+			}
 			return;
 		}
+		// KEEP: re-queue only once a flush can run; a queued reveal is never cancelled when its row drops.
+		if (!this.hasCurrentGeometry) return;
 
-		const flash = this._flashOnRevealSettled === inflight.sha;
-		this._flashOnRevealSettled = undefined;
-		this._revealInFlight = undefined;
-		this._revealGeneration++;
-		this.cancelRevealAnimation();
+		const flash =
+			this._flashOnRevealSettled === inflight.sha ||
+			(this._pendingRevealSha === inflight.sha && this._pendingRevealFlash);
+		this.stopRevealInFlight();
 
 		this._pendingRevealSha = inflight.sha;
 		this._pendingRevealMode = 'always';
 		this._pendingRevealFlash = flash;
+	}
+
+	private stopRevealInFlight(): void {
+		this._flashOnRevealSettled = undefined;
+		this._revealInFlight = undefined;
+		this._revealGeneration++;
+		this.cancelRevealAnimation();
 	}
 
 	/**
@@ -9265,6 +9310,17 @@ export class GlCommitGraph extends LitElement {
 
 		if (landed === target) return;
 
+		// KEEP: a final end clamp (no rows to come, spacer exactly the rows) arms no re-assert; nothing would settle it.
+		const scrollHeight = scroller.scrollHeight;
+		if (
+			!this.hasMore &&
+			landed >= scrollHeight - scroller.clientHeight &&
+			scrollHeight >= this._rowUnits.totalUnits(this.displayRows.length) * this.rowHeight &&
+			scrollHeight <= this.rowsContentHeight
+		) {
+			return;
+		}
+
 		// The write didn't take: a row that just paged in (displayRows GREW this same update — e.g.
 		// jumpToRefRow's row-load round-trip) can sit past the child virtualizer's PRE-growth spacer height,
 		// because updated() fires before that child resizes its spacer (the same race
@@ -9281,33 +9337,31 @@ export class GlCommitGraph extends LitElement {
 		// clamps short a second time and is then re-anchored back to where the viewport started. That is the
 		// whole failure for a row paged in by a host walk: the write "succeeds", then gets corrected away, and
 		// the reveal has already been consumed so nothing tries again. `layoutComplete` is the settle point.
+		this._revealReassertGeneration = generation;
+		const endReassert = (): void => {
+			if (this._revealReassertGeneration === generation) {
+				this._revealReassertGeneration = -1;
+			}
+		};
 		const settled = scroller.layoutComplete ?? scroller.updateComplete;
-		void settled.then(
-			() => {
-				if (this._revealGeneration !== generation || this._pendingRevealSha != null) return;
+		void settled.then(() => {
+			endReassert();
+			if (this._revealGeneration !== generation || this._pendingRevealSha != null) return;
 
-				const el = this.virtualizerRef.value;
-				if (el == null || el.scrollTop === target) return;
+			const el = this.virtualizerRef.value;
+			if (el == null || el.scrollTop === target) return;
 
-				// A scroll that moved since our write is the user's, not the layout's — theirs wins.
-				if (this._viewportScrollTop !== landed) return;
+			// KEEP: a scroll since our write is the user's; theirs wins.
+			if (this._viewportScrollTop !== landed) return;
 
-				// End-of-content clamping is not a failed write: the browser won't scroll past the last screenful,
-				// so a row in the final viewport necessarily lands lower than `ratio` asked for, and re-writing
-				// achieves nothing. Checked HERE rather than by clamping `target` up front, because before this
-				// point the spacer can still be PRE-growth for a row that just paged in — clamping to that stale
-				// height would make the bad write look successful and cancel the very retry this exists to be.
-				// Matters more at a third than at a half: the shallower offset puts more rows in that final band.
-				if (el.scrollTop >= el.scrollHeight - el.clientHeight) return;
+			// KEEP: re-checked after layout; when armed, the spacer can still be pre-growth for a row just paged in.
+			if (el.scrollTop >= el.scrollHeight - el.clientHeight) return;
 
-				// Same reason the initial write bumps it: this is a deliberate reveal, and a lane-collapse anchor
-				// retry armed in between must not land after it and undo it.
-				this._scrollAnchorGeneration++;
-				el.scrollTop = target;
-				this.trackViewportTop(el.scrollTop);
-			},
-			() => {},
-		);
+			// KEEP: bumped so a lane-collapse anchor retry armed meanwhile can't land after this and undo it.
+			this._scrollAnchorGeneration++;
+			el.scrollTop = target;
+			this.trackViewportTop(el.scrollTop);
+		}, endReassert);
 	}
 
 	private _revealAnimationFrame?: number;
@@ -9590,14 +9644,14 @@ export class GlCommitGraph extends LitElement {
 		const state = this._pendingScrollRestore;
 		if (state == null) return;
 
-		if (this._pendingRevealSha != null || this.activeRevealSha != null) {
+		if (this.travellingRevealSha != null) {
 			this._pendingScrollRestore = undefined;
 			return;
 		}
 
 		const scroller = this.virtualizerRef.value;
 		if (scroller == null || this.displayRows.length === 0 || this.rowHeight <= 0) return;
-		if (this.scrollerClientHeight <= 0 || this.containerWidth <= 0) return;
+		if (!this.hasCurrentGeometry || this.scrollerClientHeight <= 0 || this.containerWidth <= 0) return;
 
 		this._pendingScrollRestore = undefined;
 		const idx = this.indexBySha.get(state.sha);
@@ -9611,7 +9665,7 @@ export class GlCommitGraph extends LitElement {
 		void settled.then(
 			() => {
 				if (this._scrollAnchorGeneration !== generation || this._viewportScrollTop !== landed) return;
-				if (this._pendingRevealSha != null || this.activeRevealSha != null) return;
+				if (this.travellingRevealSha != null) return;
 
 				const el = this.virtualizerRef.value;
 				if (el == null || el.scrollTop === target) return;
