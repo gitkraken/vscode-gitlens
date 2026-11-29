@@ -589,3 +589,17 @@ export function getPullRequestFieldPresence(
 export function getIssueFieldPresence(issue: IssueShape): Readonly<Record<IssueFieldGroup, FieldPresence>> | undefined {
 	return lookup(issuePresence, issue.provider.id, issue.projection);
 }
+
+export function isPullRequestRowAsCompleteAsBatch(pr: PullRequestShape, options: { mergeQueue: boolean }): boolean {
+	const row = getPullRequestFieldPresence(pr);
+	const batch = lookup(pullRequestPresence, pr.provider.id, 'batch');
+	if (row == null || batch == null) return false;
+
+	return pullRequestFieldGroups.every(
+		group =>
+			batch[group] !== 'fetched' ||
+			group === 'checkRuns' ||
+			(group === 'mergeQueue' && !options.mergeQueue) ||
+			row[group] === 'fetched',
+	);
+}
