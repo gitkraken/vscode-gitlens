@@ -1,6 +1,8 @@
 import type { PullRequestShape } from '@gitlens/git/models/pullRequest.js';
+import { PullRequest } from '@gitlens/git/models/pullRequest.js';
 import { mapBounded } from '@gitlens/utils/promise.js';
 import type { IntegrationIds } from '../constants.js';
+import { isPullRequestRowAsCompleteAsBatch } from '../fieldPresence.js';
 import type {
 	ClosedPullRequestSweepOptions,
 	ProviderSweepTarget,
@@ -9,16 +11,19 @@ import type {
 } from '../manager.js';
 import { isGitHostIntegration } from '../models/publicIntegration.js';
 import { toPullRequestRow } from '../providers/models.js';
+import { isGitHubProviderId } from '../providers/providerErrors.js';
 import { providerFanOutConcurrency } from '../providers/utils/providerPaging.js';
 import type { ProviderSweepResult, ProviderSweepTargetRef, ProviderWarning } from '../results.js';
 import { appendDedupedWarning } from '../results.js';
 import { isIssuesHostIntegrationId } from '../utils/integration.utils.js';
 import type { ProviderReadContext } from './context.js';
 import { drainPullRequests, getPullRequestViewers, resolvePullRequestSweepTargets } from './drains.js';
+import { findInvalidPullRequestEtagInclude, pullRequestEtag, pullRequestEtagFieldsFromShape } from './etag.js';
 import { resolveAccountWidePullRequestFilters, resolvePullRequestFilters } from './filters.js';
 import {
 	gitHostOnlySurfaceWarning,
 	noConnectionWarning,
+	unknownPullRequestEtagIncludeWarning,
 	unsupportedAccountWidePullRequestFiltersWarning,
 	unsupportedFiltersWarning,
 } from './warnings.js';
@@ -44,6 +49,10 @@ interface SweepSlice {
 	failedProvider: boolean;
 }
 
+function withEtag(row: PullRequest, etag: string): PullRequest {
+	return Object.assign(Object.create(PullRequest.prototype) as PullRequest, row, { etag: etag });
+}
+
 /**
  * Drain ONE sweep target. Extracted from the fan-out so the fan-out callback has a single exit: every
  * per-target observation (see `onTargetSettled`) is then reported in one place instead of at each of this
@@ -61,7 +70,6 @@ async function sweepTarget(
 	const { providerId: id, connectionId, domain: requestedDomain } = target;
 	const repos = target.repos ?? options?.repos ?? [];
 	const maxPages = options?.maxPages ?? 100;
-	/** A target that never reached a drain: the provider itself failed, so its slice is empty and attributed. */
 	const rejectedTarget = (warnings: ProviderWarning[]): SweepSlice => ({
 		items: [],
 		warnings: warnings,
@@ -77,8 +85,6 @@ async function sweepTarget(
 
 	const integration = await ctx.getIntegrationForRead(id, connectionId, requestedDomain);
 	if (integration == null) {
-		// A requested connection that can't be resolved is a broken connection — surface it as a
-		// warning + fetchFailed rather than dropping the provider's slice silently.
 		const early = ctx.earlyReturnConnectionWarnings(id, connectionId, requestedDomain);
 		if (early.warnings.length === 0 && !attributeUnavailableProviders) return undefined;
 
@@ -106,6 +112,12 @@ async function sweepTarget(
 		]);
 	}
 
+	const etagIncludes = options?.etagIncludes;
+	const invalidInclude = etagIncludes != null ? findInvalidPullRequestEtagInclude(etagIncludes) : undefined;
+	if (invalidInclude != null) {
+		return rejectedTarget([unknownPullRequestEtagIncludeWarning(id, domain, connectionId, invalidInclude)]);
+	}
+
 	const drain = await drainPullRequests(
 		integration,
 		id,
@@ -119,15 +131,20 @@ async function sweepTarget(
 		attributeUnavailableProviders,
 	);
 	const viewers = await getPullRequestViewers(integration, connectionId, drain.items);
-	// Mirrors the projection `drainPullRequests` requests.
 	const projection = accountWide ? (options?.includeReviews ? 'account' : 'account-summary') : 'repos';
-	// Normalize the raw rows to the GitLens-owned shape here, where the per-provider `integration` (the
-	// mapper's provider reference) is in scope; the aggregation below only sees drains.
+	const mergeQueue =
+		etagIncludes != null && (options?.mergeQueue ?? ctx.getPullRequestReadOptions().mergeQueue === true);
+	const items = drain.items.map((pr, i) => {
+		const row = toPullRequestRow(pr, integration, { currentAccount: viewers[i], projection: projection });
+		return etagIncludes != null &&
+			isGitHubProviderId(id) &&
+			isPullRequestRowAsCompleteAsBatch(row, { mergeQueue: mergeQueue })
+			? withEtag(row, pullRequestEtag(pullRequestEtagFieldsFromShape(row), etagIncludes))
+			: row;
+	});
 	return {
 		...drain,
-		items: drain.items.map((pr, i) =>
-			toPullRequestRow(pr, integration, { currentAccount: viewers[i], projection: projection }),
-		),
+		items: items,
 		providerId: id,
 	};
 }
@@ -211,7 +228,6 @@ export async function sweepPullRequests(
 	const warnings: ProviderWarning[] = [];
 	const failedTargets: ProviderSweepTargetRef[] = [];
 	const incompleteTargets: ProviderSweepTargetRef[] = [];
-	// Per provider: attributed (non-skipped) targets, and how many of them failed or came back incomplete.
 	const attributed = new Map<IntegrationIds, { total: number; failed: number; incomplete: number }>();
 	let fetchFailed = false;
 	let truncated = false;
@@ -255,7 +271,6 @@ export async function sweepPullRequests(
 		}
 	}
 
-	// A provider is failed only when every target of it failed; any lesser trouble leaves it incomplete.
 	const failedProviderIds: IntegrationIds[] = [];
 	const incompleteProviderIds: IntegrationIds[] = [];
 	for (const [providerId, { total, failed, incomplete }] of attributed) {

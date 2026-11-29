@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds `etagIncludes` to `sweepPullRequests` and `sweepClosedPullRequests` on GitHub and GitHub Enterprise, which puts `getPullRequestsBatch`'s `etag` on each row as complete as a batch row, so a caller can seed its batch reads from the sweeps it already runs (plus/integrations) ([#6372](https://github.com/gitkraken/vscode-gitlens/issues/6372))
+
 ## [0.54.0] - 2026-11-27
 
 ### Added

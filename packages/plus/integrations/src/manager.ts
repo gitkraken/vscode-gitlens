@@ -326,6 +326,11 @@ type PullRequestSweepCommonOptions = {
 	 */
 	mergeQueue?: boolean;
 	/**
+	 * GitHub/GHE only: gives each row as complete as a `getPullRequestsBatch` row the `etag` that read, with these
+	 * includes, would give it. An unknown value refuses every target the sweep reaches.
+	 */
+	etagIncludes?: readonly PullRequestEtagInclude[];
+	/**
 	 * Page budget per provider. A stop at this budget with a resumable cursor is reported as
 	 * `pagination-incomplete` with `recovery: 'page-budget'`. A part no budget reaches is reported beside it
 	 * with `recovery: 'none'`: a `provider-limit` omission when the reported match count exceeds the provider's

@@ -117,6 +117,11 @@ export interface PullRequestShape extends IssueOrPullRequest {
 	readonly viewerUnresolved?: true;
 	/** The read that produced this row. Absent means unknown: a legacy row, or a provider or read not yet tagged. */
 	readonly projection?: PullRequestProjection;
+	/**
+	 * The change stamp `getPullRequestsBatch` (`@gitlens/integrations`) would give this row. Set only by a sweep asked
+	 * for `etagIncludes`, and only on a row as complete as that batch read's.
+	 */
+	readonly etag?: string;
 }
 
 @loggable(i => i.id)
@@ -124,6 +129,7 @@ export interface PullRequestShape extends IssueOrPullRequest {
 export class PullRequest implements PullRequestShape {
 	declare readonly capturedAt?: number;
 	declare readonly captureId?: string;
+	declare readonly etag?: string;
 	readonly type = 'pullrequest';
 
 	constructor(

@@ -353,6 +353,15 @@ drops them. Each target is judged by its own failure, so one target's rate limit
 failed to answer. The cheap check counts toward its connection's failure budget only when the credential is
 refused; any other failure of it is left to the full reads, so a call counts at most twice, once per full read.
 
+The sweeps also take `etagIncludes`. With it, each row as complete as a `getPullRequestsBatch` row from the same
+provider (judged by [field presence](#field-presence), with no `checkRuns` and the sweep's own `mergeQueue` selection)
+carries the `etag` that read would compute with the same `etagIncludes`, so the first batch read of a pull request the
+sweep just listed can answer `unchanged`. Only GitHub and GitHub Enterprise rows carry one, since elsewhere a sweep row
+and a batch row come from different converters and their etags would never match. Of those, only an account-wide sweep
+with `includeReviews` is that complete; a repo-scoped row has no reviews or review decision and carries none. An unknown include refuses the target. A
+`getPullRequestsBatch` read with `checkRuns` never matches a sweep's etag (sweeps select no check runs), and a sweep seeds
+only the batch reads with its own `mergeQueue` selection.
+
 `getPullRequestsForBranches` answers "which pull requests have this branch as their head" without the user's
 relationship to them, so unlike the sweeps it finds a teammate's pull request from the user's branch. A target names
 the repository the pull requests are opened against, the branch's short name and, for a branch in a fork,
