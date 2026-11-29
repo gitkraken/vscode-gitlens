@@ -18,15 +18,17 @@ import { md5 } from '@gitlens/utils/crypto.js';
 import { uniqueBy } from '@gitlens/utils/iterable.js';
 import { batchResults, flatSettled, mapSettledBounded, nonnullSettled } from '@gitlens/utils/promise.js';
 import type { IntegrationAuthenticationProviderDescriptor } from '../authentication/integrationAuthenticationProvider.js';
+import type { TrackedSession } from '../authentication/integrationAuthenticationService.js';
 import type {
 	AuthenticationSessionLike as AuthenticationSession,
 	ProviderAuthenticationSession,
 } from '../authentication/models.js';
-import { toTokenWithInfo } from '../authentication/models.js';
+import { getSessionIdentity, toTokenWithInfo } from '../authentication/models.js';
 import type { ProviderRefusal } from '../collectionMetadata.js';
 import { toCollectionScopeFailure } from '../collectionMetadata.js';
 import { GitCloudHostIntegrationId } from '../constants.js';
 import { IntegrationReadUnavailableError } from '../errors.js';
+import type { BitbucketPullRequestCreateCapabilityOptions } from '../models/bitbucketPullRequestWrites.js';
 import { GitHostIntegration } from '../models/gitHostIntegration.js';
 import type { SearchMyPullRequestsOptions, SearchPullRequestsOptions } from '../models/publicIntegration.js';
 import type { PullRequestEtagFields, PullRequestEtagInclude } from '../reads/etag.js';
@@ -38,6 +40,7 @@ import {
 import { getBitbucketPullRequestIdentityFromMaybeUrl } from './bitbucket/bitbucket.utils.js';
 import type { BitbucketRepositoryDescriptor, BitbucketWorkspaceDescriptor } from './bitbucket/models.js';
 import { bitbucketEtagFieldsMaxIds, toBitbucketPullRequestEtagFields } from './bitbucket/models.js';
+import type { BitbucketPullRequestWriter } from './bitbucketPullRequestWrites.js';
 import { providersMetadata } from './metadata.js';
 import type {
 	ProviderApiCollectionResult,
@@ -92,6 +95,27 @@ export class BitbucketIntegration extends GitHostIntegration<
 		const api = await this.getProvidersApi();
 		return api.mergePullRequest(toTokenWithInfo(this.id, session), pr, {
 			mergeMethod: options?.mergeMethod,
+		});
+	}
+
+	async getPullRequestWriter(
+		options: BitbucketPullRequestCreateCapabilityOptions,
+	): Promise<BitbucketPullRequestWriter | undefined> {
+		const session = await this.resolveReadSessionOrThrow(options.connectionId, undefined);
+		if (session?.id !== options.connectionId || !session.accessToken) return undefined;
+
+		const api = await this.getProvidersApi();
+		return api.getBitbucketPullRequestWriter(options, session, this.trackWriteSession(session));
+	}
+
+	private trackWriteSession(session: ProviderAuthenticationSession): TrackedSession {
+		return this.authenticationService.trackIssuedSession(this.id, session, async () => {
+			const current = await this.resolveReadSessionOrThrow(session.id, undefined);
+			return (
+				current != null &&
+				getSessionIdentity(current) === getSessionIdentity(session) &&
+				current.account?.id === session.account?.id
+			);
 		});
 	}
 

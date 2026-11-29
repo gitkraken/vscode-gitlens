@@ -20,6 +20,8 @@ import {
 	type AzurePullRequestCreateCapabilityOptions,
 	type AzurePullRequestWriteOptions,
 	type AzureServerPullRequestWriteScope,
+	type BitbucketPullRequestCreateCapabilityOptions,
+	type BitbucketPullRequestWriteOptions,
 	type ConfigChangeEvent,
 	type GetAutolinkReferencesOptions,
 	GitCloudHostIntegrationId,
@@ -238,6 +240,42 @@ async function main(): Promise<void> {
 				}),
 				{ ok: false, reason: 'no-connection' },
 			);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	await check('consumer can use Bitbucket Cloud PR writes through the published API', async () => {
+		const manager = createIntegrationManager(buildRuntime());
+		const scope: BitbucketPullRequestCreateCapabilityOptions = {
+			providerId: GitCloudHostIntegrationId.Bitbucket,
+			connectionId: 'missing',
+			workspace: 'acme',
+			repository: 'web',
+		};
+		const write: BitbucketPullRequestWriteOptions = {
+			connectionId: scope.connectionId,
+			expectedAccountId: '{5c3b62a1-8120-4f0c-a7bc-87800b9d6f70}',
+			workspaceId: '{02b941e3-cfaa-40f9-9a58-cec53e20bdc3}',
+			repositoryId: '{585074de-7b60-4fd1-81ed-e0bc7fafbda5}',
+			action: 'merge',
+			number: 42,
+			strategy: 'squash',
+			expectedSourceBranch: 'feature/123',
+			expectedTargetBranch: 'main',
+			expectedSourceSha: 'a'.repeat(40),
+			expectedTargetSha: 'b'.repeat(40),
+		};
+		try {
+			assert.deepEqual(await manager.getBitbucketPullRequestCreateCapability(scope), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await manager.resolveBitbucketPullRequestWriteTarget({ ...scope, number: 42 }), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await manager.writeBitbucketPullRequest(write), { ok: false, reason: 'no-connection' });
 		} finally {
 			manager.dispose();
 		}

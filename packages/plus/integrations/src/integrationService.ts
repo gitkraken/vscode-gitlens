@@ -91,6 +91,15 @@ import type {
 	AzureServerPullRequestWriteScope,
 	AzureServerPullRequestWriteTargetOptions,
 } from './models/azurePullRequestWrites.js';
+import type {
+	BitbucketPullRequestCreateCapabilityOptions,
+	BitbucketPullRequestCreateCapabilityResult,
+	BitbucketPullRequestWriteFailure,
+	BitbucketPullRequestWriteOptions,
+	BitbucketPullRequestWriteResult,
+	BitbucketPullRequestWriteTargetOptions,
+	BitbucketPullRequestWriteTargetResult,
+} from './models/bitbucketPullRequestWrites.js';
 import type { GitHostIntegration } from './models/gitHostIntegration.js';
 import type { Integration, IntegrationBase, IntegrationById } from './models/integration.js';
 import type {
@@ -139,6 +148,10 @@ import type { AzurePullRequestWriter } from './providers/azurePullRequestWrites.
 import { isAzurePullRequestScope, isAzurePullRequestWrite } from './providers/azurePullRequestWrites.js';
 import { isWorkItemWriteScope, toWorkItemWriteFailure } from './providers/azureWorkItemWriteErrors.js';
 import type { AzureWorkItemWriter } from './providers/azureWorkItemWrites.js';
+import type { BitbucketIntegration } from './providers/bitbucket.js';
+import { toBitbucketPullRequestWriteFailure } from './providers/bitbucketPullRequestWriteErrors.js';
+import type { BitbucketPullRequestWriter } from './providers/bitbucketPullRequestWrites.js';
+import { isBitbucketPullRequestScope, isBitbucketPullRequestWrite } from './providers/bitbucketPullRequestWrites.js';
 import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
 import { toJiraIssueWriteFailure } from './providers/jiraIssueWriteErrors.js';
 import type { JiraIssueWriter } from './providers/jiraIssueWrites.js';
@@ -404,6 +417,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	}
 
 	get(id: GitCloudHostIntegrationId.AzureDevOps): Promise<AzureDevOpsIntegration>;
+	get(id: GitCloudHostIntegrationId.Bitbucket): Promise<BitbucketIntegration>;
 	get(id: GitCloudHostIntegrationId.GitHub): Promise<GitHubIntegration>;
 	get(
 		id: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
@@ -1717,6 +1731,54 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			return writer == null ? { ok: false, reason: 'no-connection' } : await run(writer);
 		} catch (ex) {
 			return toAzurePullRequestWriteFailure(ex);
+		}
+	}
+
+	getBitbucketPullRequestCreateCapability(
+		options: BitbucketPullRequestCreateCapabilityOptions,
+	): Promise<BitbucketPullRequestCreateCapabilityResult> {
+		return this.withBitbucketPullRequestWriter({ ...options }, writer => writer.getCreateCapability());
+	}
+
+	resolveBitbucketPullRequestWriteTarget(
+		options: BitbucketPullRequestWriteTargetOptions,
+	): Promise<BitbucketPullRequestWriteTargetResult> {
+		const { number, ...scope } = options;
+		return this.withBitbucketPullRequestWriter(scope, writer => writer.resolveTarget(number));
+	}
+
+	async writeBitbucketPullRequest(
+		options: BitbucketPullRequestWriteOptions,
+	): Promise<BitbucketPullRequestWriteResult> {
+		const input = { ...options };
+		if (!isBitbucketPullRequestWrite(input)) return { ok: false, reason: 'invalid-input' };
+
+		const result = await this.withBitbucketPullRequestWriter(
+			{
+				connectionId: input.connectionId,
+				workspace: input.workspaceId,
+				repository: input.repositoryId,
+				expectedAccountId: input.expectedAccountId,
+			},
+			writer => writer.write(input),
+		);
+		if (result.ok || result.reason === 'outcome-unknown') {
+			this.ctx.cache.deletePullRequests();
+		}
+		return result;
+	}
+
+	private async withBitbucketPullRequestWriter<T>(
+		scope: BitbucketPullRequestCreateCapabilityOptions,
+		run: (writer: BitbucketPullRequestWriter) => T | Promise<T>,
+	): Promise<T | BitbucketPullRequestWriteFailure> {
+		if (!isBitbucketPullRequestScope(scope)) return { ok: false, reason: 'invalid-input' };
+
+		try {
+			const writer = await (await this.get(GitCloudHostIntegrationId.Bitbucket)).getPullRequestWriter(scope);
+			return writer == null ? { ok: false, reason: 'no-connection' } : await run(writer);
+		} catch (ex) {
+			return toBitbucketPullRequestWriteFailure(ex);
 		}
 	}
 

@@ -39,6 +39,7 @@ import type {
 	AzurePullRequestCreateCapabilityOptions,
 	AzureServerPullRequestWriteScope,
 } from '../models/azurePullRequestWrites.js';
+import type { BitbucketPullRequestCreateCapabilityOptions } from '../models/bitbucketPullRequestWrites.js';
 import type { IssueTrackerWriteConnection } from '../models/issueTrackerWrites.js';
 import type { ProviderPullRequestCount, ProviderPullRequestSearchPage } from '../models/pullRequestReads.js';
 import type { AzureServerWorkItemWriteScope, AzureServicesWorkItemWriteScope } from '../models/workItemWrites.js';
@@ -68,6 +69,8 @@ import {
 	countBitbucketServerPullRequests,
 	searchBitbucketServerPullRequestsPage,
 } from './bitbucket-server/pullRequestSearch.js';
+import { BitbucketPullRequestWriteError } from './bitbucketPullRequestWriteErrors.js';
+import { BitbucketPullRequestWriter } from './bitbucketPullRequestWrites.js';
 import type { JiraIssueEtagResponse } from './jiraIssueByKey.js';
 import { requestJiraIssueByKey, requestJiraIssuesEtagFields } from './jiraIssueByKey.js';
 import { JiraIssueWriter } from './jiraIssueWrites.js';
@@ -1288,6 +1291,23 @@ export class ProvidersApi implements Disposable {
 		} catch (e) {
 			return this.handleProviderError<ProviderAccount>(tokenWithInfo, e);
 		}
+	}
+
+	getBitbucketPullRequestWriter(
+		options: BitbucketPullRequestCreateCapabilityOptions,
+		session: ProviderAuthenticationSession,
+		isSessionCurrent: TrackedSession,
+	): Promise<BitbucketPullRequestWriter> {
+		return BitbucketPullRequestWriter.connect(
+			// KEEP: no await between this check and the fetch, so a retirement cannot land in between.
+			o =>
+				o.method != null && o.method !== 'GET' && isSessionCurrent.isRetired()
+					? Promise.reject(new BitbucketPullRequestWriteError('no-connection'))
+					: this.request(o),
+			session.accessToken,
+			options,
+			isSessionCurrent,
+		);
 	}
 
 	getAzurePullRequestWriter(

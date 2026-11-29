@@ -1239,6 +1239,59 @@ reports an older `lastMergeTargetCommit`), policies are never bypassed, queued c
 results remain `outcome-unknown` without retries. Azure does not offer an atomic target-tip or PR-revision
 guard. Consumers must reconcile pending or uncertain results with reads before proposing another write.
 
+### Bitbucket Cloud pull request writes
+
+The following `IntegrationManager` methods and their types are exported from
+`@gitkraken/core-gitlens/plus/integrations/index.js`.
+
+| Method                                    | Input                                                                                                    | Success                                                                                  |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `getBitbucketPullRequestCreateCapability` | `connectionId`, `workspace` and `repository` (slug or `{UUID}`), optional `expectedAccountId`.           | Live account UUID, canonical workspace and repository, and the repository main branch.   |
+| `resolveBitbucketPullRequestWriteTarget`  | The same scope plus the pull request `number`.                                                           | Live account UUID, pull request snapshot and action capabilities, including merge types. |
+| `writeBitbucketPullRequest`               | `connectionId`, `expectedAccountId`, `workspaceId`, `repositoryId` (UUIDs) and one of the actions below. | A typed write status and pull request receipt.                                           |
+
+- `create` takes `sourceBranch` and `targetBranch` in the selected repository, `title` and optional `description`.
+- `edit` takes `number` and at least one of `title` or `description`. Pass an empty description to clear it.
+- `decline` takes `number`.
+- `merge` takes `number`, `strategy`, `expectedSourceBranch`, `expectedSourceSha`, `expectedTargetBranch` and
+  `expectedTargetSha`. Strategy values are Bitbucket's own: `merge_commit`, `squash`, `fast_forward`,
+  `squash_fast_forward`, `rebase_fast_forward` and `rebase_merge`.
+
+Branches are plain branch names, as Bitbucket addresses them, not `refs/heads/` refs. SHAs are full 40-character
+commit IDs; a resolved target carries them as `sourceSha` and `targetSha` from the live branch tips. Keep the
+returned `accountId` (the Bitbucket user UUID, braces included) as `expectedAccountId` and the canonical workspace
+and repository UUIDs and PR number across confirmation. Core checks the selected connection's live user and the
+repository before every action, and checks that the same credential is still current immediately before dispatch.
+Writes require the `pullrequest:write` OAuth scope, which GitKraken's Bitbucket connection grants. Bitbucket
+evaluates repository write access and branch restrictions at dispatch, so a capability is not a grant.
+
+Bitbucket Cloud cannot reopen a declined pull request, through its API or its UI, so `capabilities.reopen` is always
+`false` and there is no reopen action. Only open pull requests can be edited or declined. Creating from a fork is
+not part of this contract; a pull request whose source lives in another repository can be edited and declined, but
+reports merge as `unsupported`. Draft pull requests report merge as `policy-blocked`.
+
+Bitbucket answers a create for a source branch that already has an open pull request by updating that pull request.
+Core refuses that create with `conflict` before dispatch, and only reports `created` for a `201` receipt naming the
+requested branches and title.
+
+Merge capabilities come from the target branch's `merge_strategies` and Bitbucket's
+[mergeability checks](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-mergeability-checks-get).
+A blocking check makes merge unavailable: the PR state or a Git conflict reports `conflict`, missing merge permission
+reports `forbidden`, and standard or custom merge checks report `policy-blocked`. When the target branch requires
+its merge queue, strategies narrow to the ones the queue accepts. Before dispatch Core rechecks the approved
+branches and SHAs, the strategy and the blocking checks, rereads the PR and the branch tips again, then posts the
+merge with the approved strategy. Bitbucket's merge API has no compare-and-swap on the PR or branch tips, so the
+target can still move after those reads; Bitbucket's own `409` for a ref that changed during the merge reports
+`conflict`.
+
+`merged` confirms Bitbucket reported the PR merged. `pending` acknowledges a merge Bitbucket queued or that outlasted
+its synchronous timeout (`202` with a task-status link). Reconcile pending merges with a typed read before
+publishing a merged state. `forbidden` includes missing privileges and scopes; `rate-limit` includes Bitbucket's
+throttling `403`. `outcome-unknown` means Core dispatched a write and could not confirm the result, including
+Bitbucket's `555` timeout. For pending or uncertain writes, reconcile with a read before attempting another write.
+Core sends each mutation once. See the
+[pull requests API](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/).
+
 ### GitHub and GitHub Enterprise Server pull request writes
 
 Use `providerId: 'github'` and the `connectionId` that read the repository or pull request. Pass the
