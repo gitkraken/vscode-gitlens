@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds `etagIncludes` to `sweepPullRequests` and `sweepClosedPullRequests` on GitHub and GitHub Enterprise, which puts `getPullRequestsBatch`'s `etag` on each row as complete as a batch row, so a caller can seed its batch reads from the sweeps it already runs (plus/integrations) ([#6372](https://github.com/gitkraken/vscode-gitlens/issues/6372))
+
 ### Fixed
 
 - Fixes `isGitUnanswered` reading a failed git lookup as git's answer: when the locator rejected with `UnableToFindGitError` or `InvalidGitConfigError`, a repository lookup answered "not a repository" and the untrusted bare clone check was skipped. Both errors now count as no answer from git, so callers reject rather than remember a wrong answer (git-cli)
