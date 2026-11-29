@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import * as process from 'node:process';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { compileString } from 'sass-embedded';
+import { toGraphRem } from '../../packages/plus/commit-graph-ui/scripts/cssUnits.mjs';
 
 /** @type {import('playwright').Browser} */
 let browser;
@@ -10,6 +13,8 @@ let browser;
 let page;
 /** @type {string} */
 let bundle;
+/** @type {string} */
+let graphStyles;
 /** @type {string[]} */
 let errors;
 
@@ -36,7 +41,7 @@ globalThis.mountGraphs = async count => {
  globalThis.graphs = [];
  for (let i = 0; i < count; i++) {
   const graph = document.createElement('gl-commit-graph');
-  graph.style.cssText = 'display:block;height:200px';
+  graph.style.height = '200px';
   graph.profile = minimalCommitGraphProfile;
   graph.rows = [row('a' + i, ['b' + i]), row('b' + i, [])];
   graph.keymap = keymap;
@@ -59,7 +64,7 @@ globalThis.settle = async graph => {
 globalThis.mountGraph = async (rows, options = {}) => {
  registerCommitGraphElements();
  const graph = document.createElement('gl-commit-graph');
- graph.style.cssText = 'display:block;height:200px';
+ graph.style.height = '200px';
  graph.profile = options.lanes
   ? Object.freeze({ ...minimalCommitGraphProfile, laneCollapse: laneCollapseExtension })
   : minimalCommitGraphProfile;
@@ -73,6 +78,28 @@ globalThis.mountGraph = async (rows, options = {}) => {
  document.body.append(graph);
  await settle(graph);
  return graph;
+};
+globalThis.pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+globalThis.scrollMoves = scroller => {
+ const from = scroller.scrollTop;
+ let frames = 0;
+ return new Promise((resolve, reject) => {
+  const poll = () => {
+   if (scroller.scrollTop !== from) {
+    resolve();
+   } else if (++frames > 120) {
+    reject(new Error('The scroller never moved'));
+   } else {
+    requestAnimationFrame(poll);
+   }
+  };
+  requestAnimationFrame(poll);
+ });
+};
+globalThis.rowInView = (graph, sha) => {
+ const scroller = graph.querySelector('lit-virtualizer').getBoundingClientRect();
+ const target = graph.querySelector('.gl-graph__row[data-sha="' + sha + '"]')?.getBoundingClientRect();
+ return target != null && target.top >= scroller.top && target.bottom <= scroller.bottom;
 };
 globalThis.landing = graph => {
  const tree = graph.querySelector('.gl-graph__tree');
@@ -100,6 +127,11 @@ globalThis.select = async (index, sha) => {
 		tsconfig: 'packages/plus/commit-graph-ui/tsconfig.json',
 	});
 	bundle = result.outputFiles[0].text;
+	const [tokens, surface] = await Promise.all([
+		readFile('packages/plus/commit-graph-ui/src/tokens.css', 'utf8'),
+		readFile('packages/plus/commit-graph-ui/src/graph.scss', 'utf8'),
+	]);
+	graphStyles = toGraphRem(compileString(`${tokens}\n${surface}`).css);
 	browser = await chromium.launch({ headless: true });
 });
 
@@ -111,7 +143,7 @@ beforeEach(async () => {
 	page = await browser.newPage();
 	errors = [];
 	page.on('pageerror', error => errors.push(error.message));
-	await page.setContent('<!doctype html><html><body></body></html>');
+	await page.setContent(`<!doctype html><html><head><style>${graphStyles}</style></head><body></body></html>`);
 });
 
 afterEach(async () => {
@@ -344,6 +376,167 @@ test('removing the graph while a reveal or a scroll restore waits for layout rai
 		return rejections;
 	});
 	assert.deepEqual(actual, []);
+	assert.deepEqual(errors, []);
+});
+
+test('a jump interrupted mid-slide by moving the graph into a differently sized container finishes there', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const graph = await mountGraph(chain('r', 300));
+		const other = document.createElement('div');
+		other.style.width = '400px';
+		document.body.append(other);
+		const scroller = graph.querySelector('lit-virtualizer');
+		graph.scrollToSha('r299');
+		await scrollMoves(scroller);
+		const sliding = !rowInView(graph, 'r299');
+		graph.style.height = '300px';
+		other.append(graph);
+		await settle(graph);
+		await pause(500);
+		return { sliding: sliding, inView: rowInView(graph, 'r299') };
+	});
+	assert.deepEqual(actual, { sliding: true, inView: true });
+	assert.deepEqual(errors, []);
+});
+
+test('a jump interrupted by removing the graph lands on the same commit after rows change while detached', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const rows = chain('r', 300);
+		const moved = await mountGraph(rows);
+		moved.scrollToSha('r299');
+		moved.remove();
+		moved.rows = [...chain('n', 40, 'r0'), ...rows];
+		await moved.updateComplete;
+		document.body.append(moved);
+		await settle(moved);
+		await pause(500);
+
+		const dropped = await mountGraph(rows);
+		dropped.scrollToSha('r299');
+		dropped.remove();
+		dropped.rows = [...chain('n', 40, 'r0'), ...rows];
+		await dropped.updateComplete;
+		dropped.rows = rows.slice(0, 200);
+		await dropped.updateComplete;
+		document.body.append(dropped);
+		await settle(dropped);
+		await pause(500);
+		return { inView: rowInView(moved, 'r299'), droppedActive: dropped.activeRevealSha };
+	});
+	assert.deepEqual(actual, { inView: true, droppedActive: undefined });
+	assert.deepEqual(errors, []);
+});
+
+test('a jump re-issued while the graph is detached waits for its row when the row drops', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const rows = chain('r', 300);
+		const graph = await mountGraph(rows);
+		graph.scrollToSha('r299');
+		graph.remove();
+		graph.scrollToSha('r299');
+		graph.rows = rows.slice(0, 200);
+		await graph.updateComplete;
+		document.body.append(graph);
+		await settle(graph);
+		const waiting = graph.activeRevealSha;
+		graph.rows = rows;
+		await settle(graph);
+		await pause(500);
+		return { waiting: waiting, inView: rowInView(graph, 'r299') };
+	});
+	assert.deepEqual(actual, { waiting: 'r299', inView: true });
+	assert.deepEqual(errors, []);
+});
+
+test('a reveal or cancel issued while the graph is detached wins over the jump it interrupted', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const superseded = await mountGraph(chain('r', 300));
+		superseded.scrollToSha('r299');
+		superseded.remove();
+		superseded.scrollToSha('r150');
+		document.body.append(superseded);
+		await settle(superseded);
+		await pause(500);
+
+		const cancelled = await mountGraph(chain('r', 300));
+		cancelled.scrollToSha('r299');
+		cancelled.remove();
+		cancelled.cancelPendingReveal();
+		document.body.append(cancelled);
+		await settle(cancelled);
+		await pause(500);
+		return {
+			newer: rowInView(superseded, 'r150'),
+			older: rowInView(superseded, 'r299'),
+			cancelledActive: cancelled.activeRevealSha,
+			cancelledTop: cancelled.querySelector('lit-virtualizer').scrollTop,
+		};
+	});
+	assert.deepEqual(actual, { newer: true, older: false, cancelledActive: undefined, cancelledTop: 0 });
+	assert.deepEqual(errors, []);
+});
+
+test('a jump that has landed stops being active, and a scroll restore after it is applied', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const restoreAfterJumpTo = async sha => {
+			const graph = await mountGraph(chain('r', 300));
+			graph.scrollToSha(sha);
+			await settle(graph);
+			await pause(500);
+			const landed = { active: graph.activeRevealSha, inView: rowInView(graph, sha) };
+
+			graph.restoreScrollState({ sha: 'r50', offset: 0, scrollTop: 0 });
+			await settle(graph);
+			return { ...landed, restored: graph.getScrollState()?.sha };
+		};
+		const middle = await restoreAfterJumpTo('r150');
+		const last = await restoreAfterJumpTo('r299');
+		return { middle: middle, last: last };
+	});
+	assert.deepEqual(actual, {
+		middle: { active: undefined, inView: true, restored: 'r50' },
+		last: { active: undefined, inView: true, restored: 'r50' },
+	});
+	assert.deepEqual(errors, []);
+});
+
+test('a jump to a row already in view stops a slide still heading elsewhere', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const graph = await mountGraph(chain('r', 300));
+		const scroller = graph.querySelector('lit-virtualizer');
+		graph.scrollToSha('r60');
+		await scrollMoves(scroller);
+		const visible = [...graph.querySelectorAll('.gl-graph__row')]
+			.filter(row => rowInView(graph, row.dataset.sha))
+			.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0].dataset.sha;
+		graph.scrollToSha(visible);
+		await settle(graph);
+		await pause(500);
+		return { inView: rowInView(graph, visible), active: graph.activeRevealSha };
+	});
+	assert.deepEqual(actual, { inView: true, active: undefined });
+	assert.deepEqual(errors, []);
+});
+
+test('a scroll restore issued as the graph moves into a differently sized container applies there', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const graph = await mountGraph(chain('r', 300));
+		const other = document.createElement('div');
+		other.style.width = '400px';
+		document.body.append(other);
+		other.append(graph);
+		graph.restoreScrollState({ sha: 'r120', offset: 0, scrollTop: 0 });
+		await settle(graph);
+		return graph.getScrollState()?.sha;
+	});
+	assert.equal(actual, 'r120');
 	assert.deepEqual(errors, []);
 });
 

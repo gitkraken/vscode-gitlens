@@ -11,6 +11,13 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Changes `@gitkraken/commit-graph-ui` to position its tooltips and popovers with `@floating-ui/dom` instead of Web Awesome's popup &mdash; `@awesome.me/webawesome` is no longer a dependency ([#6326](https://github.com/gitkraken/vscode-gitlens/issues/6326))
 - Changes the tooltip and popover custom properties from `--wa-tooltip-*` to `--gl-tooltip-*`, each now with a built-in default &mdash; a host that set the old names renames them ([#6326](https://github.com/gitkraken/vscode-gitlens/issues/6326))
 
+### Fixed
+
+- A jump to a commit that is interrupted by moving the graph elsewhere in the page now finishes once the graph is back in the page
+- A scroll restore after a jump has landed is now applied instead of dropped, and `activeRevealSha` stops reporting a jump once it has landed
+- A jump to a commit already in view now stops a jump still sliding toward another commit
+- A scroll restore issued as the graph moves elsewhere in the page now lands on its commit in the new container
+
 ## [0.1.0] - 2026-11-25
 
 ### Added
