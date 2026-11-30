@@ -67,7 +67,10 @@ import { openUrl } from '../../system/-webview/vscode/uris.js';
 import { gate } from '../../system/decorators/gate.js';
 import type { UriTypes } from '../../uris/deepLinks/deepLink.js';
 import { DeepLinkActionType, DeepLinkType } from '../../uris/deepLinks/deepLink.js';
-import { offerMergedPullRequestCleanup } from '../../webviews/plus/shared/branchRefCommands.js';
+import {
+	offerMergedPullRequestCleanup,
+	offerMergedStackCleanup,
+} from '../../webviews/plus/shared/branchRefCommands.js';
 import {
 	mergeOrEnqueuePullRequest,
 	removePullRequestFromMergeQueue,
@@ -677,10 +680,33 @@ export class LaunchpadProvider implements Disposable {
 		}
 
 		if (outcome === 'merged') {
-			void offerMergedPullRequestCleanup(this.container, item.openRepository?.localBranch, () =>
-				this.readFreshPullRequest(item, resolved.integration),
-			).catch((ex: unknown) => Logger.error(ex, 'LaunchpadProvider', 'offerMergedPullRequestCleanup'));
+			void this.offerCleanupForMergedPullRequest(item, resolved).catch((ex: unknown) =>
+				Logger.error(ex, 'LaunchpadProvider', 'offerCleanupForMergedPullRequest'),
+			);
 		}
+	}
+
+	private async offerCleanupForMergedPullRequest(
+		item: LaunchpadItem,
+		resolved: { integration: GitHostIntegration; pr: PullRequest },
+	): Promise<void> {
+		const { openRepository } = item;
+		if (
+			openRepository?.remote != null &&
+			(await offerMergedStackCleanup(
+				this.container,
+				openRepository.repo.path,
+				openRepository.remote.name,
+				resolved.integration,
+				resolved.pr,
+			))
+		) {
+			return;
+		}
+
+		await offerMergedPullRequestCleanup(this.container, openRepository?.localBranch, () =>
+			this.readFreshPullRequest(item, resolved.integration),
+		);
 	}
 
 	/** Removes the item's pull request from its merge queue, after confirming (it loses its place there). */

@@ -2,6 +2,7 @@ import { env, l10n, Uri, window } from 'vscode';
 import { PushError } from '@gitlens/git/errors.js';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
+import type { GitHostIntegration } from '@gitlens/integrations/index.js';
 import { getBranchNameWithoutRemote } from '@gitlens/utils/gitRefs.js';
 import type { BranchGitCommandArgs } from '../../../commands/git/branch.js';
 import type { Container } from '../../../container.js';
@@ -14,6 +15,7 @@ import {
 	getMergedByGitReason,
 	getMergedPullRequestCleanupStatus,
 	getMergedPullRequestReason,
+	getMergedStackCleanupBranches,
 } from '../../../git/utils/-webview/branch.landed.utils.js';
 import {
 	cacheBranchAssociatedPullRequest,
@@ -21,7 +23,12 @@ import {
 	getBranchWorktree,
 } from '../../../git/utils/-webview/branch.utils.js';
 import { getReferenceFromBranch } from '../../../git/utils/-webview/reference.utils.js';
-import { showGitErrorMessage, showPullRequestMergedCleanupPrompt } from '../../../messages.js';
+import {
+	showGitErrorMessage,
+	showPullRequestMergedCleanupPrompt,
+	showStackMergedCleanupPrompt,
+} from '../../../messages.js';
+import { findLocalBranchForLayer } from '../../../plus/coretools/conflict/stackRebase.utils.js';
 import { executeCommand, executeCoreCommand } from '../../../system/-webview/command.js';
 import { configuration } from '../../../system/-webview/configuration.js';
 import type { UriTypes } from '../../../uris/deepLinks/deepLink.js';
@@ -341,4 +348,89 @@ export async function offerMergedPullRequestCleanup(
 		{ branchName: context.mergeTargetName },
 		context.evidence,
 	);
+}
+
+export async function offerMergedStackCleanup(
+	container: Container,
+	repoPath: string,
+	remoteName: string,
+	integration: GitHostIntegration,
+	pr: PullRequest,
+): Promise<boolean> {
+	if (pr.stack == null) return false;
+	if (configuration.get('advanced.messages.suppressPullRequestMergedCleanupPrompt') === true) return false;
+	if (integration.getStackLayersForPullRequest == null) return false;
+
+	const owner = pr.repository?.owner;
+	const repoName = pr.repository?.repo;
+	const number = pr.number ?? Number.parseInt(pr.id, 10);
+	if (!owner || !repoName || !Number.isFinite(number)) return false;
+
+	const stack = await integration.getStackLayersForPullRequest(owner, repoName, number).catch(() => undefined);
+	if (stack == null) return false;
+
+	const svc = container.git.getRepositoryService(repoPath);
+	const branches = (await svc.branches.getBranches()).values;
+	const candidates = await getMergedStackCleanupBranches(
+		stack.layers,
+		number,
+		false,
+		l => findLocalBranchForLayer(branches, l, remoteName),
+		async b => {
+			const wt = await getBranchWorktree(container, b);
+			return wt != null && (wt.isDefault || wt.opened);
+		},
+	);
+	if (!candidates.length) return false;
+
+	if (candidates.length === 1) {
+		const [{ branch, pullRequestId, sha }] = candidates;
+		const worktree = await getBranchWorktree(container, branch);
+		const confirmed = await showPullRequestMergedCleanupPrompt(
+			pullRequestId,
+			branch.name,
+			worktree != null && !worktree.isDefault,
+		);
+		if (!confirmed) return true;
+
+		await deleteBranchOrWorktree(
+			container,
+			{ repoPath: branch.repoPath, branchId: branch.id, branchName: branch.name },
+			{ branchName: stack.baseRef },
+			{ mergedPullRequest: { id: pullRequestId, sha: sha } },
+		);
+		return true;
+	}
+
+	const confirmed = await showStackMergedCleanupPrompt(
+		candidates.map(c => c.pullRequestId),
+		candidates.map(c => c.branch.name),
+	);
+	if (!confirmed) return true;
+
+	const unchanged: GitBranch[] = [];
+	const pullRequestIds: string[] = [];
+	for (const c of candidates) {
+		const branch = await svc.branches.getBranch(c.branch.name);
+		if (branch == null || branch.sha !== c.sha) continue;
+
+		unchanged.push(branch);
+		pullRequestIds.push(c.pullRequestId);
+	}
+	if (!unchanged.length) return true;
+
+	void executeGitCommand({
+		command: 'branch',
+		state: {
+			subcommand: 'delete',
+			repo: repoPath,
+			references: unchanged,
+			flags: ['--force'],
+			reason:
+				pullRequestIds.length === 1
+					? getMergedPullRequestReason(pullRequestIds[0])
+					: l10n.t('Pull requests {0} were merged', pullRequestIds.map(id => `#${id}`).join(', ')),
+		},
+	});
+	return true;
 }

@@ -3497,6 +3497,8 @@
 	"Pull request {0}": "拉取请求 {0}",
 	"Pull request {0}, layer {1} of {2}": "拉取请求 {0}，第 {1} 层，共 {2} 层",
 	"Pull requests": "拉取请求",
+	"Pull requests {0} were merged": "拉取请求 {0} 已合并",
+	"Pull requests {0} were merged. Do you want to delete their local branches ({1})?": "拉取请求 {0} 已合并。是否要删除它们的本地分支（{1}）？",
 	"Pull with Rebase": "使用变基拉取",
 	"Pulling {0} repositories": "正在拉取 {0} 个仓库",
 	"Pulling {0}...": "正在拉取 {0}...",

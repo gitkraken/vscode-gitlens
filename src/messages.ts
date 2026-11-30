@@ -102,6 +102,22 @@ export async function showPullRequestMergedCleanupPrompt(
 	return result === deleteItem;
 }
 
+export async function showStackMergedCleanupPrompt(pullRequestIds: string[], branchNames: string[]): Promise<boolean> {
+	const deleteItem = { title: l10n.t('Delete Branches') };
+	const result = await showMessage(
+		'info',
+		l10n.t(
+			'Pull requests {0} were merged. Do you want to delete their local branches ({1})?',
+			pullRequestIds.map(id => `#${id}`).join(', '),
+			branchNames.join(', '),
+		),
+		'suppressPullRequestMergedCleanupPrompt',
+		undefined,
+		deleteItem,
+	);
+	return result === deleteItem;
+}
+
 export async function showDebugLoggingWarningMessage(): Promise<boolean> {
 	const disable = { title: l10n.t('Disable Debug Logging') };
 	const result = await showMessage(

@@ -3497,6 +3497,8 @@
 	"Pull request {0}": "Solicitud de incorporación de cambios {0}",
 	"Pull request {0}, layer {1} of {2}": "Solicitud de incorporación de cambios {0}, capa {1} de {2}",
 	"Pull requests": "Solicitudes de incorporación de cambios",
+	"Pull requests {0} were merged": "Se fusionaron las solicitudes de incorporación de cambios {0}",
+	"Pull requests {0} were merged. Do you want to delete their local branches ({1})?": "Se fusionaron las solicitudes de incorporación de cambios {0}. ¿Quieres eliminar sus ramas locales ({1})?",
 	"Pull with Rebase": "Pull con rebase",
 	"Pulling {0} repositories": "Haciendo pull de {0} repositorios",
 	"Pulling {0}...": "Haciendo pull de {0}...",

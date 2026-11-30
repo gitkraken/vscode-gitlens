@@ -123,6 +123,7 @@ import {
 import { stageConflictResolution } from '../../../git/utils/-webview/conflictResolution.utils.js';
 import {
 	getBestRemoteWithIntegration,
+	getRemoteIntegration,
 	getRemoteProviderUrl,
 	remoteSupportsIntegration,
 } from '../../../git/utils/-webview/remote.utils.js';
@@ -185,7 +186,7 @@ import { WalkthroughService } from '../../rpc/walkthroughService.js';
 import type { WebviewHost, WebviewProvider, WebviewShowingArgs } from '../../webviewProvider.js';
 import type { WebviewPanelShowCommandArgs, WebviewShowOptions } from '../../webviewsController.js';
 import { isSerializedState } from '../../webviewsController.js';
-import { offerMergedPullRequestCleanup } from '../shared/branchRefCommands.js';
+import { offerMergedPullRequestCleanup, offerMergedStackCleanup } from '../shared/branchRefCommands.js';
 import type { TimelineCommandArgs } from '../timeline/registration.js';
 import { checkForAbandonedComposeStashes } from './compose/utils.js';
 import type { DetailsItemContext, DetailsItemTypedContext, Wip } from './detailsProtocol.js';
@@ -3420,6 +3421,14 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 
 		const remote = await getBestRemoteWithIntegration(repoPath);
 		if (remote == null) return;
+
+		const integration = await getRemoteIntegration(remote);
+		if (
+			integration != null &&
+			(await offerMergedStackCleanup(this.container, repoPath, remote.name, integration, pr))
+		) {
+			return;
+		}
 
 		const branch = await getPullRequestHeadLocalBranch(this.container, repoPath, remote.name, pr);
 		if (branch == null || branch.current) return;

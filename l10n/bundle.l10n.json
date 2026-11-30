@@ -3596,6 +3596,8 @@
 	"Pull request {0}": "Pull request {0}",
 	"Pull request {0}, layer {1} of {2}": "Pull request {0}, layer {1} of {2}",
 	"Pull requests": "Pull requests",
+	"Pull requests {0} were merged": "Pull requests {0} were merged",
+	"Pull requests {0} were merged. Do you want to delete their local branches ({1})?": "Pull requests {0} were merged. Do you want to delete their local branches ({1})?",
 	"Pull with Rebase": "Pull with Rebase",
 	"Pulling {0} repositories": "Pulling {0} repositories",
 	"Pulling {0}...": "Pulling {0}...",

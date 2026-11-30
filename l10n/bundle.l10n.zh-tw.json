@@ -3497,6 +3497,8 @@
 	"Pull request {0}": "提取要求 {0}",
 	"Pull request {0}, layer {1} of {2}": "提取要求 {0}，第 {1} 層，共 {2} 層",
 	"Pull requests": "提取要求",
+	"Pull requests {0} were merged": "提取要求 {0} 已合併",
+	"Pull requests {0} were merged. Do you want to delete their local branches ({1})?": "提取要求 {0} 已合併。是否要刪除它們的本機分支（{1}）？",
 	"Pull with Rebase": "使用重定基底提取",
 	"Pulling {0} repositories": "正在提取 {0} 個儲存庫",
 	"Pulling {0}...": "正在提取 {0}...",
