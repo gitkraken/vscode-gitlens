@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-11-30
+
 ### Added
 
 - Adds Bitbucket Cloud pull request creation, title and description edits, declining, and merging to `IntegrationManager`. Writes verify the selected connection, account, workspace, and repository. Merge strategies follow the target branch and Bitbucket's blocking merge checks, merges recheck the approved branches and commits before dispatch, pending merges keep their task id for `getBitbucketPullRequestMergeStatus`, and the manager refuses another create or merge to a destination whose earlier write it could not confirm until `releaseBitbucketPullRequestWrite` or evidence about that attempt settles it, and reports the attempt it holds as `unsettled` (plus/integrations) ([#6269](https://github.com/gitkraken/vscode-gitlens/issues/6269), [gitkraken/kepler#5435](https://github.com/gitkraken/kepler/issues/5435))
@@ -1510,7 +1512,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.55.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.56.0...HEAD
+[0.56.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.55.0...gitkraken:releases/core/v0.56.0
 [0.55.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.54.0...gitkraken:releases/core/v0.55.0
 [0.54.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.53.0...gitkraken:releases/core/v0.54.0
 [0.53.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.52.0...gitkraken:releases/core/v0.53.0
