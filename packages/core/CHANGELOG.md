@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Fixes Bitbucket Cloud pull request creation, and releasing an uncertain create, refusing with `conflict` on a source branch whose earlier pull requests are merged, declined or superseded. Bitbucket Cloud ignores the `state` parameter once `q` is set, so the open pull request check now filters on state inside `q` and on each returned pull request (plus/integrations) ([#6269](https://github.com/gitkraken/vscode-gitlens/issues/6269), [gitkraken/kepler#5435](https://github.com/gitkraken/kepler/issues/5435))
 - Fixes `isGitUnanswered` reading a failed git lookup as git's answer: when the locator rejected with `UnableToFindGitError` or `InvalidGitConfigError`, a repository lookup answered "not a repository" and the untrusted bare clone check was skipped. Both errors now count as no answer from git, so callers reject rather than remember a wrong answer (git-cli)
 
 ## [0.56.0] - 2026-11-30

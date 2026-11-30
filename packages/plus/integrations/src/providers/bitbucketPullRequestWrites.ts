@@ -472,6 +472,7 @@ export class BitbucketPullRequestWriter {
 		const open: number[] = [];
 		const serverTime = await this.scanPullRequests(this.getOpenPullRequestsFromQuery(branch), pr => {
 			if (!sameIdentifier(pr?.source?.repository?.uuid, this.repository.repositoryId)) return false;
+			if (pr.state === 'MERGED' || pr.state === 'DECLINED' || pr.state === 'SUPERSEDED') return false;
 
 			open.push(isPositiveInt32(pr.id) ? pr.id : Number.NaN);
 			return receipt !== undefined ? pr.id === receipt : open.length > 1;
@@ -936,10 +937,11 @@ export class BitbucketPullRequestWriter {
 
 	private getOpenPullRequestsFromQuery(branch: string): URLSearchParams {
 		// SEE: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-get
+		const escapedBranch = branch.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+		// SEE: live Bitbucket Cloud ignores the `state` parameter once `q` is set, so the state goes in `q`.
 		return new URLSearchParams({
-			q: `source.branch.name="${branch}"`,
-			state: 'OPEN',
-			fields: 'next,values.id,values.source.repository.uuid',
+			q: `source.branch.name="${escapedBranch}" AND state="OPEN"`,
+			fields: 'next,values.id,values.state,values.source.repository.uuid',
 			pagelen: '50',
 		});
 	}
