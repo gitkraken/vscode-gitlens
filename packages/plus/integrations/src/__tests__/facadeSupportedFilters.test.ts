@@ -304,6 +304,7 @@ suite('IntegrationManager.getSupportedFilters', () => {
 						// No project-wide pull-request list.
 						organizationScope: false,
 						sorts: ['updated:desc', 'updated:asc'],
+						changedSince: false,
 					},
 				);
 				// Bitbucket Cloud is a different API and keeps declaring no search.
@@ -332,6 +333,7 @@ suite('IntegrationManager.getSupportedFilters', () => {
 					// Empty rather than absent, like `relationships`: a consumer reads capabilities the same way for
 					// every provider and must not have to tell `[]` from `undefined`.
 					sorts: [],
+					changedSince: false,
 				});
 			} finally {
 				manager.dispose();
@@ -360,6 +362,7 @@ suite('IntegrationManager.getSupportedFilters', () => {
 					// The ordering vocabulary of GitHub's filtered PR search — created/updated, both directions. See
 					// `githubPullRequestSorts`.
 					sorts: ['updated:desc', 'updated:asc', 'created:desc', 'created:asc'],
+					changedSince: true,
 				});
 			} finally {
 				manager.dispose();

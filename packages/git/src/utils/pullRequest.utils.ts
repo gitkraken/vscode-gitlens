@@ -6,12 +6,13 @@ import type {
 	PullRequestMergeQueueEntry,
 	PullRequestRefs,
 	PullRequestRepositoryIdentityDescriptor,
+	PullRequestSearchCriteria,
 	PullRequestShape,
 	PullRequestSortField,
 	PullRequestSorting,
 	PullRequestStackInfo,
 } from '../models/pullRequest.js';
-import { PullRequestMergeQueueState } from '../models/pullRequest.js';
+import { defaultPullRequestSort, PullRequestMergeQueueState } from '../models/pullRequest.js';
 import { serializeMilestone } from './issueOrPullRequest.utils.js';
 import { shortenRevision } from './revision.utils.js';
 
@@ -204,6 +205,17 @@ export function getPullRequestComparator(
 		const ordered = left < right ? -1 : left > right ? 1 : 0;
 		return direction === 'asc' ? ordered : -ordered;
 	};
+}
+
+export function effectivePullRequestSearchSort(criteria: PullRequestSearchCriteria | undefined): PullRequestSorting {
+	return criteria?.sort ?? (criteria?.changedSince != null ? 'updated:asc' : defaultPullRequestSort);
+}
+
+export function isValidPullRequestChangedSince(value: string): boolean {
+	if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)) return false;
+
+	const time = Date.parse(value);
+	return !Number.isNaN(time) && new Date(time).toISOString() === `${value.slice(0, -1)}.000Z`;
 }
 
 function toComparable(value: number | Date | string | undefined): number | string | undefined {

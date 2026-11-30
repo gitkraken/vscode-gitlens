@@ -364,6 +364,12 @@ export interface PullRequestSearchCriteria {
 	 * cursor carries the sort it was produced under; drop the cursor instead of threading it under a new key.
 	 */
 	sort?: PullRequestSorting;
+	/**
+	 * UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`). Returns pull requests in every state updated at or after it, oldest
+	 * update first, and the result's `openCount`. Requires `states` omitted or `['all']`, `sort` omitted or
+	 * `updated:asc`, and at most one relationship; anything else is refused.
+	 */
+	changedSince?: string;
 }
 
 /**
@@ -391,6 +397,8 @@ export interface PullRequestSearchCapabilities {
 	 * filtered PR search reports an empty `relationships`, which is already the signal there is no surface to order.
 	 */
 	sorts: PullRequestSorting[];
+	/** Whether {@link PullRequestSearchCriteria.changedSince} and the open count it returns are supported. */
+	changedSince: boolean;
 }
 
 export interface PullRequestRef {

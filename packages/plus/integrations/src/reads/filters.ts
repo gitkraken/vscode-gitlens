@@ -1,3 +1,4 @@
+import { isValidPullRequestChangedSince } from '@gitlens/git/utils/pullRequest.utils.js';
 import type { IntegrationIds } from '../constants.js';
 import type {
 	IssueFilter,
@@ -123,8 +124,36 @@ export function resolvePullRequestSearchCriteria(
 	if (criteria.sort != null && !supported.sorts.includes(criteria.sort)) {
 		unsupported.push(`sort:${criteria.sort}`);
 	}
+	if (criteria.changedSince != null) {
+		unsupported.push(...unsupportedChangedSinceCriteria(criteria, criteria.changedSince, supported.changedSince));
+	}
 
 	return unsupported.length > 0 ? { rejection: { reason: 'unsupported-criteria', criteria: unsupported } } : {};
+}
+
+function unsupportedChangedSinceCriteria(
+	criteria: PullRequestSearchCriteria,
+	changedSince: string,
+	supported: boolean,
+): string[] {
+	if (!supported) return ['changedSince'];
+
+	const unsupported: string[] = [];
+	if (!isValidPullRequestChangedSince(changedSince)) {
+		unsupported.push(`changedSince:${JSON.stringify(changedSince)} (expected YYYY-MM-DDTHH:MM:SSZ)`);
+	}
+	for (const state of criteria.states ?? []) {
+		if (state !== 'all') {
+			unsupported.push(`changedSince with states:${state}`);
+		}
+	}
+	if (criteria.sort != null && criteria.sort !== 'updated:asc') {
+		unsupported.push(`changedSince with sort:${criteria.sort}`);
+	}
+	if (new Set(criteria.relationships).size > 1) {
+		unsupported.push('changedSince with several relationships');
+	}
+	return unsupported;
 }
 
 /** Why a filtered pull-request search's repository/organization boundary was refused. */
@@ -331,6 +360,7 @@ const unsupportedPullRequestSearchCapabilities: PullRequestSearchCapabilities = 
 	repositoryScope: false,
 	organizationScope: false,
 	sorts: [],
+	changedSince: false,
 };
 
 /** Why a filtered issue search's scope was refused, or `undefined` when it is usable. */

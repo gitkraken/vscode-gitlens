@@ -718,6 +718,7 @@ suite('Azure DevOps Server filtered search', () => {
 					repositoryScope: true,
 					organizationScope: true,
 					sorts: ['updated:desc', 'updated:asc', 'created:desc', 'created:asc'],
+					changedSince: false,
 				});
 
 				const services = manager.getSupportedFilters(GitCloudHostIntegrationId.AzureDevOps);

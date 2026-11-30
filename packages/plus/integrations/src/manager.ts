@@ -89,6 +89,7 @@ import type {
 	ProviderLinearProjectShape,
 	ProviderOrganization,
 	ProviderPagedResult,
+	ProviderPullRequestSearchResult,
 	ProviderRepositoryShape,
 	ProviderResult,
 	ProviderSweepResult,
@@ -700,7 +701,7 @@ export interface IntegrationManager {
 		 * never mistaken for a failed or an empty one.
 		 */
 		cancellation?: AbortSignal;
-	}): Promise<ProviderPagedResult<PullRequestShape>>;
+	}): Promise<ProviderPullRequestSearchResult>;
 	listIssuesPage(options: {
 		state?: IssueStateFilter;
 		providerId: IntegrationIds;
