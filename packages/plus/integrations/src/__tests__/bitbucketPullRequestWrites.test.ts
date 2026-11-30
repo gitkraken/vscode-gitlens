@@ -1776,20 +1776,22 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				}),
 				{ ok: false, reason: 'not-found' },
 			);
-			assert.deepEqual(await fixture.release({ ...release, attemptId: 'other' }), {
-				ok: true,
-				released: false,
-				observed: 'no-open-pull-request',
-			});
-			const other = { id: 60, source: { repository: { uuid: repo.uuid } } };
-			fixture.openFromSource = [other];
-			for (const attemptId of [held.attemptId, 'other']) {
-				assert.deepEqual(await fixture.release({ ...release, attemptId: attemptId }), {
+			const listReads = () =>
+				fixture.calls.filter(call => call.method === 'GET' && call.url.pathname === `${repoPath}/pullrequests`)
+					.length;
+			const readsBefore = listReads();
+			assert.deepEqual(
+				await fixture.manager.releaseBitbucketPullRequestWrite({ ...release, attemptId: 'other' }),
+				{
 					ok: false,
 					reason: 'conflict',
-					pullRequestNumber: 60,
-				});
-			}
+					unsettled: held,
+				},
+			);
+			assert.equal(listReads(), readsBefore);
+			const other = { id: 60, source: { repository: { uuid: repo.uuid } } };
+			fixture.openFromSource = [other];
+			assert.deepEqual(await fixture.release(release), { ok: false, reason: 'conflict', pullRequestNumber: 60 });
 			assert.deepEqual(
 				await fixture.release({ ...release, connectionId: 'primary', expectedAccountId: otherAccountId }),
 				{ ok: false, reason: 'conflict', pullRequestNumber: 60 },
@@ -1818,11 +1820,14 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			fixture.openFromSource = [];
 			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), again);
 			assert.equal(fixture.mutations().length, 1);
-			assert.deepEqual(await fixture.release({ ...release, attemptId: 'other' }), {
-				ok: true,
-				released: false,
-				observed: 'no-open-pull-request',
-			});
+			assert.deepEqual(
+				await fixture.manager.releaseBitbucketPullRequestWrite({ ...release, attemptId: 'other' }),
+				{
+					ok: false,
+					reason: 'conflict',
+					unsettled: held,
+				},
+			);
 			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), again);
 			assert.deepEqual(
 				await fixture.release({ ...release, connectionId: 'primary', expectedAccountId: otherAccountId }),
@@ -1954,9 +1959,16 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 							attemptId: attemptId,
 							mergeTaskId: 't2',
 						}),
-						{ ok: false, reason: 'invalid-input' },
+						{ ok: false, reason: 'invalid-input', unsettled: held },
 					);
 				}
+				assert.deepEqual(
+					await fixture.manager.releaseBitbucketPullRequestWrite({
+						...release,
+						attemptId: 'another-attempt',
+					}),
+					{ ok: false, reason: 'conflict', unsettled: held },
+				);
 			}
 			fixture.current = toPullRequest();
 			assert.deepEqual(taskReads, []);
@@ -2093,6 +2105,52 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				{ ok: true, released: true, observed: 'pull-request-open', pullRequestNumber: 42 },
 			);
 			assert.deepEqual(reads, ['t1']);
+			assert.equal(fixture.mutations().length, 3);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('adopts the attempt Core holds when the host only has its own attempt id', async () => {
+		const fixture = await setup();
+		try {
+			let createCalls = 0;
+			fixture.respond = ({ method, url }) => {
+				if (method === 'POST' && url.pathname === `${repoPath}/pullrequests` && createCalls++ === 0) {
+					throw new Error('connection reset');
+				}
+				if (method === 'POST' && url.pathname === `${repoPath}/pullrequests/42/merge`) {
+					throw new Error('connection reset');
+				}
+				return undefined;
+			};
+			const hostRecord = 'host-write-ahead-id';
+			const pullRequestReads = () =>
+				fixture.calls.filter(call => call.url.pathname.includes('/pullrequests')).length;
+			for (const [write, release] of [
+				[create, { ...address, action: 'create', sourceBranch: create.sourceBranch, attemptId: hostRecord }],
+				[merge, { ...address, action: 'merge', number: 42, attemptId: hostRecord }],
+			] as const) {
+				const lost = await fixture.manager.writeBitbucketPullRequest(write);
+				assert.ok(!lost.ok && lost.unsettled != null);
+				const reads = pullRequestReads();
+
+				const adopted = await fixture.manager.releaseBitbucketPullRequestWrite(release);
+				assert.deepEqual(adopted, { ok: false, reason: 'conflict', unsettled: lost.unsettled });
+				assert.equal(pullRequestReads(), reads);
+				assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(write)), 'outcome-unknown');
+
+				assert.ok(!adopted.ok && adopted.unsettled != null);
+				const released = await fixture.manager.releaseBitbucketPullRequestWrite({
+					...release,
+					attemptId: adopted.unsettled.attemptId,
+				});
+				assert.ok(released.ok && released.released);
+				const again = await fixture.manager.releaseBitbucketPullRequestWrite(release);
+				assert.ok(again.ok && !again.released);
+			}
+			const created = await fixture.manager.writeBitbucketPullRequest(create);
+			assert.equal(created.ok && created.status, 'created');
 			assert.equal(fixture.mutations().length, 3);
 		} finally {
 			fixture.dispose();

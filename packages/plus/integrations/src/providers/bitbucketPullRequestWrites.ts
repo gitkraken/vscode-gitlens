@@ -584,7 +584,12 @@ export class BitbucketPullRequestWriter {
 			const key = getCreateKey(this.repository.repositoryId, options.sourceBranch);
 			return this.ledger.run(key, async () => {
 				const held = this.ledger.get(key);
-				const matches = held?.attemptId === options.attemptId;
+				// KEEP: an ok release must mean Core holds no attempt here, or a host could drop its own durable barrier.
+				if (held != null && held.attemptId !== options.attemptId) {
+					return { ok: false, reason: 'conflict', unsettled: held };
+				}
+
+				const matches = held != null;
 				const target = held?.action === 'create' ? held.targetBranch : undefined;
 				const evidence = await this.readCreateEvidence(key, options.sourceBranch);
 				const only =
@@ -616,12 +621,16 @@ export class BitbucketPullRequestWriter {
 		const key = getMergeKey(this.repository.repositoryId, options.number);
 		return this.ledger.run(key, async () => {
 			const held = this.ledger.get(key);
-			const matches = held?.action === 'merge' && held.attemptId === options.attemptId;
 			// KEEP: the held write's own task id is authoritative; the host's only stands in when Core holds none.
 			const heldTaskId = held?.action === 'merge' ? held.mergeTaskId : undefined;
 			if (heldTaskId != null && options.mergeTaskId != null && options.mergeTaskId !== heldTaskId) {
-				return { ok: false, reason: 'invalid-input' };
+				return { ok: false, reason: 'invalid-input', unsettled: held };
 			}
+			if (held != null && held.attemptId !== options.attemptId) {
+				return { ok: false, reason: 'conflict', unsettled: held };
+			}
+
+			const matches = held != null;
 
 			const { pullRequest } = await this.readPullRequest(options.number);
 			if (pullRequest.state !== 'open') {
