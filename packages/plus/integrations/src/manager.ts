@@ -45,6 +45,8 @@ import type {
 	BitbucketPullRequestMergeStatusOptions,
 	BitbucketPullRequestMergeStatusResult,
 	BitbucketPullRequestWriteOptions,
+	BitbucketPullRequestWriteReleaseOptions,
+	BitbucketPullRequestWriteReleaseResult,
 	BitbucketPullRequestWriteResult,
 	BitbucketPullRequestWriteTargetOptions,
 	BitbucketPullRequestWriteTargetResult,
@@ -1306,6 +1308,13 @@ export interface IntegrationManager {
 	getBitbucketPullRequestMergeStatus(
 		options: BitbucketPullRequestMergeStatusOptions,
 	): Promise<BitbucketPullRequestMergeStatusResult>;
+	/**
+	 * Releases a create or merge Core holds unsettled, once a person confirmed in Bitbucket that it never arrived.
+	 * Only call it after that confirmation: an attempt still in flight can land later and duplicate the write.
+	 */
+	releaseBitbucketPullRequestWrite(
+		options: BitbucketPullRequestWriteReleaseOptions,
+	): Promise<BitbucketPullRequestWriteReleaseResult>;
 
 	getWorkItemCreateOptions(options: WorkItemCreateOptions): Promise<WorkItemCreateOptionsResult>;
 	getWorkItemWriteOptions(options: WorkItemAddress): Promise<WorkItemWriteOptionsResult>;

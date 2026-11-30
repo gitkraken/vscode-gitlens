@@ -51,7 +51,22 @@ export type BitbucketPullRequestWriteFailure = {
 		| 'target-changed'
 		| 'unknown'
 		| 'outcome-unknown';
+	/** With `outcome-unknown`, the earlier write to this destination Core still holds unsettled, if any. */
+	unsettled?: BitbucketUnsettledPullRequestWrite;
 };
+
+/** A create or merge this manager dispatched without a known outcome, which blocks more writes to its destination. */
+export type BitbucketUnsettledPullRequestWrite = {
+	/** Opaque; names this attempt for {@link BitbucketPullRequestWriteReleaseOptions}. */
+	attemptId: string;
+	/** The account that dispatched it. */
+	accountId: string;
+	/** When it was dispatched, in milliseconds since the epoch. */
+	dispatchedAt: number;
+} & (
+	| { action: 'create'; sourceBranch: string; targetBranch: string; pullRequestNumber?: number }
+	| { action: 'merge'; number: number; mergeTaskId?: string }
+);
 
 export type BitbucketPullRequestCreateCapabilityOptions = {
 	providerId?: GitCloudHostIntegrationId.Bitbucket;
@@ -80,7 +95,12 @@ export type BitbucketPullRequestMergeCapability =
 			strategies: BitbucketPullRequestMergeStrategy[];
 			defaultStrategy?: BitbucketPullRequestMergeStrategy;
 	  }
-	| { kind: 'unavailable'; reason: BitbucketPullRequestWriteFailure['reason'] };
+	| {
+			kind: 'unavailable';
+			reason: BitbucketPullRequestWriteFailure['reason'];
+			/** With `outcome-unknown`, the earlier merge Core still holds unsettled. */
+			unsettled?: BitbucketUnsettledPullRequestWrite;
+	  };
 
 export type BitbucketPullRequestWriteTargetResult =
 	| {
@@ -158,6 +178,40 @@ export type BitbucketPullRequestMergeStatusResult =
 			ok: true;
 			status: 'failed';
 			reason: BitbucketPullRequestWriteFailure['reason'];
-			pullRequest: BitbucketWrittenPullRequest;
+			/** The pull request as read after the task, absent when that read failed. */
+			pullRequest?: BitbucketWrittenPullRequest;
+	  }
+	| BitbucketPullRequestWriteFailure;
+
+export type BitbucketPullRequestWriteReleaseOptions = {
+	providerId?: GitCloudHostIntegrationId.Bitbucket;
+	connectionId: string;
+	expectedAccountId: string;
+	/** The workspace UUID including braces. */
+	workspaceId: string;
+	/** The repository UUID including braces. */
+	repositoryId: string;
+	/** The {@link BitbucketUnsettledPullRequestWrite.attemptId} a person confirmed never reached Bitbucket. */
+	attemptId: string;
+} & (
+	| { action: 'create'; sourceBranch: string }
+	| {
+			action: 'merge';
+			number: number;
+			/** The attempt's merge task, when the host kept one Core no longer holds. */
+			mergeTaskId?: string;
+	  }
+);
+
+export type BitbucketPullRequestWriteReleaseResult =
+	| {
+			ok: true;
+			/** Whether Core held this attempt and no longer does. */
+			released: boolean;
+			/**
+			 * What the reread saw: no open pull request from the create's branch, the merge's pull request still
+			 * open with no queued or decided task, or a pull request of the attempt no longer open.
+			 */
+			observed: 'no-open-pull-request' | 'pull-request-open' | 'pull-request-closed';
 	  }
 	| BitbucketPullRequestWriteFailure;

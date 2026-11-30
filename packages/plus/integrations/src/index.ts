@@ -287,6 +287,8 @@ export type {
 	BitbucketPullRequestWriteAction,
 	BitbucketPullRequestWriteFailure,
 	BitbucketPullRequestWriteOptions,
+	BitbucketPullRequestWriteReleaseOptions,
+	BitbucketPullRequestWriteReleaseResult,
 	BitbucketPullRequestWriteResult,
 	BitbucketPullRequestWriteTargetOptions,
 	BitbucketPullRequestWriteTargetResult,

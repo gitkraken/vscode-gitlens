@@ -80,6 +80,26 @@ export function getBitbucketMergeRefusal(ex: unknown): FailureReason | undefined
 	return 'outcome-unknown';
 }
 
+/** Whether the transport proves the request never left: name resolution or the connection itself failed. */
+export function isUndispatchedRequestError(ex: unknown): boolean {
+	return ex instanceof TypeError && isUndispatchedCause(ex.cause, new Set());
+}
+
+function isUndispatchedCause(cause: unknown, seen: Set<unknown>): boolean {
+	if (cause == null || typeof cause !== 'object' || seen.has(cause)) return false;
+
+	seen.add(cause);
+
+	const { code, syscall, errors } = cause as { code?: unknown; syscall?: unknown; errors?: unknown };
+	// SEE: Node's fetch (undici) rejects with TypeError('fetch failed') whose cause is the DNS or socket error.
+	// https://nodejs.org/api/errors.html#common-system-errors
+	if (cause instanceof AggregateError || Array.isArray(errors)) {
+		const list = cause instanceof AggregateError ? cause.errors : (errors as unknown[]);
+		return list.length > 0 && list.every(error => isUndispatchedCause(error, seen));
+	}
+	return code === 'UND_ERR_CONNECT_TIMEOUT' || syscall === 'getaddrinfo' || syscall === 'connect';
+}
+
 function getErrorResponse(ex: unknown): {
 	status: number | undefined;
 	message: string;

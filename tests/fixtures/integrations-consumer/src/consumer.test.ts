@@ -23,6 +23,7 @@ import {
 	type BitbucketPullRequestCreateCapabilityOptions,
 	type BitbucketPullRequestMergeStatusOptions,
 	type BitbucketPullRequestWriteOptions,
+	type BitbucketPullRequestWriteReleaseOptions,
 	type ConfigChangeEvent,
 	type GetAutolinkReferencesOptions,
 	GitCloudHostIntegrationId,
@@ -289,6 +290,19 @@ async function main(): Promise<void> {
 				expectedSourceSha: 'a'.repeat(40),
 			};
 			assert.deepEqual(await manager.getBitbucketPullRequestMergeStatus(status), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			const release: BitbucketPullRequestWriteReleaseOptions = {
+				connectionId: write.connectionId,
+				expectedAccountId: write.expectedAccountId,
+				workspaceId: write.workspaceId,
+				repositoryId: write.repositoryId,
+				action: 'merge',
+				number: 42,
+				attemptId: 'attempt',
+			};
+			assert.deepEqual(await manager.releaseBitbucketPullRequestWrite(release), {
 				ok: false,
 				reason: 'no-connection',
 			});

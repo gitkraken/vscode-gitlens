@@ -4,7 +4,7 @@ import { ConfiguredIntegrationService } from '../authentication/configuredIntegr
 import type { IntegrationAuthenticationService } from '../authentication/integrationAuthenticationService.js';
 import type { ProviderAuthenticationSession } from '../authentication/models.js';
 import { GitCloudHostIntegrationId } from '../constants.js';
-import type { BitbucketPullRequestWriteOptions } from '../index.js';
+import type { BitbucketPullRequestWriteOptions, BitbucketPullRequestWriteReleaseOptions } from '../index.js';
 import { createIntegrationManager } from '../index.js';
 import { BitbucketPullRequestWriteLedger } from '../providers/bitbucketPullRequestWriteLedger.js';
 import { ProvidersApi } from '../providers/providersApi.js';
@@ -83,7 +83,8 @@ const create = {
 	title: 'New',
 } satisfies BitbucketPullRequestWriteOptions;
 
-type Call = { method: string; url: URL; body: Record<string, unknown> };
+type Call = { method: string; url: URL; body: Record<string, unknown>; token: string | undefined };
+const otherAccountId = '{00000000-0000-4000-8000-00000000000b}';
 async function setup() {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
@@ -113,6 +114,7 @@ async function setup() {
 		openFromSource: [] as unknown[],
 		openFromSourceNext: undefined as string | undefined,
 		closedFromSource: [] as unknown[],
+		allowPrimary: false,
 		serverDate: 'Sun, 29 Nov 2026 10:00:00 GMT' as string | undefined,
 		calls: calls,
 		respond: undefined as ((call: Call) => Response | undefined | Promise<Response | undefined>) | undefined,
@@ -130,11 +132,11 @@ async function setup() {
 			method: init?.method ?? 'GET',
 			url: url,
 			body: typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {},
+			token: new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, ''),
 		};
 		calls.push(call);
-		const headers = new Headers(init?.headers);
 		assert.equal(url.origin, 'https://api.bitbucket.org');
-		assert.equal(headers.get('authorization'), 'Bearer selected-token');
+		assert.ok(call.token === 'selected-token' || (fixture.allowPrimary && call.token === 'primary-token'));
 		assert.equal(init?.redirect, 'error');
 
 		const custom = await fixture.respond?.(call);
@@ -156,7 +158,7 @@ async function setup() {
 
 		switch (`${call.method} ${path}`) {
 			case 'GET /2.0/user':
-				return Response.json({ uuid: accountId, display_name: 'Selected' });
+				return Response.json({ uuid: call.token === 'primary-token' ? otherAccountId : accountId });
 			case 'GET /2.0/repositories/acme/web':
 			case `GET ${repoPath}`:
 				return Response.json(repo);
@@ -164,21 +166,20 @@ async function setup() {
 				return Response.json(fixture.current);
 			case `GET ${repoPath}/pullrequests/42/mergeability/checks`:
 				return Response.json({ values: fixture.checks });
-			case `GET ${repoPath}/pullrequests`:
-				if (url.searchParams.has('sort')) {
-					assert.match(
-						url.searchParams.get('q') ?? '',
-						/^source\.branch\.name="[\w/-]+" AND \(state="MERGED" OR state="DECLINED" OR state="SUPERSEDED"\)$/,
-					);
+			case `GET ${repoPath}/pullrequests`: {
+				assert.match(url.searchParams.get('q') ?? '', /^source\.branch\.name="[\w/-]+"$/);
+				const states = url.searchParams.getAll('state');
+				if (states.join() === 'MERGED,DECLINED,SUPERSEDED') {
 					assert.equal(url.searchParams.get('sort'), '-created_on');
 					return Response.json({ values: fixture.closedFromSource });
 				}
 
-				assert.match(url.searchParams.get('q') ?? '', /^source\.branch\.name="[\w/-]+" AND state="OPEN"$/);
+				assert.deepEqual(states, ['OPEN']);
 				return Response.json(
 					{ values: fixture.openFromSource, next: fixture.openFromSourceNext },
 					{ headers: fixture.serverDate != null ? { date: fixture.serverDate } : {} },
 				);
+			}
 			case `POST ${repoPath}/pullrequests`:
 				return Response.json(
 					toPullRequest({
@@ -216,6 +217,10 @@ async function setup() {
 		}
 	};
 	return fixture;
+}
+
+function reasonOf(result: { ok: boolean; reason?: string }): string | undefined {
+	return result.ok ? undefined : result.reason;
 }
 
 function errorResponse(status: number, message: string): Response {
@@ -285,10 +290,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 
 			fixture.respond = ({ method }) =>
 				method === 'POST' ? Response.json(toPullRequest(), { status: 200 }) : undefined;
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(create)), 'outcome-unknown');
 			assert.equal(fixture.mutations().length, 1);
 		} finally {
 			fixture.dispose();
@@ -504,10 +506,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			const queued = await fixture.manager.resolveBitbucketPullRequestWriteTarget({ ...scope, number: 42 });
 			assert.ok(queued.ok);
 			assert.deepEqual(queued.capabilities.merge, { kind: 'unavailable', reason: 'conflict' });
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(merge), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(merge)), 'outcome-unknown');
 			assert.equal(fixture.mutations().length, 1);
 		} finally {
 			fixture.dispose();
@@ -661,10 +660,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				fixture.current = toPullRequest();
 				const before = fixture.mutations().length;
 				fixture.respond = ({ method }) => (method !== 'GET' ? response.clone() : undefined);
-				assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(options), {
-					ok: false,
-					reason: reason,
-				});
+				assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(options)), reason);
 				assert.equal(fixture.mutations().length, before + 1);
 			}
 
@@ -673,10 +669,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 
 				return undefined;
 			};
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(merge), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(merge)), 'outcome-unknown');
 		} finally {
 			fixture.dispose();
 		}
@@ -745,10 +738,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 
 				return undefined;
 			};
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(create)), 'outcome-unknown');
 			assert.equal(fixture.cacheInvalidations(), before + 2);
 
 			assert.deepEqual(
@@ -859,10 +849,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 							}),
 						)
 					: undefined;
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(merge), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(merge)), 'outcome-unknown');
 			assert.equal(fixture.mutations().length, 1);
 		} finally {
 			fixture.dispose();
@@ -1030,13 +1017,30 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			assert.equal(fixture.mutations().length, 1);
 
 			lost = false;
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(create)), 'outcome-unknown');
 			assert.equal(fixture.mutations().length, 1);
 
-			fixture.openFromSource = [{ id: 43, source: { repository: { uuid: repo.uuid } } }];
+			const otherAuthor = { uuid: '{00000000-0000-4000-8000-000000000009}' };
+			for (const foreign of [
+				{ id: 43, source: { repository: { uuid: repo.uuid } } },
+				toPullRequest({ id: 43, created_on: createdOn, author: otherAuthor }),
+				toPullRequest({
+					id: 43,
+					created_on: createdOn,
+					destination: { ...toPullRequest().destination, branch: { name: 'release' } },
+				}),
+			]) {
+				fixture.openFromSource = [foreign];
+				assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
+					ok: false,
+					reason: 'conflict',
+				});
+				fixture.openFromSource = [];
+				assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(create)), 'outcome-unknown');
+			}
+			assert.equal(fixture.mutations().length, 1);
+
+			fixture.openFromSource = [toPullRequest({ id: 43, created_on: createdOn })];
 			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
 				ok: false,
 				reason: 'conflict',
@@ -1083,9 +1087,11 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 							{ status: 201 },
 						)
 					: undefined;
-			assert.deepEqual(
-				await fixture.manager.writeBitbucketPullRequest({ ...create, description: 'new description' }),
-				{ ok: false, reason: 'outcome-unknown' },
+			assert.equal(
+				reasonOf(
+					await fixture.manager.writeBitbucketPullRequest({ ...create, description: 'new description' }),
+				),
+				'outcome-unknown',
 			);
 			const defaulted = await fixture.manager.writeBitbucketPullRequest({ ...create, sourceBranch: 'feature/7' });
 			assert.equal(defaulted.ok && defaulted.status, 'created');
@@ -1149,11 +1155,10 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 
 			const resolved = await fixture.manager.resolveBitbucketPullRequestWriteTarget({ ...scope, number: 42 });
 			assert.ok(resolved.ok);
-			assert.deepEqual(resolved.capabilities.merge, { kind: 'unavailable', reason: 'outcome-unknown' });
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(merge), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.ok(resolved.capabilities.merge.kind === 'unavailable');
+			assert.equal(resolved.capabilities.merge.reason, 'outcome-unknown');
+			assert.equal(resolved.capabilities.merge.unsettled?.action, 'merge');
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(merge)), 'outcome-unknown');
 			assert.equal(fixture.mutations().length, 1);
 
 			fixture.respond = ({ method }) => {
@@ -1161,10 +1166,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				return undefined;
 			};
 			const other = { ...merge, number: 42 };
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(other), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(other)), 'outcome-unknown');
 			assert.equal(fixture.mutations().length, 1);
 			fixture.respond = undefined;
 
@@ -1254,7 +1256,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			const refused = await fixture.manager.getBitbucketPullRequestMergeStatus(status);
 			assert.ok(refused.ok && refused.status === 'failed');
 			assert.equal(refused.reason, 'conflict');
-			assert.equal(refused.pullRequest.targetBranch, 'release');
+			assert.equal(refused.pullRequest?.targetBranch, 'release');
 			fixture.current = toPullRequest();
 
 			for (const message of [
@@ -1329,10 +1331,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				mergeTaskId: 'other',
 			});
 			assert.ok(foreign.ok && foreign.status === 'failed');
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(merge), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(merge)), 'outcome-unknown');
 
 			const own = await fixture.manager.getBitbucketPullRequestMergeStatus({ ...status, mergeTaskId: 't1' });
 			assert.ok(own.ok && own.status === 'failed');
@@ -1349,10 +1348,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 		const fixture = await setup();
 		try {
 			fixture.respond = ({ method }) => (method === 'POST' ? errorResponse(555, 'Timed out') : undefined);
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(merge), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(merge)), 'outcome-unknown');
 
 			const status = {
 				...address,
@@ -1374,11 +1370,10 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			assert.equal(fixture.current.state, 'OPEN');
 			const resolved = await fixture.manager.resolveBitbucketPullRequestWriteTarget({ ...scope, number: 42 });
 			assert.ok(resolved.ok);
-			assert.deepEqual(resolved.capabilities.merge, { kind: 'unavailable', reason: 'outcome-unknown' });
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(merge), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.ok(resolved.capabilities.merge.kind === 'unavailable');
+			assert.equal(resolved.capabilities.merge.reason, 'outcome-unknown');
+			assert.equal(resolved.capabilities.merge.unsettled?.action, 'merge');
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(merge)), 'outcome-unknown');
 			assert.equal(fixture.mutations().length, 1);
 		} finally {
 			fixture.dispose();
@@ -1413,10 +1408,10 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				expectedTargetBranch: 'main',
 				expectedSourceSha: sourceSha,
 			});
-			assert.deepEqual(status, { ok: false, reason: 'outcome-unknown' });
+			assert.equal(reasonOf(status), 'outcome-unknown');
 
 			release();
-			assert.deepEqual(await inFlight, { ok: false, reason: 'outcome-unknown' });
+			assert.equal(reasonOf(await inFlight), 'outcome-unknown');
 		} finally {
 			fixture.dispose();
 		}
@@ -1432,10 +1427,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				}
 				return undefined;
 			};
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(create)), 'outcome-unknown');
 			lost = false;
 
 			const closed = (overrides: Record<string, unknown>) =>
@@ -1446,15 +1438,9 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				closed({ id: 41, created_on: '2026-11-29T09:59:59.999000+00:00' }),
 				closed({ id: 44 }),
 			];
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(create)), 'outcome-unknown');
 			fixture.closedFromSource = [closed({ id: 45, state: 'OPEN' })];
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(create)), 'outcome-unknown');
 			assert.equal(fixture.mutations().length, 1);
 
 			fixture.closedFromSource = [
@@ -1473,19 +1459,13 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 		const fixture = await setup();
 		try {
 			fixture.serverDate = undefined;
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(create)), 'outcome-unknown');
 			fixture.serverDate = 'Sun, 29 Nov 2026 10:00:00 GMT';
 
 			let landed = toPullRequest({ id: 43, created_on: createdOn });
 			fixture.respond = ({ method, url }) =>
 				method === 'GET' && url.pathname === `${repoPath}/pullrequests/43` ? Response.json(landed) : undefined;
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(create)), 'outcome-unknown');
 			assert.equal(fixture.mutations().length, 1);
 
 			landed = toPullRequest({ id: 43, created_on: createdOn, state: 'DECLINED' });
@@ -1503,14 +1483,8 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 					: undefined;
 			};
 			const lost = { ...create, title: 'Lost' };
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(lost), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(lost), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(lost)), 'outcome-unknown');
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(lost)), 'outcome-unknown');
 			fixture.closedFromSource = [toPullRequest({ id: 43, state: 'DECLINED', created_on: createdOn })];
 			fixture.respond = ({ method, url }) =>
 				method === 'GET' && url.pathname === `${repoPath}/pullrequests/43`
@@ -1545,16 +1519,337 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 					return undefined;
 				};
 				const write = { ...create, sourceBranch: branch };
-				assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(write), {
-					ok: false,
-					reason: 'outcome-unknown',
-				});
-				assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(write), {
-					ok: false,
-					reason: 'outcome-unknown',
-				});
+				assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(write)), 'outcome-unknown');
+				assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(write)), 'outcome-unknown');
 			}
 			assert.equal(fixture.mutations().length, 2);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test("never settles one account's uncertain create on another account's pull requests from the branch", async () => {
+		const fixture = await setup();
+		try {
+			fixture.allowPrimary = true;
+			fixture.respond = ({ method, url }) => {
+				if (method === 'POST' && url.pathname === `${repoPath}/pullrequests`) {
+					throw new Error('connection reset');
+				}
+				return undefined;
+			};
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(create)), 'outcome-unknown');
+			fixture.respond = undefined;
+
+			const other = { ...create, connectionId: 'primary', expectedAccountId: otherAccountId };
+			const otherRelease = {
+				id: 50,
+				state: 'MERGED',
+				created_on: createdOn,
+				author: { uuid: otherAccountId },
+				destination: { ...toPullRequest().destination, branch: { name: 'release' } },
+			};
+			fixture.closedFromSource = [
+				toPullRequest(otherRelease),
+				toPullRequest({ ...otherRelease, id: 51, destination: toPullRequest().destination }),
+				toPullRequest({ ...otherRelease, id: undefined, destination: toPullRequest().destination }),
+			];
+			assert.equal(
+				reasonOf(await fixture.manager.writeBitbucketPullRequest({ ...other, targetBranch: 'main' })),
+				'outcome-unknown',
+			);
+
+			fixture.openFromSource = [
+				toPullRequest({ id: 52, created_on: createdOn, author: { uuid: otherAccountId } }),
+			];
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(other), { ok: false, reason: 'conflict' });
+			fixture.openFromSource = [];
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(create)), 'outcome-unknown');
+			assert.equal(fixture.mutations().length, 1);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('keeps a validated merge task result when the pull request read after it fails', async () => {
+		const fixture = await setup();
+		try {
+			fixture.respond = ({ method }) =>
+				method === 'POST'
+					? new Response(null, {
+							status: 202,
+							headers: {
+								location: `https://api.bitbucket.org${repoPath}/pullrequests/42/merge/task-status/t1`,
+							},
+						})
+					: undefined;
+			assert.ok((await fixture.manager.writeBitbucketPullRequest(merge)).ok);
+
+			const status = {
+				...address,
+				number: 42,
+				mergeTaskId: 't1',
+				expectedSourceBranch: 'feature/123',
+				expectedTargetBranch: 'main',
+				expectedSourceSha: sourceSha,
+			};
+			let task = Response.json({ task_status: 'SUCCESS', merge_result: toPullRequest({ state: 'MERGED' }) });
+			fixture.respond = ({ url }) => {
+				if (url.pathname.endsWith('/merge/task-status/t1')) return task.clone();
+				return url.pathname === `${repoPath}/pullrequests/42` ? errorResponse(429, 'Rate limited') : undefined;
+			};
+			const merged = await fixture.manager.getBitbucketPullRequestMergeStatus(status);
+			assert.ok(merged.ok && merged.status === 'merged');
+			assert.equal(merged.pullRequest.state, 'merged');
+
+			fixture.respond = ({ method }) =>
+				method === 'POST'
+					? new Response(null, {
+							status: 202,
+							headers: {
+								location: `https://api.bitbucket.org${repoPath}/pullrequests/42/merge/task-status/t2`,
+							},
+						})
+					: undefined;
+			assert.ok((await fixture.manager.writeBitbucketPullRequest(merge)).ok);
+			task = errorResponse(409, 'Unable to merge because one of the refs changed');
+			fixture.respond = ({ url }) => {
+				if (url.pathname.endsWith('/merge/task-status/t2')) return task.clone();
+				return url.pathname === `${repoPath}/pullrequests/42` ? errorResponse(429, 'Rate limited') : undefined;
+			};
+			assert.deepEqual(
+				await fixture.manager.getBitbucketPullRequestMergeStatus({ ...status, mergeTaskId: 't2' }),
+				{
+					ok: true,
+					status: 'failed',
+					reason: 'conflict',
+				},
+			);
+			fixture.respond = undefined;
+			const again = await fixture.manager.writeBitbucketPullRequest(merge);
+			assert.equal(again.ok && again.status, 'merged');
+			assert.equal(fixture.mutations().length, 3);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('records nothing when the transport proves a write never left', async () => {
+		const fixture = await setup();
+		try {
+			const failure = (cause: object) => Object.assign(new TypeError('fetch failed'), { cause: cause });
+			let error: Error | undefined;
+			fixture.respond = ({ method }) => {
+				if (method === 'POST' && error != null) throw error;
+				return undefined;
+			};
+			for (const cause of [
+				{ code: 'ENOTFOUND', syscall: 'getaddrinfo' },
+				{ code: 'ECONNREFUSED', syscall: 'connect' },
+				new AggregateError([
+					Object.assign(new Error('refused'), { code: 'ECONNREFUSED', syscall: 'connect' }),
+					Object.assign(new Error('refused'), { code: 'ECONNREFUSED', syscall: 'connect' }),
+				]),
+				{ code: 'UND_ERR_CONNECT_TIMEOUT' },
+			]) {
+				error = failure(cause);
+				assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
+					ok: false,
+					reason: 'unknown',
+				});
+				assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(merge), {
+					ok: false,
+					reason: 'unknown',
+				});
+			}
+
+			for (const cause of [
+				{ code: 'ECONNRESET', syscall: 'read' },
+				{ code: 'UND_ERR_SOCKET' },
+				new AggregateError([
+					Object.assign(new Error('refused'), { code: 'ECONNREFUSED', syscall: 'connect' }),
+					Object.assign(new Error('reset'), { code: 'ECONNRESET', syscall: 'read' }),
+				]),
+			]) {
+				error = failure(cause);
+				const branch = `feature/${fixture.mutations().length}`;
+				fixture.branches[branch] = sourceSha;
+				assert.equal(
+					reasonOf(await fixture.manager.writeBitbucketPullRequest({ ...create, sourceBranch: branch })),
+					'outcome-unknown',
+				);
+				error = undefined;
+				assert.equal(
+					reasonOf(await fixture.manager.writeBitbucketPullRequest({ ...create, sourceBranch: branch })),
+					'outcome-unknown',
+				);
+			}
+
+			error = undefined;
+			const created = await fixture.manager.writeBitbucketPullRequest(create);
+			assert.equal(created.ok && created.status, 'created');
+			const merged = await fixture.manager.writeBitbucketPullRequest(merge);
+			assert.equal(merged.ok && merged.status, 'merged');
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('releases a held create only for its attempt, after a reread finds nothing deciding it', async () => {
+		const fixture = await setup();
+		try {
+			fixture.allowPrimary = true;
+			fixture.respond = ({ method, url }) => {
+				if (method === 'POST' && url.pathname === `${repoPath}/pullrequests`) {
+					throw new Error('connection reset');
+				}
+				return undefined;
+			};
+			const lost = await fixture.manager.writeBitbucketPullRequest(create);
+			assert.ok(!lost.ok && lost.reason === 'outcome-unknown');
+			const held = lost.unsettled;
+			assert.ok(held?.action === 'create');
+			assert.equal(held.accountId, accountId);
+			assert.equal(held.sourceBranch, 'feature/123');
+			assert.equal(held.targetBranch, 'main');
+			fixture.respond = undefined;
+
+			const again = await fixture.manager.writeBitbucketPullRequest(create);
+			assert.deepEqual(again, { ok: false, reason: 'outcome-unknown', unsettled: held });
+
+			const release = {
+				...address,
+				action: 'create',
+				sourceBranch: 'feature/123',
+				attemptId: held.attemptId,
+			} satisfies BitbucketPullRequestWriteReleaseOptions;
+			assert.deepEqual(
+				await fixture.manager.releaseBitbucketPullRequestWrite({
+					...release,
+					workspaceId: '{00000000-0000-4000-8000-000000000003}',
+				}),
+				{ ok: false, reason: 'not-found' },
+			);
+			assert.deepEqual(
+				await fixture.manager.releaseBitbucketPullRequestWrite({ ...release, attemptId: 'other' }),
+				{
+					ok: true,
+					released: false,
+					observed: 'no-open-pull-request',
+				},
+			);
+			fixture.openFromSource = [{ id: 60, source: { repository: { uuid: repo.uuid } } }];
+			assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(release), {
+				ok: false,
+				reason: 'conflict',
+			});
+			fixture.openFromSource = [];
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), again);
+			assert.equal(fixture.mutations().length, 1);
+
+			assert.deepEqual(
+				await fixture.manager.releaseBitbucketPullRequestWrite({
+					...release,
+					connectionId: 'primary',
+					expectedAccountId: otherAccountId,
+				}),
+				{ ok: true, released: true, observed: 'no-open-pull-request' },
+			);
+			assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(release), {
+				ok: true,
+				released: false,
+				observed: 'no-open-pull-request',
+			});
+			const created = await fixture.manager.writeBitbucketPullRequest(create);
+			assert.equal(created.ok && created.status, 'created');
+			assert.equal(fixture.mutations().length, 2);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('releases a held merge only when its pull request is open and its task decides nothing', async () => {
+		const fixture = await setup();
+		try {
+			const location = (id: string) =>
+				`https://api.bitbucket.org${repoPath}/pullrequests/42/merge/task-status/${id}`;
+			fixture.respond = ({ method }) =>
+				method === 'POST'
+					? new Response(null, { status: 202, headers: { location: location('t1') } })
+					: undefined;
+			assert.ok((await fixture.manager.writeBitbucketPullRequest(merge)).ok);
+			const resolved = await fixture.manager.resolveBitbucketPullRequestWriteTarget({ ...scope, number: 42 });
+			assert.ok(resolved.ok && resolved.capabilities.merge.kind === 'unavailable');
+			const held = resolved.capabilities.merge.unsettled;
+			assert.ok(held?.action === 'merge');
+			assert.equal(held.number, 42);
+			assert.equal(held.mergeTaskId, 't1');
+			assert.equal(held.accountId, accountId);
+
+			const release = {
+				...address,
+				action: 'merge',
+				number: 42,
+				attemptId: held.attemptId,
+			} satisfies BitbucketPullRequestWriteReleaseOptions;
+			let task = Response.json({
+				task_status: 'PENDING',
+				queued_pullrequest: { type: 'queued_pullrequest', pullrequest: toPullRequest() },
+			});
+			fixture.respond = ({ url }) => (url.pathname.endsWith('/merge/task-status/t1') ? task.clone() : undefined);
+			assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(release), {
+				ok: false,
+				reason: 'conflict',
+			});
+			task = Response.json({ task_status: 'PENDING' });
+			assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(release), {
+				ok: true,
+				released: true,
+				observed: 'pull-request-open',
+			});
+
+			fixture.respond = undefined;
+			const merged = await fixture.manager.writeBitbucketPullRequest(merge);
+			assert.equal(merged.ok && merged.status, 'merged');
+			assert.equal(fixture.mutations().length, 2);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('rereads a merge the host still holds after Core forgot it', async () => {
+		const fixture = await setup();
+		try {
+			const release = {
+				...address,
+				action: 'merge',
+				number: 42,
+				attemptId: 'from-a-previous-run',
+				mergeTaskId: 't9',
+			} satisfies BitbucketPullRequestWriteReleaseOptions;
+			let task: Response = errorResponse(409, 'Unable to merge because one of the refs changed');
+			fixture.respond = ({ url }) => (url.pathname.endsWith('/merge/task-status/t9') ? task.clone() : undefined);
+			assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(release), {
+				ok: false,
+				reason: 'conflict',
+			});
+			task = Response.json({ task_status: 'PENDING' });
+			assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(release), {
+				ok: true,
+				released: false,
+				observed: 'pull-request-open',
+			});
+			fixture.current = toPullRequest({ state: 'MERGED' });
+			assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(release), {
+				ok: true,
+				released: false,
+				observed: 'pull-request-closed',
+			});
+			assert.deepEqual(
+				await fixture.manager.releaseBitbucketPullRequestWrite({ ...release, mergeTaskId: '..' }),
+				{ ok: false, reason: 'invalid-input' },
+			);
+			assert.equal(fixture.mutations().length, 0);
 		} finally {
 			fixture.dispose();
 		}
@@ -1641,9 +1936,9 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 					fixture.current = toPullRequest();
 					const before = fixture.mutations().length;
 					fixture.respond = ({ method }) => (method !== 'GET' ? response.clone() : undefined);
-					assert.deepEqual(
-						await fixture.manager.writeBitbucketPullRequest(options),
-						{ ok: false, reason: reason },
+					assert.equal(
+						reasonOf(await fixture.manager.writeBitbucketPullRequest(options)),
+						reason,
 						`${status} ${response.headers.get('content-type')}`,
 					);
 					assert.equal(fixture.mutations().length, before + 1);

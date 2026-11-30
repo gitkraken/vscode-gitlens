@@ -1,3 +1,4 @@
+import { uuid } from '@gitlens/utils/crypto.js';
 import { getResponseHeader } from '../errors.js';
 import type {
 	BitbucketPullRequestCreateCapabilityOptions,
@@ -9,18 +10,22 @@ import type {
 	BitbucketPullRequestRepository,
 	BitbucketPullRequestWriteFailure,
 	BitbucketPullRequestWriteOptions,
+	BitbucketPullRequestWriteReleaseOptions,
+	BitbucketPullRequestWriteReleaseResult,
 	BitbucketPullRequestWriteResult,
 	BitbucketPullRequestWriteTargetResult,
+	BitbucketUnsettledPullRequestWrite,
 	BitbucketWrittenPullRequest,
 } from '../models/bitbucketPullRequestWrites.js';
 import {
 	BitbucketPullRequestWriteError,
 	getBitbucketMergeRefusal,
+	isUndispatchedRequestError,
 	toBitbucketPullRequestWriteFailure,
 } from './bitbucketPullRequestWriteErrors.js';
 import type {
 	BitbucketPullRequestWriteLedger,
-	UnsettledBitbucketPullRequestWrite,
+	BitbucketPullRequestWriteLedgerEntry,
 } from './bitbucketPullRequestWriteLedger.js';
 import type { ProviderRequestFunction } from './models.js';
 import { isCommitSha, isPositiveInt32, isWriteIdentifier, sameIdentifier } from './utils/writeInputs.js';
@@ -44,6 +49,7 @@ const mergeTaskIdPattern = /^(?!\.{1,2}$)[\w.:-]{1,256}$/;
 type FailureReason = BitbucketPullRequestWriteFailure['reason'];
 type MergeOptions = Extract<BitbucketPullRequestWriteOptions, { action: 'merge' }>;
 type CreateOptions = Extract<BitbucketPullRequestWriteOptions, { action: 'create' }>;
+type CreateAttempt = Extract<BitbucketUnsettledPullRequestWrite, { action: 'create' }>;
 type WriteStatus = Extract<BitbucketPullRequestWriteResult, { ok: true }>['status'];
 
 type RawRepository = {
@@ -208,6 +214,22 @@ export function isBitbucketPullRequestWrite(options: BitbucketPullRequestWriteOp
 	}
 }
 
+export function isBitbucketPullRequestWriteRelease(options: BitbucketPullRequestWriteReleaseOptions): boolean {
+	return (
+		(options.providerId === undefined || options.providerId === 'bitbucket') &&
+		isWriteIdentifier(options.connectionId) &&
+		isBitbucketUuid(options.workspaceId) &&
+		isBitbucketUuid(options.repositoryId) &&
+		isBitbucketUuid(options.expectedAccountId) &&
+		isWriteIdentifier(options.attemptId) &&
+		(options.action === 'create'
+			? isBranchName(options.sourceBranch)
+			: options.action === 'merge' &&
+				isPositiveInt32(options.number) &&
+				(options.mergeTaskId === undefined || isBitbucketMergeTaskId(options.mergeTaskId)))
+	);
+}
+
 function toStrategies(value: unknown): BitbucketPullRequestMergeStrategy[] {
 	return Array.isArray(value) ? mergeStrategies.filter(strategy => value.includes(strategy)) : [];
 }
@@ -332,9 +354,10 @@ export class BitbucketPullRequestWriter {
 
 		const target = await this.getMergeTarget(read);
 		const { pullRequest } = target;
+		const unsettled = this.ledger.get(key)?.write;
 		const merge: BitbucketPullRequestMergeCapability =
-			this.ledger.get(key) != null && target.merge.kind === 'available'
-				? { kind: 'unavailable', reason: 'outcome-unknown' }
+			unsettled != null && target.merge.kind === 'available'
+				? { kind: 'unavailable', reason: 'outcome-unknown', unsettled: unsettled }
 				: target.merge;
 		return {
 			ok: true,
@@ -377,23 +400,15 @@ export class BitbucketPullRequestWriter {
 		]);
 		if (source == null || target == null) return { ok: false, reason: 'not-found' };
 
-		// KEEP: Bitbucket updates an open pull request from the same source branch instead of creating one.
-		const preflight = await this.readOpenPullRequestsFrom(options.sourceBranch);
-		if (preflight.found) {
-			this.ledger.settle(key);
-			return { ok: false, reason: 'conflict' };
-		}
-
-		const unsettled = this.ledger.get(key);
-		if (unsettled != null) {
-			const settled = await this.isCreateSettled(options.sourceBranch, unsettled);
-			if (!settled) return { ok: false, reason: 'outcome-unknown' };
-
-			this.ledger.settle(key);
+		const preflight = await this.readCreateEvidence(key, options.sourceBranch);
+		if (preflight.open) return { ok: false, reason: 'conflict' };
+		if (preflight.unsettled != null) {
+			return { ok: false, reason: 'outcome-unknown', unsettled: preflight.unsettled };
 		}
 
 		const { serverTime } = preflight;
-		let landed: number | undefined;
+		const dispatchedAt = Date.now();
+		let pullRequestNumber: number | undefined;
 		const result = await this.send(
 			options,
 			'POST',
@@ -408,24 +423,60 @@ export class BitbucketPullRequestWriter {
 				createdNotBefore: serverTime,
 				onReceipt: pullRequest => {
 					if (!pullRequest.isCrossRepository && pullRequest.sourceBranch === options.sourceBranch) {
-						landed = pullRequest.number;
+						pullRequestNumber = pullRequest.number;
 					}
 				},
 			},
 		);
-		if (isUnsettled(result)) {
-			this.ledger.record(key, {
-				...(serverTime !== undefined && { createdNotBefore: serverTime }),
-				...(landed !== undefined && { pullRequestNumber: landed }),
-			});
-		}
-		return result;
+		return this.recordUnsettled(key, result, {
+			write: {
+				attemptId: uuid(),
+				accountId: this.accountId,
+				dispatchedAt: dispatchedAt,
+				action: 'create',
+				sourceBranch: options.sourceBranch,
+				targetBranch: options.targetBranch,
+				...(pullRequestNumber !== undefined && { pullRequestNumber: pullRequestNumber }),
+			},
+			...(serverTime !== undefined && { createdNotBefore: serverTime }),
+		});
 	}
 
-	private async isCreateSettled(branch: string, unsettled: UnsettledBitbucketPullRequestWrite): Promise<boolean> {
-		const { pullRequestNumber, createdNotBefore } = unsettled;
-		if (pullRequestNumber != null) {
-			const state = await this.readPullRequest(pullRequestNumber).then(
+	/**
+	 * Reads the source branch's open pull requests, settling a held create on its own pull request, open or closed.
+	 * Returns the create still held, if no evidence settled it.
+	 */
+	private async readCreateEvidence(
+		key: string,
+		branch: string,
+	): Promise<{ open: boolean; serverTime: number | undefined; unsettled?: BitbucketUnsettledPullRequestWrite }> {
+		const entry = this.ledger.get(key);
+		const attempt = entry?.write.action === 'create' ? entry.write : undefined;
+		// KEEP: Bitbucket updates an open pull request from the same source branch instead of creating one.
+		let open = false;
+		let landed = false;
+		const serverTime = await this.scanPullRequests(this.getPullRequestsFromQuery(branch, ['OPEN']), pr => {
+			if (!sameIdentifier(pr?.source?.repository?.uuid, this.repository.repositoryId)) return false;
+
+			open = true;
+			landed ||= attempt != null && this.isAttemptPullRequest(pr, attempt, entry?.createdNotBefore);
+			return attempt == null || landed;
+		});
+		if (entry == null || landed || (!open && (await this.hasAttemptClosed(entry)))) {
+			this.ledger.settle(key);
+			return { open: open, serverTime: serverTime };
+		}
+
+		return { open: open, serverTime: serverTime, unsettled: entry.write };
+	}
+
+	/** Whether a pull request only the held create could have made is no longer open. */
+	private async hasAttemptClosed(entry: BitbucketPullRequestWriteLedgerEntry): Promise<boolean> {
+		const { write: attempt, createdNotBefore } = entry;
+		if (attempt.action !== 'create') return false;
+
+		if (attempt.pullRequestNumber != null) {
+			const state = await this.readPullRequest(attempt.pullRequestNumber).then(
 				({ pullRequest }) => pullRequest.state,
 				(ex: unknown) => {
 					if (toBitbucketPullRequestWriteFailure(ex).reason === 'not-found') return undefined;
@@ -435,14 +486,53 @@ export class BitbucketPullRequestWriter {
 			);
 			if (state != null && state !== 'open') return true;
 		}
+		if (createdNotBefore == null) return false;
 
-		return createdNotBefore != null && this.hasClosedPullRequestSince(branch, createdNotBefore);
+		let closed = false;
+		const query = this.getPullRequestsFromQuery(attempt.sourceBranch, ['MERGED', 'DECLINED', 'SUPERSEDED']);
+		query.set('sort', '-created_on');
+		await this.scanPullRequests(query, pr => {
+			if (pr == null) return false;
+			// KEEP: sorted newest first, so the first pull request created before the preflight ends the search.
+			if (typeof pr.created_on === 'string' && Date.parse(pr.created_on) < createdNotBefore) return true;
+
+			closed =
+				typeof pr.state === 'string' &&
+				pr.state !== 'OPEN' &&
+				this.isAttemptPullRequest(pr, attempt, createdNotBefore);
+			return closed;
+		});
+		return closed;
+	}
+
+	/** Whether a pull request is the held create's: the one its receipt named, or the account's same-branch one since. */
+	private isAttemptPullRequest(raw: RawPullRequest, attempt: CreateAttempt, createdNotBefore?: number): boolean {
+		if (raw == null || !sameIdentifier(raw.source?.repository?.uuid, this.repository.repositoryId)) return false;
+		if (attempt.pullRequestNumber !== undefined && raw.id === attempt.pullRequestNumber) return true;
+
+		return (
+			raw.source?.branch?.name === attempt.sourceBranch &&
+			raw.destination?.branch?.name === attempt.targetBranch &&
+			isCreatedSince(raw, attempt.accountId, createdNotBefore)
+		);
+	}
+
+	private recordUnsettled<T extends BitbucketPullRequestWriteResult>(
+		key: string,
+		result: T,
+		entry: BitbucketPullRequestWriteLedgerEntry,
+	): T {
+		if (!isUnsettled(result)) return result;
+
+		this.ledger.record(key, entry);
+		return result.ok ? result : { ...result, unsettled: entry.write };
 	}
 
 	private async merge(options: MergeOptions, key: string): Promise<BitbucketPullRequestWriteResult> {
 		const current = await this.readPullRequest(options.number);
-		if (this.ledger.get(key) != null) {
-			if (current.pullRequest.state === 'open') return { ok: false, reason: 'outcome-unknown' };
+		const held = this.ledger.get(key)?.write;
+		if (held != null) {
+			if (current.pullRequest.state === 'open') return { ok: false, reason: 'outcome-unknown', unsettled: held };
 
 			this.ledger.settle(key);
 		}
@@ -469,6 +559,7 @@ export class BitbucketPullRequestWriter {
 		const blocked = getBlockingCheckFailure(checks);
 		if (blocked != null) return { ok: false, reason: blocked };
 
+		const dispatchedAt = Date.now();
 		const result = await this.send(
 			options,
 			'POST',
@@ -476,15 +567,82 @@ export class BitbucketPullRequestWriter {
 			{ type: 'pullrequest', merge_strategy: options.strategy },
 			{ pending: latest.pullRequest },
 		);
-		if (isUnsettled(result)) {
-			this.ledger.record(
-				key,
-				result.ok && result.status === 'pending' && result.mergeTaskId !== undefined
-					? { mergeTaskId: result.mergeTaskId }
-					: {},
-			);
+		const mergeTaskId = result.ok && result.status === 'pending' ? result.mergeTaskId : undefined;
+		return this.recordUnsettled(key, result, {
+			write: {
+				attemptId: uuid(),
+				accountId: this.accountId,
+				dispatchedAt: dispatchedAt,
+				action: 'merge',
+				number: options.number,
+				...(mergeTaskId !== undefined && { mergeTaskId: mergeTaskId }),
+			},
+		});
+	}
+
+	/** Releases a held write a person confirmed never reached Bitbucket, unless a reread can decide it. */
+	release(options: BitbucketPullRequestWriteReleaseOptions): Promise<BitbucketPullRequestWriteReleaseResult> {
+		if (options.action === 'create') {
+			const key = getCreateKey(this.repository.repositoryId, options.sourceBranch);
+			return this.ledger.run(key, async () => {
+				const matches = this.ledger.get(key)?.write.attemptId === options.attemptId;
+				const evidence = await this.readCreateEvidence(key, options.sourceBranch);
+				if (evidence.open) return { ok: false, reason: 'conflict' };
+
+				const settled = matches && evidence.unsettled == null;
+				return {
+					ok: true,
+					released: settled || this.ledger.release(key, options.attemptId),
+					observed: settled ? 'pull-request-closed' : 'no-open-pull-request',
+				};
+			});
 		}
-		return result;
+
+		const key = getMergeKey(this.repository.repositoryId, options.number);
+		return this.ledger.run(key, async () => {
+			const held = this.ledger.get(key)?.write;
+			const matches = held?.action === 'merge' && held.attemptId === options.attemptId;
+			const { pullRequest } = await this.readPullRequest(options.number);
+			if (pullRequest.state !== 'open') {
+				this.ledger.settle(key);
+				return { ok: true, released: matches, observed: 'pull-request-closed' };
+			}
+			if (pullRequest.queued) return { ok: false, reason: 'conflict' };
+
+			const mergeTaskId = options.mergeTaskId ?? (matches ? held.mergeTaskId : undefined);
+			if (mergeTaskId != null && (await this.isMergeTaskDecided(options.number, mergeTaskId))) {
+				return { ok: false, reason: 'conflict' };
+			}
+
+			return { ok: true, released: this.ledger.release(key, options.attemptId), observed: 'pull-request-open' };
+		});
+	}
+
+	/** Whether the task is still queued for this pull request or has a terminal result, settling the latter. */
+	private async isMergeTaskDecided(number: number, mergeTaskId: string): Promise<boolean> {
+		let task: RawMergeTask | undefined;
+		try {
+			({ body: task } = await this.request<RawMergeTask>({
+				url: `${this.pullRequestUrl(number)}/merge/task-status/${seg(mergeTaskId)}`,
+				headers: this.headers,
+				redirect: 'error',
+			}));
+		} catch (ex) {
+			const refusal = getBitbucketMergeRefusal(ex);
+			if (refusal == null) throw ex;
+			if (refusal === 'invalid-input') throw new BitbucketPullRequestWriteError(refusal);
+			if (refusal !== 'conflict' && refusal !== 'policy-blocked') return false;
+
+			this.ledger.settleMergeTask(getMergeKey(this.repository.repositoryId, number), mergeTaskId);
+			return true;
+		}
+
+		if (task?.task_status === 'SUCCESS') {
+			this.ledger.settleMergeTask(getMergeKey(this.repository.repositoryId, number), mergeTaskId);
+			return true;
+		}
+
+		return task?.task_status === 'PENDING' && this.isQueuedPullRequest(task.queued_pullrequest, number);
 	}
 
 	async readMergeStatus(
@@ -505,23 +663,32 @@ export class BitbucketPullRequestWriter {
 		}
 		if (refusal === 'invalid-input') return { ok: false, reason: refusal };
 
-		const { pullRequest } = await this.readPullRequest(options.number);
-		if (pullRequest.state !== 'open') {
-			this.ledger.settle(key);
-		}
-
 		if (refusal === 'conflict' || refusal === 'policy-blocked') {
 			this.ledger.settleMergeTask(key, options.mergeTaskId);
-			return { ok: true, status: 'failed', reason: refusal, pullRequest: pullRequest };
+			const snapshot = await this.readPullRequest(options.number).catch(() => undefined);
+			if (snapshot != null && snapshot.pullRequest.state !== 'open') {
+				this.ledger.settle(key);
+			}
+			return {
+				ok: true,
+				status: 'failed',
+				reason: refusal,
+				...(snapshot != null && { pullRequest: snapshot.pullRequest }),
+			};
 		}
 		if (refusal != null) return { ok: false, reason: refusal };
 
 		if (task?.task_status === 'SUCCESS') {
 			const merged = this.getApprovedMergeResult(task.merge_result, options);
-			if (merged == null) return { ok: false, reason: 'outcome-unknown' };
+			if (merged != null) {
+				this.ledger.settleMergeTask(key, options.mergeTaskId);
+				return { ok: true, status: 'merged', pullRequest: merged };
+			}
+		}
 
-			this.ledger.settleMergeTask(key, options.mergeTaskId);
-			return { ok: true, status: 'merged', pullRequest: merged };
+		const { pullRequest } = await this.readPullRequest(options.number);
+		if (pullRequest.state !== 'open') {
+			this.ledger.settle(key);
 		}
 
 		// SEE: unknown or expired task ids answer PENDING; only the task's own queued_pullrequest proves this one.
@@ -709,45 +876,25 @@ export class BitbucketPullRequestWriter {
 		return values as RawMergeabilityCheck[];
 	}
 
-	private readOpenPullRequestsFrom(branch: string): Promise<{ found: boolean; serverTime: number | undefined }> {
+	private getPullRequestsFromQuery(branch: string, states: string[]): URLSearchParams {
+		// SEE: the list answers only open pull requests unless `state` is repeated for each state wanted.
+		// https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-get
 		const query = new URLSearchParams({
-			q: `source.branch.name="${branch}" AND state="OPEN"`,
-			fields: 'next,values.id,values.source.repository.uuid',
+			q: `source.branch.name="${branch}"`,
+			fields: 'next,values.id,values.state,values.created_on,values.author.uuid,values.source.branch.name,values.source.repository.uuid,values.destination.branch.name',
 			pagelen: '50',
 		});
-		return this.findPullRequest(query, pr =>
-			sameIdentifier(pr?.source?.repository?.uuid, this.repository.repositoryId) ? true : undefined,
-		);
+		for (const state of states) {
+			query.append('state', state);
+		}
+		return query;
 	}
 
-	private async hasClosedPullRequestSince(branch: string, notBefore: number): Promise<boolean> {
-		const query = new URLSearchParams({
-			q: `source.branch.name="${branch}" AND (state="MERGED" OR state="DECLINED" OR state="SUPERSEDED")`,
-			fields: 'next,values.id,values.state,values.source.repository.uuid,values.author.uuid,values.created_on',
-			sort: '-created_on',
-			pagelen: '50',
-		});
-
-		const { found } = await this.findPullRequest(query, pr => {
-			if (pr == null) return undefined;
-			// KEEP: sorted newest first, so the first pull request created before the preflight ends the search.
-			if (typeof pr.created_on === 'string' && Date.parse(pr.created_on) < notBefore) return false;
-
-			return pr.state !== 'OPEN' &&
-				typeof pr.state === 'string' &&
-				isCreatedSince(pr, this.accountId, notBefore) &&
-				sameIdentifier(pr.source?.repository?.uuid, this.repository.repositoryId)
-				? true
-				: undefined;
-		});
-		return found;
-	}
-
-	/** Pages pull requests until `match` answers `true` (found) or `false` (stop). */
-	private async findPullRequest(
+	/** Pages pull requests until `visit` answers `true`, and returns the server time of the first page. */
+	private async scanPullRequests(
 		query: URLSearchParams,
-		match: (pr: RawPullRequest) => boolean | undefined,
-	): Promise<{ found: boolean; serverTime: number | undefined }> {
+		visit: (pr: RawPullRequest) => boolean,
+	): Promise<number | undefined> {
 		let url = `${this.repoUrl}/pullrequests?${query.toString()}`;
 		const seen = new Set<string>();
 		let serverTime: number | undefined;
@@ -761,12 +908,8 @@ export class BitbucketPullRequestWriter {
 			serverTime ??= getServerTime(response.headers);
 			const { values, next } = response.body ?? {};
 			if (!Array.isArray(values)) throw new BitbucketPullRequestWriteError('unknown');
-
-			for (const pr of values as RawPullRequest[]) {
-				const matched = match(pr);
-				if (matched !== undefined) return { found: matched, serverTime: serverTime };
-			}
-			if (next == null) return { found: false, serverTime: serverTime };
+			if ((values as RawPullRequest[]).some(pr => visit(pr))) return serverTime;
+			if (next == null) return serverTime;
 			if (typeof next !== 'string' || !next.startsWith(`${apiUrl}/`) || seen.has(next)) {
 				throw new BitbucketPullRequestWriteError('unknown');
 			}
@@ -819,6 +962,8 @@ export class BitbucketPullRequestWriter {
 				redirect: 'error',
 			});
 		} catch (ex) {
+			if (isUndispatchedRequestError(ex)) return { ok: false, reason: 'unknown' };
+
 			return toBitbucketPullRequestWriteFailure(ex, { action: options.action });
 		}
 
@@ -901,7 +1046,7 @@ function getReceiptStatus(
 	const { pullRequest } = read;
 	switch (options.action) {
 		case 'create':
-			// KEEP: only a pull request created after the preflight's server time can be this create's, not an upsert.
+			// KEEP: an open PR older than the preflight would have shown in it; only a same-second external create slips by.
 			return response.status === 201 &&
 				isCreatedSince(response.body, accountId, createdNotBefore) &&
 				pullRequest.state === 'open' &&

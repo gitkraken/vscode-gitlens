@@ -98,6 +98,8 @@ import type {
 	BitbucketPullRequestMergeStatusResult,
 	BitbucketPullRequestWriteFailure,
 	BitbucketPullRequestWriteOptions,
+	BitbucketPullRequestWriteReleaseOptions,
+	BitbucketPullRequestWriteReleaseResult,
 	BitbucketPullRequestWriteResult,
 	BitbucketPullRequestWriteTargetOptions,
 	BitbucketPullRequestWriteTargetResult,
@@ -157,6 +159,7 @@ import {
 	isBitbucketPullRequestMergeStatusRead,
 	isBitbucketPullRequestScope,
 	isBitbucketPullRequestWrite,
+	isBitbucketPullRequestWriteRelease,
 } from './providers/bitbucketPullRequestWrites.js';
 import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
 import { toJiraIssueWriteFailure } from './providers/jiraIssueWriteErrors.js';
@@ -1801,6 +1804,23 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			this.ctx.cache.deletePullRequests();
 		}
 		return result;
+	}
+
+	releaseBitbucketPullRequestWrite(
+		options: BitbucketPullRequestWriteReleaseOptions,
+	): Promise<BitbucketPullRequestWriteReleaseResult> {
+		const input = { ...options };
+		if (!isBitbucketPullRequestWriteRelease(input)) return Promise.resolve({ ok: false, reason: 'invalid-input' });
+
+		return this.withBitbucketPullRequestWriter(
+			{
+				connectionId: input.connectionId,
+				workspace: input.workspaceId,
+				repository: input.repositoryId,
+				expectedAccountId: input.expectedAccountId,
+			},
+			writer => writer.release(input),
+		);
 	}
 
 	private async withBitbucketPullRequestWriter<T>(
