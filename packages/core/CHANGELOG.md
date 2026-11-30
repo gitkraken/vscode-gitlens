@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds Bitbucket Cloud pull request creation, title and description edits, declining, and merging to `IntegrationManager`. Writes verify the selected connection, account, workspace, and repository. Merge strategies follow the target branch and Bitbucket's blocking merge checks, merges recheck the approved branches and commits before dispatch, pending merges keep their task id for `getBitbucketPullRequestMergeStatus`, and the manager refuses another create or merge to a destination whose earlier write it could not confirm until `releaseBitbucketPullRequestWrite` or evidence about that attempt settles it, and reports the attempt it holds as `unsettled` (plus/integrations) ([#6269](https://github.com/gitkraken/vscode-gitlens/issues/6269), [gitkraken/kepler#5435](https://github.com/gitkraken/kepler/issues/5435))
+
 ### Fixed
 
 - Fixes `getPausedOperationStatus` reporting a clean cherry-pick, merge, rebase or multi-commit pick or revert as still in progress after it ended, when it was read while the run's operation files briefly existed and no paused-operation change followed their removal. The git dir is now checked on every read, so a stale "in progress" answer is corrected on the next read, and an unforced read re-runs the operation's git commands only when its files change or HEAD, a branch or a tag moves, including a linked worktree's HEAD reported from another worktree (git)

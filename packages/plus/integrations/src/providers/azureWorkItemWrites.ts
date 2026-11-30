@@ -35,9 +35,6 @@ import {
 	getAzureWriteOrganizations,
 	getAzureWriteProfile,
 	isAzureGuid,
-	isAzureIdentifier,
-	isAzurePositiveInt,
-	sameAzureIdentifier,
 	verifyAzureServerCollection,
 } from './azure/writeIdentity.js';
 import {
@@ -46,6 +43,7 @@ import {
 	WorkItemWriteNotDispatchedError,
 } from './azureWorkItemWriteErrors.js';
 import type { ProviderRequestFunction } from './models.js';
+import { isPositiveInt32, isWriteIdentifier, sameIdentifier } from './utils/writeInputs.js';
 
 type AzureWorkItem = { id: number; rev: number; fields: Readonly<Record<string, unknown>> };
 type AzureDeletedWorkItem = {
@@ -73,7 +71,7 @@ function isDeletedItem(
 	item: AzureDeletedWorkItem | undefined,
 	id: number,
 ): item is AzureDeletedWorkItem & { project: string } {
-	if (item == null || !isSameId(item.id, id) || !isAzureIdentifier(item.project)) return false;
+	if (item == null || !isSameId(item.id, id) || !isWriteIdentifier(item.project)) return false;
 
 	return (
 		item.code == null || item.code === 0 || (typeof item.code === 'number' && item.code >= 200 && item.code < 300)
@@ -82,7 +80,7 @@ function isDeletedItem(
 
 function getDeletedRevision(item: AzureDeletedWorkItem, id: number): number | undefined {
 	const resource = item.resource;
-	return resource != null && isSameId(resource.id, id) && isAzurePositiveInt(resource.rev) ? resource.rev : undefined;
+	return resource != null && isSameId(resource.id, id) && isPositiveInt32(resource.rev) ? resource.rev : undefined;
 }
 
 // SEE: Azure reports `deletedDate` as a zone-less en-US UTC string ("11/25/2026 6:24:35 PM"), observed live.
@@ -110,15 +108,15 @@ function readValues<T>(body: { value?: T[] } | undefined): T[] {
 }
 
 function assertExistingAddress(address: WorkItemAddress): void {
-	if (!isAzurePositiveInt(address.workItemId)) throw new WorkItemWriteError('invalid-input');
+	if (!isPositiveInt32(address.workItemId)) throw new WorkItemWriteError('invalid-input');
 }
 
 function assertMutationIdentity(expectedAccountId: string): void {
-	if (!isAzureIdentifier(expectedAccountId)) throw new WorkItemWriteError('invalid-input');
+	if (!isWriteIdentifier(expectedAccountId)) throw new WorkItemWriteError('invalid-input');
 }
 
 function assertSameRevision(item: AzureWorkItem, expectedRevision: number): void {
-	if (!isAzurePositiveInt(expectedRevision)) throw new WorkItemWriteError('invalid-input');
+	if (!isPositiveInt32(expectedRevision)) throw new WorkItemWriteError('invalid-input');
 	if (item.rev !== expectedRevision) throw new WorkItemWriteError('conflict');
 }
 
@@ -209,7 +207,7 @@ async function readProject(
 		headers: headers,
 		redirect: 'error',
 	});
-	if (!sameAzureIdentifier(project?.id, projectId) || !isAzureIdentifier(project?.name)) {
+	if (!sameIdentifier(project?.id, projectId) || !isWriteIdentifier(project?.name)) {
 		throw new WorkItemWriteError('not-found');
 	}
 
@@ -226,8 +224,8 @@ export class AzureWorkItemWriter {
 		const { body: profile } = await getAzureWriteProfile(request, credential.accessToken);
 		const accountId = profile?.id;
 		if (
-			!isAzureIdentifier(accountId) ||
-			(options.expectedAccountId !== undefined && !sameAzureIdentifier(accountId, options.expectedAccountId))
+			!isWriteIdentifier(accountId) ||
+			(options.expectedAccountId !== undefined && !sameIdentifier(accountId, options.expectedAccountId))
 		) {
 			throw new WorkItemWriteError('no-connection');
 		}
@@ -236,8 +234,8 @@ export class AzureWorkItemWriter {
 		const { body: accounts } = await getAzureWriteOrganizations(request, credential.authorization, accountId);
 		const organization = readValues(accounts).find(
 			account =>
-				sameAzureIdentifier(account.accountId, options.organizationId) &&
-				sameAzureIdentifier(account.accountName, options.organizationName),
+				sameIdentifier(account.accountId, options.organizationId) &&
+				sameIdentifier(account.accountName, options.organizationName),
 		);
 		if (organization == null) throw new WorkItemWriteError('not-found');
 
@@ -318,7 +316,7 @@ export class AzureWorkItemWriter {
 	async getCreateOptions(options: WorkItemCreateOptions): Promise<WorkItemCreateOptionsResult> {
 		if (options.workItemType === undefined) {
 			const types = await this.read<{ value?: AzureWorkItemTypeMetadata[] }>('/workitemtypes');
-			const enabled = readValues(types).filter(type => isAzureIdentifier(type.name) && !type.isDisabled);
+			const enabled = readValues(types).filter(type => isWriteIdentifier(type.name) && !type.isDisabled);
 			return { ok: true, ...this.context, workItemTypes: enabled.map(type => ({ name: type.name })) };
 		}
 
@@ -457,13 +455,13 @@ export class AzureWorkItemWriter {
 			...(revision !== undefined && { revision: revision }),
 			...(deletedAt !== undefined && { deletedAt: deletedAt }),
 		} as const;
-		const project = sameAzureIdentifier(
+		const project = sameIdentifier(
 			deleted.project,
 			isAzureGuid(deleted.project) ? this.context.project.id : this.context.project.name,
 		)
 			? this.context.project
 			: await this.findProject(deleted.project);
-		if (sameAzureIdentifier(project.id, this.context.project.id) && revision === expectedRevision + 1) {
+		if (sameIdentifier(project.id, this.context.project.id) && revision === expectedRevision + 1) {
 			return { ok: true, ...this.context, issue: issue, deletion: { ...deletion, revision: revision } };
 		}
 
@@ -484,8 +482,8 @@ export class AzureWorkItemWriter {
 			);
 			if (
 				isAzureGuid(project?.id) &&
-				isAzureIdentifier(project.name) &&
-				(sameAzureIdentifier(project.name, nameOrId) || sameAzureIdentifier(project.id, nameOrId))
+				isWriteIdentifier(project.name) &&
+				(sameIdentifier(project.name, nameOrId) || sameIdentifier(project.id, nameOrId))
 			) {
 				return { id: project.id, name: project.name };
 			}
@@ -513,9 +511,9 @@ export class AzureWorkItemWriter {
 				value?: { namespaceId?: unknown; actions?: { bit?: unknown; name?: unknown }[] }[];
 			}>(`/securitynamespaces/${projectSecurityNamespaceId}`);
 			const bit = readValues(namespaces)
-				.find(namespace => sameAzureIdentifier(namespace?.namespaceId, projectSecurityNamespaceId))
+				.find(namespace => sameIdentifier(namespace?.namespaceId, projectSecurityNamespaceId))
 				?.actions?.find(action => action?.name === 'WORK_ITEM_DELETE')?.bit;
-			if (!isAzurePositiveInt(bit)) return { allowed: 'unknown' };
+			if (!isPositiveInt32(bit)) return { allowed: 'unknown' };
 
 			const permissions = await this.readOrganization<{ value?: unknown[] }>(
 				`/permissions/${projectSecurityNamespaceId}/${bit}`,
@@ -534,7 +532,7 @@ export class AzureWorkItemWriter {
 	}
 
 	private async getMetadata(name: string): Promise<WorkItemMetadata> {
-		if (!isAzureIdentifier(name) || name === '.' || name === '..' || /[/\\]/.test(name)) {
+		if (!isWriteIdentifier(name) || name === '.' || name === '..' || /[/\\]/.test(name)) {
 			throw new WorkItemWriteError('invalid-input');
 		}
 
@@ -544,7 +542,7 @@ export class AzureWorkItemWriter {
 			this.read<{ value?: AzureWorkItemTypeField[] }>(`${path}/fields`, { $expand: 'All' }),
 			this.read<{ value?: AzureWorkItemFieldDefinition[] }>('/fields'),
 		]);
-		if (!sameAzureIdentifier(type?.name, name) || !isAzureIdentifier(type?.referenceName)) {
+		if (!sameIdentifier(type?.name, name) || !isWriteIdentifier(type?.referenceName)) {
 			throw new WorkItemWriteError('unknown');
 		}
 		if (type.transitions == null || typeof type.transitions !== 'object' || Array.isArray(type.transitions)) {
@@ -559,7 +557,7 @@ export class AzureWorkItemWriter {
 							'api-version': await this.getStatesApiVersion(),
 						}),
 					);
-		if (states.some(state => !isAzureIdentifier(state?.name) || !isAzureIdentifier(state.category))) {
+		if (states.some(state => !isWriteIdentifier(state?.name) || !isWriteIdentifier(state.category))) {
 			throw new WorkItemWriteError('unknown');
 		}
 
@@ -585,12 +583,12 @@ export class AzureWorkItemWriter {
 	}
 
 	private isInProject(item: AzureWorkItem | undefined): item is AzureWorkItem {
-		return sameAzureIdentifier(item?.fields?.['System.TeamProject'], this.context.project.name);
+		return sameIdentifier(item?.fields?.['System.TeamProject'], this.context.project.name);
 	}
 
 	private itemType(item: AzureWorkItem): string {
 		const type = item.fields['System.WorkItemType'];
-		if (!isAzureIdentifier(type)) throw new WorkItemWriteError('unknown');
+		if (!isWriteIdentifier(type)) throw new WorkItemWriteError('unknown');
 
 		return type;
 	}
@@ -599,8 +597,8 @@ export class AzureWorkItemWriter {
 		const title = item.fields['System.Title'];
 		const state = metadata.states.find(candidate => candidate.name === item.fields['System.State']);
 		if (
-			!isAzurePositiveInt(item.id) ||
-			!isAzurePositiveInt(item.rev) ||
+			!isPositiveInt32(item.id) ||
+			!isPositiveInt32(item.rev) ||
 			typeof title !== 'string' ||
 			state == null ||
 			this.itemType(item) !== metadata.type.name

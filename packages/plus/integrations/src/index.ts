@@ -277,6 +277,25 @@ export type {
 	AzureWrittenPullRequest,
 } from './models/azurePullRequestWrites.js';
 export type {
+	BitbucketPullRequestCreateCapabilityOptions,
+	BitbucketPullRequestCreateCapabilityResult,
+	BitbucketPullRequestMergeCapability,
+	BitbucketPullRequestMergeStatusOptions,
+	BitbucketPullRequestMergeStatusResult,
+	BitbucketPullRequestMergeStrategy,
+	BitbucketPullRequestRepository,
+	BitbucketPullRequestWriteAction,
+	BitbucketPullRequestWriteFailure,
+	BitbucketPullRequestWriteOptions,
+	BitbucketPullRequestWriteReleaseOptions,
+	BitbucketPullRequestWriteReleaseResult,
+	BitbucketPullRequestWriteResult,
+	BitbucketPullRequestWriteTargetOptions,
+	BitbucketPullRequestWriteTargetResult,
+	BitbucketUnsettledPullRequestWrite,
+	BitbucketWrittenPullRequest,
+} from './models/bitbucketPullRequestWrites.js';
+export type {
 	AzureServerWorkItemWriteScope,
 	AzureServicesWorkItemWriteScope,
 	WorkItemAddress,

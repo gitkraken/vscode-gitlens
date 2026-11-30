@@ -20,6 +20,12 @@ import {
 	type AzurePullRequestCreateCapabilityOptions,
 	type AzurePullRequestWriteOptions,
 	type AzureServerPullRequestWriteScope,
+	type BitbucketPullRequestCreateCapabilityOptions,
+	type BitbucketPullRequestMergeStatusOptions,
+	type BitbucketPullRequestWriteOptions,
+	type BitbucketPullRequestWriteReleaseOptions,
+	type BitbucketPullRequestWriteReleaseResult,
+	type BitbucketPullRequestWriteResult,
 	type ConfigChangeEvent,
 	type GetAutolinkReferencesOptions,
 	GitCloudHostIntegrationId,
@@ -238,6 +244,92 @@ async function main(): Promise<void> {
 				}),
 				{ ok: false, reason: 'no-connection' },
 			);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	await check('consumer can use Bitbucket Cloud PR writes through the published API', async () => {
+		const manager = createIntegrationManager(buildRuntime());
+		const scope: BitbucketPullRequestCreateCapabilityOptions = {
+			providerId: GitCloudHostIntegrationId.Bitbucket,
+			connectionId: 'missing',
+			workspace: 'acme',
+			repository: 'web',
+		};
+		const write: BitbucketPullRequestWriteOptions = {
+			connectionId: scope.connectionId,
+			expectedAccountId: '{5c3b62a1-8120-4f0c-a7bc-87800b9d6f70}',
+			workspaceId: '{02b941e3-cfaa-40f9-9a58-cec53e20bdc3}',
+			repositoryId: '{585074de-7b60-4fd1-81ed-e0bc7fafbda5}',
+			action: 'merge',
+			number: 42,
+			strategy: 'squash',
+			expectedSourceBranch: 'feature/123',
+			expectedTargetBranch: 'main',
+			expectedSourceSha: 'a'.repeat(40),
+			expectedTargetSha: 'b'.repeat(40),
+		};
+		try {
+			assert.deepEqual(await manager.getBitbucketPullRequestCreateCapability(scope), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await manager.resolveBitbucketPullRequestWriteTarget({ ...scope, number: 42 }), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await manager.writeBitbucketPullRequest(write), { ok: false, reason: 'no-connection' });
+			const status: BitbucketPullRequestMergeStatusOptions = {
+				connectionId: write.connectionId,
+				expectedAccountId: write.expectedAccountId,
+				workspaceId: write.workspaceId,
+				repositoryId: write.repositoryId,
+				number: 42,
+				mergeTaskId: 'task',
+				expectedSourceBranch: 'feature/123',
+				expectedTargetBranch: 'main',
+				expectedSourceSha: 'a'.repeat(40),
+			};
+			assert.deepEqual(await manager.getBitbucketPullRequestMergeStatus(status), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			const release: BitbucketPullRequestWriteReleaseOptions = {
+				connectionId: write.connectionId,
+				expectedAccountId: write.expectedAccountId,
+				workspaceId: write.workspaceId,
+				repositoryId: write.repositoryId,
+				action: 'merge',
+				number: 42,
+				attemptId: 'attempt',
+			};
+			assert.deepEqual(await manager.releaseBitbucketPullRequestWrite(release), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			const heldAttemptOf = (result: BitbucketPullRequestWriteResult): string | undefined => {
+				if (!result.ok) return result.unsettled?.attemptId;
+				if (result.status !== 'pending') return undefined;
+
+				// @ts-expect-error A held write is a read-only snapshot.
+				result.unsettled.attemptId = 'forged';
+				return result.unsettled.attemptId;
+			};
+			assert.equal(heldAttemptOf(await manager.writeBitbucketPullRequest(write)), undefined);
+			const releasedNumberOf = (result: BitbucketPullRequestWriteReleaseResult): number | undefined => {
+				if (!result.ok) return result.reason === 'conflict' ? result.pullRequest?.number : undefined;
+				if (result.observed === 'no-open-pull-request') {
+					// @ts-expect-error A release that saw no open pull request names none.
+					return result.pullRequest?.number;
+				}
+
+				return result.pullRequest?.number;
+			};
+			assert.equal(releasedNumberOf(await manager.releaseBitbucketPullRequestWrite(release)), undefined);
+			const heldAttemptOfRelease = (result: BitbucketPullRequestWriteReleaseResult): string | undefined =>
+				result.ok ? undefined : result.unsettled?.attemptId;
+			assert.equal(heldAttemptOfRelease(await manager.releaseBitbucketPullRequestWrite(release)), undefined);
 		} finally {
 			manager.dispose();
 		}

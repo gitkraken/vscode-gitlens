@@ -40,6 +40,18 @@ import type {
 	AzureServerPullRequestWriteTargetOptions,
 } from './models/azurePullRequestWrites.js';
 import type {
+	BitbucketPullRequestCreateCapabilityOptions,
+	BitbucketPullRequestCreateCapabilityResult,
+	BitbucketPullRequestMergeStatusOptions,
+	BitbucketPullRequestMergeStatusResult,
+	BitbucketPullRequestWriteOptions,
+	BitbucketPullRequestWriteReleaseOptions,
+	BitbucketPullRequestWriteReleaseResult,
+	BitbucketPullRequestWriteResult,
+	BitbucketPullRequestWriteTargetOptions,
+	BitbucketPullRequestWriteTargetResult,
+} from './models/bitbucketPullRequestWrites.js';
+import type {
 	CaptureRelationshipCurrency,
 	IssueRelationshipsOptions,
 	IssueRelationshipsResult,
@@ -1285,6 +1297,24 @@ export interface IntegrationManager {
 	writeAzurePullRequest(
 		options: AzurePullRequestWriteOptions | AzureServerPullRequestWriteOptions,
 	): Promise<AzurePullRequestWriteResult>;
+
+	getBitbucketPullRequestCreateCapability(
+		options: BitbucketPullRequestCreateCapabilityOptions,
+	): Promise<BitbucketPullRequestCreateCapabilityResult>;
+	resolveBitbucketPullRequestWriteTarget(
+		options: BitbucketPullRequestWriteTargetOptions,
+	): Promise<BitbucketPullRequestWriteTargetResult>;
+	writeBitbucketPullRequest(options: BitbucketPullRequestWriteOptions): Promise<BitbucketPullRequestWriteResult>;
+	getBitbucketPullRequestMergeStatus(
+		options: BitbucketPullRequestMergeStatusOptions,
+	): Promise<BitbucketPullRequestMergeStatusResult>;
+	/**
+	 * Releases a create or merge Core holds unsettled, once a person confirmed in Bitbucket that it never arrived.
+	 * Only call it after that confirmation: an attempt still in flight can land later and duplicate the write.
+	 */
+	releaseBitbucketPullRequestWrite(
+		options: BitbucketPullRequestWriteReleaseOptions,
+	): Promise<BitbucketPullRequestWriteReleaseResult>;
 
 	getWorkItemCreateOptions(options: WorkItemCreateOptions): Promise<WorkItemCreateOptionsResult>;
 	getWorkItemWriteOptions(options: WorkItemAddress): Promise<WorkItemWriteOptionsResult>;
