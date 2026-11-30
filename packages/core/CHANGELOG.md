@@ -6,14 +6,16 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes `isGitUnanswered` reading a failed git lookup as git's answer: when the locator rejected with `UnableToFindGitError` or `InvalidGitConfigError`, a repository lookup answered "not a repository" and the untrusted bare clone check was skipped. Both errors now count as no answer from git, so callers reject rather than remember a wrong answer (git-cli)
+
+## [0.55.0] - 2026-11-29
+
 ### Added
 
 - Adds `etagIncludes` to `sweepPullRequests` and `sweepClosedPullRequests` on GitHub and GitHub Enterprise, which puts `getPullRequestsBatch`'s `etag` on each row as complete as a batch row, so a caller can seed its batch reads from the sweeps it already runs (plus/integrations) ([#6372](https://github.com/gitkraken/vscode-gitlens/issues/6372))
 - Adds `changedSince` to `searchPullRequestsPage` criteria on GitHub and GitHub Enterprise, which returns the pull requests in every state updated since a timestamp, oldest first, with the scope's current `openCount` on every page, so a caller can keep its open pull requests current without re-reading them all (plus/integrations) ([#6372](https://github.com/gitkraken/vscode-gitlens/issues/6372))
-
-### Fixed
-
-- Fixes `isGitUnanswered` reading a failed git lookup as git's answer: when the locator rejected with `UnableToFindGitError` or `InvalidGitConfigError`, a repository lookup answered "not a repository" and the untrusted bare clone check was skipped. Both errors now count as no answer from git, so callers reject rather than remember a wrong answer (git-cli)
 
 ## [0.54.0] - 2026-11-27
 
@@ -1503,7 +1505,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.54.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.55.0...HEAD
+[0.55.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.54.0...gitkraken:releases/core/v0.55.0
 [0.54.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.53.0...gitkraken:releases/core/v0.54.0
 [0.53.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.52.0...gitkraken:releases/core/v0.53.0
 [0.52.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.51.1...gitkraken:releases/core/v0.52.0
