@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-11-30
+
 ## [0.56.1] - 2026-11-30
 
 ### Fixed
@@ -1518,7 +1520,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.56.1...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.57.0...HEAD
+[0.57.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.56.1...gitkraken:releases/core/v0.57.0
 [0.56.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.56.0...gitkraken:releases/core/v0.56.1
 [0.56.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.55.0...gitkraken:releases/core/v0.56.0
 [0.55.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.54.0...gitkraken:releases/core/v0.55.0
