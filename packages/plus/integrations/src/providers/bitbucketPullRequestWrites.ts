@@ -544,7 +544,6 @@ export class BitbucketPullRequestWriter {
 		});
 	}
 
-	/** Releases a held write a person confirmed never reached Bitbucket, unless a reread can decide it. */
 	release(options: BitbucketPullRequestWriteReleaseOptions): Promise<BitbucketPullRequestWriteReleaseResult> {
 		if (options.action === 'create') {
 			const key = getCreateKey(this.repository.repositoryId, options.sourceBranch);
@@ -864,7 +863,6 @@ export class BitbucketPullRequestWriter {
 		});
 	}
 
-	/** Pages pull requests until `visit` answers `true`, and returns the server time of the first page. */
 	private async scanPullRequests(
 		query: URLSearchParams,
 		visit: (pr: RawPullRequest) => boolean,
