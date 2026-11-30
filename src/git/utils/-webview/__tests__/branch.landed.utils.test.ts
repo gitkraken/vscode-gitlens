@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as sinon from 'sinon';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
-import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
+import type { PullRequest, PullRequestStackLayer } from '@gitlens/git/models/pullRequest.js';
 import type { GitBranchReference } from '@gitlens/git/models/reference.js';
 import type { Container } from '../../../../container.js';
 import type { OverviewBranchLanded, OverviewBranchMergeTarget } from '../../../../webviews/shared/overviewBranches.js';
@@ -9,6 +9,7 @@ import {
 	getBranchLandedDeleteContext,
 	getBranchLandedStatus,
 	getMergedPullRequestCleanupStatus,
+	getMergedStackCleanupBranches,
 	getPullRequestBranchLandedStatus,
 	hasMergedPullRequest,
 } from '../branch.landed.utils.js';
@@ -397,6 +398,142 @@ suite('git/-webview/branch.landed.utils', () => {
 			);
 			assert.strictEqual(result, undefined);
 			assert.strictEqual(getStatus.called, false);
+		});
+	});
+
+	suite('getMergedStackCleanupBranches', () => {
+		const layer = (number: number, merged = true, headSha = `sha${number}`): PullRequestStackLayer => ({
+			number: number,
+			headRef: `l${number}`,
+			headSha: headSha,
+			merged: merged,
+			draft: false,
+		});
+		const stackBranch = (number: number, overrides?: Record<string, unknown>): GitBranch =>
+			({
+				...localBranch(),
+				id: `/repo|heads/l${number}`,
+				name: `l${number}`,
+				sha: `sha${number}`,
+				...overrides,
+			}) as unknown as GitBranch;
+		const layers = [layer(1), layer(2), layer(3)];
+		const byNumber =
+			(overrides?: Record<number, GitBranch | undefined>) =>
+			(l: PullRequestStackLayer): GitBranch | undefined =>
+				l.number in (overrides ?? {}) ? overrides![l.number] : stackBranch(l.number);
+		const never = () => Promise.resolve(false);
+
+		test('offers every merged layer at its head, bottom to top', async () => {
+			const result = await getMergedStackCleanupBranches(layers, 3, false, byNumber(), never);
+			assert.deepStrictEqual(
+				result.map(r => [r.pullRequestId, r.sha, r.branch.id]),
+				[
+					['1', 'sha1', '/repo|heads/l1'],
+					['2', 'sha2', '/repo|heads/l2'],
+					['3', 'sha3', '/repo|heads/l3'],
+				],
+			);
+		});
+
+		test('excludes a tip past the head without asking about checkout', async () => {
+			const isCheckedOut = sinon.stub().resolves(false);
+			const result = await getMergedStackCleanupBranches(
+				layers,
+				3,
+				false,
+				byNumber({ 2: stackBranch(2, { sha: 'moved' }) }),
+				isCheckedOut,
+			);
+			assert.deepStrictEqual(
+				result.map(r => r.pullRequestId),
+				['1', '3'],
+			);
+			assert.strictEqual(
+				isCheckedOut.getCalls().some(c => (c.args[0] as GitBranch).name === 'l2'),
+				false,
+			);
+		});
+
+		test('keeps merged lower layers when an upper layer is not merged', async () => {
+			const result = await getMergedStackCleanupBranches(
+				[layer(1), layer(2), layer(3, false)],
+				2,
+				false,
+				byNumber(),
+				never,
+			);
+			assert.deepStrictEqual(
+				result.map(r => r.pullRequestId),
+				['1', '2'],
+			);
+		});
+
+		test('returns nothing when the acted layer is not merged', async () => {
+			const result = await getMergedStackCleanupBranches(
+				[layer(1), layer(2, false), layer(3)],
+				2,
+				false,
+				byNumber(),
+				never,
+			);
+			assert.deepStrictEqual(result, []);
+		});
+
+		test('excludes the current branch', async () => {
+			const result = await getMergedStackCleanupBranches(
+				layers,
+				3,
+				false,
+				byNumber({ 3: stackBranch(3, { current: true }) }),
+				never,
+			);
+			assert.deepStrictEqual(
+				result.map(r => r.pullRequestId),
+				['1', '2'],
+			);
+		});
+
+		test('excludes a checked-out branch', async () => {
+			const result = await getMergedStackCleanupBranches(layers, 3, false, byNumber(), b =>
+				Promise.resolve(b.name === 'l1'),
+			);
+			assert.deepStrictEqual(
+				result.map(r => r.pullRequestId),
+				['2', '3'],
+			);
+		});
+
+		test('skips a layer with no local branch', async () => {
+			const result = await getMergedStackCleanupBranches(layers, 3, false, byNumber({ 2: undefined }), never);
+			assert.deepStrictEqual(
+				result.map(r => r.pullRequestId),
+				['1', '3'],
+			);
+		});
+
+		test('returns nothing when suppressed, without calling readers', async () => {
+			const findBranch = sinon.stub().returns(stackBranch(1));
+			const isCheckedOut = sinon.stub().resolves(false);
+			const result = await getMergedStackCleanupBranches(layers, 3, true, findBranch, isCheckedOut);
+			assert.deepStrictEqual(result, []);
+			assert.strictEqual(findBranch.called, false);
+			assert.strictEqual(isCheckedOut.called, false);
+		});
+
+		test('dedupes layers that resolve to the same branch', async () => {
+			const shared = stackBranch(1, { sha: 'sha1' });
+			const result = await getMergedStackCleanupBranches(
+				[layer(1), layer(2, true, 'sha1'), layer(3)],
+				3,
+				false,
+				l => (l.number === 3 ? stackBranch(3) : shared),
+				never,
+			);
+			assert.deepStrictEqual(
+				result.map(r => r.pullRequestId),
+				['1', '3'],
+			);
 		});
 	});
 

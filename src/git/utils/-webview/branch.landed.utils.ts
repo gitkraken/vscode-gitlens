@@ -1,7 +1,7 @@
 import { l10n } from 'vscode';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import type { ConflictDetectionResult } from '@gitlens/git/models/mergeConflicts.js';
-import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
+import type { PullRequest, PullRequestStackLayer } from '@gitlens/git/models/pullRequest.js';
 import type { GitBranchMergedStatus } from '@gitlens/git/providers/branches.js';
 import { getBranchReflogWork } from '@gitlens/git/utils/branch.utils.js';
 import type { BranchLandedPullRequestCandidate, BranchLandedState } from '@gitlens/git/utils/branchLanded.utils.js';
@@ -136,6 +136,42 @@ export async function getMergedPullRequestCleanupStatus(
 
 	const status = await getStatus(branch, pr);
 	return status?.landed?.via === 'pr' ? status : undefined;
+}
+
+export interface MergedStackCleanupBranch {
+	branch: GitBranch;
+	pullRequestId: string;
+	sha: string;
+}
+
+export async function getMergedStackCleanupBranches(
+	layers: readonly PullRequestStackLayer[],
+	mergedPullRequestNumber: number,
+	suppressed: boolean,
+	findBranch: (layer: PullRequestStackLayer) => GitBranch | undefined,
+	isCheckedOut: (branch: GitBranch) => Promise<boolean>,
+): Promise<MergedStackCleanupBranch[]> {
+	if (suppressed) return [];
+
+	const acted = layers.find(l => l.number === mergedPullRequestNumber);
+	if (!acted?.merged) return [];
+
+	const result: MergedStackCleanupBranch[] = [];
+	const seen = new Set<string>();
+	for (const layer of layers) {
+		if (!layer.merged || !layer.headSha) continue;
+
+		const branch = findBranch(layer);
+		if (branch == null || branch.remote || !branch.sha || branch.sha !== layer.headSha || branch.current) {
+			continue;
+		}
+		if (seen.has(branch.id)) continue;
+		if (await isCheckedOut(branch)) continue;
+
+		seen.add(branch.id);
+		result.push({ branch: branch, pullRequestId: String(layer.number), sha: branch.sha });
+	}
+	return result;
 }
 
 export async function getPullRequestBranchLandedStatus(
