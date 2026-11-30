@@ -120,7 +120,8 @@ async function setup() {
 		mutations: () => calls.filter(call => call.method !== 'GET'),
 		release: async (options: BitbucketPullRequestWriteReleaseOptions) => {
 			const result = await fixture.manager.releaseBitbucketPullRequestWrite(options);
-			if (!result.ok || result.observed === 'no-open-pull-request') return result;
+			if (result.ok && result.observed === 'no-open-pull-request') return result;
+			if (!result.ok && !('pullRequest' in result)) return result;
 
 			const { pullRequest, ...rest } = result;
 			return pullRequest != null ? { ...rest, pullRequestNumber: pullRequest.number } : rest;
@@ -1520,9 +1521,8 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 					? Response.json(toPullRequest({ id: 43, created_on: createdOn, state: 'MERGED' }))
 					: undefined;
 			assert.deepEqual(await fixture.release({ ...release, attemptId: 'other' }), {
-				ok: true,
-				released: false,
-				observed: 'pull-request-open',
+				ok: false,
+				reason: 'conflict',
 			});
 			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(lost), { ok: false, reason: 'conflict' });
 			fixture.openFromSource = [];
@@ -1741,7 +1741,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 		}
 	});
 
-	test('releases a held create only for its attempt, even while a pull request from its branch is open', async () => {
+	test('releases a held create only for its attempt and never while another pull request from its branch is open', async () => {
 		const fixture = await setup();
 		try {
 			fixture.allowPrimary = true;
@@ -1781,59 +1781,53 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				released: false,
 				observed: 'no-open-pull-request',
 			});
-			fixture.openFromSource = [{ id: 60, source: { repository: { uuid: repo.uuid } } }];
-			assert.deepEqual(await fixture.release({ ...release, attemptId: 'other' }), {
-				ok: true,
-				released: false,
-				observed: 'pull-request-open',
-				pullRequestNumber: 60,
-			});
-			fixture.openFromSource = [
-				{ id: 60, source: { repository: { uuid: repo.uuid } } },
-				{ id: 61, source: { repository: { uuid: repo.uuid } } },
-			];
-			const several = await fixture.manager.releaseBitbucketPullRequestWrite({ ...release, attemptId: 'other' });
-			assert.deepEqual(several, {
-				ok: true,
-				released: false,
-				observed: 'pull-request-open',
-				pullRequest: undefined,
-			});
-			fixture.openFromSource = [{ id: 60, source: { repository: { uuid: repo.uuid } } }];
-			const shown = await fixture.manager.releaseBitbucketPullRequestWrite({ ...release, attemptId: 'other' });
-			assert.ok(shown.ok && shown.observed === 'pull-request-open');
-			assert.equal(shown.pullRequest?.state, 'open');
-			assert.equal(shown.pullRequest.sourceBranch, 'feature/123');
-			assert.equal(shown.pullRequest.repository.repositoryId, repo.uuid);
+			const other = { id: 60, source: { repository: { uuid: repo.uuid } } };
+			fixture.openFromSource = [other];
+			for (const attemptId of [held.attemptId, 'other']) {
+				assert.deepEqual(await fixture.release({ ...release, attemptId: attemptId }), {
+					ok: false,
+					reason: 'conflict',
+					pullRequestNumber: 60,
+				});
+			}
+			assert.deepEqual(
+				await fixture.release({ ...release, connectionId: 'primary', expectedAccountId: otherAccountId }),
+				{ ok: false, reason: 'conflict', pullRequestNumber: 60 },
+			);
+			fixture.openFromSource = [other, { id: 61, source: { repository: { uuid: repo.uuid } } }];
+			assert.deepEqual(await fixture.release(release), { ok: false, reason: 'conflict' });
+			fixture.openFromSource = [other];
+			fixture.respond = ({ method, url }) =>
+				method === 'GET' && url.pathname === `${repoPath}/pullrequests/60`
+					? Response.json(
+							toPullRequest({
+								id: 60,
+								created_on: createdOn,
+								source: { ...toPullRequest().source, branch: { name: 'another-branch' } },
+							}),
+						)
+					: undefined;
+			assert.deepEqual(await fixture.release(release), { ok: false, reason: 'conflict' });
+			fixture.respond = undefined;
 			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
 				ok: false,
 				reason: 'conflict',
 			});
+			assert.equal(fixture.mutations().length, 1);
+
 			fixture.openFromSource = [];
 			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), again);
 			assert.equal(fixture.mutations().length, 1);
-
-			fixture.openFromSource = [{ id: 60, source: { repository: { uuid: repo.uuid } } }];
-			assert.deepEqual(
-				await fixture.release({
-					...release,
-					connectionId: 'primary',
-					expectedAccountId: otherAccountId,
-				}),
-				{ ok: true, released: true, observed: 'pull-request-open', pullRequestNumber: 60 },
-			);
-			assert.deepEqual(await fixture.release(release), {
+			assert.deepEqual(await fixture.release({ ...release, attemptId: 'other' }), {
 				ok: true,
 				released: false,
-				observed: 'pull-request-open',
-				pullRequestNumber: 60,
+				observed: 'no-open-pull-request',
 			});
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
-				ok: false,
-				reason: 'conflict',
-			});
-			assert.equal(fixture.mutations().length, 1);
-			fixture.openFromSource = [];
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), again);
+			assert.deepEqual(
+				await fixture.release({ ...release, connectionId: 'primary', expectedAccountId: otherAccountId }),
+				{ ok: true, released: true, observed: 'no-open-pull-request' },
+			);
 			assert.deepEqual(await fixture.release(release), {
 				ok: true,
 				released: false,
@@ -1942,17 +1936,31 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				number: 42,
 				attemptId: held.attemptId,
 			} satisfies BitbucketPullRequestWriteReleaseOptions;
-			for (const attemptId of [held.attemptId, 'another-attempt']) {
-				assert.deepEqual(
-					await fixture.release({
-						...release,
-						attemptId: attemptId,
-						mergeTaskId: 't2',
-					}),
-					{ ok: false, reason: 'invalid-input' },
-				);
+			const pullRequestReads = () =>
+				fixture.calls.filter(
+					call => call.method === 'GET' && call.url.pathname === `${repoPath}/pullrequests/42`,
+				).length;
+			const readsBefore = pullRequestReads();
+			for (const current of [
+				toPullRequest(),
+				toPullRequest({ queued: true }),
+				toPullRequest({ state: 'MERGED' }),
+			]) {
+				fixture.current = current;
+				for (const attemptId of [held.attemptId, 'another-attempt']) {
+					assert.deepEqual(
+						await fixture.release({
+							...release,
+							attemptId: attemptId,
+							mergeTaskId: 't2',
+						}),
+						{ ok: false, reason: 'invalid-input' },
+					);
+				}
 			}
+			fixture.current = toPullRequest();
 			assert.deepEqual(taskReads, []);
+			assert.equal(pullRequestReads(), readsBefore);
 			assert.deepEqual(await fixture.release(release), {
 				ok: false,
 				reason: 'conflict',

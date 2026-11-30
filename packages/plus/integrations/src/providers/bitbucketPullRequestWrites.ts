@@ -132,6 +132,18 @@ function seg(value: string): string {
 	return encodeURIComponent(value);
 }
 
+function isAttemptPullRequest(
+	pullRequest: BitbucketWrittenPullRequest,
+	sourceBranch: string,
+	targetBranch: string | undefined,
+): boolean {
+	return (
+		!pullRequest.isCrossRepository &&
+		pullRequest.sourceBranch === sourceBranch &&
+		(targetBranch === undefined || pullRequest.targetBranch === targetBranch)
+	);
+}
+
 function getCreateKey(repositoryId: string, sourceBranch: string): string {
 	return `create\n${repositoryId.toLowerCase()}\n${sourceBranch}`;
 }
@@ -474,6 +486,23 @@ export class BitbucketPullRequestWriter {
 		return { open: open, serverTime: serverTime, unsettled: entry };
 	}
 
+	private async readShownPullRequest(
+		number: number | undefined,
+		sourceBranch: string,
+		targetBranch: string | undefined,
+	): Promise<BitbucketWrittenPullRequest | undefined> {
+		if (number === undefined) return undefined;
+
+		// KEEP: the decision is made; a failed read of the pull request to show only leaves it out.
+		const pullRequest = await this.readPullRequest(number).then(
+			read => read.pullRequest,
+			() => undefined,
+		);
+		return pullRequest?.state === 'open' && isAttemptPullRequest(pullRequest, sourceBranch, targetBranch)
+			? pullRequest
+			: undefined;
+	}
+
 	private async readClosed(number: number): Promise<BitbucketWrittenPullRequest | undefined> {
 		const pullRequest = await this.readPullRequest(number).then(
 			read => read.pullRequest,
@@ -554,26 +583,29 @@ export class BitbucketPullRequestWriter {
 		if (options.action === 'create') {
 			const key = getCreateKey(this.repository.repositoryId, options.sourceBranch);
 			return this.ledger.run(key, async () => {
-				const matches = this.ledger.get(key)?.attemptId === options.attemptId;
-				// KEEP: an open pull request from the branch makes every later create's preflight refuse, so release is safe.
+				const held = this.ledger.get(key);
+				const matches = held?.attemptId === options.attemptId;
+				const target = held?.action === 'create' ? held.targetBranch : undefined;
 				const evidence = await this.readCreateEvidence(key, options.sourceBranch);
-				const settled = matches && evidence.unsettled == null;
 				const only =
 					evidence.open.length === 1 && isPositiveInt32(evidence.open[0]) ? evidence.open[0] : undefined;
 				const shown = evidence.landed ?? only;
+				// KEEP: only the receipt's own PR is evidence; another open PR keeps the attempt, as it can still land once that PR closes.
+				if (evidence.open.length && evidence.landed === undefined) {
+					const pullRequest = await this.readShownPullRequest(shown, options.sourceBranch, target);
+					return { ok: false, reason: 'conflict', pullRequest: pullRequest };
+				}
+
+				const settled = matches && evidence.unsettled == null;
 				const released = settled || this.ledger.release(key, options.attemptId);
-				// KEEP: the decision is made; a failed read of the pull request to show only leaves it out.
-				const pullRequest =
-					shown !== undefined
-						? await this.readPullRequest(shown).then(
-								read => (read.pullRequest.state === 'open' ? read.pullRequest : undefined),
-								() => undefined,
-							)
-						: evidence.closed;
-				if (evidence.open.length) {
+				if (evidence.landed !== undefined) {
+					const pullRequest = await this.readShownPullRequest(shown, options.sourceBranch, target);
 					return { ok: true, released: released, observed: 'pull-request-open', pullRequest: pullRequest };
 				}
 				if (evidence.closed != null && matches) {
+					const pullRequest = isAttemptPullRequest(evidence.closed, options.sourceBranch, target)
+						? evidence.closed
+						: undefined;
 					return { ok: true, released: released, observed: 'pull-request-closed', pullRequest: pullRequest };
 				}
 
@@ -585,18 +617,18 @@ export class BitbucketPullRequestWriter {
 		return this.ledger.run(key, async () => {
 			const held = this.ledger.get(key);
 			const matches = held?.action === 'merge' && held.attemptId === options.attemptId;
+			// KEEP: the held write's own task id is authoritative; the host's only stands in when Core holds none.
+			const heldTaskId = held?.action === 'merge' ? held.mergeTaskId : undefined;
+			if (heldTaskId != null && options.mergeTaskId != null && options.mergeTaskId !== heldTaskId) {
+				return { ok: false, reason: 'invalid-input' };
+			}
+
 			const { pullRequest } = await this.readPullRequest(options.number);
 			if (pullRequest.state !== 'open') {
 				this.ledger.settle(key);
 				return { ok: true, released: matches, observed: 'pull-request-closed', pullRequest: pullRequest };
 			}
 			if (pullRequest.queued) return { ok: false, reason: 'conflict' };
-
-			// KEEP: the held write's own task id is authoritative; the host's only stands in when Core holds none.
-			const heldTaskId = held?.action === 'merge' ? held.mergeTaskId : undefined;
-			if (heldTaskId != null && options.mergeTaskId != null && options.mergeTaskId !== heldTaskId) {
-				return { ok: false, reason: 'invalid-input' };
-			}
 
 			const mergeTaskId = heldTaskId ?? options.mergeTaskId;
 			if (mergeTaskId != null) {

@@ -318,7 +318,7 @@ async function main(): Promise<void> {
 			};
 			assert.equal(heldAttemptOf(await manager.writeBitbucketPullRequest(write)), undefined);
 			const releasedNumberOf = (result: BitbucketPullRequestWriteReleaseResult): number | undefined => {
-				if (!result.ok) return undefined;
+				if (!result.ok) return result.reason === 'conflict' ? result.pullRequest?.number : undefined;
 				if (result.observed === 'no-open-pull-request') {
 					// @ts-expect-error A release that saw no open pull request names none.
 					return result.pullRequest?.number;

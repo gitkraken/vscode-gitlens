@@ -1244,13 +1244,13 @@ guard. Consumers must reconcile pending or uncertain results with reads before p
 The following `IntegrationManager` methods and their types are exported from
 `@gitkraken/core-gitlens/plus/integrations/index.js`.
 
-| Method                                    | Input                                                                                                       | Success                                                                                  |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `getBitbucketPullRequestCreateCapability` | `connectionId`, `workspace` and `repository` (slug or `{UUID}`), optional `expectedAccountId`.              | Live account UUID, canonical workspace and repository, and the repository main branch.   |
-| `resolveBitbucketPullRequestWriteTarget`  | The same scope plus the pull request `number`.                                                              | Live account UUID, pull request snapshot and action capabilities, including merge types. |
-| `writeBitbucketPullRequest`               | `connectionId`, `expectedAccountId`, `workspaceId`, `repositoryId` (UUIDs) and one of the actions below.    | A typed write status and pull request receipt.                                           |
-| `getBitbucketPullRequestMergeStatus`      | The write address plus `number`, the pending `mergeTaskId` and the approved branches and source SHA.        | `merged`, `pending` or `failed` with a reason, and the pull request snapshot.            |
-| `releaseBitbucketPullRequestWrite`        | The write address plus the held write's `attemptId` and its `sourceBranch` or `number` (and `mergeTaskId`). | Whether Core released the attempt, and what its reread observed.                         |
+| Method                                    | Input                                                                                                       | Success                                                                                                                                                   |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getBitbucketPullRequestCreateCapability` | `connectionId`, `workspace` and `repository` (slug or `{UUID}`), optional `expectedAccountId`.              | Live account UUID, canonical workspace and repository, and the repository main branch.                                                                    |
+| `resolveBitbucketPullRequestWriteTarget`  | The same scope plus the pull request `number`.                                                              | Live account UUID, pull request snapshot and action capabilities, including merge types.                                                                  |
+| `writeBitbucketPullRequest`               | `connectionId`, `expectedAccountId`, `workspaceId`, `repositoryId` (UUIDs) and one of the actions below.    | A typed write status and pull request receipt.                                                                                                            |
+| `getBitbucketPullRequestMergeStatus`      | The write address plus `number`, the pending `mergeTaskId` and the approved branches and source SHA.        | `merged`, `pending` or `failed` with a reason, and the pull request snapshot.                                                                             |
+| `releaseBitbucketPullRequestWrite`        | The write address plus the held write's `attemptId` and its `sourceBranch` or `number` (and `mergeTaskId`). | Whether Core released the attempt, what its reread observed and the PR it found; `conflict` with that PR while another PR from a create's branch is open. |
 
 - `create` takes `sourceBranch` and `targetBranch` in the selected repository, `title` and optional `description`.
 - `edit` takes `number` and at least one of `title` or `description`. Pass an empty description to clear it.
@@ -1304,29 +1304,34 @@ request or a merge Bitbucket accepted (`202`) whose task has expired, since Bitb
 `releaseBitbucketPullRequestWrite` clears such an attempt, and is only for a host to call after a person checked in
 Bitbucket that the attempt did not arrive or is no longer running: a request still in flight or held by a proxy, or
 a merge Bitbucket is still running, can land after the release and duplicate the write. Under the destination's
-lock, it always rereads first, whether or not this manager still holds the attempt. A create releases even while a
-pull request from its branch is open, as that pull request may be the attempt's own result and every later create's
-preflight refuses with `conflict` while it stays open; the release then reports `pull-request-open`, settling the
-attempt if that pull request is the one its receipt named, and the host should show that pull request. A merge whose
-PR is queued refuses with `conflict`. When the manager holds a `mergeTaskId` for the PR, that task id decides, even
-for a release naming another `attemptId`, and a different `mergeTaskId` in the release answers `invalid-input`
-without reading or releasing anything; a host whose record diverges releases the attempt Core reports as
-`unsettled` instead. The release's own `mergeTaskId` is read only when the manager holds none, for example after a
-restart.
-With a task id, only a valid, bare `PENDING` of that task, one whose `queued_pullrequest` is missing or `null`, lets
-the release go on; without one, the PR reread alone decides. A task queued for this pull request, `SUCCESS`, a ref
-change (`409`) or leaving the merge queue refuses with `conflict`, the last three also settling the attempt; an empty
-or malformed body, an unknown status, a queue entry for another pull request and any other task error refuse with
-`outcome-unknown`, and a task read that fails (`404`, a rate limit, a server or network error) answers that typed
-failure; all of them keep the attempt. A task id that does not belong to this
-pull request answers `invalid-input`. Otherwise it answers `released`, `true` only when this manager held that
-`attemptId`, and `observed`: `no-open-pull-request` or `pull-request-open` for a create, `pull-request-open` for a
+lock, it always rereads first, whether or not this manager still holds the attempt, except that a merge whose held
+`mergeTaskId` differs from the release's answers `invalid-input` before any read, without releasing or settling
+anything, whatever the PR's state. When the manager holds a `mergeTaskId` for the PR, that task id decides, even for
+a release naming another `attemptId`; a host whose record diverges releases the attempt Core reports as `unsettled`
+instead. The release's own `mergeTaskId` is read only when the manager holds none, for example after a restart.
+
+A create whose receipt's pull request is open from its branch settles and answers `pull-request-open`. Any other open
+pull request from the branch refuses the release with `conflict` and keeps the attempt, since the attempt could still
+land once that pull request closes; the failure carries that pull request as `pullRequest` when the reread can show
+it, so the host can show it. Once it closes, a person can release the attempt on a reread that finds nothing open.
+
+A merge whose PR is queued refuses with `conflict`. With a task id, only a valid, bare `PENDING` of that task, one
+whose `queued_pullrequest` is missing or `null`, lets the release go on; without one, the PR reread alone decides. A
+task queued for this pull request, `SUCCESS`, a ref change (`409`) or leaving the merge queue refuses with
+`conflict`, the last three also settling the attempt; an empty or malformed body, an unknown status, a queue entry for
+another pull request and any other task error refuse with `outcome-unknown`, and a task read that fails (`404`, a rate
+limit, a server or network error) answers that typed failure; all of them keep the attempt. A task id that does not
+belong to this pull request answers `invalid-input`.
+
+Otherwise it answers `released`, `true` only when this manager held that `attemptId`, and `observed`:
+`no-open-pull-request` or `pull-request-open` (its receipt's pull request) for a create, `pull-request-open` for a
 merge, or `pull-request-closed` when the reread found the attempt's pull request closed, which settles it. With
 `pull-request-open` and `pull-request-closed` it also carries `pullRequest`, the canonical pull request the reread
-found, as in a write result: for a merge, its pull request; for a create, the one its receipt named or else the only
-open one from its branch. It is absent when several pull requests from the branch are open and none is the receipt's,
-when that one has no valid id, or when the read made only to show it fails or finds it no longer open, and never
-present with `no-open-pull-request`. `released: false`
+found, as in a write result. A `pullRequest` in a release result, failure included, is the one the reread found only
+when its number is the attempt's (a merge) or it comes from the create's source branch in the repository and targets
+its held target branch; it is absent otherwise, when several pull requests from the branch are open and none is the
+receipt's, when one has no valid id, or when the read made only to show it fails or finds it no longer open, and
+never present with `no-open-pull-request`. `released: false`
 with `ok` means the reread found nothing that decides the attempt, so the host can clear its own record of it, for
 example one kept across a restart; if this manager holds another attempt for that destination, writes there still
 report it as `unsettled`. The connection and repository are checked as for a write, but a person may release another
