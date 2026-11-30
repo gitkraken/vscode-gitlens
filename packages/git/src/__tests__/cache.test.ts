@@ -1034,6 +1034,61 @@ suite('Cache — status generation', () => {
 	});
 });
 
+suite('Cache — paused operation status', () => {
+	const repoPath = '/test/repo';
+	let cache: Cache;
+
+	setup(() => {
+		cache = new Cache();
+	});
+
+	teardown(() => {
+		cache.dispose();
+	});
+
+	test('is read again after the checked-out branch moves with no paused-op change', async () => {
+		let reads = 0;
+		const read = () => {
+			reads++;
+			return Promise.resolve(undefined);
+		};
+
+		await cache.pausedOperationStatus.getOrCreate(repoPath, read);
+		cache.onRepositoryChanged(repoPath, ['heads']);
+		await cache.pausedOperationStatus.getOrCreate(repoPath, read);
+
+		assert.strictEqual(reads, 2, 'a cherry-pick read mid-pick must not outlive the commit that ended it');
+	});
+
+	test('is kept across an index write with no paused-op change', async () => {
+		let reads = 0;
+		const read = () => {
+			reads++;
+			return Promise.resolve(undefined);
+		};
+
+		await cache.pausedOperationStatus.getOrCreate(repoPath, read);
+		cache.onRepositoryChanged(repoPath, ['index']);
+		await cache.pausedOperationStatus.getOrCreate(repoPath, read);
+
+		assert.strictEqual(reads, 1, 'staging a resolution during a stopped merge must not re-run its git commands');
+	});
+
+	test('is read again after a tag moves with no paused-op change', async () => {
+		let reads = 0;
+		const read = () => {
+			reads++;
+			return Promise.resolve(undefined);
+		};
+
+		await cache.pausedOperationStatus.getOrCreate(repoPath, read);
+		cache.onRepositoryChanged(repoPath, ['tags']);
+		await cache.pausedOperationStatus.getOrCreate(repoPath, read);
+
+		assert.strictEqual(reads, 2, "a rebase's onto tag must not outlive the tag's move");
+	});
+});
+
 suite('Cache — tag-scoped invalidation', () => {
 	const repoPath = '/test/repo';
 	let cache: Cache;
@@ -2525,6 +2580,21 @@ suite("Cache — a linked worktree's HEAD change reported elsewhere", () => {
 			assert.ok(hasNoCurrentBranch(cache, path), path);
 		}
 		assert.ok(hasCurrentBranchButNoList(cache, repoPath));
+	});
+
+	test('drops the paused operation status of every other linked worktree, whose HEAD may have moved', async () => {
+		using cache = new Cache();
+		await setUp(cache);
+		for (const path of [repoPath, reporter, sibling, unregistered]) {
+			await cache.pausedOperationStatus.getOrCreate(path, () => Promise.resolve(undefined));
+		}
+
+		cache.onRepositoryChanged(reporter, ['worktrees', 'worktreeHead']);
+
+		assert.ok(!cache.pausedOperationStatus.has(sibling), 'a registered sibling');
+		assert.ok(!cache.pausedOperationStatus.has(unregistered), 'a worktree seeded from the listing');
+		assert.ok(cache.pausedOperationStatus.has(reporter), 'the reporter, which hears its own HEAD as `head`');
+		assert.ok(cache.pausedOperationStatus.has(repoPath), 'the main checkout, whose HEAD is never `worktreeHead`');
 	});
 
 	test('a change applied to a sibling of the worktree it ran in drops nothing of its siblings', async () => {
