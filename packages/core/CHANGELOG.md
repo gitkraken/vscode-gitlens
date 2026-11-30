@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes Bitbucket Cloud pull request creation, and releasing an uncertain create, refusing with `conflict` on a source branch whose earlier pull requests are merged, declined or superseded. Bitbucket Cloud ignores the `state` parameter once `q` is set, so the open pull request check now filters on state inside `q` and on each returned pull request (plus/integrations) ([#6269](https://github.com/gitkraken/vscode-gitlens/issues/6269), [gitkraken/kepler#5435](https://github.com/gitkraken/kepler/issues/5435))
+
 ## [0.56.0] - 2026-11-30
 
 ### Added

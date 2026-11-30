@@ -112,6 +112,7 @@ async function setup() {
 		strategies: allStrategies,
 		checks: checks,
 		openFromSource: [] as unknown[],
+		closedFromSource: [] as unknown[],
 		openFromSourceNext: undefined as string | undefined,
 		allowPrimary: false,
 		serverDate: 'Sun, 29 Nov 2026 10:00:00 GMT' as string | undefined,
@@ -180,10 +181,13 @@ async function setup() {
 			case `GET ${repoPath}/pullrequests/42/mergeability/checks`:
 				return Response.json({ values: fixture.checks });
 			case `GET ${repoPath}/pullrequests`: {
-				assert.match(url.searchParams.get('q') ?? '', /^source\.branch\.name="[\w/-]+"$/);
-				assert.deepEqual(url.searchParams.getAll('state'), ['OPEN']);
+				assert.match(url.searchParams.get('q') ?? '', /^source\.branch\.name="[\w/-]+" AND state="OPEN"$/);
+				assert.ok(url.searchParams.get('fields')?.split(',').includes('values.state'));
 				return Response.json(
-					{ values: fixture.openFromSource, next: fixture.openFromSourceNext },
+					{
+						values: [...fixture.openFromSource, ...fixture.closedFromSource],
+						next: fixture.openFromSourceNext,
+					},
 					{ headers: fixture.serverDate != null ? { date: fixture.serverDate } : {} },
 				);
 			}
@@ -281,6 +285,47 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			const created = await fixture.manager.writeBitbucketPullRequest(create);
 			assert.ok(created.ok && created.status === 'created');
 			assert.equal(fixture.mutations().length, 1);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('creates and releases past merged, declined and superseded pull requests from the source branch', async () => {
+		const fixture = await setup();
+		try {
+			fixture.closedFromSource = ['MERGED', 'DECLINED', 'SUPERSEDED'].map((state, i) => ({
+				id: 10 + i,
+				state: state,
+				source: { repository: { uuid: repo.uuid } },
+			}));
+			fixture.respond = ({ method, url }) => {
+				if (method === 'POST' && url.pathname === `${repoPath}/pullrequests`) {
+					throw new Error('connection reset');
+				}
+				return undefined;
+			};
+			const lost = await fixture.manager.writeBitbucketPullRequest(create);
+			assert.ok(!lost.ok && lost.reason === 'outcome-unknown' && lost.unsettled != null);
+			fixture.respond = undefined;
+			assert.deepEqual(
+				await fixture.release({
+					...address,
+					action: 'create',
+					sourceBranch: 'feature/123',
+					attemptId: lost.unsettled.attemptId,
+				}),
+				{ ok: true, released: true, observed: 'no-open-pull-request' },
+			);
+			const created = await fixture.manager.writeBitbucketPullRequest(create);
+			assert.equal(created.ok && created.status, 'created');
+			assert.equal(fixture.mutations().length, 2);
+
+			fixture.openFromSource = [{ id: 42, state: 'OPEN', source: { repository: { uuid: repo.uuid } } }];
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
+				ok: false,
+				reason: 'conflict',
+			});
+			assert.equal(fixture.mutations().length, 2);
 		} finally {
 			fixture.dispose();
 		}
