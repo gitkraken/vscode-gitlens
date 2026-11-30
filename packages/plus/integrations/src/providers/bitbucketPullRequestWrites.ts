@@ -52,7 +52,6 @@ type SendContext = {
 type WriteStatus = Extract<BitbucketPullRequestWriteResult, { ok: true }>['status'];
 type PendingResult = Extract<BitbucketPullRequestWriteResult, { status: 'pending' }>;
 type SettledResult = Exclude<BitbucketPullRequestWriteResult, PendingResult>;
-/** A dispatched write's result before Core records it as unsettled. */
 type SentResult = SettledResult | Omit<PendingResult, 'unsettled'>;
 
 type RawRepository = {
@@ -445,10 +444,6 @@ export class BitbucketPullRequestWriter {
 		});
 	}
 
-	/**
-	 * Reads the source branch's open pull requests and, for a held create, the pull request its receipt named, settling
-	 * the create once that pull request is known. Returns the create still held, if nothing settled it.
-	 */
 	private async readCreateEvidence(
 		key: string,
 		branch: string,
@@ -473,7 +468,6 @@ export class BitbucketPullRequestWriter {
 		return { open: open, serverTime: serverTime, unsettled: entry };
 	}
 
-	/** Whether the pull request a held create's receipt named is no longer open. */
 	private async isClosed(number: number): Promise<boolean> {
 		const state = await this.readPullRequest(number).then(
 			({ pullRequest }) => pullRequest.state,
@@ -595,11 +589,7 @@ export class BitbucketPullRequestWriter {
 		});
 	}
 
-	/**
-	 * Reads a merge task before a release: `expired` only for a well-formed bare `PENDING`, which Bitbucket also answers
-	 * for an unknown or expired task. A queued or terminal task is `conflict`, settling a terminal one; any other answer
-	 * is `outcome-unknown`.
-	 */
+	// KEEP: Bitbucket answers a bare PENDING for an unknown or expired task too, so only that one may release.
 	private async readMergeTaskForRelease(
 		number: number,
 		mergeTaskId: string,
@@ -1034,7 +1024,7 @@ function getReceiptStatus(
 	const { pullRequest } = read;
 	switch (options.action) {
 		case 'create':
-			// KEEP: an open PR older than the preflight would have shown in it; only a same-second external create slips by.
+			// KEEP: Bitbucket upserts; an open PR from the branch made in the preflight's second or after it can still pass here.
 			return response.status === 201 &&
 				isCreatedSince(response.body, accountId, createdNotBefore) &&
 				pullRequest.state === 'open' &&

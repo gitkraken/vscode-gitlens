@@ -1645,6 +1645,27 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				assert.equal(created.ok && created.status, 'created');
 			}
 			assert.equal(fixture.mutations().length, 4);
+
+			respond = () => {
+				throw failure({ code: 'ENOTFOUND', syscall: 'getaddrinfo' });
+			};
+			const held = await fixture.manager.writeBitbucketPullRequest(merge);
+			assert.ok(!held.ok && held.reason === 'outcome-unknown');
+			assert.ok(held.unsettled?.action === 'merge');
+			respond = undefined;
+			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(merge)), 'outcome-unknown');
+			assert.deepEqual(
+				await fixture.manager.releaseBitbucketPullRequestWrite({
+					...address,
+					action: 'merge',
+					number: 42,
+					attemptId: held.unsettled.attemptId,
+				}),
+				{ ok: true, released: true, observed: 'pull-request-open' },
+			);
+			const merged = await fixture.manager.writeBitbucketPullRequest(merge);
+			assert.equal(merged.ok && merged.status, 'merged');
+			assert.equal(fixture.mutations().length, 6);
 		} finally {
 			fixture.dispose();
 		}

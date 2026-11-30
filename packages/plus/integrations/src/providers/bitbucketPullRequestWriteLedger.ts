@@ -24,7 +24,7 @@ export class BitbucketPullRequestWriteLedger {
 		return this.unsettled.get(key);
 	}
 
-	/** Holds a frozen copy, so no caller can change what identifies the attempt. */
+	// KEEP: hold a frozen copy; callers receive this object and must not alter what identifies the attempt.
 	record(key: string, write: BitbucketUnsettledPullRequestWrite): void {
 		this.unsettled.set(key, Object.freeze({ ...write }));
 	}

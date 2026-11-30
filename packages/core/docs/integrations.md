@@ -1286,7 +1286,9 @@ later: its opaque `attemptId`, the `accountId` that dispatched it, `dispatchedAt
 `pullRequestNumber` for a create, or its `number` and `mergeTaskId` for a merge. `unsettled` is a frozen, `readonly`
 copy, so changing it cannot change what Core holds or how it settles or releases the attempt.
 
-An entry clears only on evidence attributable to its own attempt. For a create, that is the pull request its
+An entry clears only when the attempt's own receipt or task decides it, when its destination can no longer take
+the write (a pull request that is no longer open, since Bitbucket Cloud never reopens one), or when a person
+releases it. For a create, the deciding evidence is the pull request its
 readable receipt named, found open from the same branch of the repository or no longer open; a create whose receipt
 named no pull request never clears on its own, whatever pull requests from its branch show. Any open pull request
 from the branch that is not the named one refuses the create with `conflict` and keeps the entry. For a merge, it is
@@ -1306,11 +1308,13 @@ lock, it always rereads first, whether or not this manager still holds the attem
 request from its branch refuses with `conflict`, settling the attempt if that pull request is the one its receipt
 named. A merge whose PR is queued refuses with `conflict`. When the manager holds a `mergeTaskId` for the PR, that
 task id decides, and a different `mergeTaskId` in the release answers `invalid-input` without reading or releasing
-anything; the release's own `mergeTaskId` is read only when the manager holds none, for example after a restart. Only
-a valid, bare `PENDING` of that task, one with no queue entry, lets the release go on. A task queued for this pull
-request, `SUCCESS`, a ref change (`409`) or leaving the merge queue refuses with `conflict`, the last three also
-settling the attempt; an empty or malformed body, an unknown status, a queue entry for another pull request and any
-other failed task read refuse with `outcome-unknown` and keep the attempt. A task id that does not belong to this
+anything; the release's own `mergeTaskId` is read only when the manager holds none, for example after a restart.
+With a task id, only a valid, bare `PENDING` of that task, one whose `queued_pullrequest` is missing or `null`, lets
+the release go on; without one, the PR reread alone decides. A task queued for this pull request, `SUCCESS`, a ref
+change (`409`) or leaving the merge queue refuses with `conflict`, the last three also settling the attempt; an empty
+or malformed body, an unknown status, a queue entry for another pull request and any other task error refuse with
+`outcome-unknown`, and a task read that fails (`404`, a rate limit, a server or network error) answers that typed
+failure; all of them keep the attempt. A task id that does not belong to this
 pull request answers `invalid-input`. Otherwise it answers `released`, `true` only when this manager held that
 `attemptId`, and `observed`: `no-open-pull-request` for a create, `pull-request-open` for a merge, or
 `pull-request-closed` when the reread found the attempt's pull request closed, which settles it. `released: false`
