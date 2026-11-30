@@ -1909,6 +1909,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 	test('lets only the held task id decide a merge release', async () => {
 		const fixture = await setup();
 		try {
+			fixture.allowPrimary = true;
 			fixture.respond = ({ method }) =>
 				method === 'POST'
 					? new Response(null, {
@@ -1969,6 +1970,18 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 					}),
 					{ ok: false, reason: 'conflict', unsettled: held },
 				);
+				for (const mergeTaskId of ['t2', undefined]) {
+					assert.deepEqual(
+						await fixture.manager.releaseBitbucketPullRequestWrite({
+							...release,
+							connectionId: 'primary',
+							expectedAccountId: otherAccountId,
+							attemptId: 'another-attempt',
+							mergeTaskId: mergeTaskId,
+						}),
+						{ ok: false, reason: mergeTaskId != null ? 'invalid-input' : 'conflict' },
+					);
+				}
 			}
 			fixture.current = toPullRequest();
 			assert.deepEqual(taskReads, []);
@@ -2114,8 +2127,12 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 	test('adopts the attempt Core holds when the host only has its own attempt id', async () => {
 		const fixture = await setup();
 		try {
+			fixture.allowPrimary = true;
 			let createCalls = 0;
-			fixture.respond = ({ method, url }) => {
+			fixture.respond = ({ method, url, token }) => {
+				if (token === 'primary-token' && url.pathname.includes('/pullrequests')) {
+					return errorResponse(403, 'Your credentials lack one or more required privilege scopes.');
+				}
 				if (method === 'POST' && url.pathname === `${repoPath}/pullrequests` && createCalls++ === 0) {
 					throw new Error('connection reset');
 				}
@@ -2134,6 +2151,13 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				const lost = await fixture.manager.writeBitbucketPullRequest(write);
 				assert.ok(!lost.ok && lost.unsettled != null);
 				const reads = pullRequestReads();
+
+				const otherAccount = { ...release, connectionId: 'primary', expectedAccountId: otherAccountId };
+				assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(otherAccount), {
+					ok: false,
+					reason: 'conflict',
+				});
+				assert.equal(pullRequestReads(), reads);
 
 				const adopted = await fixture.manager.releaseBitbucketPullRequestWrite(release);
 				assert.deepEqual(adopted, { ok: false, reason: 'conflict', unsettled: lost.unsettled });

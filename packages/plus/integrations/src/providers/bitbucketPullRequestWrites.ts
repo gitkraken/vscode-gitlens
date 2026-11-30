@@ -486,6 +486,16 @@ export class BitbucketPullRequestWriter {
 		return { open: open, serverTime: serverTime, unsettled: entry };
 	}
 
+	// KEEP: another account may lack pull request read access, so it learns nothing about the attempt.
+	private refuseRelease(
+		reason: 'conflict' | 'invalid-input',
+		held: BitbucketUnsettledPullRequestWrite,
+	): BitbucketPullRequestWriteReleaseResult {
+		return sameIdentifier(held.accountId, this.accountId)
+			? { ok: false, reason: reason, unsettled: held }
+			: { ok: false, reason: reason };
+	}
+
 	private async readShownPullRequest(
 		number: number | undefined,
 		sourceBranch: string,
@@ -586,7 +596,7 @@ export class BitbucketPullRequestWriter {
 				const held = this.ledger.get(key);
 				// KEEP: an ok release must mean Core holds no attempt here, or a host could drop its own durable barrier.
 				if (held != null && held.attemptId !== options.attemptId) {
-					return { ok: false, reason: 'conflict', unsettled: held };
+					return this.refuseRelease('conflict', held);
 				}
 
 				const matches = held != null;
@@ -623,11 +633,16 @@ export class BitbucketPullRequestWriter {
 			const held = this.ledger.get(key);
 			// KEEP: the held write's own task id is authoritative; the host's only stands in when Core holds none.
 			const heldTaskId = held?.action === 'merge' ? held.mergeTaskId : undefined;
-			if (heldTaskId != null && options.mergeTaskId != null && options.mergeTaskId !== heldTaskId) {
-				return { ok: false, reason: 'invalid-input', unsettled: held };
+			if (
+				held != null &&
+				heldTaskId != null &&
+				options.mergeTaskId != null &&
+				options.mergeTaskId !== heldTaskId
+			) {
+				return this.refuseRelease('invalid-input', held);
 			}
 			if (held != null && held.attemptId !== options.attemptId) {
-				return { ok: false, reason: 'conflict', unsettled: held };
+				return this.refuseRelease('conflict', held);
 			}
 
 			const matches = held != null;

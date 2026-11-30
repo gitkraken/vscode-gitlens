@@ -1307,10 +1307,12 @@ a merge Bitbucket is still running, can land after the release and duplicate the
 lock, it checks the attempt first, without reading Bitbucket and without releasing or settling anything. A merge
 whose held `mergeTaskId` differs from the release's answers `invalid-input`, whatever the PR's state; then, when
 this manager holds an attempt for the destination under another `attemptId`, the release answers `conflict`. Both
-carry that attempt as `unsettled`, whichever account dispatched it, as `resolveBitbucketPullRequestWriteTarget`
-already shows it. A host that never received an `attemptId`, because the write threw or its receipt was unreadable,
-releases with its own record's id, shows the `unsettled` attempt the `conflict` returns, and releases again with
-that `attemptId`. Otherwise it rereads, whether or not this manager still holds the attempt. The release's own
+carry that attempt as `unsettled` only when the caller's verified account is the one that dispatched it; another
+account gets the same refusal without `unsettled` or any detail of the attempt, since it may lack the pull request
+read access `resolveBitbucketPullRequestWriteTarget` requires before it shows one. A host that never received an
+`attemptId`, because the write threw or its receipt was unreadable, releases through the account that dispatched the
+write with its own record's id, shows the `unsettled` attempt the `conflict` returns, and releases again with that
+`attemptId`. Otherwise it rereads, whether or not this manager still holds the attempt. The release's own
 `mergeTaskId` is read only when the manager holds none, for example after a restart.
 
 A create whose receipt's pull request is open from its branch settles and answers `pull-request-open`. Any other open
@@ -1336,8 +1338,9 @@ its held target branch; it is absent otherwise, when several pull requests from 
 receipt's, when one has no valid id, or when the read made only to show it fails or finds it no longer open, and
 never present with `no-open-pull-request`. An `ok` release means this manager holds no attempt for that destination
 any more; with `released: false` it held none for it, so the host can clear its own record of it, for example one
-kept across a restart. The connection and repository are checked as for a write, but a person may release another
-account's attempt; the host should record who released it, with which account, and what the reread observed.
+kept across a restart. The connection and repository are checked as for a write. A person may release another
+account's attempt with its `attemptId`, but another account is never told about the attempt; the host should record
+who released it, with which account, and what the reread observed.
 
 Core checks for an open pull request from the source branch before dispatch and refuses the create with `conflict`.
 It only reports `created` for a `201` receipt authored by the selected account whose `created_on` is no earlier than
