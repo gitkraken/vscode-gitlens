@@ -564,8 +564,9 @@ export class BitbucketServerPullRequestWriter {
 				url: this.repoUrl,
 				headers: this.headers,
 			});
-			if (repository?.id !== this.repository.repositoryId)
+			if (repository?.id !== this.repository.repositoryId) {
 				throw new BitbucketServerPullRequestWriteError('not-found');
+			}
 		}
 		return read;
 	}
@@ -679,6 +680,7 @@ export class BitbucketServerPullRequestWriter {
 			if (typeof next !== 'number' || !Number.isSafeInteger(next) || next <= start) {
 				throw new BitbucketServerPullRequestWriteError('unknown');
 			}
+
 			start = next;
 		}
 	}
@@ -697,6 +699,7 @@ export class BitbucketServerPullRequestWriter {
 				if (reason !== 'not-found') return undefined;
 			}
 		}
+
 		return undefined;
 	}
 

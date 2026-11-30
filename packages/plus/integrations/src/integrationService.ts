@@ -1899,6 +1899,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		run: (writer: BitbucketServerPullRequestWriter) => T | Promise<T>,
 	): Promise<T | BitbucketServerPullRequestWriteFailure> {
 		if (!isBitbucketServerPullRequestScope(scope)) return { ok: false, reason: 'invalid-input' };
+
 		try {
 			// KEEP: per-connection tokens are fetched by id alone, so the id must be one of this provider's connections.
 			const selection = await this.configuredIntegrationService.captureConnectionSelection(

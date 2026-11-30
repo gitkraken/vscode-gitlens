@@ -161,6 +161,35 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 		}
 	});
 
+	test('rejects a custom session routed away from the configured root installation', async () => {
+		const changes = new Emitter<void>();
+		const { manager, runtime, scope, calls } = setup({
+			hooks: {
+				createAuthenticationProvider: async () => ({
+					onDidChange: changes.event,
+					getSession: async () => localSession,
+					deleteSession: async () => {},
+					deleteAllSessions: async () => {},
+					dispose: () => {},
+				}),
+			},
+		});
+		const store = new ConfiguredIntegrationService(runtime);
+		try {
+			await store.storeSession(providerId, { ...localSession, baseUrl: undefined });
+			assert.equal(manager.getConfigured(providerId)[0]?.baseUrl, undefined);
+			assert.deepEqual(await manager.getBitbucketServerPullRequestCreateCapability(scope), {
+				ok: false,
+				reason: 'not-found',
+			});
+			assert.deepEqual(calls, []);
+		} finally {
+			store.dispose();
+			manager.dispose();
+			changes.dispose();
+		}
+	});
+
 	test('reports token exchange throttling before dispatch', async () => {
 		await withServer(
 			async ({ runtime, write, mutations }) => {

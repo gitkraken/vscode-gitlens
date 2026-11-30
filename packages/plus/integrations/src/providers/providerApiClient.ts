@@ -79,9 +79,11 @@ export async function parseFetchResponseForApi<T>(
 	} catch (ex) {
 		if (response.ok) throw ex;
 
+		const header = response.status === 401 ? 'x-ausername' : 'retry-after';
+		const value = response.status === 401 || response.status === 403 ? response.headers.get(header) : null;
 		throw Object.assign(new Error(`(${response.status}) Unable to decode the provider response.`), {
 			statusCode: response.status,
-			response: { status: response.status, headers: headers },
+			...(value != null && { response: { status: response.status, headers: { [header]: value } } }),
 		});
 	}
 

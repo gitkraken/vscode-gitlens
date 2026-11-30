@@ -4,10 +4,12 @@ import { GitSelfManagedHostIntegrationId, IssuesSelfManagedHostIntegrationId } f
 import type { IntegrationServiceHooks } from '../context.js';
 import type {
 	BitbucketServerPullRequestWriteOptions,
+	BitbucketServerPullRequestWriteResult,
 	BitbucketServerPullRequestWriteScope,
 	IntegrationManager,
 } from '../index.js';
 import { createIntegrationManager } from '../index.js';
+import type { FakeRuntime } from './fakeRuntime.js';
 import { createFakeRuntime } from './fakeRuntime.js';
 
 export const providerId = GitSelfManagedHostIntegrationId.BitbucketServer;
@@ -50,7 +52,11 @@ export function failure(status: number, exceptionName: string | null, extra: Rec
 	return json({ errors: [{ context: null, message: 'refused', exceptionName: exceptionName, ...extra }] }, status);
 }
 
-export function ref(branch: string, sha: string, repository = { id: repositoryId, slug: 'web', key: 'PRJ' }) {
+export function ref(
+	branch: string,
+	sha: string,
+	repository = { id: repositoryId, slug: 'web', key: 'PRJ' },
+): Record<string, unknown> {
 	return {
 		id: `refs/heads/${branch}`,
 		displayId: branch,
@@ -59,12 +65,26 @@ export function ref(branch: string, sha: string, repository = { id: repositoryId
 	};
 }
 
+type WriteAddress = BitbucketServerPullRequestWriteScope & { expectedAccountId: string; repositoryId: number };
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+type WriteAction = DistributiveOmit<BitbucketServerPullRequestWriteOptions, keyof WriteAddress>;
+type ServerFixture = {
+	manager: IntegrationManager;
+	runtime: FakeRuntime;
+	server: FakeServer;
+	calls: Call[];
+	scope: BitbucketServerPullRequestWriteScope;
+	add: (pr: Partial<RawPullRequest> & { id: number }) => RawPullRequest;
+	mutations: () => Call[];
+	write: (action: WriteAction) => Promise<BitbucketServerPullRequestWriteResult>;
+};
+
 export function setup(options?: {
 	serverVersion?: string;
 	baseUrl?: string;
 	hooks?: IntegrationServiceHooks;
 	expiresIn?: number;
-}) {
+}): ServerFixture {
 	const baseUrl = options?.baseUrl ?? 'https://bitbucket.test/context';
 	const runtime = createFakeRuntime();
 	runtime.account.getAccount = async () => ({ id: 'me' });
@@ -265,8 +285,8 @@ export function setup(options?: {
 		calls: calls,
 		scope: scope,
 		add: add,
-		mutations: () => calls.filter(c => c.method !== 'GET'),
-		write: (action: DistributiveOmit<BitbucketServerPullRequestWriteOptions, keyof WriteAddress>) =>
+		mutations: (): Call[] => calls.filter(c => c.method !== 'GET'),
+		write: (action: WriteAction): Promise<BitbucketServerPullRequestWriteResult> =>
 			manager.writeBitbucketServerPullRequest({
 				...scope,
 				expectedAccountId: accountId,
@@ -276,11 +296,8 @@ export function setup(options?: {
 	};
 }
 
-type WriteAddress = BitbucketServerPullRequestWriteScope & { expectedAccountId: string; repositoryId: number };
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-
 export async function withServer(
-	fn: (fixture: ReturnType<typeof setup>, manager: IntegrationManager) => Promise<void>,
+	fn: (fixture: ServerFixture, manager: IntegrationManager) => Promise<void>,
 	options?: Parameters<typeof setup>[0],
 ): Promise<void> {
 	const fixture = setup(options);
