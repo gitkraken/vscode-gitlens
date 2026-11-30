@@ -33,6 +33,7 @@ export const viewsCategories: SettingsCategory[] = [
 		controls: [
 			{
 				kind: 'info',
+				dismissKey: 'settings:hiddenRefsTip:graph',
 				text: l10n.t(
 					'Some tool-generated refs are hidden across GitLens. See {0}.',
 					`[${l10n.t('Hidden Refs')}](${createCommandLink<[undefined, string]>('gitlens.showSettingsPage', [undefined, 'hidden-refs'])})`,
