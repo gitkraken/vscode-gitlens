@@ -400,6 +400,7 @@ export type {
 	ProviderBroadenResult,
 	ProviderPagedResult,
 	ProviderPageInfo,
+	ProviderPullRequestSearchResult,
 	ProviderResult,
 	ProviderSweepResult,
 	ProviderSweepTargetRef,
