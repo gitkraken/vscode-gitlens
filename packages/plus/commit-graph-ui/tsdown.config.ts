@@ -137,7 +137,7 @@ export default defineConfig({
 			/^@gitkraken\/commit-graph(\/|$)/,
 			/^lit(-html|-element)?(\/|$)/,
 			/^@lit(-labs)?\//,
-			/^@awesome\.me\//,
+			/^@floating-ui\//,
 			'fast-string-truncated-width',
 			'vscode-uri',
 		],

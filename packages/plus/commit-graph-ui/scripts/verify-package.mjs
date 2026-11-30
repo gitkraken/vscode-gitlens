@@ -12,6 +12,7 @@ import {
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const repoRoot = join(packageRoot, '..', '..', '..');
+const commitGraphRoot = join(packageRoot, '..', 'commit-graph');
 
 // Guards against a generator, or a merge, putting a wildcard back into the published surface: the packed
 // tarball's `exports` must be byte-for-byte the approved map checked into this package's own manifest.
@@ -51,7 +52,7 @@ await verifyPackedPackage({
 	// Only the two published `@gitkraken/*` packages: `@gitlens/components` and `@gitlens/utils` are
 	// compiled into this one's dist, so a real consumer never sees them.
 	packages: [
-		{ root: join(packageRoot, '..', 'commit-graph'), scope: '@gitkraken', name: 'commit-graph' },
+		{ root: commitGraphRoot, scope: '@gitkraken', name: 'commit-graph' },
 		{
 			root: packageRoot,
 			scope: '@gitkraken',
@@ -72,13 +73,14 @@ await verifyPackedPackage({
 			},
 		},
 	],
-	// Exactly the runtime dependencies the manifest declares, resolved from this package's own
-	// `node_modules` — pnpm keeps them there, and reading them from anywhere else would let an
-	// undeclared dependency pass.
+	// KEEP: only what the two manifests declare, each from its declaring package's own `node_modules` —
+	// any other source lets an undeclared dependency pass.
 	symlinks: [
 		{ from: packageRoot, name: 'fast-string-truncated-width' },
 		{ from: packageRoot, name: 'vscode-uri' },
 		{ from: packageRoot, name: '@lit-labs/virtualizer' },
+		{ from: packageRoot, name: '@floating-ui/dom' },
+		{ from: commitGraphRoot, name: '@vscode/l10n' },
 	],
 	beforeTsc: async ({ repoRoot, consumerDir }) => {
 		await linkLitFamily(repoRoot, consumerDir);
