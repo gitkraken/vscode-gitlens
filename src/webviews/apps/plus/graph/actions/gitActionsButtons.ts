@@ -191,7 +191,9 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 				.wipState=${this.wipState}
 			></gl-push-pull-button>
 			${
-				this.branchState != null && this.branchState.upstream == null && !isBranchLandedOrPending(this.state)
+				this.branchState != null &&
+				this.branchState.upstream == null &&
+				!isBranchLandedOrPending(this.state, this.branchState)
 					? html`<gl-publish-button
 							.branchState=${this.branchState}
 							.branchName=${this.branchName}
@@ -1484,15 +1486,19 @@ export class PushPullButton extends SignalWatcher(LitElement) {
 	override render() {
 		if (!this.branchState) return nothing;
 
-		const canPush = this.isAhead && !isPullRequestQueued(this.branchState.pr) && !isBranchLanded(this._graphState);
-		if (!this.isBehind && !canPush) return nothing;
+		const withhold =
+			isBranchLanded(this._graphState, this.branchState) ||
+			isBranchLandedCheckPending(this._graphState, this.branchState);
+		const canPush = this.isAhead && !isPullRequestQueued(this.branchState.pr) && !withhold;
+		const canPull = this.isBehind && !(this.isAhead && withhold);
+		if (!canPull && !canPush) return nothing;
 
-		const action = this.isBehind ? 'pull' : 'push';
+		const action = canPull ? 'pull' : 'push';
 
 		return html`
 			${action === 'pull' ? this.renderPull() : this.renderPush()}
 			${
-				this.isBehind && canPush
+				canPull && canPush
 					? html`
 							<gl-button
 								appearance="toolbar"
@@ -1516,20 +1522,30 @@ export class PushPullButton extends SignalWatcher(LitElement) {
  *  deciding for a gone upstream — trusted only while it describes the branch and tip the header shows. Only asked
  *  when the header has no upstream, so a verdict decided while it had one means the upstream just went (a prune) and
  *  the verdict hasn't caught up yet. */
-function isBranchLandedOrPending(state: AppState | undefined): boolean {
+function isBranchLandedOrPending(state: AppState | undefined, branchState: BranchState | undefined): boolean {
 	const verdict = state?.currentBranchMergeTarget?.verdict;
-	const branch = state?.branch;
+	const branch = branchState?.branch ?? state?.branch;
 	if (verdict == null || branch == null || !isCurrentBranchMergeTargetFor(verdict, branch)) return false;
 
 	return verdict.pending === true || verdict.liveUpstream === true || verdict.status?.landed != null;
 }
 
-function isBranchLanded(state: AppState | undefined): boolean {
+function isBranchLanded(state: AppState | undefined, branchState: BranchState | undefined): boolean {
 	const verdict = state?.currentBranchMergeTarget?.verdict;
-	const branch = state?.branch;
+	const branch = branchState?.branch ?? state?.branch;
 	if (verdict == null || branch == null || !isCurrentBranchMergeTargetFor(verdict, branch)) return false;
 
 	return verdict.status?.landed != null;
+}
+
+function isBranchLandedCheckPending(state: AppState | undefined, branchState: BranchState | undefined): boolean {
+	const branch = branchState?.branch;
+	if (branch == null) return false;
+
+	const verdict = state?.currentBranchMergeTarget?.verdict;
+	if (verdict == null || verdict.repoPath !== branch.repoPath || verdict.branch !== branch.name) return true;
+
+	return verdict.pending === true;
 }
 
 @customElement('gl-publish-button')
@@ -1590,7 +1606,11 @@ export class GlPublishButton extends LitElement {
 		// Only when the current branch has no upstream (unpublished) — and never for a branch that landed (or may
 		// have, while that's being decided): its upstream is likely gone because it merged, and publishing would
 		// resurrect it
-		if (this.branchState == null || this.branchState.upstream != null || isBranchLandedOrPending(this.state)) {
+		if (
+			this.branchState == null ||
+			this.branchState.upstream != null ||
+			isBranchLandedOrPending(this.state, this.branchState)
+		) {
 			return nothing;
 		}
 

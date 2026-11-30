@@ -1131,11 +1131,11 @@ export class GlGraphBranchSheetPane extends SignalWatcher(LitElement) {
 			if (ahead > 0 && behind > 0) {
 				status = l10n.t('Diverged');
 				actions =
-					checkoutPath != null
+					checkoutPath != null && !landed
 						? html`<gl-button appearance="secondary" @click=${() => this.pull(checkoutPath)}
 									>${l10n.t('Pull')}</gl-button
 								>${
-									queued || landed
+									queued
 										? nothing
 										: html`<gl-button
 												appearance="secondary"
@@ -1154,13 +1154,14 @@ export class GlGraphBranchSheetPane extends SignalWatcher(LitElement) {
 						: fetch;
 			} else if (ahead > 0) {
 				status = l10n.t('{count} to push', { count: ahead });
-				actions = queued
-					? fetch
-					: html`<gl-button
-								appearance="secondary"
-								href=${this._webview.createCommandLink<BranchRef>('gitlens.pushBranch:', branchRef)}
-								>${l10n.t('Push')}</gl-button
-							>${fetch}`;
+				actions =
+					queued || landed
+						? fetch
+						: html`<gl-button
+									appearance="secondary"
+									href=${this._webview.createCommandLink<BranchRef>('gitlens.pushBranch:', branchRef)}
+									>${l10n.t('Push')}</gl-button
+								>${fetch}`;
 			} else {
 				status = l10n.t('Up to date');
 				actions = fetch;

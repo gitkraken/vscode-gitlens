@@ -203,12 +203,30 @@ export class GlDetailsWipEmptyPane extends LitElement {
 		// While queued, the merge queue owns the branch: no push, force push, or merge-target rebase/merge.
 		const queueEntry = getQueuedPullRequestEntry(this.pullRequest);
 
-		// A landed branch's work is already in the merge target: nothing to publish, push, pull, open a PR for, or
-		// rebase — the only next step is to clean it up.
+		const pullStep: NextStep = {
+			icon: 'repo-pull',
+			label: formatPlural(
+				l10n.t(
+					'{count, plural, one{Pull {count} commit from {remote}} other{Pull {count} commits from {remote}}}',
+				),
+				{ count: behind, remote: remoteName },
+			),
+			actionLabel: l10n.t('Pull'),
+			onClick: () => this.emit('pull'),
+		};
+
 		const mergeTarget = this.mergeTargetStatus?.mergeTarget;
 		if (mergeTarget?.landed != null) {
+			const landedSteps: NextStep[] = [];
+			if (!upstreamMissing && behind > 0 && ahead === 0) {
+				landedSteps.push(pullStep);
+			}
+
 			const mergedStep = this.computeMergeTargetStep(true);
-			return mergedStep != null ? [mergedStep] : [];
+			if (mergedStep != null) {
+				landedSteps.push(mergedStep);
+			}
+			return landedSteps;
 		}
 
 		if (this.mergeTargetStatusLoading) {
@@ -309,17 +327,7 @@ export class GlDetailsWipEmptyPane extends LitElement {
 								},
 				});
 			} else if (behind > 0) {
-				steps.push({
-					icon: 'repo-pull',
-					label: formatPlural(
-						l10n.t(
-							'{count, plural, one{Pull {count} commit from {remote}} other{Pull {count} commits from {remote}}}',
-						),
-						{ count: behind, remote: remoteName },
-					),
-					actionLabel: l10n.t('Pull'),
-					onClick: () => this.emit('pull'),
-				});
+				steps.push(pullStep);
 			} else if (ahead > 0 && queueEntry == null) {
 				steps.push({
 					icon: 'repo-push',

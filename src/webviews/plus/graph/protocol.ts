@@ -715,6 +715,7 @@ export interface BranchState extends GitTrackingState {
 	/** Whether the repo has any remotes. `false` is what turns the header's Publish Branch into Publish Repository
 	 *  (which creates the hosted repo via VS Code's `git.publish`). Absent when not probed. */
 	hasRemotes?: boolean;
+	branch?: { repoPath: string; name: string; sha: string };
 }
 
 /**
@@ -1527,7 +1528,8 @@ export interface GraphCurrentBranchMergeTarget {
 	 *  `undefined` until computed, or when no merge target resolved. */
 	status: OverviewBranchMergeTarget | undefined;
 	/** Set while the branch's upstream is gone and no verdict exists yet, so the header withholds Publish rather
-	 *  than offer to resurrect a branch that may have landed. Always settles. */
+	 *  than offer to resurrect a branch that may have landed, and after a switch to a branch with a live upstream
+	 *  until its pull request check answers, so the header withholds Push. Always settles. */
 	pending?: boolean;
 	/** Set when it was decided (or skipped) while the branch had a live upstream, when the header doesn't need it. Should
 	 *  the header see that upstream gone before the verdict catches up (a prune), it treats this like `pending`. */

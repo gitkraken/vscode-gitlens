@@ -6010,6 +6010,9 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 
 		if (branch != null) {
 			branchState = { ...(branch.upstream?.state ?? { ahead: 0, behind: 0 }) };
+			if (!branch.detached && branch.sha) {
+				branchState.branch = { repoPath: branch.repoPath, name: branch.name, sha: branch.sha };
+			}
 
 			// A failed worktree read only loses the branch's worktree flag rather than fail the build (#4363);
 			// cancellation still throws
