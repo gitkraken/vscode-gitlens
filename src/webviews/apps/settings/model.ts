@@ -11,6 +11,7 @@
  * (array contains). There is no OR, no parentheses, no escaping.
  */
 import type { GlExtensionCommands } from '../../../constants.commands.js';
+import type { OnboardingKeys } from '../../../constants.onboarding.js';
 import type { ConfigPath } from '../../../system/-webview/configuration.js';
 import type { CustomConfigPath } from '../../protocol.js';
 import type { GenerateFormatPreviewParams } from '../../settings/settingsService.js';
@@ -247,6 +248,7 @@ export interface NotificationsPanelDescriptor extends DescriptorBase {
 export interface InfoDescriptor {
 	kind: 'info';
 	text: string;
+	dismissKey?: OnboardingKeys;
 	visibleWhen?: string;
 }
 

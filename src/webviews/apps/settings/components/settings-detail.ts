@@ -323,7 +323,7 @@ export class GlSettingsDetail extends SignalWatcher(LitElement) {
 					<div class="header__row">
 						<gl-icon-cube class="header__icon" icon=${category.icon} aria-hidden="true"></gl-icon-cube>
 						<div class="header__text">
-							<h2 class="header__title" id="category-title">
+							<h2 class="header__title" id="category-title" tabindex="-1">
 								${category.name}
 								${
 									category.pro

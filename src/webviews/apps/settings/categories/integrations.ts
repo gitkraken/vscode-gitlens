@@ -40,6 +40,7 @@ export const integrationsCategories: SettingsCategory[] = [
 		controls: [
 			{
 				kind: 'info',
+				dismissKey: 'settings:hiddenRefsTip:agents',
 				text: l10n.t(
 					'Agent checkpoint commits are hidden from the Commit Graph and commit search. Change it in {0}.',
 					`[${l10n.t('Hidden Refs')}](${createCommandLink<[undefined, string]>('gitlens.showSettingsPage', [undefined, 'hidden-refs'])})`,

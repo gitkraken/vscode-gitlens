@@ -1,11 +1,15 @@
 import { SignalWatcher } from '@lit-labs/signals';
 import { consume } from '@lit/context';
+import * as l10n from '@vscode/l10n';
 import { css, html, LitElement, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { focusOutline } from '@gitlens/components/components/styles/lit/a11y.css.js';
 import { boxSizingBase, linkBase } from '@gitlens/components/components/styles/lit/base.css.js';
+import type { OnboardingKeys } from '../../../../constants.onboarding.js';
 import { linkify } from '../../shared/components/linkify.js';
+import type { OnboardingDismissals } from '../../shared/contexts/onboardingDismissals.js';
+import { onboardingDismissalsContext } from '../../shared/contexts/onboardingDismissals.js';
 import type { SettingsActions } from '../actions.js';
 import type { CheckDescriptor, NumberDescriptor, SettingDescriptor } from '../model.js';
 import { evaluateStateExpression } from '../model.js';
@@ -22,6 +26,7 @@ import './settings-notifications.js';
 import './settings-remotes.js';
 import './settings-scm-views.js';
 import './settings-setup.js';
+import '../../shared/components/button.js';
 import '../../shared/components/checkbox/checkbox.js';
 import '@gitlens/components/components/codeIcon.js';
 import '../../shared/components/segmented/segmented.js';
@@ -162,11 +167,24 @@ export class GlSettingControl extends SignalWatcher(LitElement) {
 				border: var(--gl-border-width) solid var(--gl-color-feedback-info-border);
 				border-radius: var(--gl-radius-md);
 			}
+
+			.info > span {
+				flex: 1;
+			}
+
+			.info gl-button {
+				flex: none;
+				margin-block: calc(var(--gl-space-4) * -1);
+				margin-inline-end: calc(var(--gl-space-4) * -1);
+			}
 		`,
 	];
 
 	@consume({ context: settingsStateContext })
 	private _state!: SettingsState;
+
+	@consume({ context: onboardingDismissalsContext, subscribe: true })
+	private _dismissals?: OnboardingDismissals;
 
 	@property({ attribute: false })
 	descriptor!: SettingDescriptor;
@@ -367,12 +385,34 @@ export class GlSettingControl extends SignalWatcher(LitElement) {
 			case 'notifications':
 				return html`<gl-settings-notifications .actions=${this.actions}></gl-settings-notifications>`;
 
-			case 'info':
+			case 'info': {
+				const { dismissKey } = d;
+				if (dismissKey != null && this._dismissals?.get(dismissKey) !== false) return nothing;
+
 				return html`<div class="info" role="note">
 					<code-icon icon="info" aria-hidden="true"></code-icon>
 					<span>${linkify(d.text)}</span>
+					${
+						dismissKey != null
+							? html`<gl-button
+									appearance="toolbar"
+									aria-label=${l10n.t('Dismiss')}
+									@click=${() => this.dismissInfo(dismissKey)}
+								>
+									<code-icon icon="close"></code-icon>
+								</gl-button>`
+							: nothing
+					}
 				</div>`;
+			}
 		}
+	}
+
+	private dismissInfo(key: OnboardingKeys): void {
+		const root = this.getRootNode();
+		const heading = root instanceof ShadowRoot ? root.querySelector<HTMLElement>('#category-title') : null;
+		this._dismissals?.dismiss(key);
+		heading?.focus();
 	}
 
 	private renderCheck(d: CheckDescriptor, enabled: boolean) {
