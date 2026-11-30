@@ -16,6 +16,7 @@ import type { FilesComparison } from '../../git/actions/commit.js';
 import { GitUri } from '../../git/gitUri.js';
 import { getBranchRemote } from '../../git/utils/-webview/branch.utils.js';
 import { gate } from '../../system/decorators/gate.js';
+import type { OverviewBranchMergeTarget } from '../../webviews/shared/overviewBranches.js';
 import type { ViewsWithCommits } from '../viewBase.js';
 import type { PageableViewNode } from './abstract/viewNode.js';
 import { ContextValues, getViewNodeId, ViewNode } from './abstract/viewNode.js';
@@ -178,7 +179,13 @@ export class BranchTrackingStatusNode
 		return children;
 	}
 
+	get landedStatus(): OverviewBranchMergeTarget | undefined {
+		return this.parent.is('branch') ? this.parent.getLandedVerdict() : undefined;
+	}
+
 	async getTreeItem(): Promise<TreeItem> {
+		const landedStatus = this.landedStatus;
+		const landed = landedStatus?.landed;
 		let lastFetched = 0;
 
 		if (this.upstreamType !== 'missing' && this.upstreamType !== 'none') {
@@ -257,6 +264,9 @@ export class BranchTrackingStatusNode
 				contextValue = this.root
 					? ContextValues.StatusAheadOfUpstream
 					: ContextValues.BranchStatusAheadOfUpstream;
+				if (landed != null) {
+					contextValue += '+landed';
+				}
 				icon = new ThemeIcon(
 					'cloud-upload',
 					new ThemeColor('gitlens.unpublishedChangesIconColor' satisfies Colors),
@@ -301,6 +311,12 @@ export class BranchTrackingStatusNode
 				contextValue = this.root
 					? ContextValues.StatusBehindUpstream
 					: ContextValues.BranchStatusBehindUpstream;
+				if (this.status.upstream!.state.ahead > 0) {
+					contextValue += '+ahead';
+				}
+				if (landed != null) {
+					contextValue += '+landed';
+				}
 				icon = new ThemeIcon(
 					'cloud-download',
 					new ThemeColor('gitlens.unpulledChangesIconColor' satisfies Colors),
@@ -325,6 +341,9 @@ export class BranchTrackingStatusNode
 				contextValue = this.root
 					? ContextValues.StatusSameAsUpstream
 					: ContextValues.BranchStatusSameAsUpstream;
+				if (landed != null) {
+					contextValue += '+landed';
+				}
 				icon = new ThemeIcon('cloud');
 
 				break;
@@ -332,9 +351,26 @@ export class BranchTrackingStatusNode
 			case 'missing': {
 				const remote = await getBranchRemote(this.view.container, this.branch);
 
-				label = remote?.provider?.name
-					? l10n.t('Missing upstream branch on {provider}', { provider: remote.provider.name })
-					: l10n.t('Missing upstream branch');
+				if (landedStatus != null && landed != null) {
+					const target = landedStatus.name;
+					const likely = landed.confidence !== 'highest';
+					const mergedStatus = landedStatus.mergedStatus;
+					if (landed.via === 'pr' && landed.pullRequest != null) {
+						label = l10n.t('Merged via Pull Request #{id}', { id: landed.pullRequest.id });
+					} else if (mergedStatus?.merged && mergedStatus.localBranchOnly != null) {
+						label = likely
+							? l10n.t('Branch Likely Merged Locally into {target}', { target: target })
+							: l10n.t('Branch Merged Locally into {target}', { target: target });
+					} else {
+						label = likely
+							? l10n.t('Branch Likely Merged into {target}', { target: target })
+							: l10n.t('Branch Merged into {target}', { target: target });
+					}
+				} else {
+					label = remote?.provider?.name
+						? l10n.t('Missing upstream branch on {provider}', { provider: remote.provider.name })
+						: l10n.t('Missing upstream branch');
+				}
 				description = this.status.upstream!.name;
 				tooltip = getBranchStatus.call(this, remote);
 
@@ -350,10 +386,21 @@ export class BranchTrackingStatusNode
 				) {
 					contextValue += '+remotes';
 				}
-				icon = new ThemeIcon(
-					'warning',
-					new ThemeColor('gitlens.decorations.branchMissingUpstreamForegroundColor' satisfies Colors),
-				);
+				if (landed != null) {
+					contextValue += '+landed';
+					if (this.parent.is('branch') && this.parent.worktree != null) {
+						contextValue += '+worktree';
+					}
+				}
+				icon =
+					landed != null
+						? new ThemeIcon('git-merge')
+						: new ThemeIcon(
+								'warning',
+								new ThemeColor(
+									'gitlens.decorations.branchMissingUpstreamForegroundColor' satisfies Colors,
+								),
+							);
 
 				break;
 			}

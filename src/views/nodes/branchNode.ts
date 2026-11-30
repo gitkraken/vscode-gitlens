@@ -38,6 +38,7 @@ import type { GitRepositoryService } from '../../git/gitRepositoryService.js';
 import type { GitUri } from '../../git/gitUri.js';
 import { unknownGitUri } from '../../git/gitUri.js';
 import type { GlRepository, RepositoryChangeEvent } from '../../git/models/repository.js';
+import { getBranchLandedStatus } from '../../git/utils/-webview/branch.landed.utils.js';
 import {
 	getBranchAheadRange,
 	getBranchAssociatedPullRequest,
@@ -48,6 +49,7 @@ import {
 import { getBranchIconPath, getRemoteIconPath, getWorktreeBranchIconPath } from '../../git/utils/-webview/icons.js';
 import { getContext } from '../../system/-webview/context.js';
 import { gate } from '../../system/decorators/gate.js';
+import type { OverviewBranchMergeTarget } from '../../webviews/shared/overviewBranches.js';
 import type { View, ViewsWithBranches } from '../viewBase.js';
 import { disposeChildren } from '../viewBase.js';
 import { createViewDecorationUri } from '../viewDecorationProvider.js';
@@ -67,6 +69,8 @@ import { insertDateMarkers } from './utils/-webview/node.utils.js';
 type State = {
 	pullRequest: PullRequest | null | undefined;
 	pendingPullRequest: Promise<PullRequest | undefined> | undefined;
+	landed: { tipSha: string; cachedOnly: boolean; status: OverviewBranchMergeTarget | undefined } | undefined;
+	pendingLanded: { tipSha: string; cachedOnly: boolean } | undefined;
 };
 
 type Options = {
@@ -199,12 +203,7 @@ export class BranchNode
 			}
 
 			let prPromise: Promise<PullRequest | undefined> | undefined;
-			if (
-				this.view.config.pullRequests.enabled &&
-				this.view.config.pullRequests.showForBranches &&
-				(branch.upstream != null || branch.remote) &&
-				getContext('gitlens:repos:withHostingIntegrationsConnected')?.includes(branch.repoPath)
-			) {
+			if (this.pullRequestsEnabled) {
 				pullRequest = this.getState('pullRequest');
 				if (pullRequest === undefined && this.getState('pendingPullRequest') === undefined) {
 					onCompleted = defer<void>();
@@ -242,6 +241,8 @@ export class BranchNode
 					});
 				}
 			}
+
+			this.loadLanded({ cachedOnly: false, associatedPullRequest: prPromise });
 
 			try {
 				const svc = this.view.container.git.getRepositoryService(this.uri.repoPath!);
@@ -292,7 +293,7 @@ export class BranchNode
 					};
 
 					if (status.upstream != null) {
-						if (this.root && status.upstream.missing) {
+						if (status.upstream.missing) {
 							children.push(
 								new BranchTrackingStatusNode(this.view, this, branch, status, 'missing', this.root),
 							);
@@ -417,9 +418,12 @@ export class BranchNode
 			}
 		}
 
+		this.loadLanded({ cachedOnly: !this.root && !this.current });
+
 		const parts = await getBranchNodeParts(this.view.container, this.branch, this.current, {
 			avatars: this.view.config.avatars,
 			hasWorkingChanges: hasWorkingChanges,
+			landed: this.landed,
 			pendingPullRequest: this.getState('pendingPullRequest'),
 			showAsCommits: this.options.showAsCommits,
 			showingLocalAndRemoteBranches: this.view.type === 'branches' && this.view.config.showRemoteBranches,
@@ -502,6 +506,72 @@ export class BranchNode
 		return pendingPullRequest;
 	}
 
+	private get pullRequestsEnabled(): boolean {
+		const { branch } = this;
+		return (
+			this.view.config.pullRequests.enabled &&
+			this.view.config.pullRequests.showForBranches &&
+			(branch.upstream != null || branch.remote) &&
+			getContext('gitlens:repos:withHostingIntegrationsConnected')?.includes(branch.repoPath) === true
+		);
+	}
+
+	getLandedStatus(): OverviewBranchMergeTarget | undefined {
+		const landed = this.getState('landed');
+		return landed != null && landed.tipSha === this.branch.sha && !landed.cachedOnly ? landed.status : undefined;
+	}
+
+	getLandedVerdict(): OverviewBranchMergeTarget | undefined {
+		return this.landed ? this.getState('landed')?.status : undefined;
+	}
+
+	private get landed(): boolean {
+		const landed = this.getState('landed');
+		const tipSha = this.branch.sha;
+		return tipSha != null && landed?.tipSha === tipSha && landed.status?.landed?.tipSha === tipSha;
+	}
+
+	private loadLanded(options: {
+		cachedOnly: boolean;
+		associatedPullRequest?: Promise<PullRequest | undefined>;
+	}): void {
+		const { branch } = this;
+		const tipSha = branch.sha;
+		if (branch.remote || branch.detached || !tipSha) return;
+
+		const cachedOnly = options.cachedOnly || !this.pullRequestsEnabled;
+		const landed = this.getState('landed');
+		if (landed?.tipSha === tipSha && (cachedOnly || !landed.cachedOnly)) return;
+
+		const pending = this.getState('pendingLanded');
+		if (pending?.tipSha === tipSha && (cachedOnly || !pending.cachedOnly)) return;
+
+		const request = { tipSha: tipSha, cachedOnly: cachedOnly };
+		this.storeState('pendingLanded', request);
+
+		const pullRequest = this.getState('pullRequest');
+		void getBranchLandedStatus(this.view.container, branch, {
+			associatedPullRequest:
+				options.associatedPullRequest ??
+				(pullRequest !== undefined
+					? Promise.resolve(pullRequest ?? undefined)
+					: this.getState('pendingPullRequest')),
+			cachedOnly: cachedOnly,
+		})
+			.catch(() => undefined)
+			.then(status => {
+				// KEEP: a reset or a newer request replaced this one; storing it would resurrect a stale verdict
+				if (this.getState('pendingLanded') !== request) return;
+
+				const wasLanded = this.landed;
+				this.deleteState('pendingLanded');
+				this.storeState('landed', { tipSha: tipSha, cachedOnly: cachedOnly, status: status });
+				if (this.landed === wasLanded) return;
+
+				this.view.triggerNodeChange(this.root ? (this.parent ?? this) : this);
+			});
+	}
+
 	private _log: GitLog | undefined;
 	private async getLog(svc: GitRepositoryService): Promise<GitLog | undefined> {
 		if (this._log == null) {
@@ -556,6 +626,7 @@ export async function getBranchNodeParts(
 	options?: {
 		avatars?: boolean;
 		hasWorkingChanges?: boolean;
+		landed?: boolean;
 		pendingPullRequest?: Promise<PullRequest | undefined> | undefined;
 		showAsCommits?: boolean;
 		showingLocalAndRemoteBranches?: boolean;
@@ -614,6 +685,12 @@ export async function getBranchNodeParts(
 	}
 	if (branch.upstream != null && !branch.upstream.missing) {
 		contextValue += '+tracking';
+	}
+	if (branch.upstream?.missing) {
+		contextValue += '+upstreamGone';
+	}
+	if (options?.landed) {
+		contextValue += '+landed';
 	}
 	if (options?.showAsCommits) {
 		contextValue += '+commits';

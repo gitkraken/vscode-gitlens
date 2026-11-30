@@ -615,6 +615,8 @@ export type ContributedCommands =
 	| 'gitlens.views.createWorktree'
 	| 'gitlens.views.deleteBranch'
 	| 'gitlens.views.deleteBranch.multi'
+	| 'gitlens.views.deleteLandedBranch'
+	| 'gitlens.views.deleteLandedWorktree'
 	| 'gitlens.views.deleteTag'
 	| 'gitlens.views.deleteTag.multi'
 	| 'gitlens.views.deleteWorktree'

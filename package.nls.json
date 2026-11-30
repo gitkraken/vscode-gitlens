@@ -882,6 +882,8 @@
 	"command.gitlens.views.createWorktree.title": "Create Worktree...",
 	"command.gitlens.views.deleteBranch.multi.title": "Delete Branches...",
 	"command.gitlens.views.deleteBranch.title": "Delete Branch...",
+	"command.gitlens.views.deleteLandedBranch.title": "Delete Branch...",
+	"command.gitlens.views.deleteLandedWorktree.title": "Delete Worktree...",
 	"command.gitlens.views.deleteTag.multi.title": "Delete Tags...",
 	"command.gitlens.views.deleteTag.title": "Delete Tag...",
 	"command.gitlens.views.deleteWorktree.multi.title": "Delete Worktrees...",

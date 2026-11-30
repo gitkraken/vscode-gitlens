@@ -874,6 +874,8 @@
 	"command.gitlens.views.createWorktree.title": "建立工作樹...",
 	"command.gitlens.views.deleteBranch.multi.title": "刪除分支...",
 	"command.gitlens.views.deleteBranch.title": "刪除分支...",
+	"command.gitlens.views.deleteLandedBranch.title": "刪除分支...",
+	"command.gitlens.views.deleteLandedWorktree.title": "刪除工作樹...",
 	"command.gitlens.views.deleteTag.multi.title": "刪除標籤...",
 	"command.gitlens.views.deleteTag.title": "刪除標籤...",
 	"command.gitlens.views.deleteWorktree.multi.title": "刪除工作樹...",

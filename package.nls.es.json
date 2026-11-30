@@ -874,6 +874,8 @@
 	"command.gitlens.views.createWorktree.title": "Crear árbol de trabajo...",
 	"command.gitlens.views.deleteBranch.multi.title": "Eliminar ramas...",
 	"command.gitlens.views.deleteBranch.title": "Eliminar rama...",
+	"command.gitlens.views.deleteLandedBranch.title": "Eliminar rama...",
+	"command.gitlens.views.deleteLandedWorktree.title": "Eliminar árbol de trabajo...",
 	"command.gitlens.views.deleteTag.multi.title": "Eliminar etiquetas...",
 	"command.gitlens.views.deleteTag.title": "Eliminar etiqueta...",
 	"command.gitlens.views.deleteWorktree.multi.title": "Eliminar árboles de trabajo...",

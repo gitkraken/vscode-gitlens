@@ -25,6 +25,7 @@ import {
 } from '../../git/utils/-webview/pullRequest.utils.js';
 import { formatMergeQueueRemoval } from '../../plus/integrations/utils/pullRequest.mergeQueue.utils.js';
 import { createCommand } from '../../system/-webview/command.js';
+import type { OverviewBranchMergeTarget } from '../../webviews/shared/overviewBranches.js';
 import type { ViewsWithCommits } from '../viewBase.js';
 import { createViewDecorationUri } from '../viewDecorationProvider.js';
 import { CacheableChildrenViewNode } from './abstract/cacheableChildrenViewNode.js';
@@ -121,6 +122,36 @@ export class PullRequestNode extends CacheableChildrenViewNode<'pullrequest', Vi
 		return this.children;
 	}
 
+	getLanded():
+		| { branch: GitBranch; status: OverviewBranchMergeTarget; worktree: boolean; current: boolean }
+		| undefined {
+		if (this.pullRequest.state !== 'merged' || !this.parent.isAny('branch', 'worktree')) return undefined;
+
+		const status = this.parent.getLandedVerdict();
+		if (status?.landed?.via !== 'pr' || status.landed.pullRequest?.id !== this.pullRequest.id) return undefined;
+
+		if (this.parent.is('worktree')) {
+			const { branch, isDefault, opened } = this.parent.worktree;
+			if (branch == null || isDefault) return undefined;
+
+			return { branch: branch, status: status, worktree: true, current: opened };
+		}
+
+		return {
+			branch: this.parent.branch,
+			status: status,
+			worktree: this.parent.worktree != null,
+			current: this.parent.branch.current,
+		};
+	}
+
+	private getLandedContextValue(): string {
+		const landed = this.getLanded();
+		if (landed == null) return '';
+
+		return `+landed${landed.worktree ? '+worktree' : ''}${landed.current ? '+current' : ''}`;
+	}
+
 	getTreeItem(): TreeItem {
 		const hasRefs = this.pullRequest.refs?.base != null && this.pullRequest.refs.head != null;
 
@@ -137,6 +168,7 @@ export class PullRequestNode extends CacheableChildrenViewNode<'pullrequest', Vi
 		if (this.pullRequest.refs?.base != null && this.pullRequest.refs.head != null) {
 			item.contextValue += `+refs`;
 		}
+		item.contextValue += this.getLandedContextValue();
 		// The full queue status is long for a description, so it lives in the tooltip
 		item.description = `${
 			isPullRequestInMergeQueue(this.pullRequest) ? l10n.t('queued') : this.pullRequest.state

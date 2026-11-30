@@ -362,7 +362,11 @@ export class RepositoryNode extends SubscribeableViewNode<'repository', ViewsWit
 					children.push(new PausedOperationStatusNode(this.view, this, branch, pausedOpStatus, true, status));
 				} else if (this.view.config.showUpstreamStatus) {
 					if (status.upstream) {
-						if (!status.upstream.state.behind && !status.upstream.state.ahead) {
+						if (status.upstream.missing) {
+							children.push(
+								new BranchTrackingStatusNode(this.view, this, branch, status, 'missing', true),
+							);
+						} else if (!status.upstream.state.behind && !status.upstream.state.ahead) {
 							children.push(new BranchTrackingStatusNode(this.view, this, branch, status, 'same', true));
 						} else {
 							if (status.upstream.state.behind) {

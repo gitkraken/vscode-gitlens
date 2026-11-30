@@ -22,6 +22,7 @@ import type { IconPath } from '../../@types/vscode.iconpath.d.js';
 import { GlyphChars } from '../../constants.js';
 import { trustedMarkdownCommands } from '../../constants.markdown.js';
 import type { GitUri } from '../../git/gitUri.js';
+import { getBranchLandedStatus } from '../../git/utils/-webview/branch.landed.utils.js';
 import {
 	getBranchAheadRange,
 	getBranchAssociatedPullRequest,
@@ -34,6 +35,7 @@ import { getContext } from '../../system/-webview/context.js';
 import { getBestPath } from '../../system/-webview/path.js';
 import { exists } from '../../system/-webview/vscode/uris.js';
 import { gate } from '../../system/decorators/gate.js';
+import type { OverviewBranchMergeTarget } from '../../webviews/shared/overviewBranches.js';
 import type { ViewsWithWorktrees } from '../viewBase.js';
 import { createViewDecorationUri } from '../viewDecorationProvider.js';
 import { CacheableChildrenViewNode } from './abstract/cacheableChildrenViewNode.js';
@@ -50,6 +52,8 @@ import { insertDateMarkers } from './utils/-webview/node.utils.js';
 type State = {
 	pullRequest: PullRequest | null | undefined;
 	pendingPullRequest: Promise<PullRequest | undefined> | undefined;
+	landed: { tipSha: string; cachedOnly: boolean; status: OverviewBranchMergeTarget | undefined } | undefined;
+	pendingLanded: { tipSha: string; cachedOnly: boolean } | undefined;
 };
 
 export class WorktreeNode extends CacheableChildrenViewNode<'worktree', ViewsWithWorktrees, ViewNode, State> {
@@ -108,19 +112,14 @@ export class WorktreeNode extends CacheableChildrenViewNode<'worktree', ViewsWit
 
 			let onCompleted: Deferred<void> | undefined;
 			let pullRequest;
+			let prPromise: Promise<PullRequest | undefined> | undefined;
 			const pullRequestInsertIndex = 0;
 
-			if (
-				branch != null &&
-				this.view.config.pullRequests.enabled &&
-				this.view.config.pullRequests.showForBranches &&
-				(branch.upstream != null || branch.remote) &&
-				getContext('gitlens:repos:withHostingIntegrationsConnected')?.includes(branch.repoPath)
-			) {
+			if (branch != null && this.pullRequestsEnabled) {
 				pullRequest = this.getState('pullRequest');
 				if (pullRequest === undefined && this.getState('pendingPullRequest') === undefined) {
 					onCompleted = defer<void>();
-					const prPromise = this.getAssociatedPullRequest(branch, {
+					prPromise = this.getAssociatedPullRequest(branch, {
 						include: ['opened', 'merged'],
 					});
 
@@ -153,6 +152,8 @@ export class WorktreeNode extends CacheableChildrenViewNode<'worktree', ViewsWit
 					});
 				}
 			}
+
+			this.loadLanded({ cachedOnly: false, associatedPullRequest: prPromise });
 
 			try {
 				const svc = this.view.container.git.getRepositoryService(this.uri.repoPath!);
@@ -258,6 +259,8 @@ export class WorktreeNode extends CacheableChildrenViewNode<'worktree', ViewsWit
 		}
 
 		const { viewAs } = this.view.config.worktrees;
+
+		this.loadLanded({ cachedOnly: !this.worktree.opened });
 
 		switch (this.worktree.type) {
 			case 'bare':
@@ -372,6 +375,12 @@ export class WorktreeNode extends CacheableChildrenViewNode<'worktree', ViewsWit
 			}
 			if (wtBranch.upstream != null && !wtBranch.upstream.missing) {
 				contextValue += '+tracking';
+			}
+			if (wtBranch.upstream?.missing) {
+				contextValue += '+upstreamGone';
+			}
+			if (this.landed) {
+				contextValue += '+landed';
 			}
 			switch (wtBranch.status) {
 				case 'ahead':
@@ -582,6 +591,75 @@ export class WorktreeNode extends CacheableChildrenViewNode<'worktree', ViewsWit
 		}
 
 		return pendingPullRequest;
+	}
+
+	private get pullRequestsEnabled(): boolean {
+		const branch = this.worktree.branch;
+		return (
+			branch != null &&
+			this.view.config.pullRequests.enabled &&
+			this.view.config.pullRequests.showForBranches &&
+			(branch.upstream != null || branch.remote) &&
+			getContext('gitlens:repos:withHostingIntegrationsConnected')?.includes(branch.repoPath) === true
+		);
+	}
+
+	getLandedStatus(): OverviewBranchMergeTarget | undefined {
+		const landed = this.getState('landed');
+		return landed != null && landed.tipSha === this.worktree.branch?.sha && !landed.cachedOnly
+			? landed.status
+			: undefined;
+	}
+
+	getLandedVerdict(): OverviewBranchMergeTarget | undefined {
+		return this.landed ? this.getState('landed')?.status : undefined;
+	}
+
+	private get landed(): boolean {
+		const landed = this.getState('landed');
+		const tipSha = this.worktree.branch?.sha;
+		return tipSha != null && landed?.tipSha === tipSha && landed.status?.landed?.tipSha === tipSha;
+	}
+
+	private loadLanded(options: {
+		cachedOnly: boolean;
+		associatedPullRequest?: Promise<PullRequest | undefined>;
+	}): void {
+		const { branch } = this.worktree;
+		const tipSha = branch?.sha;
+		if (branch == null || branch.remote || branch.detached || !tipSha) return;
+
+		const cachedOnly = options.cachedOnly || !this.pullRequestsEnabled;
+		const landed = this.getState('landed');
+		if (landed?.tipSha === tipSha && (cachedOnly || !landed.cachedOnly)) return;
+
+		const pending = this.getState('pendingLanded');
+		if (pending?.tipSha === tipSha && (cachedOnly || !pending.cachedOnly)) return;
+
+		const request = { tipSha: tipSha, cachedOnly: cachedOnly };
+		this.storeState('pendingLanded', request);
+
+		const pullRequest = this.getState('pullRequest');
+		void getBranchLandedStatus(this.view.container, branch, {
+			associatedPullRequest:
+				options.associatedPullRequest ??
+				(pullRequest !== undefined
+					? Promise.resolve(pullRequest ?? undefined)
+					: this.getState('pendingPullRequest')),
+			cachedOnly: cachedOnly,
+		})
+			.catch(() => undefined)
+			.then(status => {
+				// KEEP: a reset or a newer request replaced this one; storing it would resurrect a stale verdict
+				if (this.getState('pendingLanded') !== request) return;
+
+				const wasLanded = this.landed;
+				this.deleteState('pendingLanded');
+				this.storeState('landed', { tipSha: tipSha, cachedOnly: cachedOnly, status: status });
+				if (this.landed === wasLanded) return;
+
+				this.view.triggerNodeChange(this);
+			});
 	}
 
 	private _log: GitLog | undefined;

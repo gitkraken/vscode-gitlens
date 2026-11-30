@@ -83,6 +83,7 @@ import { createCommandDecorator } from '../system/decorators/command.js';
 import { DeepLinkActionType } from '../uris/deepLinks/deepLink.js';
 import type { ShowInCommitGraphCommandArgs } from '../webviews/plus/graph/registration.js';
 import { deleteBranchOrWorktree } from '../webviews/plus/shared/branchRefCommands.js';
+import type { OverviewBranchMergeTarget } from '../webviews/shared/overviewBranches.js';
 import type { LaunchpadItemNode } from './launchpadView.js';
 import type { RepositoryFolderNode } from './nodes/abstract/repositoryFolderNode.js';
 import type { ClipboardType } from './nodes/abstract/viewNode.js';
@@ -518,17 +519,18 @@ export class ViewCommands implements Disposable {
 			return;
 		}
 
-		const context = await this.getBranchLandedDeleteContext(node.view.id, branch);
+		const context = await this.getBranchLandedDeleteContext(node.view.id, branch, node.getLandedStatus());
 		await this.deleteLandedBranchOrWorktree(node.repoPath, branch, context);
 	}
 
 	private async getBranchLandedDeleteContext(
 		viewId: string,
 		branch: GitBranch,
+		status?: OverviewBranchMergeTarget,
 	): Promise<Awaited<ReturnType<typeof getBranchLandedDeleteContext>>> {
 		const result = await window.withProgress({ location: { viewId: viewId } }, () =>
 			pauseOnCancelOrTimeout(
-				getBranchLandedDeleteContext(this.container, branch).catch(() => undefined),
+				getBranchLandedDeleteContext(this.container, branch, status).catch(() => undefined),
 				undefined,
 				branchLandedDeleteTimeout,
 			),
@@ -595,7 +597,7 @@ export class ViewCommands implements Disposable {
 
 		const branch = node.worktree.branch;
 		if ((nodes?.length ?? 0) <= 1 && branch != null && !node.worktree.isDefault && !node.worktree.opened) {
-			const context = await this.getBranchLandedDeleteContext(node.view.id, branch);
+			const context = await this.getBranchLandedDeleteContext(node.view.id, branch, node.getLandedStatus());
 			if (context != null) {
 				await this.deleteLandedBranchOrWorktree(node.repoPath, branch, context);
 				return;
@@ -605,6 +607,26 @@ export class ViewCommands implements Disposable {
 		const worktrees = nodes?.length ? nodes.map(n => n.worktree) : [node.worktree];
 		const uris = worktrees.filter(w => !w.isDefault && !w.opened).map(w => w.uri);
 		return WorktreeActions.remove(node.repoPath, uris);
+	}
+
+	@command('gitlens.views.deleteLandedBranch')
+	@command('gitlens.views.deleteLandedWorktree')
+	@debug()
+	private async deleteLanded(node: BranchTrackingStatusNode | PullRequestNode) {
+		let branch;
+		let status;
+		if (node.is('tracking-status')) {
+			branch = node.branch;
+			status = node.landedStatus;
+		} else if (node.is('pullrequest')) {
+			const landed = node.getLanded();
+			branch = landed?.branch;
+			status = landed?.status;
+		}
+		if (branch == null) return;
+
+		const context = await this.getBranchLandedDeleteContext(node.view.id, branch, status);
+		await this.deleteLandedBranchOrWorktree(node.repoPath, branch, context);
 	}
 
 	@command('gitlens.views.unlockWorktree')

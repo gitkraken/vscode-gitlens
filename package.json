@@ -11132,6 +11132,18 @@
 				"enablement": "!operationInProgress"
 			},
 			{
+				"command": "gitlens.views.deleteLandedBranch",
+				"title": "%command.gitlens.views.deleteLandedBranch.title%",
+				"icon": "$(trash)",
+				"enablement": "!operationInProgress"
+			},
+			{
+				"command": "gitlens.views.deleteLandedWorktree",
+				"title": "%command.gitlens.views.deleteLandedWorktree.title%",
+				"icon": "$(trash)",
+				"enablement": "!operationInProgress"
+			},
+			{
 				"command": "gitlens.views.deleteTag",
 				"title": "%command.gitlens.views.deleteTag.title%",
 				"icon": "$(trash)",
@@ -16877,6 +16889,14 @@
 					"when": "false"
 				},
 				{
+					"command": "gitlens.views.deleteLandedBranch",
+					"when": "false"
+				},
+				{
+					"command": "gitlens.views.deleteLandedWorktree",
+					"when": "false"
+				},
+				{
 					"command": "gitlens.views.deleteTag",
 					"when": "false"
 				},
@@ -21999,7 +22019,7 @@
 				},
 				{
 					"command": "gitlens.publishBranch:views",
-					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+remotes\\b)(?!.*?\\b\\+(closed|remote|tracking)\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+remotes\\b)(?!.*?\\b\\+(closed|remote|tracking)\\b)(?!.*?\\b\\+(landed|upstreamGone)\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
 					"group": "inline@8"
 				},
 				{
@@ -22009,18 +22029,18 @@
 				},
 				{
 					"command": "gitlens.views.pull",
-					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+behind\\b)(?!.*?\\b\\+closed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+behind\\b)(?!.*?\\b\\+closed\\b)(?!(?=.*?\\b\\+ahead\\b).*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@8",
 					"alt": "gitlens.fetch:views"
 				},
 				{
 					"command": "gitlens.views.push",
-					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+ahead\\b)(?!.*?\\b\\+(behind|closed)\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+ahead\\b)(?!.*?\\b\\+(behind|closed)\\b)(?!.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@8"
 				},
 				{
 					"command": "gitlens.createPullRequest:views",
-					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+(tracking|remote)\\b)(?!.*?\\b\\+closed\\b)/ && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+(tracking|remote)\\b)(?!.*?\\b\\+closed\\b)(?!.*?\\b\\+landed\\b)/ && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
 					"group": "inline@9"
 				},
 				{
@@ -23169,9 +23189,29 @@
 					"group": "inline@1"
 				},
 				{
+					"command": "gitlens.views.deleteLandedBranch",
+					"when": "viewItem =~ /gitlens:pullrequest\\b(?=.*?\\b\\+landed\\b)(?!.*?\\b\\+(worktree|current)\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "inline@90"
+				},
+				{
+					"command": "gitlens.views.deleteLandedWorktree",
+					"when": "viewItem =~ /gitlens:pullrequest\\b(?=.*?\\b\\+landed\\b)(?=.*?\\b\\+worktree\\b)(?!.*?\\b\\+current\\b)/ && !gitlens:readonly",
+					"group": "inline@90"
+				},
+				{
 					"command": "gitlens.openPullRequest:views",
 					"when": "viewItem =~ /gitlens:pullrequest\\b/ && !listMultiSelection && gitlens:action:openPullRequest > 1",
 					"group": "1_gitlens_actions@1"
+				},
+				{
+					"command": "gitlens.views.deleteLandedBranch",
+					"when": "viewItem =~ /gitlens:pullrequest\\b(?=.*?\\b\\+landed\\b)(?!.*?\\b\\+(worktree|current)\\b)/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "1_gitlens_actions_2@3"
+				},
+				{
+					"command": "gitlens.views.deleteLandedWorktree",
+					"when": "viewItem =~ /gitlens:pullrequest\\b(?=.*?\\b\\+landed\\b)(?=.*?\\b\\+worktree\\b)(?!.*?\\b\\+current\\b)/ && !listMultiSelection && !gitlens:readonly",
+					"group": "1_gitlens_actions_2@3"
 				},
 				{
 					"command": "gitlens.showInCommitGraph",
@@ -23684,7 +23724,7 @@
 				},
 				{
 					"command": "gitlens.views.push",
-					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:ahead/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:ahead(?!.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@99",
 					"alt": "gitlens.views.pushWithForce"
 				},
@@ -23695,18 +23735,48 @@
 				},
 				{
 					"command": "gitlens.views.pull",
-					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:behind/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:behind(?!(?=.*?\\b\\+ahead\\b).*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@99"
 				},
 				{
+					"command": "gitlens.views.deleteLandedBranch",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)(?!.*?\\b\\+worktree\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "inline@1"
+				},
+				{
+					"command": "gitlens.views.deleteLandedWorktree",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)(?=.*?\\b\\+worktree\\b)/ && !gitlens:readonly",
+					"group": "inline@1"
+				},
+				{
+					"command": "gitlens.switchToAnotherBranch:views",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "inline@2"
+				},
+				{
 					"command": "gitlens.publishBranch:views",
-					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:(missing|none)(?=.*?\\b\\+remotes\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:(missing|none)(?=.*?\\b\\+remotes\\b)(?!.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
 					"group": "inline@99"
 				},
 				{
 					"command": "gitlens.publishRepository:views",
 					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:(missing|none)(?!.*?\\b\\+remotes\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
 					"group": "inline@99"
+				},
+				{
+					"command": "gitlens.switchToAnotherBranch:views",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "1_gitlens_actions@1"
+				},
+				{
+					"command": "gitlens.views.deleteLandedBranch",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)(?!.*?\\b\\+worktree\\b)/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "1_gitlens_actions_2@3"
+				},
+				{
+					"command": "gitlens.views.deleteLandedWorktree",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)(?=.*?\\b\\+worktree\\b)/ && !listMultiSelection && !gitlens:readonly",
+					"group": "1_gitlens_actions_2@3"
 				},
 				{
 					"command": "gitlens.views.addRemote",
@@ -23760,22 +23830,22 @@
 				},
 				{
 					"command": "gitlens.views.push",
-					"when": "viewItem == gitlens:status:upstream:ahead && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status:upstream:ahead\\b/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "1_gitlens_actions@1"
 				},
 				{
 					"command": "gitlens.views.pushWithForce",
-					"when": "viewItem == gitlens:status:upstream:ahead && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status:upstream:ahead\\b/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "1_gitlens_actions@2"
 				},
 				{
 					"command": "gitlens.views.pull",
-					"when": "viewItem == gitlens:status:upstream:behind && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status:upstream:behind\\b/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "1_gitlens_actions@1"
 				},
 				{
 					"command": "gitlens.createPullRequest:views",
-					"when": "viewItem =~ /gitlens:status:upstream:same/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status:upstream:same(?!.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
 					"group": "inline@1"
 				},
 				{
@@ -26029,7 +26099,7 @@
 				},
 				{
 					"command": "gitlens.publishBranch:views",
-					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+branch\\b)(?=.*?\\b\\+remotes\\b)(?!.*?\\b\\+tracking\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+branch\\b)(?=.*?\\b\\+remotes\\b)(?!.*?\\b\\+tracking\\b)(?!.*?\\b\\+(landed|upstreamGone)\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
 					"group": "inline@8"
 				},
 				{
@@ -26039,18 +26109,18 @@
 				},
 				{
 					"command": "gitlens.views.pull",
-					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+behind\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+behind\\b)(?!(?=.*?\\b\\+ahead\\b).*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@8",
 					"alt": "gitlens.fetch:views"
 				},
 				{
 					"command": "gitlens.views.push",
-					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+ahead\\b)(?!.*?\\b\\+behind\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+ahead\\b)(?!.*?\\b\\+behind\\b)(?!.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@8"
 				},
 				{
 					"command": "gitlens.createPullRequest:views",
-					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+tracking\\b)/ && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+tracking\\b)(?!.*?\\b\\+landed\\b)/ && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
 					"group": "inline@9"
 				},
 				{
