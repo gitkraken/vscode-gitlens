@@ -1339,8 +1339,14 @@ receipt's, when one has no valid id, or when the read made only to show it fails
 never present with `no-open-pull-request`. An `ok` release means this manager holds no attempt for that destination
 any more; with `released: false` it held none for it, so the host can clear its own record of it, for example one
 kept across a restart. The connection and repository are checked as for a write. A person may release another
-account's attempt with its `attemptId`, but another account learns only that one is held, never its details; the host should record
-who released it, with which account, and what the reread observed.
+account's attempt with its `attemptId`. A release that names another `attemptId` or `mergeTaskId` tells another
+account only that an attempt is held, never its details, though `resolveBitbucketPullRequestWriteTarget` shows the
+attempt to any account that can read the pull request. The `attemptId` correlates a release with an attempt; it does
+not authorize one. Core does not check who may release, so the host must enforce a person's confirmation of the
+exact attempt, and of the account releasing it, at its own trust boundary, especially when agents, delegated users
+or MCP tools can reach the call. An approval given for one attempt never carries over to another, and reading the
+attempt through a resolve, a write result or a pull request read is not permission to release it. The host should
+record who released it, with which account, and what the reread observed.
 
 Core checks for an open pull request from the source branch before dispatch and refuses the create with `conflict`.
 It only reports `created` for a `201` receipt authored by the selected account whose `created_on` is no earlier than
