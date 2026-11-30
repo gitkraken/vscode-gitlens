@@ -5396,6 +5396,7 @@
 	"Unable to unset upstream of branch because the branch name is invalid": "無法取消設定分支的上游，因為分支名稱無效",
 	"Unable to unset upstream of branch because the remote reference does not exist": "無法取消設定分支的上游，因為遠端引用不存在",
 	"Unable to update draft '{0}'": "無法更新草稿「{0}」",
+	"Unable to update the Git index because another process is using it — probably another Git command or an agent in this repository. Wait for it to finish, then retry.": "無法更新 Git 索引，因為另一個處理序正在使用它 — 可能是該儲存庫中的另一條 Git 命令或一個代理。請等待其完成，然後重試。",
 	"Unable to update user {0} for draft '{1}'": "無法更新草稿「{1}」的使用者 {0}",
 	"Unassigned Reviewers": "未分配的審查者",
 	"Unassigned Reviewers • {date} by @unknown": "未分配的審查者 • {date}，由 @unknown",

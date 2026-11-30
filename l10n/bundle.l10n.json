@@ -5590,6 +5590,7 @@
 	"Unable to update reference '{0}' because it does not exist": "Unable to update reference '{0}' because it does not exist",
 	"Unable to update reference '{0}' because the name is not a valid reference": "Unable to update reference '{0}' because the name is not a valid reference",
 	"Unable to update reference '{0}' because the target object does not exist": "Unable to update reference '{0}' because the target object does not exist",
+	"Unable to update the Git index because another process is using it — probably another Git command or an agent in this repository. Wait for it to finish, then retry.": "Unable to update the Git index because another process is using it — probably another Git command or an agent in this repository. Wait for it to finish, then retry.",
 	"Unable to update user {0} for draft '{1}'": "Unable to update user {0} for draft '{1}'",
 	"Unassigned Reviewers": "Unassigned Reviewers",
 	"Unassigned Reviewers • {date} by @unknown": "Unassigned Reviewers • {date} by @unknown",

@@ -43,6 +43,7 @@ import { getPresentableErrorMessage, ProviderNotSupportedError } from '../../../
 import type { FeatureAccess, PlusFeatures } from '../../../features.js';
 import * as BranchActions from '../../../git/actions/branch.js';
 import * as RepoActions from '../../../git/actions/repository.js';
+import { runIndexWriteWithRetry } from '../../../git/actions/staging.js';
 import * as StashActions from '../../../git/actions/stash.js';
 import { GitUri } from '../../../git/gitUri.js';
 import {
@@ -362,14 +363,20 @@ export class RepositoryService {
 			}
 		}
 
-		await this.container.git.getRepositoryService(file.repoPath).staging?.stageFile(file.path);
+		await runIndexWriteWithRetry(
+			() => this.container.git.getRepositoryService(file.repoPath).staging?.stageFile(file.path),
+			'stage file',
+		);
 	}
 
 	/**
 	 * Unstage a file.
 	 */
 	async unstageFile(file: GitFileChangeShape): Promise<void> {
-		await this.container.git.getRepositoryService(file.repoPath).staging?.unstageFile(file.path);
+		await runIndexWriteWithRetry(
+			() => this.container.git.getRepositoryService(file.repoPath).staging?.unstageFile(file.path),
+			'unstage file',
+		);
 	}
 
 	/**
@@ -380,7 +387,9 @@ export class RepositoryService {
 	async stageFiles(files: GitFileChangeShape[]): Promise<void> {
 		if (!files.length) return;
 
-		await this.container.git.getRepositoryService(files[0].repoPath).staging?.stageFiles(files.map(f => f.path));
+		const svc = this.container.git.getRepositoryService(files[0].repoPath);
+		const paths = files.map(f => f.path);
+		await runIndexWriteWithRetry(() => svc.staging?.stageFiles(paths), 'stage files');
 	}
 
 	/**
@@ -390,7 +399,9 @@ export class RepositoryService {
 	async unstageFiles(files: GitFileChangeShape[]): Promise<void> {
 		if (!files.length) return;
 
-		await this.container.git.getRepositoryService(files[0].repoPath).staging?.unstageFiles(files.map(f => f.path));
+		const svc = this.container.git.getRepositoryService(files[0].repoPath);
+		const paths = files.map(f => f.path);
+		await runIndexWriteWithRetry(() => svc.staging?.unstageFiles(paths), 'unstage files');
 	}
 
 	// Stash the working-tree changes of a single file (or set). Routes through the shared stash-push
@@ -572,7 +583,7 @@ export class RepositoryService {
 			}
 		}
 
-		await svc.staging?.stageAll();
+		await runIndexWriteWithRetry(() => svc.staging?.stageAll(), 'stage all');
 	}
 
 	private async confirmStageWithConflictMarkers(uri: Uri, path: string, markers: number): Promise<boolean> {
@@ -635,7 +646,8 @@ export class RepositoryService {
 	 * Unstage all staged changes.
 	 */
 	async unstageAll(repoPath: string): Promise<void> {
-		await this.container.git.getRepositoryService(repoPath).staging?.unstageAll();
+		const svc = this.container.git.getRepositoryService(repoPath);
+		await runIndexWriteWithRetry(() => svc.staging?.unstageAll(), 'unstage all');
 	}
 
 	async discardFile(file: GitFileChangeShape): Promise<void> {

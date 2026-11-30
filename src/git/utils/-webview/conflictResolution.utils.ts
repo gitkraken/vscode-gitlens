@@ -5,6 +5,7 @@ import { Logger } from '@gitlens/utils/logger.js';
 import { normalizePath } from '@gitlens/utils/path.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import type { Container } from '../../../container.js';
+import { runIndexWriteWithRetry } from '../../../git/actions/staging.js';
 import { showGitErrorMessage } from '../../../messages.js';
 
 /**
@@ -46,7 +47,7 @@ export async function stageConflictResolution(
 				throw new Error(`Cannot take ${resolution} side for conflict status ${conflictFile.conflictStatus}`);
 		}
 
-		await svc.staging?.stageFile(normalizedPath);
+		await runIndexWriteWithRetry(() => svc.staging?.stageFile(normalizedPath), 'stage resolved conflict');
 	} catch (ex) {
 		void showGitErrorMessage(ex);
 	}

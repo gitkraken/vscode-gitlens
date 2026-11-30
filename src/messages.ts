@@ -133,6 +133,28 @@ function escapeShellArg(arg: string): string {
 	return arg;
 }
 
+/**
+ * Tells the user another Git process held `index.lock`, and retries the action when they choose Retry. Resolves
+ * `true` when the action should run again.
+ *
+ * Only for an action the user started: a background one retries on its own and must not interrupt with a prompt.
+ */
+export async function showIndexLockedMessage(): Promise<boolean> {
+	const retry: MessageItem = { title: l10n.t('Retry') };
+
+	const result = await showMessage(
+		'error',
+		l10n.t(
+			'Unable to update the Git index because another process is using it — probably another Git command or an agent in this repository. Wait for it to finish, then retry.',
+		),
+		undefined,
+		null,
+		retry,
+	);
+
+	return result === retry;
+}
+
 function showGitCommandInTerminal(gitCommand: GitCommandContext, error: GitCommandError<any>): void {
 	const terminal = openTerminal({
 		cwd: gitCommand.repoPath,

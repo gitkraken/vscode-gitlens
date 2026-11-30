@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { BranchError, TagError } from '../errors.js';
+import { BranchError, isIndexLockHeldError, TagError } from '../errors.js';
 
 suite('Git command errors', () => {
 	test('BranchError `message` is the English sentence, `localizedMessage` the translated one', () => {
@@ -33,5 +33,37 @@ suite('Git command errors', () => {
 	test('BranchError `message` stays the English sentence even with a gitCommand present', () => {
 		const ex = new BranchError({ action: 'delete', branch: 'main', gitCommand: { repoPath: '/repo', args: [] } });
 		assert.strictEqual(ex.message, "Unable to delete branch 'main'");
+	});
+});
+
+suite('isIndexLockHeldError', () => {
+	const lockStderr =
+		"fatal: Unable to create '/repo/.git/index.lock': File exists.\n\nAnother git process seems to be running";
+
+	test('recognizes git dying on the held lock', () => {
+		assert.strictEqual(isIndexLockHeldError({ code: 128, stderr: lockStderr }), true);
+		assert.strictEqual(isIndexLockHeldError({ code: '128', stderr: lockStderr }), true);
+	});
+
+	test('accepts warning and hint lines git printed before dying', () => {
+		const stderr = `warning: refname 'foo' is ambiguous.\nhint: something\n${lockStderr}`;
+		assert.strictEqual(isIndexLockHeldError({ code: 128, stderr: stderr }), true);
+	});
+
+	test('rejects a hook that printed the same line and failed the run with exit 1', () => {
+		assert.strictEqual(isIndexLockHeldError({ code: 1, stderr: lockStderr }), false);
+	});
+
+	test('rejects the lock line when it follows other output', () => {
+		const stderr = `some output first\n${lockStderr}`;
+		assert.strictEqual(isIndexLockHeldError({ code: 128, stderr: stderr }), false);
+	});
+
+	test('rejects anything that is not a git lock failure', () => {
+		assert.strictEqual(isIndexLockHeldError({ code: 128, stderr: 'fatal: not a git repository' }), false);
+		assert.strictEqual(isIndexLockHeldError({ code: 128 }), false);
+		assert.strictEqual(isIndexLockHeldError(new Error('boom')), false);
+		assert.strictEqual(isIndexLockHeldError(undefined), false);
+		assert.strictEqual(isIndexLockHeldError('fatal: Unable to create index.lock: File exists'), false);
 	});
 });

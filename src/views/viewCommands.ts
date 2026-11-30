@@ -45,6 +45,7 @@ import * as ContributorActions from '../git/actions/contributor.js';
 import { abortPausedOperation, continuePausedOperation, skipPausedOperation } from '../git/actions/pausedOperation.js';
 import * as RemoteActions from '../git/actions/remote.js';
 import * as RepoActions from '../git/actions/repository.js';
+import { runIndexWriteWithRetry } from '../git/actions/staging.js';
 import * as StashActions from '../git/actions/stash.js';
 import * as TagActions from '../git/actions/tag.js';
 import * as WorktreeActions from '../git/actions/worktree.js';
@@ -1193,7 +1194,10 @@ export class ViewCommands implements Disposable {
 			return;
 		}
 
-		await this.container.git.getRepositoryService(node.repoPath).staging?.stageFile(node.file.path);
+		await runIndexWriteWithRetry(
+			() => this.container.git.getRepositoryService(node.repoPath).staging?.stageFile(node.file.path),
+			'stage file',
+		);
 		void node.triggerChange();
 	}
 
@@ -1202,7 +1206,11 @@ export class ViewCommands implements Disposable {
 	private async stageDirectory(node: FolderNode) {
 		if (!node.is('folder') || !node.relativePath) return;
 
-		await this.container.git.getRepositoryService(node.repoPath).staging?.stageDirectory(node.relativePath);
+		const relativePath = node.relativePath;
+		await runIndexWriteWithRetry(
+			() => this.container.git.getRepositoryService(node.repoPath).staging?.stageDirectory(relativePath),
+			'stage directory',
+		);
 		void node.triggerChange();
 	}
 
@@ -1292,7 +1300,10 @@ export class ViewCommands implements Disposable {
 	private async unstageFile(node: CommitFileNode | FileRevisionAsCommitNode | StatusFileNode) {
 		if (!node.isAny('commit-file', 'file-commit', 'status-file')) return;
 
-		await this.container.git.getRepositoryService(node.repoPath).staging?.unstageFile(node.file.path);
+		await runIndexWriteWithRetry(
+			() => this.container.git.getRepositoryService(node.repoPath).staging?.unstageFile(node.file.path),
+			'unstage file',
+		);
 		void node.triggerChange();
 	}
 
@@ -1301,7 +1312,11 @@ export class ViewCommands implements Disposable {
 	private async unstageDirectory(node: FolderNode) {
 		if (!node.is('folder') || !node.relativePath) return;
 
-		await this.container.git.getRepositoryService(node.repoPath).staging?.unstageDirectory(node.relativePath);
+		const relativePath = node.relativePath;
+		await runIndexWriteWithRetry(
+			() => this.container.git.getRepositoryService(node.repoPath).staging?.unstageDirectory(relativePath),
+			'unstage directory',
+		);
 		void node.triggerChange();
 	}
 

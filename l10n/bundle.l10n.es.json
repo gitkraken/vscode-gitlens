@@ -5396,6 +5396,7 @@
 	"Unable to unset upstream of branch because the branch name is invalid": "No se pudo desestablecer el upstream de la rama porque el nombre de la rama no es válido",
 	"Unable to unset upstream of branch because the remote reference does not exist": "No se pudo desestablecer el upstream de la rama porque la referencia del remoto no existe",
 	"Unable to update draft '{0}'": "No se pudo actualizar el borrador '{0}'",
+	"Unable to update the Git index because another process is using it — probably another Git command or an agent in this repository. Wait for it to finish, then retry.": "No se pudo actualizar el índice de Git porque otro proceso lo está usando — probablemente otro comando de Git o un agente en este repositorio. Espere a que termine y vuelva a intentarlo.",
 	"Unable to update user {0} for draft '{1}'": "No se pudo actualizar el usuario {0} del borrador '{1}'",
 	"Unassigned Reviewers": "Revisores sin asignar",
 	"Unassigned Reviewers • {date} by @unknown": "Revisores sin asignar • {date} por @unknown",

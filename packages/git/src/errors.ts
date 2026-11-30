@@ -68,6 +68,43 @@ export function getGitWarning(ex: unknown): GitWarningKey | undefined {
 	return undefined;
 }
 
+/** Git's exit code when it `die()`s, as it does on a held `index.lock`. */
+export const gitFatalExitCode = 128;
+
+/**
+ * Matches git's `fatal: Unable to create '<path>/index.lock': File exists.` — the wording varies a little by
+ * version, but git always `die()`s (`fatal:`) on it. Anchored to the start of stderr because git takes the lock
+ * before doing anything else, so this is the first thing it prints past any `warning:`/`hint:` lines from parsing
+ * its arguments; the same line after other output came from something the run started, such as a hook, after the
+ * run had already done its work.
+ */
+const indexLockHeldRegex =
+	/^(?:\s*(?:warning|hint): [^\r\n]*\r?\n)*\s*fatal: Unable to create '[^\r\n]*index\.lock': File exists/i;
+
+/** The exit code in an error's `code`, or `undefined` when the process never exited normally. */
+function toExitCode(code: number | string | undefined): number | undefined {
+	const exitCode = typeof code === 'number' ? code : code != null ? parseInt(code, 10) : NaN;
+	return Number.isInteger(exitCode) ? exitCode : undefined;
+}
+
+export interface IndexLockHeldErrorShape {
+	code?: number | string | undefined;
+	stderr?: string | undefined;
+}
+
+/**
+ * Whether a git command failed because another process held `index.lock`, from the error's own exit code and
+ * stderr, so a caller holding only the thrown error can tell the user the checkout's index is busy. The exit code
+ * must be 128: a hook that prints the same line from its own git command and fails makes the run exit 1, after
+ * the hook's work is done.
+ */
+export function isIndexLockHeldError(ex: unknown): boolean {
+	if (ex == null || typeof ex !== 'object') return false;
+
+	const { code, stderr } = ex as IndexLockHeldErrorShape;
+	return toExitCode(code) === gitFatalExitCode && typeof stderr === 'string' && indexLockHeldRegex.test(stderr);
+}
+
 /**
  * For a read's `.catch`: answers `undefined` for a {@link GitWarnings} failure (a folder that is no longer a repository,
  * a bare repository) and rethrows any other, including a cancellation or timeout
