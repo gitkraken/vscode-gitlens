@@ -1278,16 +1278,22 @@ and remembers every one it dispatched whose outcome it could not confirm (`outco
 merge). While such a write is unsettled, Core sends no other write to that destination: a create reports `conflict`
 once its preflight sees an open pull request from that branch, and `outcome-unknown` otherwise; a merge reports
 `outcome-unknown` while the PR is open, and `resolveBitbucketPullRequestWriteTarget` reports merge as `unavailable`
-with `outcome-unknown`. The entry clears only on terminal evidence: an open pull request from the branch for a create,
-and for a merge a PR that is no longer open or its own task's terminal result. A failure before dispatch records
-nothing. The memory lasts as long as the integration manager; hosts that must survive a restart keep their own record.
-Waiting has no deadline of its own: a write for a destination waits for the one before it to settle.
+with `outcome-unknown`. The entry clears only on terminal evidence. For a create, that is an open pull request from the
+branch, the pull request its readable receipt named on that branch once it is no longer open (if it is gone, the next evidence applies), or a merged, declined or
+superseded one from the branch that the selected account created no earlier than the preflight's server time; a
+create that never reached Bitbucket stays unsettled. For a merge, it is a PR that is no longer open or, when the `202` named a task, that task's
+own terminal result; a merge recorded without a task clears only when the PR is no longer open, even if the merge
+never reached Bitbucket. A failure before
+dispatch records nothing. The memory lasts as long as the integration manager; hosts that must survive a restart keep
+their own record. Waiting has no deadline of its own: a write for a destination waits for the one before it to settle.
+`getBitbucketPullRequestMergeStatus` does not wait for an in-flight merge.
 
 Core checks for an open pull request from the source branch before dispatch and refuses the create with `conflict`.
 It only reports `created` for a `201` receipt authored by the selected account whose `created_on` is no earlier than
 the server time Bitbucket sent on that preflight (its `Date` header, rounded down to the second), and that names the
 requested branches, title and description, when one was sent; any other receipt, including one without that header,
-reports `outcome-unknown`. A create without a description does not compare it, because Bitbucket may fill in the
+reports `outcome-unknown`. A browser host only sees `Date` if Bitbucket exposes it to CORS, so creates there may
+report `outcome-unknown`. A create without a description does not compare it, because Bitbucket may fill in the
 repository's default description. A pull request another client opens from the same branch between the preflight and
 the create can still be updated by it and reported as `created` if it matches; that window is Bitbucket's limit.
 Title and description comparisons ignore surrounding whitespace and line-ending differences.

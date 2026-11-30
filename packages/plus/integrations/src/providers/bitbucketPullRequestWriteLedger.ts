@@ -1,7 +1,16 @@
+export type UnsettledBitbucketPullRequestWrite = {
+	/** The merge task Bitbucket named for a pending merge. */
+	mergeTaskId?: string;
+	/** The server time of the create's preflight, before which its pull request cannot have been created. */
+	createdNotBefore?: number;
+	/** The pull request a create's readable receipt named on its source branch. */
+	pullRequestNumber?: number;
+};
+
 /** Bitbucket Cloud writes this process dispatched without a known outcome, and their order per destination. */
 export class BitbucketPullRequestWriteLedger {
 	private readonly locks = new Map<string, Promise<void>>();
-	private readonly unsettled = new Map<string, { mergeTaskId?: string }>();
+	private readonly unsettled = new Map<string, UnsettledBitbucketPullRequestWrite>();
 
 	run<T>(key: string, fn: () => Promise<T>): Promise<T> {
 		const run = (this.locks.get(key) ?? Promise.resolve()).then(fn);
@@ -18,17 +27,22 @@ export class BitbucketPullRequestWriteLedger {
 		return run;
 	}
 
-	get(key: string): { mergeTaskId?: string } | undefined {
+	get(key: string): UnsettledBitbucketPullRequestWrite | undefined {
 		return this.unsettled.get(key);
 	}
 
-	record(key: string, mergeTaskId?: string): void {
-		this.unsettled.set(key, mergeTaskId !== undefined ? { mergeTaskId: mergeTaskId } : {});
+	record(key: string, write: UnsettledBitbucketPullRequestWrite): void {
+		this.unsettled.set(key, write);
 	}
 
-	settle(key: string, mergeTaskId?: string): void {
-		const entry = this.unsettled.get(key);
-		if (mergeTaskId !== undefined && entry?.mergeTaskId !== undefined && entry.mergeTaskId !== mergeTaskId) return;
+	/** Clears the entry on terminal evidence about the destination itself. */
+	settle(key: string): void {
+		this.unsettled.delete(key);
+	}
+
+	/** Clears the entry only when it is this merge task's. */
+	settleMergeTask(key: string, mergeTaskId: string): void {
+		if (this.unsettled.get(key)?.mergeTaskId !== mergeTaskId) return;
 
 		this.unsettled.delete(key);
 	}
