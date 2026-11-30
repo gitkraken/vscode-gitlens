@@ -1325,7 +1325,8 @@ merge, or `pull-request-closed` when the reread found the attempt's pull request
 `pull-request-open` and `pull-request-closed` it also carries `pullRequest`, the canonical pull request the reread
 found, as in a write result: for a merge, its pull request; for a create, the one its receipt named or else the only
 open one from its branch. It is absent when several pull requests from the branch are open and none is the receipt's,
-or when the read made only to show it fails, and never present with `no-open-pull-request`. `released: false`
+when that one has no valid id, or when the read made only to show it fails or finds it no longer open, and never
+present with `no-open-pull-request`. `released: false`
 with `ok` means the reread found nothing that decides the attempt, so the host can clear its own record of it, for
 example one kept across a restart; if this manager holds another attempt for that destination, writes there still
 report it as `unsettled`. The connection and repository are checked as for a write, but a person may release another

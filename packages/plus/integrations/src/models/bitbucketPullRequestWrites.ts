@@ -226,7 +226,8 @@ export type BitbucketPullRequestWriteReleaseResult =
 					observed: 'pull-request-open' | 'pull-request-closed';
 					/**
 					 * The pull request as the reread found it; for a create, the one its receipt named or the only open
-					 * one from its branch, and absent when several are open and none is the receipt's.
+					 * one from its branch. Absent when several are open and none is the receipt's, when that one's id
+					 * is invalid, or when reading it fails or finds it no longer open.
 					 */
 					pullRequest?: BitbucketWrittenPullRequest;
 			  }

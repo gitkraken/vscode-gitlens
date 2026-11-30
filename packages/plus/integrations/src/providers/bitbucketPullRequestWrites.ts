@@ -566,7 +566,7 @@ export class BitbucketPullRequestWriter {
 				const pullRequest =
 					shown !== undefined
 						? await this.readPullRequest(shown).then(
-								read => read.pullRequest,
+								read => (read.pullRequest.state === 'open' ? read.pullRequest : undefined),
 								() => undefined,
 							)
 						: evidence.closed;
