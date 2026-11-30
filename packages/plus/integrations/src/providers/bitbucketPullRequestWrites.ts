@@ -77,7 +77,7 @@ type PullRequestRead = { pullRequest: BitbucketWrittenPullRequest; sourceHash: s
 
 type TargetBranch = { sha: string; strategies: BitbucketPullRequestMergeStrategy[]; defaultStrategy?: string };
 
-export function isBitbucketUuid(value: unknown): value is string {
+function isBitbucketUuid(value: unknown): value is string {
 	return typeof value === 'string' && uuidPattern.test(value);
 }
 
@@ -588,17 +588,19 @@ function getAllowedStrategies(
 	return queued ? target.strategies.filter(strategy => queueStrategies.includes(strategy)) : target.strategies;
 }
 
+const freshCreateWindowMs = 5_000;
+
 function sameText(actual: string, expected: string): boolean {
 	return actual.replaceAll('\r\n', '\n').trim() === expected.replaceAll('\r\n', '\n').trim();
 }
 
 function isFreshPullRequest(raw: RawPullRequest, accountId: string): boolean {
-	return (
-		sameIdentifier(raw.author?.uuid, accountId) &&
-		typeof raw.created_on === 'string' &&
-		raw.created_on.length > 0 &&
-		raw.created_on === raw.updated_on
-	);
+	if (!sameIdentifier(raw.author?.uuid, accountId)) return false;
+	if (typeof raw.created_on !== 'string' || typeof raw.updated_on !== 'string') return false;
+
+	// KEEP: tolerate skew between created_on and updated_on; equality misreports real creates as outcome-unknown.
+	const elapsed = Date.parse(raw.updated_on) - Date.parse(raw.created_on);
+	return elapsed >= 0 && elapsed <= freshCreateWindowMs;
 }
 
 function getReceiptStatus(

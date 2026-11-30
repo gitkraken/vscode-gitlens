@@ -1272,9 +1272,11 @@ reports merge as `unsupported`. Draft pull requests report merge as `policy-bloc
 
 Bitbucket can answer a create for a source branch that already has an open pull request by updating that pull
 request. Core checks for one before dispatch and refuses the create with `conflict`. That check is not atomic, so
-Core only reports `created` for a `201` receipt authored by the selected account whose `created_on` equals its
-`updated_on` and that names the requested branches and title; any other receipt reports `outcome-unknown`. Title and
-description comparisons ignore surrounding whitespace and line-ending differences.
+Core only reports `created` for a `201` receipt authored by the selected account whose `updated_on` is at most five
+seconds after its `created_on` and that names the requested branches and title; any other receipt reports
+`outcome-unknown`. A pull request the same account opened from the same branch, with the same title, within that window
+can still be reported as `created`. Title and description comparisons ignore surrounding whitespace and line-ending
+differences.
 
 Merge capabilities come from the target branch's `merge_strategies` and Bitbucket's
 [mergeability checks](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-mergeability-checks-get).

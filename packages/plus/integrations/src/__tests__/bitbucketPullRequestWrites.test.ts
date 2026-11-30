@@ -742,6 +742,23 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			fixture.dispose();
 		}
 	});
+
+	test('confirms a create whose receipt was saved again within the same request', async () => {
+		const fixture = await setup();
+		try {
+			fixture.respond = ({ method }) =>
+				method === 'POST'
+					? Response.json(toPullRequest({ title: 'New', updated_on: '2026-11-29T10:00:00.016384+00:00' }), {
+							status: 201,
+						})
+					: undefined;
+			const result = await fixture.manager.writeBitbucketPullRequest(create);
+			assert.equal(result.ok && result.status, 'created');
+		} finally {
+			fixture.dispose();
+		}
+	});
+
 	test('reports a create Bitbucket answered with an existing pull request as uncertain', async () => {
 		const fixture = await setup();
 		try {
