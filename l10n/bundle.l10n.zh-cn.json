@@ -3483,6 +3483,8 @@
 	"Pull request #{0} is from a fork — its branch isn't in this repository": "拉取请求 #{0} 来自分叉 — 其分支不在此仓库中",
 	"Pull request #{0} is in the merge queue": "拉取请求 #{0} 在合并队列中",
 	"Pull request #{0} was merged": "拉取请求 #{0} 已合并",
+	"Pull request #{0} was merged. Do you want to delete the local branch '{1}'?": "拉取请求 #{0} 已合并。是否要删除本地分支“{1}”？",
+	"Pull request #{0} was merged. Do you want to delete the worktree and local branch for '{1}'?": "拉取请求 #{0} 已合并。是否要删除“{1}”的工作树和本地分支？",
 	"Pull request #{id} was merged into {base}": "拉取请求 #{id} 已合并到 {base}",
 	"Pull request automations & Team Launchpad": "拉取请求自动化与团队 Launchpad",
 	"Pull request details": "拉取请求详情",

@@ -67,6 +67,7 @@ import { openUrl } from '../../system/-webview/vscode/uris.js';
 import { gate } from '../../system/decorators/gate.js';
 import type { UriTypes } from '../../uris/deepLinks/deepLink.js';
 import { DeepLinkActionType, DeepLinkType } from '../../uris/deepLinks/deepLink.js';
+import { offerMergedPullRequestCleanup } from '../../webviews/plus/shared/branchRefCommands.js';
 import {
 	mergeOrEnqueuePullRequest,
 	removePullRequestFromMergeQueue,
@@ -674,6 +675,12 @@ export class LaunchpadProvider implements Disposable {
 		if (outcome !== 'declined') {
 			this.refresh();
 		}
+
+		if (outcome === 'merged') {
+			void offerMergedPullRequestCleanup(this.container, item.openRepository?.localBranch, () =>
+				this.readFreshPullRequest(item, resolved.integration),
+			).catch((ex: unknown) => Logger.error(ex, 'LaunchpadProvider', 'offerMergedPullRequestCleanup'));
+		}
 	}
 
 	/** Removes the item's pull request from its merge queue, after confirming (it loses its place there). */
@@ -705,6 +712,14 @@ export class LaunchpadProvider implements Disposable {
 		const integration = await this.container.integrations.get(integrationId, item.provider.domain);
 		if (integration == null) return undefined;
 
+		return { integration: integration, pr: await this.readFreshPullRequest(item, integration, action) };
+	}
+
+	private async readFreshPullRequest(
+		item: LaunchpadItem,
+		integration: GitHostIntegration,
+		action?: string,
+	): Promise<PullRequest> {
 		let pr = item.underlyingPullRequest;
 		try {
 			const { number, repository } = pr;
@@ -722,7 +737,7 @@ export class LaunchpadProvider implements Disposable {
 			Logger.warn(`Unable to re-read pull request before acting on it; using the cached one: ${ex}`, action);
 		}
 
-		return { integration: integration, pr: pr };
+		return pr;
 	}
 
 	@debug({ args: item => ({ item: `${item.id} (${item.provider.name} ${item.type})` }) })

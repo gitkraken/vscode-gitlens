@@ -3483,6 +3483,8 @@
 	"Pull request #{0} is from a fork — its branch isn't in this repository": "La solicitud de incorporación de cambios #{0} proviene de un fork — su rama no está en este repositorio",
 	"Pull request #{0} is in the merge queue": "La solicitud de incorporación de cambios n.º {0} está en la cola de fusión",
 	"Pull request #{0} was merged": "Se fusionó la solicitud de incorporación de cambios n.º {0}",
+	"Pull request #{0} was merged. Do you want to delete the local branch '{1}'?": "Se fusionó la solicitud de incorporación de cambios n.º {0}. ¿Quieres eliminar la rama local '{1}'?",
+	"Pull request #{0} was merged. Do you want to delete the worktree and local branch for '{1}'?": "Se fusionó la solicitud de incorporación de cambios n.º {0}. ¿Quieres eliminar el árbol de trabajo y la rama local de '{1}'?",
 	"Pull request #{id} was merged into {base}": "La solicitud de incorporación de cambios #{id} se fusionó en {base}",
 	"Pull request automations & Team Launchpad": "Automatizaciones de solicitudes de incorporación de cambios y Launchpad de equipo",
 	"Pull request details": "Detalles de la solicitud de incorporación de cambios",

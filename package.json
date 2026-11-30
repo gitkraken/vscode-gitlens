@@ -5880,6 +5880,7 @@
 							"suppressGitVersionWarning": false,
 							"suppressLineUncommittedWarning": false,
 							"suppressNoRepositoryWarning": false,
+							"suppressPullRequestMergedCleanupPrompt": false,
 							"suppressRebaseSwitchToTextWarning": false,
 							"suppressIntegrationDisconnectedTooManyFailedRequestsWarning": false,
 							"suppressIntegrationRequestFailed500Warning": false,
@@ -5937,6 +5938,11 @@
 								"type": "boolean",
 								"default": false,
 								"description": "No Repository Warning"
+							},
+							"suppressPullRequestMergedCleanupPrompt": {
+								"type": "boolean",
+								"default": false,
+								"description": "Pull Request Merged Cleanup Prompt"
 							},
 							"suppressRebaseSwitchToTextWarning": {
 								"type": "boolean",

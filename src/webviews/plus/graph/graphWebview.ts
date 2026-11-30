@@ -117,7 +117,11 @@ import {
 	isCommitSigned,
 } from '../../../git/utils/-webview/commit.utils.js';
 import { stageConflictResolution } from '../../../git/utils/-webview/conflictResolution.utils.js';
-import { getRemoteProviderUrl, remoteSupportsIntegration } from '../../../git/utils/-webview/remote.utils.js';
+import {
+	getBestRemoteWithIntegration,
+	getRemoteProviderUrl,
+	remoteSupportsIntegration,
+} from '../../../git/utils/-webview/remote.utils.js';
 import { sortRepositories } from '../../../git/utils/-webview/sorting.js';
 import { getSiblingWorktreeBranches, getWorktreesByBranch } from '../../../git/utils/-webview/worktree.utils.js';
 import { getFeedbackIssueUrl } from '../../../plus/gk/feedbackService.js';
@@ -176,6 +180,7 @@ import { WalkthroughService } from '../../rpc/walkthroughService.js';
 import type { WebviewHost, WebviewProvider, WebviewShowingArgs } from '../../webviewProvider.js';
 import type { WebviewPanelShowCommandArgs, WebviewShowOptions } from '../../webviewsController.js';
 import { isSerializedState } from '../../webviewsController.js';
+import { offerMergedPullRequestCleanup } from '../shared/branchRefCommands.js';
 import type { TimelineCommandArgs } from '../timeline/registration.js';
 import { checkForAbandonedComposeStashes } from './compose/utils.js';
 import type { DetailsItemContext, DetailsItemTypedContext, Wip } from './detailsProtocol.js';
@@ -3383,7 +3388,33 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		this.container.launchpad.refresh();
 		this.refreshAfterPullRequestMerge();
 
+		if (outcome === 'merged') {
+			void this.offerCleanupForMergedPullRequest(number, pr).catch((ex: unknown) =>
+				Logger.error(ex, 'GraphWebviewProvider', 'offerCleanupForMergedPullRequest'),
+			);
+		}
+
 		return { merged: outcome === 'merged' };
+	}
+
+	private async offerCleanupForMergedPullRequest(number: string, pr: PullRequest): Promise<void> {
+		const headBranch = pr.refs?.head?.branch;
+		const repoPath = this.repository?.path;
+		if (!headBranch || pr.refs?.isCrossRepository === true || !repoPath) return;
+
+		const remote = await getBestRemoteWithIntegration(repoPath);
+		if (remote == null) return;
+
+		const branch = await this.container.git
+			.getRepositoryService(repoPath)
+			.branches.getLocalBranchByUpstream?.(`${remote.name}/${headBranch}`);
+		if (branch == null || branch.current) return;
+
+		await offerMergedPullRequestCleanup(
+			this.container,
+			branch,
+			async () => (await this._panels.resolvePullRequestForMerge(number))?.pr,
+		);
 	}
 
 	private async dequeuePullRequest(number: string, options?: { confirmed?: boolean }): Promise<void> {

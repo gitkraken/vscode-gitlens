@@ -5,7 +5,12 @@ import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
 import type { GitBranchReference } from '@gitlens/git/models/reference.js';
 import type { Container } from '../../../../container.js';
 import type { OverviewBranchLanded, OverviewBranchMergeTarget } from '../../../../webviews/shared/overviewBranches.js';
-import { getBranchLandedDeleteContext, getBranchLandedStatus, hasMergedPullRequest } from '../branch.landed.utils.js';
+import {
+	getBranchLandedDeleteContext,
+	getBranchLandedStatus,
+	getMergedPullRequestCleanupStatus,
+	hasMergedPullRequest,
+} from '../branch.landed.utils.js';
 
 const tip = 'aaa';
 
@@ -326,6 +331,71 @@ suite('git/-webview/branch.landed.utils', () => {
 				const context = await getBranchLandedDeleteContext(container, localBranch(), landedStatus(landed));
 				assert.strictEqual(context, undefined, `${landed.via} at ${String(landed.tipSha)}`);
 			}
+		});
+	});
+
+	suite('getMergedPullRequestCleanupStatus', () => {
+		const landedStatus = (via: 'pr' | 'git'): OverviewBranchMergeTarget =>
+			({
+				name: 'origin/main',
+				landed: via === 'pr' ? { via: 'pr', tipSha: tip } : { via: 'git', confidence: 'high', tipSha: tip },
+			}) as unknown as OverviewBranchMergeTarget;
+
+		test('offers when the tip matches and the verdict is a pull request', async () => {
+			const status = landedStatus('pr');
+			const result = await getMergedPullRequestCleanupStatus(
+				localBranch(),
+				pullRequest('merged', tip),
+				false,
+				() => Promise.resolve(status),
+			);
+			assert.strictEqual(result, status);
+		});
+
+		test('stays quiet when the branch tip is past the pull request head', async () => {
+			const getStatus = sinon.stub().resolves(landedStatus('pr'));
+			const result = await getMergedPullRequestCleanupStatus(
+				localBranch(),
+				pullRequest('merged', 'bbb'),
+				false,
+				getStatus,
+			);
+			assert.strictEqual(result, undefined);
+			assert.strictEqual(getStatus.called, false);
+		});
+
+		test('stays quiet without a local branch', async () => {
+			const getStatus = sinon.stub().resolves(landedStatus('pr'));
+			const result = await getMergedPullRequestCleanupStatus(
+				undefined,
+				pullRequest('merged', tip),
+				false,
+				getStatus,
+			);
+			assert.strictEqual(result, undefined);
+			assert.strictEqual(getStatus.called, false);
+		});
+
+		test('stays quiet when the verdict is not a pull request', async () => {
+			const result = await getMergedPullRequestCleanupStatus(
+				localBranch(),
+				pullRequest('merged', tip),
+				false,
+				() => Promise.resolve(landedStatus('git')),
+			);
+			assert.strictEqual(result, undefined);
+		});
+
+		test('stays quiet when suppressed', async () => {
+			const getStatus = sinon.stub().resolves(landedStatus('pr'));
+			const result = await getMergedPullRequestCleanupStatus(
+				localBranch(),
+				pullRequest('merged', tip),
+				true,
+				getStatus,
+			);
+			assert.strictEqual(result, undefined);
+			assert.strictEqual(getStatus.called, false);
 		});
 	});
 });

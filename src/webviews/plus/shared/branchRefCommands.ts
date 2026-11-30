@@ -1,6 +1,7 @@
 import { env, l10n, Uri, window } from 'vscode';
 import { PushError } from '@gitlens/git/errors.js';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
+import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
 import { getBranchNameWithoutRemote } from '@gitlens/utils/gitRefs.js';
 import type { BranchGitCommandArgs } from '../../../commands/git/branch.js';
 import type { Container } from '../../../container.js';
@@ -10,10 +11,15 @@ import type { GlRepository } from '../../../git/models/repository.js';
 import {
 	getBranchLandedDeleteContext,
 	getBranchMergeTargetStatusInfo,
+	getMergedPullRequestCleanupStatus,
 } from '../../../git/utils/-webview/branch.landed.utils.js';
-import { getBranchMergeTargetInfo, getBranchWorktree } from '../../../git/utils/-webview/branch.utils.js';
+import {
+	cacheBranchAssociatedPullRequest,
+	getBranchMergeTargetInfo,
+	getBranchWorktree,
+} from '../../../git/utils/-webview/branch.utils.js';
 import { getReferenceFromBranch } from '../../../git/utils/-webview/reference.utils.js';
-import { showGitErrorMessage } from '../../../messages.js';
+import { showGitErrorMessage, showPullRequestMergedCleanupPrompt } from '../../../messages.js';
 import { executeCommand, executeCoreCommand } from '../../../system/-webview/command.js';
 import { configuration } from '../../../system/-webview/configuration.js';
 import type { UriTypes } from '../../../uris/deepLinks/deepLink.js';
@@ -298,4 +304,42 @@ function getDeleteDeepLinkEvidenceParams(branch: GitBranch, evidence: DeleteEvid
 		return `&landed=git&landedSha=${encodeURIComponent(mergedByGit.sha)}`;
 	}
 	return '';
+}
+
+export async function offerMergedPullRequestCleanup(
+	container: Container,
+	branch: GitBranch | undefined,
+	getMergedPullRequest: () => Promise<PullRequest | undefined>,
+): Promise<void> {
+	if (branch == null) return;
+
+	const pr = await getMergedPullRequest().catch(() => undefined);
+	const status = await getMergedPullRequestCleanupStatus(
+		branch,
+		pr,
+		configuration.get('advanced.messages.suppressPullRequestMergedCleanupPrompt') === true,
+		(b, p) => getBranchMergeTargetStatusInfo(container, b, undefined, Promise.resolve(p), { landedOnly: true }),
+	);
+	if (status == null || pr == null) return;
+
+	void cacheBranchAssociatedPullRequest(container, branch, pr);
+
+	const context = await getBranchLandedDeleteContext(container, branch, status);
+	if (context == null) return;
+
+	const worktree = await getBranchWorktree(container, branch);
+	const hasWorktree = worktree != null && !worktree.isDefault;
+	const confirmed = await showPullRequestMergedCleanupPrompt(
+		context.evidence.mergedPullRequest?.id ?? pr.id,
+		branch.name,
+		hasWorktree,
+	);
+	if (!confirmed) return;
+
+	await deleteBranchOrWorktree(
+		container,
+		{ repoPath: branch.repoPath, branchId: branch.id, branchName: branch.name },
+		{ branchName: context.mergeTargetName },
+		context.evidence,
+	);
 }

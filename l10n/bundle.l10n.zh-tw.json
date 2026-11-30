@@ -3483,6 +3483,8 @@
 	"Pull request #{0} is from a fork — its branch isn't in this repository": "提取要求 #{0} 來自分叉 — 其分支不在此儲存庫中",
 	"Pull request #{0} is in the merge queue": "提取要求 #{0} 在合併佇列中",
 	"Pull request #{0} was merged": "提取要求 #{0} 已合併",
+	"Pull request #{0} was merged. Do you want to delete the local branch '{1}'?": "提取要求 #{0} 已合併。是否要刪除本機分支「{1}」？",
+	"Pull request #{0} was merged. Do you want to delete the worktree and local branch for '{1}'?": "提取要求 #{0} 已合併。是否要刪除「{1}」的工作樹和本機分支？",
 	"Pull request #{id} was merged into {base}": "提取要求 #{id} 已合併到 {base}",
 	"Pull request automations & Team Launchpad": "提取要求自動化與團隊 Launchpad",
 	"Pull request details": "提取要求詳細資料",

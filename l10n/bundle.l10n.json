@@ -3582,6 +3582,8 @@
 	"Pull request #{0} is in the merge queue": "Pull request #{0} is in the merge queue",
 	"Pull request #{0} is not part of a stack.": "Pull request #{0} is not part of a stack.",
 	"Pull request #{0} was merged": "Pull request #{0} was merged",
+	"Pull request #{0} was merged. Do you want to delete the local branch '{1}'?": "Pull request #{0} was merged. Do you want to delete the local branch '{1}'?",
+	"Pull request #{0} was merged. Do you want to delete the worktree and local branch for '{1}'?": "Pull request #{0} was merged. Do you want to delete the worktree and local branch for '{1}'?",
 	"Pull request #{id} was merged into {base}": "Pull request #{id} was merged into {base}",
 	"Pull request automations & Team Launchpad": "Pull request automations & Team Launchpad",
 	"Pull request details": "Pull request details",

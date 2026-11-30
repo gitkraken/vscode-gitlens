@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds an offer to delete the local branch or worktree after merging its pull request from _Launchpad_ or the _Commit Graph_, when the merge carried all of the branch's work &mdash; turn it off with `gitlens.advanced.messages` ([#6336](https://github.com/gitkraken/vscode-gitlens/issues/6336))
+
 ### Changed
 
 - Shows a specific error on macOS when Git can't run because the Xcode license agreement hasn't been accepted, with the command to accept it, instead of reporting that Git couldn't be found ([#6343](https://github.com/gitkraken/vscode-gitlens/issues/6343))

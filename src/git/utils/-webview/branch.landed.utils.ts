@@ -114,6 +114,19 @@ export async function getBranchLandedDeleteContext(
 	return { evidence: { mergedByGit: { confidence: landed.confidence, sha: tip } }, mergeTargetName: mergeTargetName };
 }
 
+export async function getMergedPullRequestCleanupStatus(
+	branch: GitBranch | undefined,
+	pr: PullRequest | undefined,
+	suppressed: boolean,
+	getStatus: (branch: GitBranch, pr: PullRequest) => Promise<OverviewBranchMergeTarget | undefined>,
+): Promise<OverviewBranchMergeTarget | undefined> {
+	if (suppressed || branch == null || pr == null || branch.remote || !branch.sha) return undefined;
+	if (branch.sha !== pr.refs?.head?.sha) return undefined;
+
+	const status = await getStatus(branch, pr);
+	return status?.landed?.via === 'pr' ? status : undefined;
+}
+
 // KEEP: Pro-gated, matching the merge/cherry-pick/rebase wizards and the pull conflict preview
 export async function getMergeTargetPotentialConflicts(
 	container: Container,
