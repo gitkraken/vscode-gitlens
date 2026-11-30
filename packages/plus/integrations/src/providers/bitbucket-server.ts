@@ -126,10 +126,11 @@ export class BitbucketServerIntegration extends GitHostIntegration<
 		if (session.cloud != null && session.cloud !== connection.cloud) return undefined;
 
 		const installationUrl = this.getSelfManagedInstallationUrl(session);
+		const { protocol } = new URL(installationUrl);
 		const configuredAddress = connection.baseUrl ?? connection.domain ?? options.domain;
 		if (
-			getSelfManagedBaseUrl(this.id, options.baseUrl, session.protocol) !== installationUrl ||
-			getSelfManagedBaseUrl(this.id, configuredAddress, session.protocol) !== installationUrl
+			getSelfManagedBaseUrl(this.id, options.baseUrl, protocol) !== installationUrl ||
+			getSelfManagedBaseUrl(this.id, configuredAddress, protocol) !== installationUrl
 		) {
 			throw new BitbucketServerPullRequestWriteError('not-found');
 		}

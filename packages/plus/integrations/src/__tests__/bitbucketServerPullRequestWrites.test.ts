@@ -190,6 +190,36 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 		}
 	});
 
+	test('uses the authenticated protocol for a legacy HTTP root and a bare address', async () => {
+		const { manager, runtime, scope, calls } = setup({ baseUrl: 'http://bitbucket.test' });
+		const store = new ConfiguredIntegrationService(runtime);
+		try {
+			await store.storeSession(providerId, { ...localSession, domain: scope.baseUrl, baseUrl: undefined });
+			assert.equal(manager.getConfigured(providerId)[0]?.baseUrl, undefined);
+			const capability = await manager.getBitbucketServerPullRequestCreateCapability({
+				...scope,
+				baseUrl: 'bitbucket.test',
+			});
+			assert.ok(capability.ok && capability.repository.baseUrl === scope.baseUrl);
+
+			const requests = calls.length;
+			assert.deepEqual(
+				await manager.getBitbucketServerPullRequestCreateCapability({
+					...scope,
+					baseUrl: 'https://bitbucket.test',
+				}),
+				{
+					ok: false,
+					reason: 'not-found',
+				},
+			);
+			assert.equal(calls.length, requests);
+		} finally {
+			store.dispose();
+			manager.dispose();
+		}
+	});
+
 	test('reports token exchange throttling before dispatch', async () => {
 		await withServer(
 			async ({ runtime, write, mutations }) => {
