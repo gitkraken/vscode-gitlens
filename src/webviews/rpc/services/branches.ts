@@ -21,6 +21,10 @@ import {
 	removeAssociatedIssueFromBranch,
 } from '../../../git/utils/-webview/branch.issue.utils.js';
 import {
+	getBranchMergeTargetStatusInfo,
+	getMergeTargetPotentialConflicts,
+} from '../../../git/utils/-webview/branch.landed.utils.js';
+import {
 	getBranchAssociatedPullRequest,
 	getBranchEnrichedAutolinks,
 	getBranchRemote,
@@ -36,12 +40,7 @@ import type {
 	OverviewBranchRemote,
 } from '../../shared/overviewBranches.js';
 import { toOverviewBranch } from '../../shared/overviewBranches.js';
-import {
-	getAutolinkIssuesInfo,
-	getBranchMergeTargetStatusInfo,
-	getMergeTargetPotentialConflicts,
-	getPullRequestInfo,
-} from '../../shared/overviewEnrichment.utils.js';
+import { getAutolinkIssuesInfo, getPullRequestInfo } from '../../shared/overviewEnrichment.utils.js';
 
 export interface BranchMergeTargetStatus {
 	/** Shape compatible with gl-merge-target-status's `branch` prop. */

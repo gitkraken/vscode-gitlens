@@ -4390,9 +4390,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		// branch up to date with its remote), where base == tip re-roots to a one-commit spine plus the
 		// older-history fold. Bailing there would leave the scope bare, and a bare scope dims everything off
 		// the focal first-parent line instead of scoping — for the default branch that line is the whole
-		// trunk, so almost nothing dims. Note `getBranchMergeTargetStatusInfo` (overviewEnrichment.utils.ts)
-		// still skips self-target status for the sidebars (its lookup omits `keepSelfAtTip`); that's safe
-		// because `reconcileScopeMergeTarget` only backfills anchors from enrichment, never strips them.
+		// trunk, so almost nothing dims.
 		if (mergeTargetTipSha == null) return { focalBranchTipSha: focalBranchTipSha };
 
 		const mergeBaseSha = await svc.refs.getMergeBase(branch.ref, targetName);

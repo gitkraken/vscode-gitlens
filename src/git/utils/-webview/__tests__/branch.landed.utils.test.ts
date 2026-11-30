@@ -1,0 +1,238 @@
+import * as assert from 'assert';
+import * as sinon from 'sinon';
+import type { GitBranch } from '@gitlens/git/models/branch.js';
+import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
+import type { Container } from '../../../../container.js';
+import { getBranchLandedStatus, hasMergedPullRequest } from '../branch.landed.utils.js';
+
+const tip = 'aaa';
+
+function localBranch(overrides?: { upstream?: { missing: boolean; ahead: number } | null }): GitBranch {
+	const upstream = overrides?.upstream === undefined ? { missing: false, ahead: 0 } : overrides.upstream;
+	return {
+		repoPath: '/repo',
+		id: '/repo|heads/feature',
+		name: 'feature',
+		ref: 'feature',
+		nameWithoutRemote: 'feature',
+		trackingWithoutRemote: upstream != null ? 'feature' : undefined,
+		sha: tip,
+		current: false,
+		remote: false,
+		detached: false,
+		remoteName: 'origin',
+		upstream:
+			upstream != null
+				? { name: 'origin/feature', missing: upstream.missing, state: { ahead: upstream.ahead, behind: 0 } }
+				: undefined,
+	} as unknown as GitBranch;
+}
+
+function pullRequest(state: PullRequest['state'], headSha?: string): PullRequest {
+	return {
+		id: '1',
+		url: 'https://example.com/o/r/pull/1',
+		state: state,
+		refs: headSha != null ? { head: { sha: headSha }, base: { branch: 'main' } } : undefined,
+	} as unknown as PullRequest;
+}
+
+suite('git/-webview/branch.landed.utils', () => {
+	suite('hasMergedPullRequest', () => {
+		test('stays lazy while the pull request is open', async () => {
+			let byNameRead = false;
+			const merged = await hasMergedPullRequest(
+				localBranch({ upstream: { missing: false, ahead: 1 } }),
+				() => Promise.resolve(pullRequest('opened')),
+				() => {
+					byNameRead = true;
+					return Promise.resolve([pullRequest('merged')]);
+				},
+			);
+			assert.strictEqual(merged, false);
+			assert.strictEqual(byNameRead, false);
+		});
+
+		test('computes once the pull request merged', async () => {
+			const merged = await hasMergedPullRequest(
+				localBranch({ upstream: { missing: false, ahead: 0 } }),
+				() => Promise.resolve(pullRequest('merged')),
+				() => Promise.resolve(undefined),
+			);
+			assert.strictEqual(merged, true);
+		});
+
+		test('computes for a merged pull request found by head name when the branch is ahead', async () => {
+			const merged = await hasMergedPullRequest(
+				localBranch({ upstream: { missing: false, ahead: 2 } }),
+				() => Promise.resolve(undefined),
+				() => Promise.resolve([pullRequest('opened'), pullRequest('merged')]),
+			);
+			assert.strictEqual(merged, true);
+		});
+
+		test('reads by head name only when the branch is ahead', async () => {
+			let byNameRead = false;
+			const merged = await hasMergedPullRequest(
+				localBranch({ upstream: { missing: false, ahead: 0 } }),
+				() => Promise.resolve(undefined),
+				() => {
+					byNameRead = true;
+					return Promise.resolve([pullRequest('merged')]);
+				},
+			);
+			assert.strictEqual(merged, false);
+			assert.strictEqual(byNameRead, false);
+		});
+	});
+
+	suite('getBranchLandedStatus', () => {
+		let cachedPullRequest: PullRequest | undefined;
+		let gitCalls: Record<string, sinon.SinonStub>;
+		let getMergeTarget: sinon.SinonStub;
+		let getBranchMergedStatus: sinon.SinonStub;
+		let validateReference: sinon.SinonStub;
+		let container: Container;
+
+		setup(() => {
+			cachedPullRequest = undefined;
+
+			const remoteWithoutIntegration = {
+				name: 'origin',
+				provider: { id: 'test', repoDesc: { owner: 'o', name: 'r' } },
+				urls: [],
+			};
+
+			getMergeTarget = sinon.stub().resolves({ ref: 'origin/main', forkPoint: 'fff', tier: 'default' });
+			getBranchMergedStatus = sinon.stub().resolves({ merged: false });
+			validateReference = sinon.stub().resolves(undefined);
+			const getBranch = sinon.stub().resolves({
+				id: '/repo|remotes/origin/main',
+				name: 'origin/main',
+				nameWithoutRemote: 'main',
+				sha: 'mmm',
+				remote: true,
+			});
+			const getBaseBranchName = sinon.stub().resolves(undefined);
+			const getDefaultBranchName = sinon.stub().resolves('origin/main');
+			const getLeftRightCommitCount = sinon.stub().resolves({ left: 0, right: 1 });
+			const getReflogEntries = sinon.stub().resolves(undefined);
+			gitCalls = {
+				getMergeTarget: getMergeTarget,
+				getBranch: getBranch,
+				getBaseBranchName: getBaseBranchName,
+				getDefaultBranchName: getDefaultBranchName,
+				getBranchMergedStatus: getBranchMergedStatus,
+				getLeftRightCommitCount: getLeftRightCommitCount,
+				validateReference: validateReference,
+				getReflogEntries: getReflogEntries,
+			};
+
+			const svc = {
+				branches: {
+					getMergeTarget: getMergeTarget,
+					getBranch: getBranch,
+					getBaseBranchName: getBaseBranchName,
+					getDefaultBranchName: getDefaultBranchName,
+					getBranchMergedStatus: getBranchMergedStatus,
+				},
+				commits: { getLeftRightCommitCount: getLeftRightCommitCount },
+				refs: { validateReference: validateReference, getReflogEntries: getReflogEntries },
+				remotes: { getRemote: sinon.stub().resolves(remoteWithoutIntegration) },
+			};
+			container = {
+				git: { getRepositoryService: () => svc },
+				cache: {
+					peekPullRequestForBranch: () => cachedPullRequest,
+					peekPullRequestForSha: () => cachedPullRequest,
+				},
+			} as unknown as Container;
+		});
+
+		teardown(() => {
+			sinon.restore();
+		});
+
+		function assertNoGit(): void {
+			for (const [name, call] of Object.entries(gitCalls)) {
+				assert.strictEqual(call.callCount, 0, `${name} was called`);
+			}
+		}
+
+		test('answers nothing for a remote branch', async () => {
+			const branch = { ...localBranch(), remote: true } as unknown as GitBranch;
+
+			assert.strictEqual(await getBranchLandedStatus(container, branch), undefined);
+			assertNoGit();
+		});
+
+		test('answers nothing for a detached head', async () => {
+			const branch = { ...localBranch(), detached: true } as unknown as GitBranch;
+
+			assert.strictEqual(await getBranchLandedStatus(container, branch), undefined);
+			assertNoGit();
+		});
+
+		test('cachedOnly runs no git when no pull request is cached', async () => {
+			const result = await getBranchLandedStatus(container, localBranch(), { cachedOnly: true });
+
+			assert.strictEqual(result, undefined);
+			assertNoGit();
+		});
+
+		test('cachedOnly runs no git when the cached pull request is open', async () => {
+			cachedPullRequest = pullRequest('opened', tip);
+
+			const result = await getBranchLandedStatus(container, localBranch(), { cachedOnly: true });
+
+			assert.strictEqual(result, undefined);
+			assertNoGit();
+		});
+
+		test('cachedOnly runs the verdict for a merged cached pull request, without the merged check', async () => {
+			cachedPullRequest = pullRequest('merged', tip);
+
+			const result = await getBranchLandedStatus(container, localBranch(), { cachedOnly: true });
+
+			assert.strictEqual(getMergeTarget.callCount, 1);
+			assert.strictEqual(result?.landed?.via, 'pr');
+			assert.strictEqual(result.landed.tipSha, tip);
+			assert.strictEqual(getBranchMergedStatus.callCount, 0);
+		});
+
+		test('cachedOnly never runs the merged check, even when the pull request cannot decide', async () => {
+			const headMissingLocally = 'bbb';
+			cachedPullRequest = pullRequest('merged', headMissingLocally);
+
+			const result = await getBranchLandedStatus(container, localBranch(), { cachedOnly: true });
+
+			assert.strictEqual(validateReference.callCount, 1);
+			assert.notStrictEqual(result, undefined);
+			assert.strictEqual(result?.landed, undefined);
+			assert.strictEqual(result?.mergedStatus, undefined);
+			assert.strictEqual(getBranchMergedStatus.callCount, 0);
+		});
+
+		test('runs no git on a live upstream whose pull request is open', async () => {
+			const result = await getBranchLandedStatus(container, localBranch(), {
+				associatedPullRequest: Promise.resolve(pullRequest('opened', tip)),
+			});
+
+			assert.strictEqual(result, undefined);
+			assertNoGit();
+		});
+
+		test('runs the full verdict on a gone upstream', async () => {
+			const result = await getBranchLandedStatus(
+				container,
+				localBranch({ upstream: { missing: true, ahead: 0 } }),
+				{
+					associatedPullRequest: Promise.resolve(undefined),
+				},
+			);
+
+			assert.strictEqual(result?.name, 'origin/main');
+			assert.strictEqual(getBranchMergedStatus.callCount, 1);
+		});
+	});
+});

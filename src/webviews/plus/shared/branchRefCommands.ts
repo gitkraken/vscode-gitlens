@@ -16,6 +16,7 @@ import type { Container } from '../../../container.js';
 import { executeGitCommand } from '../../../git/actions.js';
 import * as RepoActions from '../../../git/actions/repository.js';
 import type { GlRepository } from '../../../git/models/repository.js';
+import { getBranchMergeTargetStatusInfo } from '../../../git/utils/-webview/branch.landed.utils.js';
 import { getBranchMergeTargetInfo, getBranchWorktree } from '../../../git/utils/-webview/branch.utils.js';
 import { getReferenceFromBranch } from '../../../git/utils/-webview/reference.utils.js';
 import { showGitErrorMessage } from '../../../messages.js';
@@ -24,7 +25,6 @@ import { configuration } from '../../../system/-webview/configuration.js';
 import type { UriTypes } from '../../../uris/deepLinks/deepLink.js';
 import { DeepLinkServiceState, DeepLinkType } from '../../../uris/deepLinks/deepLink.js';
 import type { BranchAndTargetRefs, BranchRef, DeleteBranchOrWorktreeRefs } from '../../shared/branchRefs.js';
-import { getBranchMergeTargetStatusInfo } from '../../shared/overviewEnrichment.utils.js';
 
 async function resolveRepoAndBranch(container: Container, ref: BranchRef | { repoPath: string; branchName?: string }) {
 	// A branch checked out in a worktree other than the primary one isn't necessarily surfaced as

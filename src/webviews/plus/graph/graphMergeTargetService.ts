@@ -1,6 +1,5 @@
 import type { MergeTargetsChangeEvent } from '@gitlens/git/cache.js';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
-import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
 import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import type { Deferrable } from '@gitlens/utils/debounce.js';
 import { debounce } from '@gitlens/utils/debounce.js';
@@ -9,11 +8,14 @@ import { pauseOnCancelOrTimeout } from '@gitlens/utils/promise.js';
 import type { Container } from '../../../container.js';
 import type { GlRepository, RepositoryChangeEvent } from '../../../git/models/repository.js';
 import {
+	getBranchMergeTargetStatusInfo,
+	hasMergedPullRequest,
+} from '../../../git/utils/-webview/branch.landed.utils.js';
+import {
 	getBranchAssociatedPullRequest,
 	getBranchPullRequestsByHeadName,
 } from '../../../git/utils/-webview/branch.utils.js';
 import type { OverviewBranchMergeTarget } from '../../shared/overviewBranches.js';
-import { getBranchMergeTargetStatusInfo } from '../../shared/overviewEnrichment.utils.js';
 import type { WebviewHost } from '../../webviewProvider.js';
 import type {
 	GraphCurrentBranchMergeTarget,
@@ -82,20 +84,6 @@ export function canKeepVerdictWhileRecomputing(
 	nextUpstream: string | undefined,
 ): boolean {
 	return previous != null && !previous.pending && isSameIdentity(previous, next) && previousUpstream === nextUpstream;
-}
-
-export async function hasMergedPullRequest(
-	branch: GitBranch,
-	getAssociatedPullRequest: () => Promise<PullRequest | undefined>,
-	getPullRequestsByHeadName: () => Promise<PullRequest[] | undefined>,
-): Promise<boolean> {
-	const pr = await getAssociatedPullRequest().catch(() => undefined);
-	if (pr != null) return pr.state === 'merged';
-	if (!branch.upstream?.state.ahead) return false;
-
-	// KEEP: the by-ref read finds nothing once the host deletes a merged head branch, and Push would recreate it
-	const prs = await getPullRequestsByHeadName().catch(() => undefined);
-	return prs?.some(p => p.state === 'merged') ?? false;
 }
 
 /**
