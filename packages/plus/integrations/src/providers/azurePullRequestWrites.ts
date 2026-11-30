@@ -17,14 +17,12 @@ import {
 	getAzureWriteOrganizations,
 	getAzureWriteProfile,
 	isAzureGuid,
-	isAzureIdentifier,
-	isAzurePositiveInt,
-	sameAzureIdentifier,
 	verifyAzureServerCollection,
 } from './azure/writeIdentity.js';
 import { AzurePullRequestWriteError, toAzurePullRequestWriteFailure } from './azurePullRequestWriteErrors.js';
 import { isWorkItemWriteScope } from './azureWorkItemWriteErrors.js';
 import type { ProviderRequestFunction } from './models.js';
+import { isCommitSha, isPositiveInt32, isWriteIdentifier, sameIdentifier } from './utils/writeInputs.js';
 
 const azureBaseUrl = 'https://dev.azure.com';
 const branchRefPrefix = 'refs/heads/';
@@ -54,7 +52,7 @@ type PullRequestSnapshot = Omit<AzureWrittenPullRequest, 'state'> & {
 type WriteStatus = Extract<AzurePullRequestWriteResult, { ok: true }>['status'];
 
 function isPathSegment(value: unknown): value is string {
-	return isAzureIdentifier(value) && value !== '.' && value !== '..' && !value.includes('/') && !value.includes('\\');
+	return isWriteIdentifier(value) && value !== '.' && value !== '..' && !value.includes('/') && !value.includes('\\');
 }
 
 function isBranchRef(ref: unknown): ref is string {
@@ -70,10 +68,6 @@ function isBranchRef(ref: unknown): ref is string {
 	);
 }
 
-function isCommitId(sha: unknown): sha is string {
-	return typeof sha === 'string' && /^(?!0{40}$)[0-9a-f]{40}$/i.test(sha);
-}
-
 export function isAzurePullRequestScope(
 	options: AzurePullRequestCreateCapabilityOptions | AzureServerPullRequestWriteScope,
 ): boolean {
@@ -83,12 +77,12 @@ export function isAzurePullRequestScope(
 
 	return (
 		(options.providerId === undefined || options.providerId === 'azureDevOps') &&
-		isAzureIdentifier(options.connectionId) &&
+		isWriteIdentifier(options.connectionId) &&
 		typeof options.organization === 'string' &&
 		/^[a-z0-9][a-z0-9-]*$/i.test(options.organization) &&
 		isPathSegment(options.project) &&
 		isPathSegment(options.repository) &&
-		(options.expectedAccountId === undefined || isAzureIdentifier(options.expectedAccountId))
+		(options.expectedAccountId === undefined || isWriteIdentifier(options.expectedAccountId))
 	);
 }
 
@@ -107,7 +101,7 @@ export function isAzurePullRequestWrite(options: WriteOptions): boolean {
 			options.providerId !== 'azure-devops-server') ||
 		!isAzureGuid(options.projectId) ||
 		!isAzureGuid(options.repositoryId) ||
-		!isAzureIdentifier(options.expectedAccountId)
+		!isWriteIdentifier(options.expectedAccountId)
 	) {
 		return false;
 	}
@@ -122,7 +116,7 @@ export function isAzurePullRequestWrite(options: WriteOptions): boolean {
 		);
 	}
 
-	if (!isAzurePositiveInt(options.number)) return false;
+	if (!isPositiveInt32(options.number)) return false;
 
 	switch (options.action) {
 		case 'edit':
@@ -140,8 +134,8 @@ export function isAzurePullRequestWrite(options: WriteOptions): boolean {
 				isBranchRef(options.expectedSourceRef) &&
 				isBranchRef(options.expectedTargetRef) &&
 				options.expectedSourceRef !== options.expectedTargetRef &&
-				isCommitId(options.expectedSourceSha) &&
-				isCommitId(options.expectedTargetSha)
+				isCommitSha(options.expectedSourceSha) &&
+				isCommitSha(options.expectedTargetSha)
 			);
 		default:
 			return false;
@@ -167,7 +161,7 @@ function getCompletionRefFailure(
 ): FailureReason | undefined {
 	if (
 		pullRequest.sourceRef !== options.expectedSourceRef ||
-		!sameAzureIdentifier(pullRequest.sourceSha, options.expectedSourceSha)
+		!sameIdentifier(pullRequest.sourceSha, options.expectedSourceSha)
 	) {
 		return 'source-changed';
 	}
@@ -188,8 +182,8 @@ function getMergePreviewFailure(raw: AzurePullRequest, targetSha: string): Failu
 	if (raw.mergeStatus !== 'conflicts' && raw.mergeStatus !== 'failure') return undefined;
 
 	const previewTargetSha = raw.lastMergeTargetCommit?.commitId;
-	if (!isCommitId(previewTargetSha)) return 'unknown';
-	if (!sameAzureIdentifier(previewTargetSha, targetSha)) return undefined;
+	if (!isCommitSha(previewTargetSha)) return 'unknown';
+	if (!sameIdentifier(previewTargetSha, targetSha)) return undefined;
 
 	return raw.mergeStatus === 'conflicts' ? 'conflict' : 'unknown';
 }
@@ -217,8 +211,8 @@ export class AzurePullRequestWriter {
 		const { body: profile } = await getAzureWriteProfile(request, credential.accessToken);
 		const accountId = profile?.id;
 		if (
-			!isAzureIdentifier(accountId) ||
-			(options.expectedAccountId !== undefined && !sameAzureIdentifier(accountId, options.expectedAccountId))
+			!isWriteIdentifier(accountId) ||
+			(options.expectedAccountId !== undefined && !sameIdentifier(accountId, options.expectedAccountId))
 		) {
 			throw new AzurePullRequestWriteError('no-connection');
 		}
@@ -231,7 +225,7 @@ export class AzurePullRequestWriter {
 		if (!Array.isArray(accounts?.value)) throw new AzurePullRequestWriteError('unknown');
 
 		const organization = accounts.value.find(account =>
-			sameAzureIdentifier(account?.accountName, options.organization),
+			sameIdentifier(account?.accountName, options.organization),
 		)?.accountName;
 		if (organization == null) throw new AzurePullRequestWriteError('not-found');
 
@@ -246,8 +240,8 @@ export class AzurePullRequestWriter {
 			!isAzureGuid(repo.project?.id) ||
 			!isPathSegment(repo.name) ||
 			!isPathSegment(repo.project.name) ||
-			!sameAzureIdentifier(isAzureGuid(options.repository) ? repo.id : repo.name, options.repository) ||
-			!sameAzureIdentifier(isAzureGuid(options.project) ? repo.project.id : repo.project.name, options.project)
+			!sameIdentifier(isAzureGuid(options.repository) ? repo.id : repo.name, options.repository) ||
+			!sameIdentifier(isAzureGuid(options.project) ? repo.project.id : repo.project.name, options.project)
 		) {
 			throw new AzurePullRequestWriteError('not-found');
 		}
@@ -290,8 +284,8 @@ export class AzurePullRequestWriter {
 		});
 		if (
 			!isAzureGuid(repo?.id) ||
-			!sameAzureIdentifier(repo.project?.id, options.projectId) ||
-			!sameAzureIdentifier(isAzureGuid(options.repository) ? repo.id : repo.name, options.repository) ||
+			!sameIdentifier(repo.project?.id, options.projectId) ||
+			!sameIdentifier(isAzureGuid(options.repository) ? repo.id : repo.name, options.repository) ||
 			!isPathSegment(repo.name) ||
 			!isPathSegment(repo.project.name)
 		) {
@@ -344,7 +338,7 @@ export class AzurePullRequestWriter {
 	}
 
 	async resolveTarget(number: number): Promise<AzurePullRequestWriteTargetResult> {
-		if (!isAzurePositiveInt(number)) return { ok: false, reason: 'invalid-input' };
+		if (!isPositiveInt32(number)) return { ok: false, reason: 'invalid-input' };
 
 		const { raw, pullRequest } = await this.readPullRequest(number);
 		const state = raw.status;
@@ -406,8 +400,8 @@ export class AzurePullRequestWriter {
 		if (!strategies.includes(options.strategy)) return { ok: false, reason: 'policy-blocked' };
 
 		const [source, target] = await this.readCompletionRefs(pullRequest);
-		if (!sameAzureIdentifier(source, options.expectedSourceSha)) return { ok: false, reason: 'source-changed' };
-		if (!sameAzureIdentifier(target, options.expectedTargetSha)) return { ok: false, reason: 'target-changed' };
+		if (!sameIdentifier(source, options.expectedSourceSha)) return { ok: false, reason: 'source-changed' };
+		if (!sameIdentifier(target, options.expectedTargetSha)) return { ok: false, reason: 'target-changed' };
 
 		const latest = await this.readPullRequest(options.number);
 		const latestFailure =
@@ -415,7 +409,7 @@ export class AzurePullRequestWriter {
 		if (latestFailure != null) return { ok: false, reason: latestFailure };
 
 		const latestTarget = await this.readRef(options.expectedTargetRef);
-		if (!sameAzureIdentifier(latestTarget, options.expectedTargetSha)) {
+		if (!sameIdentifier(latestTarget, options.expectedTargetSha)) {
 			return { ok: false, reason: 'target-changed' };
 		}
 
@@ -445,7 +439,7 @@ export class AzurePullRequestWriter {
 			if (!strategies.length) return { capability: { kind: 'unavailable', reason: 'policy-blocked' } };
 
 			const [source, targetSha] = await this.readCompletionRefs(pullRequest);
-			if (!sameAzureIdentifier(source, pullRequest.sourceSha)) {
+			if (!sameIdentifier(source, pullRequest.sourceSha)) {
 				return { capability: { kind: 'unavailable', reason: 'source-changed' }, targetSha: targetSha };
 			}
 			if (targetSha === undefined) return { capability: { kind: 'unavailable', reason: 'target-changed' } };
@@ -495,7 +489,7 @@ export class AzurePullRequestWriter {
 		const query = new URLSearchParams({ 'api-version': this.apiVersion, filter: ref.slice('refs/'.length) });
 		for await (const refs of this.readPages<{ name: string; objectId: string }>(`${this.repoUrl}/refs`, query)) {
 			const match = refs.find(row => row.name === ref);
-			if (match != null) return isCommitId(match.objectId) ? match.objectId : undefined;
+			if (match != null) return isCommitSha(match.objectId) ? match.objectId : undefined;
 		}
 		return undefined;
 	}
@@ -543,15 +537,15 @@ export class AzurePullRequestWriter {
 
 	private toPullRequestSnapshot(raw: AzurePullRequest, number?: number): PullRequestSnapshot {
 		if (
-			!sameAzureIdentifier(raw?.repository?.id, this.repository.repositoryId) ||
-			!sameAzureIdentifier(raw.repository.project?.id, this.repository.projectId) ||
+			!sameIdentifier(raw?.repository?.id, this.repository.repositoryId) ||
+			!sameIdentifier(raw.repository.project?.id, this.repository.projectId) ||
 			(number !== undefined && raw.pullRequestId !== number)
 		) {
 			throw new AzurePullRequestWriteError('not-found');
 		}
 
 		if (
-			!isAzurePositiveInt(raw.pullRequestId) ||
+			!isPositiveInt32(raw.pullRequestId) ||
 			(raw.status !== 'active' && raw.status !== 'abandoned' && raw.status !== 'completed') ||
 			typeof raw.title !== 'string' ||
 			(raw.description != null && typeof raw.description !== 'string') ||
@@ -587,8 +581,8 @@ export class AzurePullRequestWriter {
 			state: state,
 			sourceRef: raw.sourceRefName,
 			targetRef: raw.targetRefName,
-			sourceSha: isCommitId(sourceSha) ? sourceSha : undefined,
-			targetSha: isCommitId(targetSha) ? targetSha : undefined,
+			sourceSha: isCommitSha(sourceSha) ? sourceSha : undefined,
+			targetSha: isCommitSha(targetSha) ? targetSha : undefined,
 		};
 	}
 

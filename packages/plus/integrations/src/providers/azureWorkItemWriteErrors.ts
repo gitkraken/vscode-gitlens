@@ -1,13 +1,14 @@
 import { GitCloudHostIntegrationId } from '../constants.js';
 import type { IssueTrackerWriteFailure } from '../models/issueTrackerWrites.js';
 import type { WorkItemWriteField, WorkItemWriteScope } from '../models/workItemWrites.js';
-import { isAzureGuid, isAzureIdentifier } from './azure/writeIdentity.js';
+import { isAzureGuid } from './azure/writeIdentity.js';
 import { isAzureCloudDomain } from './metadata.js';
 import {
 	AnonymousResponseError,
 	getProviderResponseBodyMessage,
 	UnexpectedHtmlResponseError,
 } from './providerErrors.js';
+import { isWriteIdentifier } from './utils/writeInputs.js';
 
 function isServerUrl(value: unknown): value is string {
 	if (typeof value !== 'string') return false;
@@ -29,10 +30,10 @@ function isServerUrl(value: unknown): value is string {
 
 export function isWorkItemWriteScope(options: WorkItemWriteScope): boolean {
 	if (
-		!isAzureIdentifier(options.connectionId) ||
+		!isWriteIdentifier(options.connectionId) ||
 		!isAzureGuid(options.organizationId) ||
 		!isAzureGuid(options.projectId) ||
-		(options.expectedAccountId !== undefined && !isAzureIdentifier(options.expectedAccountId))
+		(options.expectedAccountId !== undefined && !isWriteIdentifier(options.expectedAccountId))
 	) {
 		return false;
 	}
@@ -41,11 +42,11 @@ export function isWorkItemWriteScope(options: WorkItemWriteScope): boolean {
 	}
 
 	return (
-		isAzureIdentifier(options.organizationName) &&
+		isWriteIdentifier(options.organizationName) &&
 		options.organizationName !== '.' &&
 		options.organizationName !== '..' &&
 		!/[/\\]/.test(options.organizationName) &&
-		(options.domain === undefined || isAzureIdentifier(options.domain)) &&
+		(options.domain === undefined || isWriteIdentifier(options.domain)) &&
 		isServerUrl(options.baseUrl) &&
 		isServerUrl(options.collectionUrl)
 	);

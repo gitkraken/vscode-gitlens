@@ -27,6 +27,7 @@ import type { ProviderRefusal } from '../collectionMetadata.js';
 import { toCollectionScopeFailure } from '../collectionMetadata.js';
 import { GitCloudHostIntegrationId } from '../constants.js';
 import { IntegrationReadUnavailableError } from '../errors.js';
+import type { BitbucketPullRequestCreateCapabilityOptions } from '../models/bitbucketPullRequestWrites.js';
 import { GitHostIntegration } from '../models/gitHostIntegration.js';
 import type { SearchMyPullRequestsOptions, SearchPullRequestsOptions } from '../models/publicIntegration.js';
 import type { PullRequestEtagFields, PullRequestEtagInclude } from '../reads/etag.js';
@@ -38,6 +39,8 @@ import {
 import { getBitbucketPullRequestIdentityFromMaybeUrl } from './bitbucket/bitbucket.utils.js';
 import type { BitbucketRepositoryDescriptor, BitbucketWorkspaceDescriptor } from './bitbucket/models.js';
 import { bitbucketEtagFieldsMaxIds, toBitbucketPullRequestEtagFields } from './bitbucket/models.js';
+import { BitbucketPullRequestWriteLedger } from './bitbucketPullRequestWriteLedger.js';
+import type { BitbucketPullRequestWriter } from './bitbucketPullRequestWrites.js';
 import { providersMetadata } from './metadata.js';
 import type {
 	ProviderApiCollectionResult,
@@ -82,6 +85,8 @@ export class BitbucketIntegration extends GitHostIntegration<
 		return 'https://api.bitbucket.org/2.0';
 	}
 
+	private readonly pullRequestWriteLedger = new BitbucketPullRequestWriteLedger();
+
 	protected override async mergeProviderPullRequest(
 		session: ProviderAuthenticationSession,
 		pr: PullRequest,
@@ -93,6 +98,17 @@ export class BitbucketIntegration extends GitHostIntegration<
 		return api.mergePullRequest(toTokenWithInfo(this.id, session), pr, {
 			mergeMethod: options?.mergeMethod,
 		});
+	}
+
+	async getPullRequestWriter(
+		options: BitbucketPullRequestCreateCapabilityOptions,
+	): Promise<BitbucketPullRequestWriter | undefined> {
+		const session = await this.resolveReadSessionOrThrow(options.connectionId, undefined);
+		if (session?.id !== options.connectionId || !session.accessToken) return undefined;
+
+		const isSessionCurrent = this.trackWriteSession(session);
+		const api = await this.getProvidersApi();
+		return api.getBitbucketPullRequestWriter(options, session, isSessionCurrent, this.pullRequestWriteLedger);
 	}
 
 	public override async getRepoInfo(repo: {

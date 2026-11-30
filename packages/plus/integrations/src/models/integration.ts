@@ -23,7 +23,10 @@ import type {
 	IntegrationAuthenticationProviderDescriptor,
 	IntegrationAuthenticationSessionDescriptor,
 } from '../authentication/integrationAuthenticationProvider.js';
-import type { IntegrationAuthenticationService } from '../authentication/integrationAuthenticationService.js';
+import type {
+	IntegrationAuthenticationService,
+	TrackedSession,
+} from '../authentication/integrationAuthenticationService.js';
 import type {
 	ConnectionResource,
 	ProviderAuthenticationSession,
@@ -434,6 +437,17 @@ export abstract class IntegrationBase<
 		if (isReadSessionFailure(session)) throw session.error;
 
 		return session;
+	}
+
+	protected trackWriteSession(session: ProviderAuthenticationSession): TrackedSession {
+		return this.authenticationService.trackIssuedSession(this.id, session, async () => {
+			const current = await this.resolveReadSessionOrThrow(session.id, undefined);
+			return (
+				current != null &&
+				getSessionIdentity(current) === getSessionIdentity(session) &&
+				current.account?.id === session.account?.id
+			);
+		});
 	}
 
 	@debug()
