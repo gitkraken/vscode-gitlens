@@ -587,4 +587,21 @@ export const generalCategories: SettingsCategory[] = [
 			},
 		],
 	},
+	{
+		id: 'hidden-refs',
+		settingsSearch: 'gitlens.hiddenRefPatterns',
+		name: l10n.t('Hidden Refs'),
+		group: 'General',
+		icon: 'eye-closed',
+		hint: l10n.t(
+			'Hides commits that are only reachable from refs other tools create. Branches, remotes, tags and stashes are never hidden.',
+		),
+		controls: [
+			{
+				kind: 'hiddenRefs',
+				label: l10n.t('Hidden ref patterns'),
+				hint: l10n.t('hidden, refs, agent, checkpoint, prefetch, notes, jj, namespace, pattern'),
+			},
+		],
+	},
 ];

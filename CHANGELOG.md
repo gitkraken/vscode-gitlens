@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Adds one offer to delete the local branches of a merged pull request stack after _Merge Stack_ from _Launchpad_ or the _Commit Graph_ &mdash; it includes each layer whose local branch is still at the pull request's head, and the lower layers merged along with it ([#6405](https://github.com/gitkraken/vscode-gitlens/issues/6405))
 - Adds _Delete Branch_ or _Delete Worktree_ to a merged pull request's details in the _Commit Graph_ when its local branch's work has landed ([#6403](https://github.com/gitkraken/vscode-gitlens/issues/6403))
 - Adds a `gitlens.hiddenRefPatterns` setting to choose which tool-generated ref namespaces stay out of the _Commit Graph_ and commit search &mdash; set a pattern to `false` to show it again ([#5929](https://github.com/gitkraken/vscode-gitlens/issues/5929))
+- Adds a _Hidden Refs_ section to GitLens settings to turn the built-in hidden ref patterns on or off and add your own, with validation ([#5929](https://github.com/gitkraken/vscode-gitlens/issues/5929))
 
 ### Changed
 

@@ -3,6 +3,9 @@ import {
 	getHiddenRefExcludeArgs,
 	getHiddenRefPatternDisable,
 	getHiddenRefPatternGroups,
+	getHiddenRefPatternSource,
+	getHiddenRefPatternTarget,
+	getHiddenRefPatternWrites,
 	normalizeHiddenRefPatterns,
 } from '../hiddenRefs.utils.js';
 
@@ -286,6 +289,251 @@ suite('Hidden Refs Utils Test Suite', () => {
 
 		test('an unknown pattern has nothing to write', () => {
 			assert.strictEqual(getHiddenRefPatternDisable({ defaultValue: defaults }, 'refs/missing/*'), undefined);
+		});
+	});
+
+	suite('getHiddenRefPatternSource', () => {
+		const defaults = { 'refs/agents/*': true };
+
+		test('a key only in the defaults has no source', () => {
+			assert.strictEqual(getHiddenRefPatternSource({ defaultValue: defaults }, 'refs/agents/*'), undefined);
+		});
+
+		test('a key in the user settings comes from global', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternSource({ defaultValue: defaults, globalValue: { 'refs/jj': true } }, 'refs/jj'),
+				{ scope: 'global', overridesGlobal: false },
+			);
+		});
+
+		test('a key in the workspace settings comes from the workspace', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternSource({ defaultValue: defaults, workspaceValue: { 'refs/jj': true } }, 'refs/jj'),
+				{ scope: 'workspace', overridesGlobal: false },
+			);
+		});
+
+		test('a workspace key that the user settings also define overrides them', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternSource(
+					{ globalValue: { 'refs/jj': true }, workspaceValue: { 'refs/jj': false } },
+					'refs/jj',
+				),
+				{ scope: 'workspace', overridesGlobal: true },
+			);
+		});
+	});
+
+	suite('getHiddenRefPatternTarget', () => {
+		test('saving for the user targets the user settings', () => {
+			assert.strictEqual(
+				getHiddenRefPatternTarget({ globalValue: { 'refs/jj': true } }, 'refs/jj', 'global'),
+				'global',
+			);
+		});
+
+		test('saving for the workspace targets the workspace settings', () => {
+			assert.strictEqual(
+				getHiddenRefPatternTarget({ globalValue: { 'refs/jj': true } }, 'refs/jj', 'workspace'),
+				'workspace',
+			);
+		});
+
+		test('saving for the user targets the workspace when the workspace defines the key', () => {
+			assert.strictEqual(
+				getHiddenRefPatternTarget({ workspaceValue: { 'refs/jj': true } }, 'refs/jj', 'global'),
+				'workspace',
+			);
+		});
+	});
+
+	suite('getHiddenRefPatternWrites', () => {
+		const defaults = { 'refs/agents/*': true, 'refs/prefetch/*': true };
+
+		test('adding a custom pattern for the user sets it in the user settings', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites({ defaultValue: defaults }, [{ pattern: 'refs/jj', value: true }], 'global'),
+				[{ target: 'global', value: { 'refs/jj': true } }],
+			);
+		});
+
+		test('adding a custom pattern for the workspace sets it in the workspace settings', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{ defaultValue: defaults, globalValue: { 'refs/other': true } },
+					[{ pattern: 'refs/jj', value: true }],
+					'workspace',
+				),
+				[{ target: 'workspace', value: { 'refs/jj': true } }],
+			);
+		});
+
+		test('saving for the user writes to the workspace when the workspace defines the key', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{ defaultValue: defaults, workspaceValue: { 'refs/jj': true } },
+					[{ pattern: 'refs/jj', value: false }],
+					'global',
+				),
+				[{ target: 'workspace', value: { 'refs/jj': false } }],
+			);
+		});
+
+		test('turning a custom pattern off keeps it as false rather than deleting it', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{ defaultValue: defaults, globalValue: { 'refs/jj': true } },
+					[{ pattern: 'refs/jj', value: false }],
+					'global',
+				),
+				[{ target: 'global', value: { 'refs/jj': false } }],
+			);
+		});
+
+		test('a workspace value the layers below already produce is deleted', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{
+						defaultValue: defaults,
+						globalValue: { 'refs/jj': true },
+						workspaceValue: { 'refs/jj': false, 'refs/other': true },
+					},
+					[{ pattern: 'refs/jj', value: true }],
+					'global',
+				),
+				[{ target: 'workspace', value: { 'refs/other': true } }],
+			);
+		});
+
+		test('an object left empty removes the setting at that scope', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{ defaultValue: defaults, globalValue: { 'refs/agents/*': false } },
+					[{ pattern: 'refs/agents/*', value: true }],
+					'global',
+				),
+				[{ target: 'global', value: undefined }],
+			);
+		});
+
+		test('turning a built-in off writes false at the target', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{ defaultValue: defaults },
+					[{ pattern: 'refs/agents/*', value: false }],
+					'global',
+				),
+				[{ target: 'global', value: { 'refs/agents/*': false } }],
+			);
+		});
+
+		test('turning a built-in off also writes false for every equivalent key', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{ defaultValue: defaults, globalValue: { agents: true, 'refs/jj': true } },
+					[{ pattern: 'refs/agents/*', value: false }],
+					'global',
+				),
+				[{ target: 'global', value: { agents: false, 'refs/jj': true, 'refs/agents/*': false } }],
+			);
+		});
+
+		test('an equivalent key defined in the workspace is turned off in the workspace', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{ defaultValue: defaults, workspaceValue: { 'refs/agents': true } },
+					[{ pattern: 'refs/agents/*', value: false }],
+					'global',
+				),
+				[
+					{ target: 'global', value: { 'refs/agents/*': false } },
+					{ target: 'workspace', value: { 'refs/agents': false } },
+				],
+			);
+		});
+
+		test('turning a built-in back on removes the override instead of writing true', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{ defaultValue: defaults, globalValue: { 'refs/agents/*': false, 'refs/jj': true } },
+					[{ pattern: 'refs/agents/*', value: true }],
+					'global',
+				),
+				[{ target: 'global', value: { 'refs/jj': true } }],
+			);
+		});
+
+		test('turning a built-in back on writes true only when a lower layer says false', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{ defaultValue: defaults, globalValue: { 'refs/agents/*': false } },
+					[{ pattern: 'refs/agents/*', value: true }],
+					'workspace',
+				),
+				[{ target: 'workspace', value: { 'refs/agents/*': true } }],
+			);
+		});
+
+		test('removing a custom pattern deletes it from every scope, whatever the save scope', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{
+						defaultValue: defaults,
+						globalValue: { 'refs/jj': true, 'refs/other': true },
+						workspaceValue: { 'refs/jj': false },
+					},
+					[{ pattern: 'refs/jj', value: undefined }],
+					'global',
+				),
+				[
+					{ target: 'global', value: { 'refs/other': true } },
+					{ target: 'workspace', value: undefined },
+				],
+			);
+		});
+
+		test('resetting to defaults deletes the built-in keys from both scopes and keeps custom keys', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{
+						defaultValue: defaults,
+						globalValue: { 'refs/agents/*': false, 'refs/jj': true },
+						workspaceValue: { 'refs/prefetch/*': false },
+					},
+					Object.keys(defaults).map(pattern => ({ pattern: pattern, value: undefined })),
+					'workspace',
+				),
+				[
+					{ target: 'global', value: { 'refs/jj': true } },
+					{ target: 'workspace', value: undefined },
+				],
+			);
+		});
+
+		test('an edit that changes nothing writes nothing', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{ defaultValue: defaults, globalValue: { 'refs/jj': true } },
+					[
+						{ pattern: 'refs/agents/*', value: true },
+						{ pattern: 'refs/jj', value: true },
+						{ pattern: 'refs/missing', value: undefined },
+					],
+					'global',
+				),
+				[],
+			);
+		});
+
+		test('a hand-edited non-boolean value is replaced, not kept', () => {
+			assert.deepStrictEqual(
+				getHiddenRefPatternWrites(
+					{ defaultValue: defaults, globalValue: { 'refs/jj': 'yes' as unknown as boolean } },
+					[{ pattern: 'refs/jj', value: false }],
+					'global',
+				),
+				[{ target: 'global', value: { 'refs/jj': false } }],
+			);
 		});
 	});
 });

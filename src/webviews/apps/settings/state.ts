@@ -1,6 +1,7 @@
 import { computed } from '@lit-labs/signals';
 import { createContext } from '@lit/context';
 import * as l10n from '@vscode/l10n';
+import type { HiddenRefPatternValues } from '@gitlens/git/utils/hiddenRefs.utils.js';
 import { IssuesCloudHostIntegrationId } from '@gitlens/integrations/constants.js';
 import type { Config } from '../../../config.js';
 import type {
@@ -46,6 +47,7 @@ export function createSettingsState(storage?: HostStorage) {
 	// Host-pushed domain data
 	const config = signal<Config | undefined>(undefined);
 	const customSettings = signal<Record<string, boolean>>({});
+	const hiddenRefPatterns = signal<HiddenRefPatternValues>({});
 	const version = signal<string>('');
 	const scopes = signal<SettingsScope[]>([['user', l10n.t('User')]]);
 
@@ -147,6 +149,7 @@ export function createSettingsState(storage?: HostStorage) {
 		// Host-pushed
 		config: config,
 		customSettings: customSettings,
+		hiddenRefPatterns: hiddenRefPatterns,
 		version: version,
 		scopes: scopes,
 

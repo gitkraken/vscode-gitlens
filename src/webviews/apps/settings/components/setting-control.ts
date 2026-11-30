@@ -16,6 +16,7 @@ import './settings-account.js';
 import './settings-agents.js';
 import './settings-ai.js';
 import './settings-autolinks.js';
+import './settings-hidden-refs.js';
 import './settings-integrations.js';
 import './settings-notifications.js';
 import './settings-remotes.js';
@@ -341,6 +342,9 @@ export class GlSettingControl extends SignalWatcher(LitElement) {
 
 			case 'remotes':
 				return html`<gl-settings-remotes .actions=${this.actions}></gl-settings-remotes>`;
+
+			case 'hiddenRefs':
+				return html`<gl-settings-hidden-refs .actions=${this.actions}></gl-settings-hidden-refs>`;
 
 			case 'scm-views':
 				return html`<gl-settings-scm-views .actions=${this.actions}></gl-settings-scm-views>`;

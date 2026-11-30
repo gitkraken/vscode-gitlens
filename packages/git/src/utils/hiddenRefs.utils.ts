@@ -92,9 +92,7 @@ export function getHiddenRefPatternDisable(
 	const members = getHiddenRefPatternGroups(normalizeHiddenRefPatterns(effective).patterns).get(pattern);
 	if (members == null) return undefined;
 
-	const keys = Object.keys(effective).filter(
-		k => effective[k] === true && normalizeHiddenRefPatterns({ [k]: true }).patterns.some(p => members.includes(p)),
-	);
+	const keys = getEnabledKeysForMembers(effective, members);
 	if (!keys.length) return undefined;
 
 	const target = keys.some(k => workspace[k] === true) ? 'workspace' : 'global';
@@ -103,4 +101,106 @@ export function getHiddenRefPatternDisable(
 		value[k] = false;
 	}
 	return { target: target, keys: keys, value: value };
+}
+
+function getEnabledKeysForMembers(effective: Readonly<Record<string, unknown>>, members: readonly string[]): string[] {
+	return Object.keys(effective).filter(
+		k => effective[k] === true && normalizeHiddenRefPatterns({ [k]: true }).patterns.some(p => members.includes(p)),
+	);
+}
+
+export type HiddenRefPatternScope = 'global' | 'workspace';
+
+export interface HiddenRefPatternEdit {
+	readonly pattern: string;
+	readonly value: boolean | undefined;
+}
+
+export interface HiddenRefPatternWrite {
+	readonly target: HiddenRefPatternScope;
+	readonly value: Record<string, boolean> | undefined;
+}
+
+export function getHiddenRefPatternSource(
+	values: HiddenRefPatternValues,
+	pattern: string,
+): { readonly scope: HiddenRefPatternScope; readonly overridesGlobal: boolean } | undefined {
+	const inGlobal = values.globalValue != null && Object.hasOwn(values.globalValue, pattern);
+	if (values.workspaceValue != null && Object.hasOwn(values.workspaceValue, pattern)) {
+		return { scope: 'workspace', overridesGlobal: inGlobal };
+	}
+	return inGlobal ? { scope: 'global', overridesGlobal: false } : undefined;
+}
+
+export function getHiddenRefPatternTarget(
+	values: HiddenRefPatternValues,
+	pattern: string,
+	scope: HiddenRefPatternScope,
+): HiddenRefPatternScope {
+	return scope === 'workspace' || getHiddenRefPatternSource(values, pattern)?.scope === 'workspace'
+		? 'workspace'
+		: 'global';
+}
+
+export function getHiddenRefPatternWrites(
+	values: HiddenRefPatternValues,
+	edits: readonly HiddenRefPatternEdit[],
+	scope: HiddenRefPatternScope,
+): HiddenRefPatternWrite[] {
+	const defaults: Readonly<Record<string, boolean>> = values.defaultValue ?? {};
+	const layers: Record<HiddenRefPatternScope, Record<string, boolean>> = {
+		global: { ...values.globalValue },
+		workspace: { ...values.workspaceValue },
+	};
+	const changed = new Set<HiddenRefPatternScope>();
+
+	const remove = (target: HiddenRefPatternScope, key: string) => {
+		if (!Object.hasOwn(layers[target], key)) return;
+
+		layers[target] = Object.fromEntries(Object.entries(layers[target]).filter(([k]) => k !== key));
+		changed.add(target);
+	};
+
+	for (const edit of edits) {
+		if (edit.value === undefined) {
+			remove('global', edit.pattern);
+			remove('workspace', edit.pattern);
+			continue;
+		}
+
+		let keys = [edit.pattern];
+		if (!edit.value && Object.hasOwn(defaults, edit.pattern)) {
+			const effective = { ...defaults, ...layers.global, ...layers.workspace };
+			const own = normalizeHiddenRefPatterns({ [edit.pattern]: true }).patterns;
+			const groups = getHiddenRefPatternGroups(
+				normalizeHiddenRefPatterns({ ...effective, [edit.pattern]: true }).patterns,
+			);
+			const members = [...groups.values()].filter(m => m.some(p => own.includes(p))).flat();
+			keys = [...new Set([edit.pattern, ...getEnabledKeysForMembers(effective, members)])];
+		}
+
+		for (const key of keys) {
+			const target = getHiddenRefPatternTarget(
+				{ globalValue: layers.global, workspaceValue: layers.workspace },
+				key,
+				scope,
+			);
+			const below =
+				target === 'workspace' && Object.hasOwn(layers.global, key) ? layers.global[key] : defaults[key];
+
+			if (below === edit.value) {
+				remove(target, key);
+			} else if (layers[target][key] !== edit.value) {
+				layers[target][key] = edit.value;
+				changed.add(target);
+			}
+		}
+	}
+
+	return (['global', 'workspace'] as const)
+		.filter(target => changed.has(target))
+		.map(target => ({
+			target: target,
+			value: Object.keys(layers[target]).length ? layers[target] : undefined,
+		}));
 }

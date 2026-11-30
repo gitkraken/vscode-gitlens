@@ -1,4 +1,5 @@
 import type { Remote } from '@eamodio/supertalk';
+import type { HiddenRefPatternEdit } from '@gitlens/git/utils/hiddenRefs.utils.js';
 import type { NotificationSettings } from '@gitlens/notifications/models.js';
 import type { AutolinkConfig, Config, CustomRemoteType, RemotesUrlsConfig } from '../../../config.js';
 import { isCustomConfigKey } from '../../protocol.js';
@@ -602,6 +603,17 @@ export class SettingsActions {
 		);
 		remotes.splice(index, 1);
 		return this.apply({ remotes: remotes.length ? remotes : undefined });
+	}
+
+	// ── Hidden refs ──
+
+	async updateHiddenRefPatterns(edits: HiddenRefPatternEdit[]): Promise<boolean> {
+		try {
+			await this.settings.updateHiddenRefPatterns(edits, this.state.scope.get());
+			return true;
+		} catch {
+			return false;
+		}
 	}
 
 	// ── Previews ──
