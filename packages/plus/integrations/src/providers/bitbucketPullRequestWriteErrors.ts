@@ -16,7 +16,7 @@ export class BitbucketPullRequestWriteError extends Error {
 
 export function toBitbucketPullRequestWriteFailure(
 	ex: unknown,
-	dispatched?: { merge: boolean },
+	dispatched?: { action: 'create' | 'edit' | 'decline' | 'merge' },
 ): BitbucketPullRequestWriteFailure {
 	if (ex instanceof BitbucketPullRequestWriteError) return { ok: false, reason: ex.reason };
 	if (UnexpectedHtmlResponseError.is(ex) || AnonymousResponseError.is(ex)) {
@@ -29,11 +29,7 @@ export function toBitbucketPullRequestWriteFailure(
 	let reason: FailureReason;
 	switch (status) {
 		case 400:
-			if (/\b(?:privileges?|permissions?)\b/i.test(message)) {
-				reason = 'forbidden';
-			} else {
-				reason = dispatched?.merge ? getMergeRefusal(message) : 'invalid-input';
-			}
+			reason = dispatched == null ? 'invalid-input' : getDispatchRefusal(dispatched.action, message);
 			break;
 		case 401:
 			reason = dispatched == null ? 'no-connection' : 'forbidden';
@@ -62,6 +58,10 @@ export function toBitbucketPullRequestWriteFailure(
 	return { ok: false, reason: reason };
 }
 
-function getMergeRefusal(message: string): FailureReason {
-	return /\bconflicts?\b/i.test(message) ? 'conflict' : 'policy-blocked';
+function getDispatchRefusal(action: 'create' | 'edit' | 'decline' | 'merge', message: string): FailureReason {
+	if (action === 'merge') return /\bconflicts?\b/i.test(message) ? 'conflict' : 'policy-blocked';
+	if (/\bprivileges?\b/i.test(message)) return 'forbidden';
+	if (action !== 'create' && /\bopen pull requests?\b/i.test(message)) return 'conflict';
+
+	return 'invalid-input';
 }

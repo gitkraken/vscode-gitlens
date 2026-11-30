@@ -18,12 +18,11 @@ import { md5 } from '@gitlens/utils/crypto.js';
 import { uniqueBy } from '@gitlens/utils/iterable.js';
 import { batchResults, flatSettled, mapSettledBounded, nonnullSettled } from '@gitlens/utils/promise.js';
 import type { IntegrationAuthenticationProviderDescriptor } from '../authentication/integrationAuthenticationProvider.js';
-import type { TrackedSession } from '../authentication/integrationAuthenticationService.js';
 import type {
 	AuthenticationSessionLike as AuthenticationSession,
 	ProviderAuthenticationSession,
 } from '../authentication/models.js';
-import { getSessionIdentity, toTokenWithInfo } from '../authentication/models.js';
+import { toTokenWithInfo } from '../authentication/models.js';
 import type { ProviderRefusal } from '../collectionMetadata.js';
 import { toCollectionScopeFailure } from '../collectionMetadata.js';
 import { GitCloudHostIntegrationId } from '../constants.js';
@@ -104,19 +103,9 @@ export class BitbucketIntegration extends GitHostIntegration<
 		const session = await this.resolveReadSessionOrThrow(options.connectionId, undefined);
 		if (session?.id !== options.connectionId || !session.accessToken) return undefined;
 
+		const isSessionCurrent = this.trackWriteSession(session);
 		const api = await this.getProvidersApi();
-		return api.getBitbucketPullRequestWriter(options, session, this.trackWriteSession(session));
-	}
-
-	private trackWriteSession(session: ProviderAuthenticationSession): TrackedSession {
-		return this.authenticationService.trackIssuedSession(this.id, session, async () => {
-			const current = await this.resolveReadSessionOrThrow(session.id, undefined);
-			return (
-				current != null &&
-				getSessionIdentity(current) === getSessionIdentity(session) &&
-				current.account?.id === session.account?.id
-			);
-		});
+		return api.getBitbucketPullRequestWriter(options, session, isSessionCurrent);
 	}
 
 	public override async getRepoInfo(repo: {

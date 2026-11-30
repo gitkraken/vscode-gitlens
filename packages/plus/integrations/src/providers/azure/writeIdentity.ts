@@ -1,4 +1,5 @@
 import type { ProviderRequestFunction, ProviderRequestResponse } from '../models.js';
+import { isWriteIdentifier, sameIdentifier } from '../utils/writeInputs.js';
 import { decodeAzurePathSegment } from './azure.utils.js';
 
 const azureProfileApi = 'https://app.vssps.visualstudio.com/_apis';
@@ -32,23 +33,6 @@ export function isAzureGuid(value: unknown): value is string {
 	return typeof value === 'string' && guidPattern.test(value);
 }
 
-export function isAzureIdentifier(value: unknown): value is string {
-	return (
-		typeof value === 'string' &&
-		value.length > 0 &&
-		value.trim() === value &&
-		![...value].some(character => character < ' ' || character === '\x7f')
-	);
-}
-
-export function isAzurePositiveInt(value: unknown): value is number {
-	return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 2147483647;
-}
-
-export function sameAzureIdentifier(actual: unknown, expected: string): boolean {
-	return typeof actual === 'string' && actual.toLowerCase() === expected.toLowerCase();
-}
-
 export async function verifyAzureServerCollection(
 	request: ProviderRequestFunction,
 	headers: Record<string, string>,
@@ -67,17 +51,17 @@ export async function verifyAzureServerCollection(
 	const name = segment != null ? decodeAzurePathSegment(segment) : undefined;
 	if (
 		!isAzureGuid(data?.instanceId) ||
-		!sameAzureIdentifier(data.instanceId, expected.organizationId) ||
+		!sameIdentifier(data.instanceId, expected.organizationId) ||
 		name == null ||
-		!sameAzureIdentifier(name, expected.organizationName)
+		!sameIdentifier(name, expected.organizationName)
 	) {
 		return 'not-found';
 	}
 
 	const accountId = data.authenticatedUser?.id;
 	if (
-		!isAzureIdentifier(accountId) ||
-		(expected.expectedAccountId !== undefined && !sameAzureIdentifier(accountId, expected.expectedAccountId))
+		!isWriteIdentifier(accountId) ||
+		(expected.expectedAccountId !== undefined && !sameIdentifier(accountId, expected.expectedAccountId))
 	) {
 		return 'no-connection';
 	}

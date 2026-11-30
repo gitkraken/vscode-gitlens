@@ -1270,19 +1270,24 @@ Bitbucket Cloud cannot reopen a declined pull request, through its API or its UI
 not part of this contract; a pull request whose source lives in another repository can be edited and declined, but
 reports merge as `unsupported`. Draft pull requests report merge as `policy-blocked`.
 
-Bitbucket answers a create for a source branch that already has an open pull request by updating that pull request.
-Core refuses that create with `conflict` before dispatch, and only reports `created` for a `201` receipt naming the
-requested branches and title.
+Bitbucket can answer a create for a source branch that already has an open pull request by updating that pull
+request. Core checks for one before dispatch and refuses the create with `conflict`. That check is not atomic, so
+Core only reports `created` for a `201` receipt authored by the selected account whose `created_on` equals its
+`updated_on` and that names the requested branches and title; any other receipt reports `outcome-unknown`. Title and
+description comparisons ignore surrounding whitespace and line-ending differences.
 
 Merge capabilities come from the target branch's `merge_strategies` and Bitbucket's
 [mergeability checks](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-mergeability-checks-get).
 A blocking check makes merge unavailable: the PR state or a Git conflict reports `conflict`, missing merge permission
 reports `forbidden`, and standard or custom merge checks report `policy-blocked`. When the target branch requires
-its merge queue, strategies narrow to the ones the queue accepts. Before dispatch Core rechecks the approved
-branches and SHAs, the strategy and the blocking checks, rereads the PR and the branch tips again, then posts the
-merge with the approved strategy. Bitbucket's merge API has no compare-and-swap on the PR or branch tips, so the
-target can still move after those reads; Bitbucket's own `409` for a ref that changed during the merge reports
-`conflict`.
+its merge queue, strategies narrow to the ones the queue accepts. Immediately before dispatch Core reads the
+mergeability checks, then rereads the PR and both branch tips, rechecks the approved branches, SHAs, strategy and
+blocking checks, and posts the merge with the approved strategy. Bitbucket's merge API has no compare-and-swap on the PR or branch tips, so the
+source or target can still move after those reads; Bitbucket's own `409` for a ref that changed during the merge
+reports `conflict`. A merged receipt whose source commit is not the approved `expectedSourceSha` reports
+`outcome-unknown`, never `merged`. Core follows Bitbucket's own `blocking` verdict for each check, so a check
+Bitbucket reports as `UNKNOWN` or `PENDING` without blocking leaves merge available; Bitbucket evaluates it again at
+dispatch.
 
 `merged` confirms Bitbucket reported the PR merged. `pending` acknowledges a merge Bitbucket queued or that outlasted
 its synchronous timeout (`202` with a task-status link). Reconcile pending merges with a typed read before

@@ -15,6 +15,7 @@ import {
 	toBitbucketPullRequestWriteFailure,
 } from './bitbucketPullRequestWriteErrors.js';
 import type { ProviderRequestFunction } from './models.js';
+import { isCommitSha, isPositiveInt32, isWriteIdentifier, sameIdentifier } from './utils/writeInputs.js';
 
 const apiUrl = 'https://api.bitbucket.org/2.0';
 const webUrl = 'https://bitbucket.org';
@@ -56,6 +57,9 @@ type RawPullRequest = {
 	state?: unknown;
 	draft?: unknown;
 	queued?: unknown;
+	author?: { uuid?: unknown } | null;
+	created_on?: unknown;
+	updated_on?: unknown;
 	source?: RawEndpoint;
 	destination?: RawEndpoint;
 };
@@ -77,25 +81,8 @@ export function isBitbucketUuid(value: unknown): value is string {
 	return typeof value === 'string' && uuidPattern.test(value);
 }
 
-function isIdentifier(value: unknown): value is string {
-	return (
-		typeof value === 'string' &&
-		value.length > 0 &&
-		value.trim() === value &&
-		![...value].some(character => character < ' ' || character === '\x7f')
-	);
-}
-
 function isSlugOrUuid(value: unknown): value is string {
 	return isBitbucketUuid(value) || (typeof value === 'string' && slugPattern.test(value) && !/^\.\.?$/.test(value));
-}
-
-function isPositiveInt(value: unknown): value is number {
-	return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 2147483647;
-}
-
-function isCommitId(sha: unknown): sha is string {
-	return typeof sha === 'string' && /^(?!0{40}$)[\da-f]{40}$/i.test(sha);
 }
 
 function isBranchName(name: unknown): name is string {
@@ -117,10 +104,6 @@ function isTitle(title: unknown): title is string {
 	return typeof title === 'string' && title.trim().length > 0;
 }
 
-function same(actual: unknown, expected: string): boolean {
-	return typeof actual === 'string' && actual.toLowerCase() === expected.toLowerCase();
-}
-
 function seg(value: string): string {
 	return encodeURIComponent(value);
 }
@@ -128,7 +111,7 @@ function seg(value: string): string {
 export function isBitbucketPullRequestScope(options: BitbucketPullRequestCreateCapabilityOptions): boolean {
 	return (
 		(options.providerId === undefined || options.providerId === 'bitbucket') &&
-		isIdentifier(options.connectionId) &&
+		isWriteIdentifier(options.connectionId) &&
 		isSlugOrUuid(options.workspace) &&
 		isSlugOrUuid(options.repository) &&
 		(options.expectedAccountId === undefined || isBitbucketUuid(options.expectedAccountId))
@@ -138,7 +121,7 @@ export function isBitbucketPullRequestScope(options: BitbucketPullRequestCreateC
 export function isBitbucketPullRequestWrite(options: BitbucketPullRequestWriteOptions): boolean {
 	if (
 		(options.providerId !== undefined && options.providerId !== 'bitbucket') ||
-		!isIdentifier(options.connectionId) ||
+		!isWriteIdentifier(options.connectionId) ||
 		!isBitbucketUuid(options.workspaceId) ||
 		!isBitbucketUuid(options.repositoryId) ||
 		!isBitbucketUuid(options.expectedAccountId)
@@ -156,7 +139,7 @@ export function isBitbucketPullRequestWrite(options: BitbucketPullRequestWriteOp
 		);
 	}
 
-	if (!isPositiveInt(options.number)) return false;
+	if (!isPositiveInt32(options.number)) return false;
 
 	switch (options.action) {
 		case 'edit':
@@ -173,8 +156,8 @@ export function isBitbucketPullRequestWrite(options: BitbucketPullRequestWriteOp
 				isBranchName(options.expectedSourceBranch) &&
 				isBranchName(options.expectedTargetBranch) &&
 				options.expectedSourceBranch !== options.expectedTargetBranch &&
-				isCommitId(options.expectedSourceSha) &&
-				isCommitId(options.expectedTargetSha)
+				isCommitSha(options.expectedSourceSha) &&
+				isCommitSha(options.expectedTargetSha)
 			);
 		default:
 			return false;
@@ -228,7 +211,7 @@ export class BitbucketPullRequestWriter {
 		const accountId = user?.uuid;
 		if (
 			!isBitbucketUuid(accountId) ||
-			(options.expectedAccountId !== undefined && !same(accountId, options.expectedAccountId))
+			(options.expectedAccountId !== undefined && !sameIdentifier(accountId, options.expectedAccountId))
 		) {
 			throw new BitbucketPullRequestWriteError('no-connection');
 		}
@@ -245,8 +228,8 @@ export class BitbucketPullRequestWriter {
 			!isSlugOrUuid(repo.slug) ||
 			!isSlugOrUuid(workspace.slug) ||
 			typeof repo.full_name !== 'string' ||
-			!same(isBitbucketUuid(options.workspace) ? workspace.uuid : workspace.slug, options.workspace) ||
-			!same(isBitbucketUuid(options.repository) ? repo.uuid : repo.slug, options.repository)
+			!sameIdentifier(isBitbucketUuid(options.workspace) ? workspace.uuid : workspace.slug, options.workspace) ||
+			!sameIdentifier(isBitbucketUuid(options.repository) ? repo.uuid : repo.slug, options.repository)
 		) {
 			throw new BitbucketPullRequestWriteError('not-found');
 		}
@@ -291,7 +274,7 @@ export class BitbucketPullRequestWriter {
 	}
 
 	async resolveTarget(number: number): Promise<BitbucketPullRequestWriteTargetResult> {
-		if (!isPositiveInt(number)) return { ok: false, reason: 'invalid-input' };
+		if (!isPositiveInt32(number)) return { ok: false, reason: 'invalid-input' };
 
 		const read = await this.readPullRequest(number);
 		const open = read.pullRequest.state === 'open';
@@ -349,32 +332,24 @@ export class BitbucketPullRequestWriter {
 		const failure = getMergeStateFailure(current.pullRequest) ?? getMergeRefFailure(options, current);
 		if (failure != null) return { ok: false, reason: failure };
 
-		const [source, target] = await Promise.all([
+		const checks = await this.readMergeabilityChecks(options.number);
+		const [latest, source, target] = await Promise.all([
+			this.readPullRequest(options.number),
 			this.readBranch(options.expectedSourceBranch),
 			this.readBranch(options.expectedTargetBranch),
 		]);
-		if (!same(source?.sha, options.expectedSourceSha)) return { ok: false, reason: 'source-changed' };
-		if (target == null || !same(target.sha, options.expectedTargetSha)) {
+		const latestFailure = getMergeStateFailure(latest.pullRequest) ?? getMergeRefFailure(options, latest);
+		if (latestFailure != null) return { ok: false, reason: latestFailure };
+		if (!sameIdentifier(source?.sha, options.expectedSourceSha)) return { ok: false, reason: 'source-changed' };
+		if (target == null || !sameIdentifier(target.sha, options.expectedTargetSha)) {
 			return { ok: false, reason: 'target-changed' };
 		}
-
-		const checks = await this.readMergeabilityChecks(options.number);
-		const strategies = getAllowedStrategies(target, checks);
-		if (!strategies.includes(options.strategy)) return { ok: false, reason: 'policy-blocked' };
+		if (!getAllowedStrategies(target, checks).includes(options.strategy)) {
+			return { ok: false, reason: 'policy-blocked' };
+		}
 
 		const blocked = getBlockingCheckFailure(checks);
 		if (blocked != null) return { ok: false, reason: blocked };
-
-		const latest = await this.readPullRequest(options.number);
-		const latestFailure = getMergeStateFailure(latest.pullRequest) ?? getMergeRefFailure(options, latest);
-		if (latestFailure != null) return { ok: false, reason: latestFailure };
-
-		const [latestSource, latestTarget] = await Promise.all([
-			this.readBranch(options.expectedSourceBranch),
-			this.readBranch(options.expectedTargetBranch),
-		]);
-		if (!same(latestSource?.sha, options.expectedSourceSha)) return { ok: false, reason: 'source-changed' };
-		if (!same(latestTarget?.sha, options.expectedTargetSha)) return { ok: false, reason: 'target-changed' };
 
 		return this.send(
 			options,
@@ -447,7 +422,7 @@ export class BitbucketPullRequestWriter {
 	}
 
 	private toPullRequestRead(raw: RawPullRequest, number?: number): PullRequestRead {
-		if (!same(raw?.destination?.repository?.uuid, this.repository.repositoryId)) {
+		if (!sameIdentifier(raw?.destination?.repository?.uuid, this.repository.repositoryId)) {
 			throw new BitbucketPullRequestWriteError('not-found');
 		}
 
@@ -457,7 +432,7 @@ export class BitbucketPullRequestWriter {
 		const targetBranch = destination?.branch?.name;
 		const sourceHash = source?.commit?.hash;
 		if (
-			!isPositiveInt(id) ||
+			!isPositiveInt32(id) ||
 			(number !== undefined && id !== number) ||
 			typeof title !== 'string' ||
 			(description != null && typeof description !== 'string') ||
@@ -485,7 +460,7 @@ export class BitbucketPullRequestWriter {
 				state: state,
 				draft: raw.draft === true,
 				queued: raw.queued === true,
-				isCrossRepository: !same(sourceRepository, this.repository.repositoryId),
+				isCrossRepository: !sameIdentifier(sourceRepository, this.repository.repositoryId),
 				sourceBranch: sourceBranch,
 				targetBranch: targetBranch,
 			},
@@ -507,7 +482,7 @@ export class BitbucketPullRequestWriter {
 		}
 
 		const sha = branch?.target?.hash;
-		if (branch?.name !== name || !isCommitId(sha)) throw new BitbucketPullRequestWriteError('unknown');
+		if (branch?.name !== name || !isCommitSha(sha)) throw new BitbucketPullRequestWriteError('unknown');
 
 		return {
 			sha: sha,
@@ -548,7 +523,11 @@ export class BitbucketPullRequestWriter {
 			});
 			const { values, next } = response.body ?? {};
 			if (!Array.isArray(values)) throw new BitbucketPullRequestWriteError('unknown');
-			if (values.some((pr: RawPullRequest) => same(pr?.source?.repository?.uuid, this.repository.repositoryId))) {
+			if (
+				values.some((pr: RawPullRequest) =>
+					sameIdentifier(pr?.source?.repository?.uuid, this.repository.repositoryId),
+				)
+			) {
 				return true;
 			}
 			if (next == null) return false;
@@ -579,7 +558,7 @@ export class BitbucketPullRequestWriter {
 				redirect: 'error',
 			});
 		} catch (ex) {
-			return toBitbucketPullRequestWriteFailure(ex, { merge: options.action === 'merge' });
+			return toBitbucketPullRequestWriteFailure(ex, { action: options.action });
 		}
 
 		// SEE: a merge Bitbucket queues or that outlasts its timeout answers 202 with a task-status link.
@@ -594,7 +573,7 @@ export class BitbucketPullRequestWriter {
 			return { ok: false, reason: 'outcome-unknown' };
 		}
 
-		const status = getReceiptStatus(options, response.status, read.pullRequest);
+		const status = getReceiptStatus(options, response, read, this.accountId);
 		return status === undefined
 			? { ok: false, reason: 'outcome-unknown' }
 			: { ok: true, status: status, pullRequest: read.pullRequest };
@@ -609,25 +588,42 @@ function getAllowedStrategies(
 	return queued ? target.strategies.filter(strategy => queueStrategies.includes(strategy)) : target.strategies;
 }
 
+function sameText(actual: string, expected: string): boolean {
+	return actual.replaceAll('\r\n', '\n').trim() === expected.replaceAll('\r\n', '\n').trim();
+}
+
+function isFreshPullRequest(raw: RawPullRequest, accountId: string): boolean {
+	return (
+		sameIdentifier(raw.author?.uuid, accountId) &&
+		typeof raw.created_on === 'string' &&
+		raw.created_on.length > 0 &&
+		raw.created_on === raw.updated_on
+	);
+}
+
 function getReceiptStatus(
 	options: BitbucketPullRequestWriteOptions,
-	httpStatus: number,
-	pullRequest: BitbucketWrittenPullRequest,
+	response: { status: number; body: RawPullRequest },
+	read: PullRequestRead,
+	accountId: string,
 ): WriteStatus | undefined {
+	const { pullRequest } = read;
 	switch (options.action) {
 		case 'create':
-			return httpStatus === 201 &&
+			// KEEP: a create Bitbucket turned into an update of a raced open pull request must not report created.
+			return response.status === 201 &&
+				isFreshPullRequest(response.body, accountId) &&
 				pullRequest.state === 'open' &&
 				!pullRequest.isCrossRepository &&
 				pullRequest.sourceBranch === options.sourceBranch &&
 				pullRequest.targetBranch === options.targetBranch &&
-				pullRequest.title === options.title
+				sameText(pullRequest.title, options.title)
 				? 'created'
 				: undefined;
 		case 'edit':
 			return pullRequest.state === 'open' &&
-				(options.title === undefined || pullRequest.title === options.title) &&
-				(options.description === undefined || pullRequest.description === options.description)
+				(options.title === undefined || sameText(pullRequest.title, options.title)) &&
+				(options.description === undefined || sameText(pullRequest.description, options.description))
 				? 'updated'
 				: undefined;
 		case 'decline':
@@ -639,7 +635,12 @@ function getReceiptStatus(
 			) {
 				return undefined;
 			}
-			if (pullRequest.state === 'merged') return 'merged';
+			if (pullRequest.state === 'merged') {
+				// KEEP: Bitbucket has no compare-and-swap, so a source pushed after the last read may be what merged.
+				return read.sourceHash != null && options.expectedSourceSha.toLowerCase().startsWith(read.sourceHash)
+					? 'merged'
+					: undefined;
+			}
 
 			return pullRequest.state === 'open' && pullRequest.queued ? 'pending' : undefined;
 	}

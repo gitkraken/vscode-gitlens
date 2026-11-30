@@ -20,13 +20,12 @@ import { CancellationError, isCancellationError, raceWithTimeout } from '@gitlen
 import { mapSettledBounded } from '@gitlens/utils/promise.js';
 import { PromiseCache } from '@gitlens/utils/promiseCache.js';
 import type { IntegrationAuthenticationProviderDescriptor } from '../authentication/integrationAuthenticationProvider.js';
-import type { TrackedSession } from '../authentication/integrationAuthenticationService.js';
 import type {
 	AuthenticationSessionLike as AuthenticationSession,
 	ProviderAuthenticationSession,
 	TokenWithInfo,
 } from '../authentication/models.js';
-import { getSessionIdentity, toTokenWithInfo } from '../authentication/models.js';
+import { toTokenWithInfo } from '../authentication/models.js';
 import type { ProviderRefusal } from '../collectionMetadata.js';
 import { throwIfCallerContractError, toCollectionScopeFailure } from '../collectionMetadata.js';
 import type { GitSelfManagedHostIntegrationId } from '../constants.js';
@@ -320,17 +319,6 @@ export abstract class AzureDevOpsIntegrationBase<
 	TRepositoryDescriptor extends AzureRepositoryDescriptor = AzureRepositoryDescriptor,
 > extends GitHostIntegration<TIntegrationId, TRepositoryDescriptor> {
 	protected abstract apiBaseUrlFor(session: ProviderAuthenticationSession): string;
-
-	protected trackWriteSession(session: ProviderAuthenticationSession): TrackedSession {
-		return this.authenticationService.trackIssuedSession(this.id, session, async () => {
-			const current = await this.resolveReadSessionOrThrow(session.id, undefined);
-			return (
-				current != null &&
-				getSessionIdentity(current) === getSessionIdentity(session) &&
-				current.account?.id === session.account?.id
-			);
-		});
-	}
 
 	protected getApiOptions(
 		session: ProviderAuthenticationSession,
