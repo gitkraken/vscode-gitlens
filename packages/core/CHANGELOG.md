@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes `isGitUnanswered` reading a failed git lookup as git's answer: when the locator rejected with `UnableToFindGitError` or `InvalidGitConfigError`, a repository lookup answered "not a repository" and the untrusted bare clone check was skipped. Both errors now count as no answer from git, so callers reject rather than remember a wrong answer (git-cli)
+
+## [0.56.0] - 2026-11-30
+
 ### Added
 
 - Adds Bitbucket Cloud pull request creation, title and description edits, declining, and merging to `IntegrationManager`. Writes verify the selected connection, account, workspace, and repository. Merge strategies follow the target branch and Bitbucket's blocking merge checks, merges recheck the approved branches and commits before dispatch, pending merges keep their task id for `getBitbucketPullRequestMergeStatus`, and the manager refuses another create or merge to a destination whose earlier write it could not confirm until `releaseBitbucketPullRequestWrite` or evidence about that attempt settles it, and reports the attempt it holds as `unsettled` (plus/integrations) ([#6269](https://github.com/gitkraken/vscode-gitlens/issues/6269), [gitkraken/kepler#5435](https://github.com/gitkraken/kepler/issues/5435))
@@ -14,7 +20,6 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Fixes `getPausedOperationStatus` reporting a clean cherry-pick, merge, rebase or multi-commit pick or revert as still in progress after it ended, when it was read while the run's operation files briefly existed and no paused-operation change followed their removal. The git dir is now checked on every read, so a stale "in progress" answer is corrected on the next read, and an unforced read re-runs the operation's git commands only when its files change or HEAD, a branch or a tag moves, including a linked worktree's HEAD reported from another worktree (git)
 - Fixes `getPausedOperationStatus` reporting step 0 of 0 for a rebase stopped with the apply backend (`git rebase --apply`), which keeps its step counters in other files than the merge backend (git)
-- Fixes `isGitUnanswered` reading a failed git lookup as git's answer: when the locator rejected with `UnableToFindGitError` or `InvalidGitConfigError`, a repository lookup answered "not a repository" and the untrusted bare clone check was skipped. Both errors now count as no answer from git, so callers reject rather than remember a wrong answer (git-cli)
 
 ## [0.55.0] - 2026-11-29
 
@@ -1511,7 +1516,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.55.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.56.0...HEAD
+[0.56.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.55.0...gitkraken:releases/core/v0.56.0
 [0.55.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.54.0...gitkraken:releases/core/v0.55.0
 [0.54.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.53.0...gitkraken:releases/core/v0.54.0
 [0.53.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.52.0...gitkraken:releases/core/v0.53.0
