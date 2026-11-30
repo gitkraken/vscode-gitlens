@@ -81,18 +81,7 @@ export class ObservedAuthenticationProvider implements IntegrationAuthentication
 	captureRelationshipSession(
 		descriptor: IntegrationAuthenticationSessionDescriptor,
 	): (session: ProviderAuthenticationSession) => RelationshipSessionGuard & { isRetired: () => boolean } {
-		if (this.disposed) throw new CancellationError();
-
-		if (this.hostObserver == null) {
-			const observer = this.host.onDidChange(() => this.hostChanges++);
-			if (this.disposed) {
-				observer.dispose();
-				throw new CancellationError();
-			}
-
-			this.hostObserver = observer;
-		}
-		const generation = this.hostChanges;
+		const generation = this.observeHostChanges();
 		const request = this.sequence;
 		return session => {
 			const key = actualKey(session.domain || descriptor.domain, session.id, session.cloud);
@@ -126,6 +115,21 @@ export class ObservedAuthenticationProvider implements IntegrationAuthentication
 				},
 			};
 		};
+	}
+
+	private observeHostChanges(): number {
+		if (this.disposed) throw new CancellationError();
+
+		if (this.hostObserver == null) {
+			const observer = this.host.onDidChange(() => this.hostChanges++);
+			if (this.disposed) {
+				observer.dispose();
+				throw new CancellationError();
+			}
+
+			this.hostObserver = observer;
+		}
+		return this.hostChanges;
 	}
 
 	async getSession(
@@ -262,11 +266,13 @@ export class ObservedAuthenticationProvider implements IntegrationAuthentication
 	}
 
 	/** KEEP: fails closed for a session this provider did not issue, since its changes cannot be proven absent. */
-	trackSession(session: ProviderAuthenticationSession): () => boolean {
+	trackSession(session: ProviderAuthenticationSession, observeHostChanges = false): () => boolean {
 		const issuance = this.issuances.get(session);
 		if (issuance == null) return () => true;
 
+		const generation = observeHostChanges ? this.observeHostChanges() : undefined;
 		return () =>
+			(generation != null && generation !== this.hostChanges) ||
 			(this.configured != null &&
 				(this.configured.store.getCloudDeparture(this.configured.id, session) ?? 0) > issuance.logout) ||
 			issuance.claims.some(claim => (this.claimWitnesses.get(claim)?.mark ?? 0) > issuance.mark) ||

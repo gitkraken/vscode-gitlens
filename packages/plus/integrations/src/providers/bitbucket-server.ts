@@ -115,8 +115,9 @@ export class BitbucketServerIntegration extends GitHostIntegration<
 
 	async getPullRequestWriter(
 		options: BitbucketServerPullRequestWriteScope,
+		cloud: boolean,
 	): Promise<BitbucketServerPullRequestWriter | undefined> {
-		const session = await this.resolveReadSessionOrThrow(options.connectionId, undefined);
+		const session = await this.resolveReadSessionOrThrow(options.connectionId, undefined, cloud);
 		if (session?.id !== options.connectionId || !session.accessToken) return undefined;
 
 		const installationUrl = this.getSelfManagedInstallationUrl(session);
@@ -124,11 +125,13 @@ export class BitbucketServerIntegration extends GitHostIntegration<
 			throw new BitbucketServerPullRequestWriteError('not-found');
 		}
 
+		const isSessionCurrent = this.trackWriteSession(session, { cloud: cloud, observeHostChanges: true });
 		return (await this.getProvidersApi()).getBitbucketServerPullRequestWriter(options, {
 			session: session,
 			installationUrl: installationUrl,
-			ignoreSSLErrors: this.getIgnoreSSLErrors(),
-			isSessionCurrent: this.trackWriteSession(session),
+			getIgnoreSSLErrors: () => this.getIgnoreSSLErrors(),
+			isAccessEnabled: () => this.isIntegrationAccessEnabled(),
+			isSessionCurrent: isSessionCurrent,
 		});
 	}
 

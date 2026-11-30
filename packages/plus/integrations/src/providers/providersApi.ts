@@ -1,4 +1,4 @@
-import { AzureDevOps, GitIssueState, makeProviderAPIs } from '@gitkraken/provider-apis';
+import { AzureDevOps, BitbucketServer, GitIssueState, makeProviderAPIs } from '@gitkraken/provider-apis';
 import type {
 	AzureDevOpsRestResource,
 	AzureDevOpsRestResourceInfo,
@@ -121,6 +121,7 @@ import type {
 	ProviderReposInput,
 	ProviderRepository,
 	ProviderRequestFunction,
+	ProviderRequestOptions,
 	Providers,
 	PullRequestFilter,
 } from './models.js';
@@ -134,6 +135,7 @@ import {
 	providerFanOutConcurrency,
 	toPageCursor,
 } from './utils/providerPaging.js';
+import { sameIdentifier } from './utils/writeInputs.js';
 
 // GitHub and GitLab `getRepo` report a missing repository with exactly this message, and append any errors the reply
 // carried. Anchoring to that shape (rather than a loose `not found` substring) keeps the message checks from
@@ -379,7 +381,8 @@ export interface AsanaTaskPageOptions {
 export type BitbucketServerWriteConnection = {
 	session: ProviderAuthenticationSession;
 	installationUrl: string;
-	ignoreSSLErrors: boolean | 'force';
+	getIgnoreSSLErrors: () => boolean | 'force';
+	isAccessEnabled: () => boolean;
 	isSessionCurrent: TrackedSession;
 };
 
@@ -1323,24 +1326,46 @@ export class ProvidersApi implements Disposable {
 		);
 	}
 
-	getBitbucketServerPullRequestWriter(
+	async getBitbucketServerPullRequestWriter(
 		options: BitbucketServerPullRequestWriteScope,
 		connection: BitbucketServerWriteConnection,
 	): Promise<BitbucketServerPullRequestWriter> {
 		const http = this.authenticationService.ctx.http;
+		const canRequest = () => connection.isAccessEnabled() && !connection.isSessionCurrent.isRetired();
+		if (!(await connection.isSessionCurrent()) || !canRequest()) {
+			throw new BitbucketServerPullRequestWriteError('no-connection');
+		}
+
+		const request: ProviderRequestFunction = <T>(o: ProviderRequestOptions) => {
+			const ignoreSSL = connection.getIgnoreSSLErrors();
+			return http.wrapForForcedInsecureSSL(ignoreSSL, async () => {
+				if (!canRequest() || ignoreSSL !== connection.getIgnoreSSLErrors()) {
+					throw new BitbucketServerPullRequestWriteError('no-connection');
+				}
+				const response = await this.request<T>({ ...o, redirect: 'error' });
+				if ((o.method == null || o.method === 'GET') && !canRequest()) {
+					throw new BitbucketServerPullRequestWriteError('no-connection');
+				}
+				return response;
+			});
+		};
 		return BitbucketServerPullRequestWriter.connect(
 			{
-				request: o =>
-					http.wrapForForcedInsecureSSL(connection.ignoreSSLErrors, () =>
-						// KEEP: no await between this check and the fetch, so a retirement cannot land in between.
-						o.method != null && o.method !== 'GET' && connection.isSessionCurrent.isRetired()
-							? Promise.reject(new BitbucketServerPullRequestWriteError('no-connection'))
-							: this.request(o),
-					),
+				request: request,
 				accessToken: connection.session.accessToken,
 				installationUrl: connection.installationUrl,
 				connectionId: connection.session.id,
 				isSessionCurrent: connection.isSessionCurrent,
+				getAccountId: async username => {
+					const { data: user } = await new BitbucketServer({ request: request }).getCurrentUser(
+						{},
+						{
+							token: connection.session.accessToken,
+							baseUrl: `${connection.installationUrl}/rest/api/1.0`,
+						},
+					);
+					return user != null && sameIdentifier(user.username, username) ? user.id : undefined;
+				},
 			},
 			options,
 		);

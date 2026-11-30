@@ -73,7 +73,7 @@ export type BitbucketServerPullRequestCreateCapabilityResult =
 			accountId: string;
 			repository: BitbucketServerPullRequestRepository;
 			defaultBranch?: string;
-			/** Draft pull requests need Bitbucket Data Center 8.17 or later. */
+			/** Draft pull requests need Bitbucket Data Center 8.18 or later. */
 			draft: boolean;
 	  }
 	| BitbucketServerPullRequestWriteFailure;

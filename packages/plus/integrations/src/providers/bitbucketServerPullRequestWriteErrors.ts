@@ -1,4 +1,4 @@
-import { getAuthenticatedUser, getResponseHeader, isRateLimitResponse } from '../errors.js';
+import { getAuthenticatedUser, getResponseHeader, isRateLimitResponse, RequestRateLimitError } from '../errors.js';
 import type {
 	BitbucketServerPullRequestVeto,
 	BitbucketServerPullRequestWriteFailure,
@@ -33,6 +33,7 @@ export function toBitbucketServerPullRequestWriteFailure(
 	dispatched?: Action,
 ): BitbucketServerPullRequestWriteFailure {
 	if (ex instanceof BitbucketServerPullRequestWriteError) return { ok: false, reason: ex.reason };
+	if (RequestRateLimitError.is(ex)) return { ok: false, reason: 'rate-limit' };
 	if (UnexpectedHtmlResponseError.is(ex) || AnonymousResponseError.is(ex)) {
 		return { ok: false, reason: dispatched == null ? 'no-connection' : 'outcome-unknown' };
 	}

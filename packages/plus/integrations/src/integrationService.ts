@@ -1896,15 +1896,15 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	): Promise<T | BitbucketServerPullRequestWriteFailure> {
 		if (!isBitbucketServerPullRequestScope(scope)) return { ok: false, reason: 'invalid-input' };
 		// KEEP: per-connection tokens are fetched by id alone, so the id must be one of this provider's connections.
-		if (!this.getConfigured(scope.providerId).some(c => c.id === scope.connectionId)) {
-			return { ok: false, reason: 'no-connection' };
-		}
+		const matches = this.getConfigured(scope.providerId).filter(c => c.id === scope.connectionId);
+		const connection = matches.find(c => c.cloud) ?? matches[0];
+		if (connection == null) return { ok: false, reason: 'no-connection' };
 
 		try {
 			const integration = await this.getIntegrationForRead(scope.providerId, scope.connectionId, scope.domain);
 			const writer =
 				integration?.id === GitSelfManagedHostIntegrationId.BitbucketServer
-					? await (integration as BitbucketServerIntegration).getPullRequestWriter(scope)
+					? await (integration as BitbucketServerIntegration).getPullRequestWriter(scope, connection.cloud)
 					: undefined;
 			return writer == null ? { ok: false, reason: 'no-connection' } : await run(writer);
 		} catch (ex) {

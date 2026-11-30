@@ -160,10 +160,11 @@ export class IntegrationAuthenticationService implements Disposable {
 		id: IntegrationIds,
 		session: ProviderAuthenticationSession,
 		isHostSessionCurrent: () => Promise<boolean>,
+		observeHostChanges?: boolean,
 	): TrackedSession {
 		const provider = this.providers.get(id);
 		return provider instanceof ObservedAuthenticationProvider
-			? Object.assign(isHostSessionCurrent, { isRetired: provider.trackSession(session) })
+			? Object.assign(isHostSessionCurrent, { isRetired: provider.trackSession(session, observeHostChanges) })
 			: this.trackStoredSession(id, session);
 	}
 

@@ -1419,7 +1419,7 @@ const target = await manager.resolveBitbucketServerPullRequestWriteTarget({ ...s
 ```
 
 - `create` takes `sourceBranch` and `targetBranch` in the selected repository, `title`, optional `description` and
-  optional `draft`. Drafts need Bitbucket Data Center 8.17 or later; the capability reports `draft`, and a draft
+  optional `draft`. Drafts need Bitbucket Data Center 8.18 or later; the capability reports `draft`, and a draft
   create on an older server answers `unsupported`.
 - `edit` takes `number`, `expectedVersion` and at least one of `title` or `description`. Pass an empty description
   to clear it.
@@ -1438,7 +1438,8 @@ request reaches it, ignoring host case, a default port, trailing slashes and a `
 connection's protocol for a bare host, while the context path must match exactly. Another installation, even on the same
 host, answers `not-found` before any repository request, and `domain` is only a fallback from trusted connection
 configuration, as for the other self-managed writes. Core reads the installation version from `application-properties`
-and the account from the `X-AUSERID` header of the repository read, and compares that account with `expectedAccountId`:
+and the account from the `X-AUSERID` header of the repository read, falling back to Bitbucket's current-user lookup
+when needed. It compares that account with `expectedAccountId`:
 the numeric Bitbucket user id as a string, the same `id` `getCurrentAccount` and pull request authors report for that
 connection. Keep the returned `accountId`, the numeric `repositoryId` and the pull request `number` and `version` across
 confirmation; a repository whose id is not `repositoryId` answers `not-found`. Core checks that the same credential is
@@ -1450,9 +1451,10 @@ default) or a repository administrator.
 Every action on an existing pull request names its `expectedVersion`, Bitbucket's optimistic-locking version. Core
 refuses with `stale-version` before dispatch when the pull request it reads is at another version, and Bitbucket
 refuses with `409`, also reported as `stale-version`, when the pull request changed in between. Bitbucket raises the
-version with every edit, decline, reopen and merge and with a push to the source branch, so a write approved before
+version with every edit, decline, reopen and merge and when a push to either branch rescopes the PR, so a write approved before
 any of them answers `stale-version`. Edits send back the pull request's current reviewers as read, since Bitbucket's
-update removes every reviewer it is not sent. Because a write only applies at the version it names, retrying an edit,
+update removes every reviewer it is not sent. Core refuses the edit if it cannot read the full reviewer list. Because
+a write only applies at the version it names, retrying an edit,
 decline, reopen, merge or delete after `outcome-unknown` cannot apply it twice; read the target again and decide with
 its new version. Bitbucket allows one open pull request per source and target branch, so a create retried after
 `outcome-unknown` answers `conflict` with the pull request the first attempt opened as `pullRequest`. That protection
@@ -1462,11 +1464,10 @@ creating again.
 Merge capabilities come from the repository's enabled merge strategies (`settings/pull-requests`) and Bitbucket's
 merge test (`GET .../merge`). A conflicted pull request reports `conflict`; merge-check vetoes report
 `policy-blocked` with their `vetoes` (summary and detail); a draft reports `policy-blocked`. When the settings are not
-readable, `strategies` is empty and only a merge without `strategy` is accepted. Immediately before dispatch Core
-rereads the pull request, the merge test, the strategies and both live branch tips, rechecks the approved branches,
-source commit and target commit, and posts the merge at the approved version. The version guards what Bitbucket has
-recorded on the pull request; a push Bitbucket has not yet rescoped into the pull request can still be what merges,
-so a merged receipt whose source commit is not `expectedSourceSha` reports `outcome-unknown`, never `merged`.
+readable, `strategies` is empty and only a merge without `strategy` is accepted. Core rereads the pull request,
+requires a positive merge test, checks the strategy, and then rechecks both live branch tips before posting the merge
+at the approved version. The merge endpoint accepts the PR version and does not accept atomic SHA preconditions.
+Core reports `outcome-unknown` if the merge receipt does not confirm both approved commits.
 
 Delete is available for open and declined pull requests on Bitbucket Server 5.1 and later; a merged pull request
 reports `conflict` and an older server `unsupported`. Bitbucket answers a delete on an archived repository with

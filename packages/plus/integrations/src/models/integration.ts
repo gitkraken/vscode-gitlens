@@ -366,6 +366,7 @@ export abstract class IntegrationBase<
 		connectionId: string | undefined,
 		scope: ScopedLogger | undefined,
 		source?: Sources,
+		cloud = true,
 	): Promise<ProviderAuthenticationSession | ReadSessionFailure | undefined> {
 		if (!this.isIntegrationAccessEnabled()) return undefined;
 
@@ -381,7 +382,7 @@ export abstract class IntegrationBase<
 			try {
 				const authProvider = await this.authenticationService.get(this.authProvider.id);
 				const session = await authProvider.getSession(
-					{ ...this.authProviderDescriptor, connectionId: connectionId, cloud: true },
+					{ ...this.authProviderDescriptor, connectionId: connectionId, cloud: cloud },
 					{
 						source: source,
 						refreshRejectedToken: rejectedToken === true,
@@ -432,22 +433,27 @@ export abstract class IntegrationBase<
 	protected async resolveReadSessionOrThrow(
 		connectionId: string | undefined,
 		scope: ScopedLogger | undefined,
+		cloud = true,
 	): Promise<ProviderAuthenticationSession | undefined> {
-		const session = await this.resolveReadSession(connectionId, scope);
+		const session = await this.resolveReadSession(connectionId, scope, undefined, cloud);
 		if (isReadSessionFailure(session)) throw session.error;
 
 		return session;
 	}
 
-	protected trackWriteSession(session: ProviderAuthenticationSession): TrackedSession {
-		return this.authenticationService.trackIssuedSession(this.id, session, async () => {
-			const current = await this.resolveReadSessionOrThrow(session.id, undefined);
+	protected trackWriteSession(
+		session: ProviderAuthenticationSession,
+		options?: { cloud: boolean; observeHostChanges: boolean },
+	): TrackedSession {
+		const verify = async () => {
+			const current = await this.resolveReadSessionOrThrow(session.id, undefined, options?.cloud);
 			return (
 				current != null &&
 				getSessionIdentity(current) === getSessionIdentity(session) &&
 				current.account?.id === session.account?.id
 			);
-		});
+		};
+		return this.authenticationService.trackIssuedSession(this.id, session, verify, options?.observeHostChanges);
 	}
 
 	@debug()

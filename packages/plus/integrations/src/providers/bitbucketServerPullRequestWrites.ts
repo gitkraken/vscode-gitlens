@@ -1,4 +1,4 @@
-import { getResponseHeader } from '../errors.js';
+import { getAuthenticatedUser, getResponseHeader } from '../errors.js';
 import type {
 	BitbucketServerPullRequestActionCapability,
 	BitbucketServerPullRequestCreateCapabilityResult,
@@ -18,12 +18,18 @@ import {
 	toVetoes,
 } from './bitbucketServerPullRequestWriteErrors.js';
 import type { ProviderRequestFunction } from './models.js';
-import { isBranchName, isCommitSha, isPositiveInt32, isWriteIdentifier, sameIdentifier } from './utils/writeInputs.js';
+import {
+	isCommitSha,
+	isGitBranchName,
+	isPositiveInt32,
+	isWriteIdentifier,
+	sameIdentifier,
+} from './utils/writeInputs.js';
 
 // SEE: https://docs.atlassian.com/bitbucket-server/rest/5.1.0/bitbucket-rest.html (first to document DELETE)
 const deleteSince = [5, 1] as const;
-// SEE: https://dac-static.atlassian.com/server/bitbucket/8.17.swagger.v3.json (first to define `draft`)
-const draftSince = [8, 17] as const;
+// SEE: https://confluence.atlassian.com/bitbucketserver/bitbucket-data-center-8-18-release-notes-1333992708.html
+const draftSince = [8, 18] as const;
 const projectKeyPattern = /^~?[\w.@+-]+$/;
 const slugPattern = /^[\w.-]+$/;
 const accountIdPattern = /^\d{1,19}$/;
@@ -37,10 +43,11 @@ type MergeOptions = Extract<BitbucketServerPullRequestWriteOptions, { action: 'm
 type ExistingOptions = Exclude<BitbucketServerPullRequestWriteOptions, CreateOptions>;
 type Version = readonly [number, number];
 
+type RawRepoRef = { id?: unknown; slug?: unknown; project?: { key?: unknown } | null };
 type RawRef = {
 	id?: unknown;
 	latestCommit?: unknown;
-	repository?: { id?: unknown; slug?: unknown; project?: { key?: unknown } | null } | null;
+	repository?: RawRepoRef | null;
 };
 
 type RawPullRequest = {
@@ -67,7 +74,7 @@ type RawMergeability = { canMerge?: unknown; conflicted?: unknown; outcome?: unk
 
 type PullRequestRead = {
 	pullRequest: BitbucketServerWrittenPullRequest;
-	reviewers: { user: { name: string } }[];
+	reviewers: unknown;
 	sourceRepository: { projectKey: string; slug: string } | undefined;
 };
 
@@ -79,6 +86,7 @@ type ServerTransport = {
 	installationUrl: string;
 	connectionId: string;
 	isSessionCurrent: () => Promise<boolean>;
+	getAccountId: (username: string) => Promise<string | undefined>;
 };
 
 function isProjectKey(value: unknown): value is string {
@@ -155,8 +163,8 @@ export function isBitbucketServerPullRequestWrite(options: BitbucketServerPullRe
 
 	if (options.action === 'create') {
 		return (
-			isBranchName(options.sourceBranch) &&
-			isBranchName(options.targetBranch) &&
+			isGitBranchName(options.sourceBranch) &&
+			isGitBranchName(options.targetBranch) &&
 			options.sourceBranch !== options.targetBranch &&
 			isTitle(options.title) &&
 			(options.description === undefined || typeof options.description === 'string') &&
@@ -181,9 +189,8 @@ export function isBitbucketServerPullRequestWrite(options: BitbucketServerPullRe
 			return (
 				(options.strategy === undefined ||
 					(typeof options.strategy === 'string' && strategyIdPattern.test(options.strategy))) &&
-				isBranchName(options.expectedSourceBranch) &&
-				isBranchName(options.expectedTargetBranch) &&
-				options.expectedSourceBranch !== options.expectedTargetBranch &&
+				isGitBranchName(options.expectedSourceBranch) &&
+				isGitBranchName(options.expectedTargetBranch) &&
 				isCommitSha(options.expectedSourceSha) &&
 				isCommitSha(options.expectedTargetSha)
 			);
@@ -203,19 +210,22 @@ export class BitbucketServerPullRequestWriter {
 			transport.request<{ version?: unknown }>({
 				url: `${apiUrl}/application-properties`,
 				headers: headers,
-				redirect: 'error',
 			}),
 			transport.request<RawRepository>({
 				url: `${apiUrl}/projects/${seg(options.projectKey)}/repos/${seg(options.repositorySlug)}`,
 				headers: headers,
-				redirect: 'error',
 			}),
 		]);
 		const serverVersion = typeof properties?.version === 'string' ? properties.version : undefined;
 		const version = parseVersion(serverVersion);
 		if (serverVersion == null || version == null) throw new BitbucketServerPullRequestWriteError('unknown');
 
-		const accountId = getResponseHeader(repoResponse.headers, 'x-auserid');
+		const username = getAuthenticatedUser(repoResponse.headers);
+		const accountId =
+			getResponseHeader(repoResponse.headers, 'x-auserid') ??
+			(username != null && username !== 'anonymous'
+				? await transport.getAccountId(decodeURIComponent(username))
+				: undefined);
 		if (
 			typeof accountId !== 'string' ||
 			!accountIdPattern.test(accountId) ||
@@ -286,7 +296,7 @@ export class BitbucketServerPullRequestWriter {
 			accountId: this.accountId,
 			pullRequest: pullRequest,
 			capabilities: {
-				edit: open,
+				edit: open && toReviewers(read.reviewers) != null,
 				decline: open,
 				reopen: pullRequest.state === 'declined',
 				delete: this.getDeleteCapability(pullRequest),
@@ -337,6 +347,7 @@ export class BitbucketServerPullRequestWriter {
 		const { pullRequest } = read;
 		return sent.status === 201 &&
 			pullRequest.state === 'open' &&
+			pullRequest.draft === (options.draft === true) &&
 			pullRequest.authorId === this.accountId &&
 			!pullRequest.isCrossRepository &&
 			pullRequest.sourceBranch === options.sourceBranch &&
@@ -368,14 +379,11 @@ export class BitbucketServerPullRequestWriter {
 				at: toBranchRef(options.sourceBranch),
 				limit: '100',
 			});
-			const { body } = await this.transport.request<{ values?: unknown }>({
-				url: `${this.repoUrl}/pull-requests?${query.toString()}`,
-				headers: this.headers,
-				redirect: 'error',
+			const found = await this.findOnPages(`${this.repoUrl}/pull-requests`, query, raw => {
+				const read = this.toReadOrUndefined(raw);
+				return matches(read) ? read.pullRequest : undefined;
 			});
-			const values: unknown[] = Array.isArray(body?.values) ? body.values : [];
-			const found = values.map(raw => this.toReadOrUndefined(raw)).find(read => matches(read));
-			return found != null ? { pullRequest: found.pullRequest } : {};
+			return found != null ? { pullRequest: found } : {};
 		} catch {
 			return {};
 		}
@@ -421,7 +429,10 @@ export class BitbucketServerPullRequestWriter {
 		}
 	}
 
-	private edit(options: EditOptions, read: PullRequestRead): Promise<BitbucketServerPullRequestWriteResult> {
+	private async edit(options: EditOptions, read: PullRequestRead): Promise<BitbucketServerPullRequestWriteResult> {
+		const reviewers = toReviewers(read.reviewers);
+		if (reviewers == null) return { ok: false, reason: 'unknown' };
+
 		const { pullRequest } = read;
 		const title = options.title ?? pullRequest.title;
 		const description = options.description ?? pullRequest.description;
@@ -434,7 +445,7 @@ export class BitbucketServerPullRequestWriter {
 				version: options.expectedVersion,
 				title: title,
 				description: description,
-				reviewers: read.reviewers,
+				reviewers: reviewers,
 			},
 			receipt =>
 				receipt.pullRequest.state === 'open' &&
@@ -454,6 +465,9 @@ export class BitbucketServerPullRequestWriter {
 		if (!sameIdentifier(pullRequest.sourceSha, options.expectedSourceSha)) {
 			return { ok: false, reason: 'source-changed' };
 		}
+		if (!sameIdentifier(pullRequest.targetSha, options.expectedTargetSha)) {
+			return { ok: false, reason: 'target-changed' };
+		}
 
 		const sourceRepoUrl =
 			read.sourceRepository == null
@@ -461,20 +475,22 @@ export class BitbucketServerPullRequestWriter {
 				: `${this.apiUrl}/projects/${seg(read.sourceRepository.projectKey)}/repos/${seg(read.sourceRepository.slug)}`;
 		if (sourceRepoUrl == null) return { ok: false, reason: 'source-changed' };
 
-		const [source, target, mergeability, strategies] = await Promise.all([
-			this.readBranchTip(sourceRepoUrl, pullRequest.sourceBranch),
-			this.readBranchTip(this.repoUrl, pullRequest.targetBranch),
+		const [mergeability, strategies] = await Promise.all([
 			this.readMergeability(options.number),
 			this.readMergeStrategies(),
 		]);
-		if (!sameIdentifier(source, options.expectedSourceSha)) return { ok: false, reason: 'source-changed' };
-		if (!sameIdentifier(target, options.expectedTargetSha)) return { ok: false, reason: 'target-changed' };
-
 		const blocked = getMergeabilityFailure(mergeability);
 		if (blocked != null) return blocked;
 		if (options.strategy !== undefined && !strategies.strategies.includes(options.strategy)) {
 			return { ok: false, reason: 'policy-blocked' };
 		}
+
+		const [source, target] = await Promise.all([
+			this.readBranchTip(sourceRepoUrl, pullRequest.sourceBranch),
+			this.readBranchTip(this.repoUrl, pullRequest.targetBranch),
+		]);
+		if (!sameIdentifier(source, options.expectedSourceSha)) return { ok: false, reason: 'source-changed' };
+		if (!sameIdentifier(target, options.expectedTargetSha)) return { ok: false, reason: 'target-changed' };
 
 		return this.sendForReceipt(
 			options,
@@ -485,8 +501,8 @@ export class BitbucketServerPullRequestWriter {
 				receipt.pullRequest.state === 'merged' &&
 				receipt.pullRequest.sourceBranch === options.expectedSourceBranch &&
 				receipt.pullRequest.targetBranch === options.expectedTargetBranch &&
-				// KEEP: a source pushed before Bitbucket rescoped the pull request may be what merged.
-				sameIdentifier(receipt.pullRequest.sourceSha, options.expectedSourceSha)
+				sameIdentifier(receipt.pullRequest.sourceSha, options.expectedSourceSha) &&
+				sameIdentifier(receipt.pullRequest.targetSha, options.expectedTargetSha)
 					? 'merged'
 					: undefined,
 		);
@@ -521,7 +537,10 @@ export class BitbucketServerPullRequestWriter {
 
 			return { kind: 'available', ...strategies };
 		} catch (ex) {
-			return { kind: 'unavailable', reason: toBitbucketServerPullRequestWriteFailure(ex).reason };
+			const { reason } = toBitbucketServerPullRequestWriteFailure(ex);
+			if (reason === 'no-connection') throw ex;
+
+			return { kind: 'unavailable', reason: reason };
 		}
 	}
 
@@ -533,9 +552,17 @@ export class BitbucketServerPullRequestWriter {
 		const { body } = await this.transport.request<RawPullRequest>({
 			url: this.pullRequestUrl(number),
 			headers: this.headers,
-			redirect: 'error',
 		});
-		return this.toPullRequestRead(body, number);
+		const read = this.toPullRequestRead(body, number);
+		if (body.toRef?.repository?.id === undefined) {
+			const { body: repository } = await this.transport.request<RawRepository>({
+				url: this.repoUrl,
+				headers: this.headers,
+			});
+			if (repository?.id !== this.repository.repositoryId)
+				throw new BitbucketServerPullRequestWriteError('not-found');
+		}
+		return read;
 	}
 
 	private toReadOrUndefined(raw: unknown, number?: number): PullRequestRead | undefined {
@@ -547,7 +574,7 @@ export class BitbucketServerPullRequestWriter {
 	}
 
 	private toPullRequestRead(raw: RawPullRequest | undefined, number?: number): PullRequestRead {
-		if (raw?.toRef?.repository?.id !== this.repository.repositoryId) {
+		if (raw == null || !this.isSelectedRepository(raw.toRef?.repository)) {
 			throw new BitbucketServerPullRequestWriteError('not-found');
 		}
 
@@ -582,14 +609,14 @@ export class BitbucketServerPullRequestWriter {
 				description: description ?? '',
 				state: state,
 				draft: raw.draft === true,
-				isCrossRepository: sourceRepo?.id !== this.repository.repositoryId,
+				isCrossRepository: !this.isSelectedRepository(sourceRepo),
 				...(typeof authorId === 'number' && { authorId: String(authorId) }),
 				sourceBranch: sourceBranch,
 				targetBranch: targetBranch,
 				...(isCommitSha(fromRef?.latestCommit) && { sourceSha: fromRef.latestCommit.toLowerCase() }),
 				...(isCommitSha(toRef?.latestCommit) && { targetSha: toRef.latestCommit.toLowerCase() }),
 			},
-			reviewers: toReviewers(raw.reviewers),
+			reviewers: raw.reviewers,
 			sourceRepository:
 				isProjectKey(sourceProjectKey) && isRepositorySlug(sourceRepo?.slug)
 					? { projectKey: sourceProjectKey, slug: sourceRepo.slug }
@@ -597,41 +624,81 @@ export class BitbucketServerPullRequestWriter {
 		};
 	}
 
+	private isSelectedRepository(repo: RawRepoRef | null | undefined): boolean {
+		if (repo?.id !== undefined) return repo.id === this.repository.repositoryId;
+
+		// SEE: https://docs.atlassian.com/bitbucket-server/rest/5.1.0/bitbucket-rest.html (compact PR refs omit ids)
+		return (
+			sameIdentifier(repo?.project?.key, this.repository.projectKey) &&
+			sameIdentifier(repo?.slug, this.repository.repositorySlug)
+		);
+	}
+
 	private async readBranchTip(repoUrl: string, branch: string): Promise<string | undefined> {
 		const query = new URLSearchParams({ filterText: branch, boostMatches: 'true', details: 'false', limit: '25' });
-		const { body } = await this.transport.request<{ values?: unknown }>({
-			url: `${repoUrl}/branches?${query.toString()}`,
-			headers: this.headers,
-			redirect: 'error',
-		});
-		if (!Array.isArray(body?.values)) throw new BitbucketServerPullRequestWriteError('unknown');
-
 		const ref = toBranchRef(branch);
-		const match = (body.values as { id?: unknown; latestCommit?: unknown }[]).find(value => value?.id === ref);
-		if (match == null) return undefined;
-		if (!isCommitSha(match.latestCommit)) throw new BitbucketServerPullRequestWriteError('unknown');
+		return this.findOnPages(`${repoUrl}/branches`, query, value => {
+			const entry = value as { id?: unknown; latestCommit?: unknown } | null | undefined;
+			if (entry?.id !== ref) return undefined;
+			if (!isCommitSha(entry.latestCommit)) throw new BitbucketServerPullRequestWriteError('unknown');
 
-		return match.latestCommit.toLowerCase();
+			return entry.latestCommit.toLowerCase();
+		});
+	}
+
+	private async findOnPages<T>(
+		url: string,
+		query: URLSearchParams,
+		match: (value: unknown) => T | undefined,
+	): Promise<T | undefined> {
+		let start = 0;
+		while (true) {
+			query.set('start', String(start));
+			const { body } = await this.transport.request<{
+				values?: unknown;
+				isLastPage?: unknown;
+				nextPageStart?: unknown;
+			}>({
+				url: `${url}?${query.toString()}`,
+				headers: this.headers,
+			});
+			if (!Array.isArray(body?.values)) throw new BitbucketServerPullRequestWriteError('unknown');
+
+			for (const value of body.values as unknown[]) {
+				const result = match(value);
+				if (result !== undefined) return result;
+			}
+			if (body.isLastPage === true) return undefined;
+
+			const next = body.nextPageStart;
+			if (typeof next !== 'number' || !Number.isSafeInteger(next) || next <= start) {
+				throw new BitbucketServerPullRequestWriteError('unknown');
+			}
+			start = next;
+		}
 	}
 
 	private async readDefaultBranch(): Promise<string | undefined> {
-		try {
-			const { body } = await this.transport.request<{ id?: unknown }>({
-				url: `${this.repoUrl}/default-branch`,
-				headers: this.headers,
-				redirect: 'error',
-			});
-			return getBranchName(body?.id);
-		} catch {
-			return undefined;
+		for (const path of ['default-branch', 'branches/default']) {
+			try {
+				const { body } = await this.transport.request<{ id?: unknown }>({
+					url: `${this.repoUrl}/${path}`,
+					headers: this.headers,
+				});
+				return getBranchName(body?.id);
+			} catch (ex) {
+				const { reason } = toBitbucketServerPullRequestWriteFailure(ex);
+				if (reason === 'no-connection') throw ex;
+				if (reason !== 'not-found') return undefined;
+			}
 		}
+		return undefined;
 	}
 
 	private async readMergeability(number: number): Promise<RawMergeability> {
 		const { body } = await this.transport.request<RawMergeability>({
 			url: `${this.pullRequestUrl(number)}/merge`,
 			headers: this.headers,
-			redirect: 'error',
 		});
 		if (body == null || typeof body !== 'object') throw new BitbucketServerPullRequestWriteError('unknown');
 
@@ -644,7 +711,6 @@ export class BitbucketServerPullRequestWriter {
 			({ body: settings } = await this.transport.request<typeof settings>({
 				url: `${this.repoUrl}/settings/pull-requests`,
 				headers: this.headers,
-				redirect: 'error',
 			}));
 		} catch (ex) {
 			const { reason } = toBitbucketServerPullRequestWriteFailure(ex);
@@ -680,7 +746,7 @@ export class BitbucketServerPullRequestWriter {
 		if (!sent.ok) return sent;
 
 		const receipt = this.toReadOrUndefined(sent.body, options.number);
-		if (receipt == null || receipt.pullRequest.version === options.expectedVersion) {
+		if (receipt == null || receipt.pullRequest.version <= options.expectedVersion) {
 			return { ok: false, reason: 'outcome-unknown' };
 		}
 
@@ -704,7 +770,6 @@ export class BitbucketServerPullRequestWriter {
 				method: method,
 				headers: { ...this.headers, 'Content-Type': 'application/json' },
 				body: JSON.stringify(body),
-				redirect: 'error',
 			});
 			return { ok: true, status: response.status, body: response.body };
 		} catch (ex) {
@@ -725,20 +790,26 @@ function getBranchName(refId: unknown): string | undefined {
 	if (typeof refId !== 'string' || !refId.startsWith('refs/heads/')) return undefined;
 
 	const name = refId.slice('refs/heads/'.length);
-	return isBranchName(name) ? name : undefined;
+	return isGitBranchName(name) ? name : undefined;
 }
 
-function toReviewers(value: unknown): { user: { name: string } }[] {
-	if (!Array.isArray(value)) return [];
+function toReviewers(value: unknown): { user: { name: string } }[] | undefined {
+	if (!Array.isArray(value)) return undefined;
 
-	return value.flatMap((reviewer: { user?: { name?: unknown } | null } | null) =>
-		typeof reviewer?.user?.name === 'string' ? [{ user: { name: reviewer.user.name } }] : [],
-	);
+	const reviewers: { user: { name: string } }[] = [];
+	for (const reviewer of value as ({ user?: { name?: unknown } | null } | null | undefined)[]) {
+		const name = reviewer?.user?.name;
+		if (!isWriteIdentifier(name)) return undefined;
+
+		reviewers.push({ user: { name: name } });
+	}
+	return reviewers;
 }
 
 function getMergeStateFailure(pullRequest: BitbucketServerWrittenPullRequest): FailureReason | undefined {
 	if (pullRequest.state !== 'open') return 'conflict';
 	if (pullRequest.draft) return 'policy-blocked';
+	if (pullRequest.sourceSha == null || pullRequest.targetSha == null) return 'unsupported';
 
 	return undefined;
 }
@@ -749,9 +820,9 @@ function getMergeabilityFailure(mergeability: RawMergeability): Failure | undefi
 	}
 
 	const vetoes = toVetoes(mergeability.vetoes);
-	if (vetoes.length || mergeability.canMerge === false) {
+	if ((Array.isArray(mergeability.vetoes) && mergeability.vetoes.length > 0) || mergeability.canMerge === false) {
 		return { ok: false, reason: 'policy-blocked', ...(vetoes.length && { vetoes: vetoes }) };
 	}
 
-	return undefined;
+	return mergeability.canMerge === true ? undefined : { ok: false, reason: 'unknown' };
 }

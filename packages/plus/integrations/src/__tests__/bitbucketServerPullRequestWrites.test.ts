@@ -1,7 +1,10 @@
 import * as assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
+import { Emitter } from '@gitlens/utils/event.js';
+import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
 import { toCloudIntegrationType } from '../authentication/models.js';
 import { GitSelfManagedHostIntegrationId, IssuesSelfManagedHostIntegrationId } from '../constants.js';
+import type { IntegrationServiceHooks } from '../context.js';
 import type {
 	BitbucketServerPullRequestWriteOptions,
 	BitbucketServerPullRequestWriteScope,
@@ -23,7 +26,7 @@ type FakeServer = {
 	pullRequests: Map<number, RawPullRequest>;
 	strategies: { id: string; enabled: boolean }[] | undefined;
 	mergeability: Record<string, unknown>;
-	respond: ((call: Call) => Response | Promise<Response> | undefined) | undefined;
+	respond: ((call: Call) => Response | Promise<Response | undefined> | undefined) | undefined;
 	failNextMutation: boolean;
 };
 type RawPullRequest = {
@@ -59,7 +62,12 @@ function ref(branch: string, sha: string, repository = { id: repositoryId, slug:
 	};
 }
 
-function setup(options?: { serverVersion?: string; baseUrl?: string }) {
+function setup(options?: {
+	serverVersion?: string;
+	baseUrl?: string;
+	hooks?: IntegrationServiceHooks;
+	expiresIn?: number;
+}) {
 	const baseUrl = options?.baseUrl ?? 'https://bitbucket.test/context';
 	const runtime = createFakeRuntime();
 	runtime.account.getAccount = async () => ({ id: 'me' });
@@ -78,7 +86,9 @@ function setup(options?: { serverVersion?: string; baseUrl?: string }) {
 		const descriptor = descriptors.find(d => path === `v1/provider-tokens/tokens/${d.tokenId}`);
 		return descriptor == null
 			? Response.json({}, { status: 404 })
-			: Response.json({ data: { ...descriptor, accessToken: 'me-token', expiresIn: 3600, scopes: '' } });
+			: Response.json({
+					data: { ...descriptor, accessToken: 'me-token', expiresIn: options?.expiresIn ?? 3600, scopes: '' },
+				});
 	};
 
 	const calls: Call[] = [];
@@ -150,10 +160,11 @@ function setup(options?: { serverVersion?: string; baseUrl?: string }) {
 		if (route === repoPath) {
 			return json({ id: repositoryId, slug: 'web', name: 'Web', project: { id: 3, key: 'PRJ' } });
 		}
-		if (route === `${repoPath}/default-branch`) return json({ id: 'refs/heads/main', displayId: 'main' });
+		if (route === `${repoPath}/branches/default`) return json({ id: 'refs/heads/main', displayId: 'main' });
 		if (route === `${repoPath}/branches`) {
 			const filter = url.searchParams.get('filterText') ?? '';
 			return json({
+				isLastPage: true,
 				values: [...server.branches]
 					.filter(([name]) => name.includes(filter))
 					.map(([name, sha]) => ({ id: `refs/heads/${name}`, displayId: name, latestCommit: sha })),
@@ -249,7 +260,7 @@ function setup(options?: { serverVersion?: string; baseUrl?: string }) {
 		projectKey: 'PRJ',
 		repositorySlug: 'web',
 	};
-	const manager = createIntegrationManager(runtime);
+	const manager = createIntegrationManager({ ...runtime, hooks: options?.hooks });
 	return {
 		manager: manager,
 		runtime: runtime,
@@ -326,7 +337,7 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 				assert.ok(result.ok);
 				assert.equal(result.draft, false);
 			},
-			{ serverVersion: '8.9.0' },
+			{ serverVersion: '8.17.9' },
 		);
 	});
 
@@ -373,6 +384,159 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 			});
 			assert.equal(mutations().length, 0);
 		});
+	});
+
+	test('uses a selected local-only PAT', async () => {
+		const { manager, runtime, add, write } = setup();
+		const store = new ConfiguredIntegrationService(runtime);
+		try {
+			await store.storeSession(providerId, {
+				id: 'connection',
+				accessToken: 'me-token',
+				account: { id: accountId, label: 'me' },
+				cloud: false,
+				domain: 'bitbucket.test',
+				baseUrl: 'https://bitbucket.test/context',
+				type: 'pat',
+				scopes: [],
+			});
+			assert.equal(manager.getConfigured(providerId)[0]?.cloud, false);
+			add({ id: 1 });
+			const result = await write({ action: 'decline', number: 1, expectedVersion: 3 });
+			assert.ok(result.ok && result.status === 'declined');
+		} finally {
+			store.dispose();
+			manager.dispose();
+		}
+	});
+
+	test('reports token exchange throttling before dispatch', async () => {
+		await withServer(
+			async ({ runtime, write, mutations }) => {
+				runtime.account.fetchGkApi = async () => Response.json({}, { status: 429 });
+				assert.deepEqual(await write({ action: 'delete', number: 1, expectedVersion: 3 }), {
+					ok: false,
+					reason: 'rate-limit',
+				});
+				assert.equal(mutations().length, 0);
+			},
+			{ expiresIn: -1 },
+		);
+	});
+
+	test('does not dispatch a pending write after integrations are disabled', async () => {
+		await withServer(async ({ runtime, server, write, add, mutations }) => {
+			add({ id: 1 });
+			server.respond = call => {
+				if (call.route.endsWith('/pull-requests/1')) {
+					runtime.config.isIntegrationsEnabled = () => false;
+				}
+				return undefined;
+			};
+			assert.deepEqual(await write({ action: 'delete', number: 1, expectedVersion: 3 }), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.equal(mutations().length, 0);
+		});
+	});
+
+	test('uses the current TLS policy for dispatch after a policy change', async () => {
+		await withServer(async ({ runtime, server, add, write }) => {
+			add({ id: 1 });
+			const change = { remotes: true, integrationsEnabled: false, launchpad: false, httpProxy: false };
+			runtime.config.getRemoteConfigs = () => [
+				{ type: 'BitbucketServer', domain: 'bitbucket.test', ignoreSSLErrors: true },
+			];
+			runtime.fireConfigChange(change);
+			const policies: (boolean | 'force')[] = [];
+			runtime.http.wrapForForcedInsecureSSL = async (policy, send) => {
+				policies.push(policy);
+				return send();
+			};
+			server.respond = call => {
+				if (call.method === 'GET' && call.route.endsWith('/pull-requests/1')) {
+					runtime.config.getRemoteConfigs = () => [];
+					runtime.fireConfigChange(change);
+				}
+				return undefined;
+			};
+			const result = await write({ action: 'delete', number: 1, expectedVersion: 3 });
+			assert.ok(result.ok && result.status === 'deleted');
+			assert.deepEqual(policies, [true, true, true, false]);
+		});
+	});
+
+	test('does not publish a target whose connection retired while reading mergeability', async () => {
+		await withServer(async ({ scope, server, add, mutations }, manager) => {
+			add({ id: 1 });
+			server.respond = call => {
+				if (call.route.endsWith('/merge')) {
+					manager.dispose();
+				}
+				return undefined;
+			};
+			assert.deepEqual(await manager.resolveBitbucketServerPullRequestWriteTarget({ ...scope, number: 1 }), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.equal(mutations().length, 0);
+		});
+	});
+
+	test('checks host authentication changes inside the SSL wrapper before dispatch', async () => {
+		const changes = new Emitter<void>();
+		const { manager, runtime, add, write, mutations } = setup({
+			hooks: {
+				createAuthenticationProvider: async () => ({
+					onDidChange: changes.event,
+					getSession: async () => ({
+						id: 'connection',
+						accessToken: 'me-token',
+						account: { id: accountId, label: 'me' },
+						cloud: false,
+						domain: 'bitbucket.test',
+						baseUrl: 'https://bitbucket.test/context',
+						type: 'pat',
+						scopes: [],
+					}),
+					deleteSession: async () => {},
+					deleteAllSessions: async () => {},
+					dispose: () => {},
+				}),
+			},
+		});
+		const store = new ConfiguredIntegrationService(runtime);
+		try {
+			await store.storeSession(providerId, {
+				id: 'connection',
+				accessToken: 'me-token',
+				account: { id: accountId, label: 'me' },
+				cloud: false,
+				domain: 'bitbucket.test',
+				baseUrl: 'https://bitbucket.test/context',
+				type: 'pat',
+				scopes: [],
+			});
+			add({ id: 1 });
+			let requests = 0;
+			runtime.http.wrapForForcedInsecureSSL = async (_ignore, send) => {
+				if (++requests === 4) {
+					changes.fire();
+				}
+				return send();
+			};
+			assert.deepEqual(await write({ action: 'delete', number: 1, expectedVersion: 3 }), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.equal(requests, 4);
+			assert.equal(mutations().length, 0);
+		} finally {
+			store.dispose();
+			manager.dispose();
+			changes.dispose();
+		}
 	});
 
 	test('compares the connection address the way a request reaches it', async () => {
@@ -435,7 +599,7 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 		});
 	});
 
-	test('refuses a draft before 8.17 and a missing branch without dispatching', async () => {
+	test('refuses a draft before 8.18 and a missing branch without dispatching', async () => {
 		await withServer(
 			async ({ write, mutations }) => {
 				assert.deepEqual(
@@ -454,8 +618,73 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 				);
 				assert.equal(mutations().length, 0);
 			},
-			{ serverVersion: '8.16.2' },
+			{ serverVersion: '8.17.9' },
 		);
+	});
+
+	test('requires a draft receipt for a draft create on 8.18', async () => {
+		await withServer(
+			async ({ scope, add, write, mutations, server }, manager) => {
+				const capability = await manager.getBitbucketServerPullRequestCreateCapability(scope);
+				assert.ok(capability.ok && capability.draft);
+				server.respond = call =>
+					call.method === 'POST' ? json(add({ id: 1, title: 'New', draft: false }), 201) : undefined;
+				assert.deepEqual(
+					await write({
+						action: 'create',
+						sourceBranch: 'feature',
+						targetBranch: 'main',
+						title: 'New',
+						draft: true,
+					}),
+					{
+						ok: false,
+						reason: 'outcome-unknown',
+					},
+				);
+				assert.equal(mutations().length, 1);
+			},
+			{ serverVersion: '8.18.0' },
+		);
+	});
+
+	test('finds exact branch refs and existing open pull requests beyond page one', async () => {
+		await withServer(async ({ add, write, server, calls }) => {
+			const existing = add({ id: 4, fromRef: ref('feature/"quoted"', featureSha) });
+			server.respond = call => {
+				if (
+					call.route.endsWith('/branches') &&
+					call.url.searchParams.get('filterText') === 'feature/"quoted"'
+				) {
+					return call.url.searchParams.get('start') === '0'
+						? json({ isLastPage: false, nextPageStart: 41, values: [ref('other', featureSha)] })
+						: json({ isLastPage: true, values: [existing.fromRef] });
+				}
+				if (!call.route.endsWith('/pull-requests')) return undefined;
+
+				if (call.method === 'POST') return failure(409, 'DuplicatePullRequestException');
+
+				return call.url.searchParams.get('start') === '0'
+					? json({ isLastPage: false, nextPageStart: 150, values: [] })
+					: json({ isLastPage: true, values: [existing] });
+			};
+			const result = await write({
+				action: 'create',
+				sourceBranch: 'feature/"quoted"',
+				targetBranch: 'main',
+				title: 'New',
+			});
+			assert.ok(!result.ok && result.reason === 'conflict');
+			assert.equal(result.pullRequest?.number, existing.id);
+			assert.ok(
+				calls.some(call => call.route.endsWith('/branches') && call.url.searchParams.get('start') === '41'),
+			);
+			assert.ok(
+				calls.some(
+					call => call.route.endsWith('/pull-requests') && call.url.searchParams.get('start') === '150',
+				),
+			);
+		});
 	});
 
 	test('reports the open pull request a duplicate create collides with', async () => {
@@ -499,6 +728,36 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 				title: 'Renamed',
 				description: 'Body',
 				reviewers: [{ user: { name: 'reviewer' } }],
+			});
+		});
+	});
+
+	test('refuses to replace a missing or incomplete reviewer list', async () => {
+		await withServer(async ({ add, scope, write, mutations, server }, manager) => {
+			const pr = add({ id: 1 });
+			for (const reviewers of [undefined, [...pr.reviewers, { user: { id: 6 } }]]) {
+				server.respond = call =>
+					call.route.endsWith('/pull-requests/1') && call.method === 'GET'
+						? json({ ...pr, reviewers: reviewers })
+						: undefined;
+				const target = await manager.resolveBitbucketServerPullRequestWriteTarget({ ...scope, number: 1 });
+				assert.ok(target.ok && !target.capabilities.edit);
+				assert.deepEqual(await write({ action: 'edit', number: 1, expectedVersion: 3, title: 'Renamed' }), {
+					ok: false,
+					reason: 'unknown',
+				});
+			}
+			assert.equal(mutations().length, 0);
+		});
+	});
+
+	test('does not treat an older matching-state response as a write receipt', async () => {
+		await withServer(async ({ add, write, server }) => {
+			const pr = add({ id: 1, state: 'DECLINED' });
+			server.respond = call => (call.method === 'POST' ? json({ ...pr, state: 'OPEN', version: 2 }) : undefined);
+			assert.deepEqual(await write({ action: 'reopen', number: 1, expectedVersion: 3 }), {
+				ok: false,
+				reason: 'outcome-unknown',
 			});
 		});
 	});
@@ -568,6 +827,47 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 			assert.ok(result.ok && result.status === 'merged');
 			assert.equal(mutations()[0].url.searchParams.get('version'), '3');
 			assert.deepEqual(mutations()[0].body, { strategyId: 'squash' });
+		});
+	});
+
+	test('merges same-named branches across repositories', async () => {
+		await withServer(async ({ add, write, server, mutations }) => {
+			const source = ref('main', featureSha, { id: 17, slug: 'fork', key: 'FORK' });
+			add({ id: 1, fromRef: source });
+			server.respond = call =>
+				call.route === 'projects/FORK/repos/fork/branches'
+					? json({ isLastPage: true, values: [source] })
+					: undefined;
+			const result = await write(merge({ expectedSourceBranch: 'main' }));
+			assert.ok(result.ok && result.status === 'merged' && result.pullRequest.isCrossRepository);
+			assert.equal(mutations().length, 1);
+		});
+	});
+
+	test('requires a positive merge test for capability and dispatch', async () => {
+		await withServer(async ({ add, scope, write, mutations, server }, manager) => {
+			add({ id: 1 });
+			server.mergeability = {};
+			const target = await manager.resolveBitbucketServerPullRequestWriteTarget({ ...scope, number: 1 });
+			assert.ok(target.ok);
+			assert.deepEqual(target.capabilities.merge, { kind: 'unavailable', reason: 'unknown' });
+			assert.deepEqual(await write(merge()), { ok: false, reason: 'unknown' });
+			assert.equal(mutations().length, 0);
+		});
+	});
+
+	test('checks live tips after the merge test and strategy read', async () => {
+		await withServer(async ({ add, write, mutations, server }) => {
+			add({ id: 1 });
+			server.respond = async call => {
+				if (call.method !== 'GET' || !call.route.endsWith('/merge')) return undefined;
+
+				await Promise.resolve();
+				server.branches.set('main', 'd'.repeat(40));
+				return json(server.mergeability);
+			};
+			assert.deepEqual(await write(merge()), { ok: false, reason: 'target-changed' });
+			assert.equal(mutations().length, 0);
 		});
 	});
 
@@ -645,16 +945,13 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 				vetoes: [{ summary: 'Build failed' }],
 			});
 
-			server.respond = call =>
-				call.method === 'POST'
-					? json({
-							...server.pullRequests.get(1),
-							version: 4,
-							state: 'MERGED',
-							fromRef: ref('feature', 'f'.repeat(40)),
-						})
-					: undefined;
-			assert.deepEqual(await write(merge()), { ok: false, reason: 'outcome-unknown' });
+			for (const refs of [{ fromRef: ref('feature', 'f'.repeat(40)) }, { toRef: ref('main', 'f'.repeat(40)) }]) {
+				server.respond = call =>
+					call.method === 'POST'
+						? json({ ...server.pullRequests.get(1), version: 4, state: 'MERGED', ...refs })
+						: undefined;
+				assert.deepEqual(await write(merge()), { ok: false, reason: 'outcome-unknown' });
+			}
 
 			server.respond = undefined;
 			add({ id: 2, draft: true });
@@ -712,6 +1009,55 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 				assert.equal(mutations().length, 0);
 			},
 			{ serverVersion: '5.0.2' },
+		);
+	});
+
+	test('deletes a Bitbucket Server 5.1 PR with compact refs and an authenticated username', async () => {
+		await withServer(
+			async ({ add, server, write, scope, mutations }, manager) => {
+				const pr = add({
+					id: 1,
+					fromRef: { id: 'refs/heads/feature', repository: { slug: 'web', project: { key: 'PRJ' } } },
+					toRef: { id: 'refs/heads/main', repository: { slug: 'web', project: { key: 'PRJ' } } },
+				});
+				server.respond = call => {
+					const headers = { 'x-ausername': 'me' };
+					if (call.route === 'projects/PRJ/repos/web') {
+						return Response.json(
+							{ id: repositoryId, name: 'Web', slug: 'web', project: { id: 3, key: 'PRJ' } },
+							{ headers: headers },
+						);
+					}
+					if (call.route === 'users') {
+						return Response.json(
+							{
+								values: [
+									{
+										id: 42,
+										name: 'me',
+										slug: 'me',
+										links: { self: [{ href: `${scope.baseUrl}/users/me` }] },
+									},
+								],
+							},
+							{ headers: headers },
+						);
+					}
+					return undefined;
+				};
+				const target = await manager.resolveBitbucketServerPullRequestWriteTarget({ ...scope, number: 1 });
+				assert.ok(target.ok && target.accountId === accountId);
+				assert.deepEqual(target.capabilities.delete, { kind: 'available' });
+				assert.deepEqual(target.capabilities.merge, { kind: 'unavailable', reason: 'unsupported' });
+				assert.equal(target.pullRequest.isCrossRepository, false);
+				assert.deepEqual(await write({ action: 'delete', number: pr.id, expectedVersion: pr.version }), {
+					ok: true,
+					status: 'deleted',
+					number: pr.id,
+				});
+				assert.equal(mutations().length, 1);
+			},
+			{ serverVersion: '5.1.0' },
 		);
 	});
 });

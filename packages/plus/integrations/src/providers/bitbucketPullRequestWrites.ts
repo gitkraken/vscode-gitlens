@@ -24,7 +24,13 @@ import {
 } from './bitbucketPullRequestWriteErrors.js';
 import type { BitbucketPullRequestWriteLedger } from './bitbucketPullRequestWriteLedger.js';
 import type { ProviderRequestFunction } from './models.js';
-import { isBranchName, isCommitSha, isPositiveInt32, isWriteIdentifier, sameIdentifier } from './utils/writeInputs.js';
+import {
+	isCommitSha,
+	isGitBranchName,
+	isPositiveInt32,
+	isWriteIdentifier,
+	sameIdentifier,
+} from './utils/writeInputs.js';
 
 const apiUrl = 'https://api.bitbucket.org/2.0';
 const webUrl = 'https://bitbucket.org';
@@ -107,6 +113,10 @@ function isBitbucketUuid(value: unknown): value is string {
 
 function isSlugOrUuid(value: unknown): value is string {
 	return isBitbucketUuid(value) || (typeof value === 'string' && slugPattern.test(value) && !/^\.\.?$/.test(value));
+}
+
+function isBranchName(name: unknown): name is string {
+	return isGitBranchName(name) && !name.startsWith('refs/') && !name.includes('"');
 }
 
 function isTitle(title: unknown): title is string {
