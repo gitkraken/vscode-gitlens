@@ -22,6 +22,7 @@ import type { IntegrationAuthenticationProviderDescriptor } from '../authenticat
 import type { IntegrationAuthenticationService } from '../authentication/integrationAuthenticationService.js';
 import type {
 	AuthenticationSessionLike as AuthenticationSession,
+	ConfiguredIntegrationDescriptor,
 	ProviderAuthenticationSession,
 } from '../authentication/models.js';
 import { toTokenWithInfo } from '../authentication/models.js';
@@ -30,6 +31,7 @@ import type { IntegrationServiceContext } from '../context.js';
 import type { ResponseHeaders } from '../errors.js';
 import { AuthenticationError, getAuthenticatedUser, IntegrationReadUnavailableError } from '../errors.js';
 import type { IntegrationConnectionChangeEvent } from '../integrationService.js';
+import type { BitbucketServerPullRequestWriteScope } from '../models/bitbucketServerPullRequestWrites.js';
 import { GitHostIntegration } from '../models/gitHostIntegration.js';
 import type { ProviderPullRequestCount, ProviderPullRequestSearchPage } from '../models/integration.js';
 import type {
@@ -37,9 +39,12 @@ import type {
 	SearchMyPullRequestsOptions,
 	SearchPullRequestsOptions,
 } from '../models/publicIntegration.js';
+import { getSelfManagedBaseUrl } from '../utils/integration.utils.js';
 import type { BitbucketServerSearchUser } from './bitbucket-server/pullRequestSearch.js';
 import { getBitbucketServerPullRequestIdentityFromMaybeUrl } from './bitbucket/bitbucket.utils.js';
 import type { BitbucketRepositoryDescriptor } from './bitbucket/models.js';
+import { BitbucketServerPullRequestWriteError } from './bitbucketServerPullRequestWriteErrors.js';
+import type { BitbucketServerPullRequestWriter } from './bitbucketServerPullRequestWrites.js';
 import { providersMetadata } from './metadata.js';
 import type {
 	ProviderHierarchyResult,
@@ -106,6 +111,37 @@ export class BitbucketServerIntegration extends GitHostIntegration<
 		return api.mergePullRequest(toTokenWithInfo(this.id, session), pr, {
 			mergeMethod: options?.mergeMethod,
 			baseUrl: this.apiBaseUrlFor(session),
+		});
+	}
+
+	async getPullRequestWriter(
+		options: BitbucketServerPullRequestWriteScope,
+		connection: ConfiguredIntegrationDescriptor,
+		isSelectionCurrent: () => boolean,
+	): Promise<BitbucketServerPullRequestWriter | undefined> {
+		if (!isSelectionCurrent()) return undefined;
+
+		const session = await this.resolveReadSessionOrThrow(options.connectionId, undefined, connection.cloud);
+		if (session?.id !== options.connectionId || !session.accessToken) return undefined;
+		if (session.cloud != null && session.cloud !== connection.cloud) return undefined;
+
+		const installationUrl = this.getSelfManagedInstallationUrl(session);
+		const { protocol } = new URL(installationUrl);
+		const configuredAddress = connection.baseUrl ?? connection.domain ?? options.domain;
+		if (
+			getSelfManagedBaseUrl(this.id, options.baseUrl, protocol) !== installationUrl ||
+			getSelfManagedBaseUrl(this.id, configuredAddress, protocol) !== installationUrl
+		) {
+			throw new BitbucketServerPullRequestWriteError('not-found');
+		}
+
+		const isSessionCurrent = this.trackWriteSession(session, { cloud: connection.cloud, observeHostChanges: true });
+		return (await this.getProvidersApi()).getBitbucketServerPullRequestWriter(options, {
+			session: session,
+			installationUrl: installationUrl,
+			getIgnoreSSLErrors: () => this.getIgnoreSSLErrors(),
+			isAccessEnabled: () => isSelectionCurrent() && this.isIntegrationAccessEnabled(),
+			isSessionCurrent: isSessionCurrent,
 		});
 	}
 

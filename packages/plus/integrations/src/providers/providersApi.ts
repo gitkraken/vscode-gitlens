@@ -1,4 +1,4 @@
-import { AzureDevOps, GitIssueState, makeProviderAPIs } from '@gitkraken/provider-apis';
+import { AzureDevOps, BitbucketServer, GitIssueState, makeProviderAPIs } from '@gitkraken/provider-apis';
 import type {
 	AzureDevOpsRestResource,
 	AzureDevOpsRestResourceInfo,
@@ -40,6 +40,7 @@ import type {
 	AzureServerPullRequestWriteScope,
 } from '../models/azurePullRequestWrites.js';
 import type { BitbucketPullRequestCreateCapabilityOptions } from '../models/bitbucketPullRequestWrites.js';
+import type { BitbucketServerPullRequestWriteScope } from '../models/bitbucketServerPullRequestWrites.js';
 import type { IssueTrackerWriteConnection } from '../models/issueTrackerWrites.js';
 import type { ProviderPullRequestCount, ProviderPullRequestSearchPage } from '../models/pullRequestReads.js';
 import type { AzureServerWorkItemWriteScope, AzureServicesWorkItemWriteScope } from '../models/workItemWrites.js';
@@ -72,6 +73,8 @@ import {
 import { BitbucketPullRequestWriteError } from './bitbucketPullRequestWriteErrors.js';
 import type { BitbucketPullRequestWriteLedger } from './bitbucketPullRequestWriteLedger.js';
 import { BitbucketPullRequestWriter } from './bitbucketPullRequestWrites.js';
+import { BitbucketServerPullRequestWriteError } from './bitbucketServerPullRequestWriteErrors.js';
+import { BitbucketServerPullRequestWriter } from './bitbucketServerPullRequestWrites.js';
 import type { JiraIssueEtagResponse } from './jiraIssueByKey.js';
 import { requestJiraIssueByKey, requestJiraIssuesEtagFields } from './jiraIssueByKey.js';
 import { JiraIssueWriter } from './jiraIssueWrites.js';
@@ -118,6 +121,7 @@ import type {
 	ProviderReposInput,
 	ProviderRepository,
 	ProviderRequestFunction,
+	ProviderRequestOptions,
 	Providers,
 	PullRequestFilter,
 } from './models.js';
@@ -131,6 +135,7 @@ import {
 	providerFanOutConcurrency,
 	toPageCursor,
 } from './utils/providerPaging.js';
+import { sameIdentifier } from './utils/writeInputs.js';
 
 // GitHub and GitLab `getRepo` report a missing repository with exactly this message, and append any errors the reply
 // carried. Anchoring to that shape (rather than a loose `not found` substring) keeps the message checks from
@@ -372,6 +377,14 @@ export interface AsanaTaskPageOptions {
 	/** See {@link GetIssuesOptions.sort}. Asana can order by nothing, so any sort is refused by the SDK. */
 	sort?: IssueSorting;
 }
+
+export type BitbucketServerWriteConnection = {
+	session: ProviderAuthenticationSession;
+	installationUrl: string;
+	getIgnoreSSLErrors: () => boolean | 'force';
+	isAccessEnabled: () => boolean;
+	isSessionCurrent: TrackedSession;
+};
 
 export type AzureServerWriteConnection = {
 	session: ProviderAuthenticationSession;
@@ -1310,6 +1323,61 @@ export class ProvidersApi implements Disposable {
 			options,
 			isSessionCurrent,
 			ledger,
+		);
+	}
+
+	async getBitbucketServerPullRequestWriter(
+		options: BitbucketServerPullRequestWriteScope,
+		connection: BitbucketServerWriteConnection,
+	): Promise<BitbucketServerPullRequestWriter> {
+		const http = this.authenticationService.ctx.http;
+		const canRequest = () => connection.isAccessEnabled() && !connection.isSessionCurrent.isRetired();
+		if (!(await connection.isSessionCurrent()) || !canRequest()) {
+			throw new BitbucketServerPullRequestWriteError('no-connection');
+		}
+
+		const request: ProviderRequestFunction = async <T>(o: ProviderRequestOptions) => {
+			const ignoreSSL = connection.getIgnoreSSLErrors();
+			const verifyRead = () => {
+				if ((o.method == null || o.method === 'GET') && !canRequest()) {
+					throw new BitbucketServerPullRequestWriteError('no-connection');
+				}
+			};
+			let response;
+			try {
+				response = await http.wrapForForcedInsecureSSL(ignoreSSL, () => {
+					if (!canRequest() || ignoreSSL !== connection.getIgnoreSSLErrors()) {
+						throw new BitbucketServerPullRequestWriteError('no-connection');
+					}
+					return this.request<T>({ ...o, redirect: 'error' });
+				});
+			} catch (ex) {
+				verifyRead();
+				throw ex;
+			}
+			verifyRead();
+			return response;
+		};
+		return BitbucketServerPullRequestWriter.connect(
+			{
+				request: request,
+				accessToken: connection.session.accessToken,
+				installationUrl: connection.installationUrl,
+				connectionId: connection.session.id,
+				isSessionCurrent: connection.isSessionCurrent,
+				isConnectionCurrent: canRequest,
+				getAccountId: async username => {
+					const { data: user } = await new BitbucketServer({ request: request }).getCurrentUser(
+						{},
+						{
+							token: connection.session.accessToken,
+							baseUrl: `${connection.installationUrl}/rest/api/1.0`,
+						},
+					);
+					return user != null && sameIdentifier(user.username, username) ? user.id : undefined;
+				},
+			},
+			options,
 		);
 	}
 

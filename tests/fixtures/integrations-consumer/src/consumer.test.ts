@@ -26,6 +26,9 @@ import {
 	type BitbucketPullRequestWriteReleaseOptions,
 	type BitbucketPullRequestWriteReleaseResult,
 	type BitbucketPullRequestWriteResult,
+	type BitbucketServerPullRequestWriteOptions,
+	type BitbucketServerPullRequestWriteResult,
+	type BitbucketServerPullRequestWriteScope,
 	type ConfigChangeEvent,
 	type GetAutolinkReferencesOptions,
 	GitCloudHostIntegrationId,
@@ -330,6 +333,48 @@ async function main(): Promise<void> {
 			const heldAttemptOfRelease = (result: BitbucketPullRequestWriteReleaseResult): string | undefined =>
 				result.ok ? undefined : result.unsettled?.attemptId;
 			assert.equal(heldAttemptOfRelease(await manager.releaseBitbucketPullRequestWrite(release)), undefined);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	await check('consumer can use Bitbucket Data Center PR writes through the published API', async () => {
+		const manager = createIntegrationManager(buildRuntime());
+		const scope: BitbucketServerPullRequestWriteScope = {
+			providerId: GitSelfManagedHostIntegrationId.BitbucketServer,
+			connectionId: 'missing',
+			baseUrl: 'https://bitbucket.example.com/context',
+			projectKey: 'PRJ',
+			repositorySlug: 'web',
+		};
+		const write: BitbucketServerPullRequestWriteOptions = {
+			...scope,
+			expectedAccountId: '42',
+			repositoryId: 7,
+			action: 'merge',
+			number: 1,
+			expectedVersion: 3,
+			strategy: 'squash',
+			expectedSourceBranch: 'feature/123',
+			expectedTargetBranch: 'main',
+			expectedSourceSha: 'a'.repeat(40),
+			expectedTargetSha: 'b'.repeat(40),
+		};
+		try {
+			assert.deepEqual(await manager.getBitbucketServerPullRequestCreateCapability(scope), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await manager.resolveBitbucketServerPullRequestWriteTarget({ ...scope, number: 1 }), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			const vetoesOf = (result: BitbucketServerPullRequestWriteResult): number | undefined => {
+				if (result.ok) return result.status === 'deleted' ? result.number : result.pullRequest.version;
+
+				return result.vetoes?.length;
+			};
+			assert.equal(vetoesOf(await manager.writeBitbucketServerPullRequest(write)), undefined);
 		} finally {
 			manager.dispose();
 		}

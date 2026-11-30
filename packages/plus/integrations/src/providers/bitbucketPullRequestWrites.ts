@@ -24,7 +24,13 @@ import {
 } from './bitbucketPullRequestWriteErrors.js';
 import type { BitbucketPullRequestWriteLedger } from './bitbucketPullRequestWriteLedger.js';
 import type { ProviderRequestFunction } from './models.js';
-import { isCommitSha, isPositiveInt32, isWriteIdentifier, sameIdentifier } from './utils/writeInputs.js';
+import {
+	isCommitSha,
+	isGitBranchName,
+	isPositiveInt32,
+	isWriteIdentifier,
+	sameIdentifier,
+} from './utils/writeInputs.js';
 
 const apiUrl = 'https://api.bitbucket.org/2.0';
 const webUrl = 'https://bitbucket.org';
@@ -110,18 +116,7 @@ function isSlugOrUuid(value: unknown): value is string {
 }
 
 function isBranchName(name: unknown): name is string {
-	return (
-		typeof name === 'string' &&
-		name.length > 0 &&
-		!name.startsWith('refs/') &&
-		!name.startsWith('-') &&
-		![...name].some(character => character <= ' ' || '~^:?*[\\"\x7f'.includes(character)) &&
-		!name.includes('..') &&
-		!name.includes('@{') &&
-		name !== '@' &&
-		!name.endsWith('.') &&
-		name.split('/').every(part => part.length > 0 && !part.startsWith('.') && !part.endsWith('.lock'))
-	);
+	return isGitBranchName(name) && name !== '@' && !name.startsWith('refs/') && !name.includes('"');
 }
 
 function isTitle(title: unknown): title is string {

@@ -45,6 +45,23 @@ test('an undecodable 403 preserves its status and only the throttle header', asy
 	});
 });
 
+test('an undecodable 401 preserves its status and only the authenticated user header', async () => {
+	const response = new Response('sensitive malformed JSON', {
+		status: 401,
+		headers: {
+			'content-type': 'application/json',
+			'x-ausername': 'me',
+			'set-cookie': 'private',
+			'x-amzn-remapped-authorization': 'private',
+		},
+	});
+	await assert.rejects(parseFetchResponseForApi(response), (ex: Error) => {
+		assert.deepEqual({ ...ex }, { statusCode: 401, response: { status: 401, headers: { 'x-ausername': 'me' } } });
+		assert.doesNotMatch(String(ex), /sensitive|private/);
+		return true;
+	});
+});
+
 // Azure DevOps answers a rejected credential by redirecting to its sign-in page, which returns `203 text/html`.
 // `response.ok` spans 200-299, so that page used to be handed to provider code as a successful body — a bad
 // credential looked like a successful write on a route returning `void` (GKDEV-3617).

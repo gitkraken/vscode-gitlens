@@ -52,6 +52,14 @@ import type {
 	BitbucketPullRequestWriteTargetResult,
 } from './models/bitbucketPullRequestWrites.js';
 import type {
+	BitbucketServerPullRequestCreateCapabilityResult,
+	BitbucketServerPullRequestWriteOptions,
+	BitbucketServerPullRequestWriteResult,
+	BitbucketServerPullRequestWriteScope,
+	BitbucketServerPullRequestWriteTargetOptions,
+	BitbucketServerPullRequestWriteTargetResult,
+} from './models/bitbucketServerPullRequestWrites.js';
+import type {
 	CaptureRelationshipCurrency,
 	IssueRelationshipsOptions,
 	IssueRelationshipsResult,
@@ -1315,6 +1323,20 @@ export interface IntegrationManager {
 	releaseBitbucketPullRequestWrite(
 		options: BitbucketPullRequestWriteReleaseOptions,
 	): Promise<BitbucketPullRequestWriteReleaseResult>;
+
+	getBitbucketServerPullRequestCreateCapability(
+		options: BitbucketServerPullRequestWriteScope,
+	): Promise<BitbucketServerPullRequestCreateCapabilityResult>;
+	resolveBitbucketServerPullRequestWriteTarget(
+		options: BitbucketServerPullRequestWriteTargetOptions,
+	): Promise<BitbucketServerPullRequestWriteTargetResult>;
+	/**
+	 * Creates, edits, declines, reopens, merges or deletes a Bitbucket Data Center pull request. Every action on an
+	 * existing pull request names the `version` it was approved at, so a retry after `outcome-unknown` cannot apply twice.
+	 */
+	writeBitbucketServerPullRequest(
+		options: BitbucketServerPullRequestWriteOptions,
+	): Promise<BitbucketServerPullRequestWriteResult>;
 
 	getWorkItemCreateOptions(options: WorkItemCreateOptions): Promise<WorkItemCreateOptionsResult>;
 	getWorkItemWriteOptions(options: WorkItemAddress): Promise<WorkItemWriteOptionsResult>;
