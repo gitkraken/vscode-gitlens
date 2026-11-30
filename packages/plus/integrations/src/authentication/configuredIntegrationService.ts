@@ -596,6 +596,13 @@ export class ConfiguredIntegrationService implements Disposable {
 	}
 
 	async captureConfiguredConnection(id: IntegrationIds, connectionId: string): Promise<(() => boolean) | undefined> {
+		return (await this.captureConnectionSelection(id, connectionId))?.isCurrent;
+	}
+
+	async captureConnectionSelection(
+		id: IntegrationIds,
+		connectionId: string,
+	): Promise<{ connection: ConfiguredIntegrationDescriptor; isCurrent: () => boolean } | undefined> {
 		const matches = this.getConfigured(id).filter(connection => connection.id === connectionId);
 		const selected = matches.find(connection => connection.cloud) ?? matches[0];
 		if (selected == null) return undefined;
@@ -608,7 +615,13 @@ export class ConfiguredIntegrationService implements Disposable {
 			!this.hasRetirement(this.state.removals, id, scope, mark) &&
 			this.configured
 				.get(id)
-				?.some(connection => connection.id === connectionId && connection.cloud === selected.cloud) === true;
+				?.some(
+					connection =>
+						connection.id === connectionId &&
+						connection.cloud === selected.cloud &&
+						this.domainsMatch(id, connection.domain, selected.domain) &&
+						sameConfiguredBaseUrl(connection.baseUrl, selected.baseUrl),
+				) === true;
 		return this.withLock(id, async () => {
 			if (
 				selected.cloud &&
@@ -617,7 +630,7 @@ export class ConfiguredIntegrationService implements Disposable {
 			) {
 				return undefined;
 			}
-			return current() ? current : undefined;
+			return current() ? { connection: selected, isCurrent: current } : undefined;
 		});
 	}
 
