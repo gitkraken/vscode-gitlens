@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- Changes `@gitkraken/commit-graph-ui` to position its tooltips and popovers with `@floating-ui/dom` instead of Web Awesome's popup &mdash; `@awesome.me/webawesome` is no longer a dependency ([#6326](https://github.com/gitkraken/vscode-gitlens/issues/6326))
+- Changes the tooltip and popover custom properties from `--wa-tooltip-*` to `--gl-tooltip-*`, each now with a built-in default &mdash; a host that set the old names renames them ([#6326](https://github.com/gitkraken/vscode-gitlens/issues/6326))
+
 ## [0.1.0] - 2026-11-25
 
 ### Added
