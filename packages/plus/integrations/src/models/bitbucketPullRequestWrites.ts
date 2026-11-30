@@ -214,8 +214,8 @@ export type BitbucketPullRequestWriteReleaseResult =
 			/** Whether Core held this attempt and no longer does. */
 			released: boolean;
 			/**
-			 * What the reread saw: no open pull request from the create's branch, the merge's pull request still
-			 * open with no queued or decided task, or a pull request of the attempt no longer open.
+			 * What the reread saw: whether a pull request from the create's branch is open, the merge's pull request
+			 * still open with no queued or decided task, or a pull request of the attempt no longer open.
 			 */
 			observed: 'no-open-pull-request' | 'pull-request-open' | 'pull-request-closed';
 	  }

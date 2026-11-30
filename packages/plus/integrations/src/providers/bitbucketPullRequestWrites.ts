@@ -549,14 +549,17 @@ export class BitbucketPullRequestWriter {
 			const key = getCreateKey(this.repository.repositoryId, options.sourceBranch);
 			return this.ledger.run(key, async () => {
 				const matches = this.ledger.get(key)?.attemptId === options.attemptId;
+				// KEEP: an open pull request from the branch makes every later create's preflight refuse, so release is safe.
 				const evidence = await this.readCreateEvidence(key, options.sourceBranch);
-				if (evidence.open) return { ok: false, reason: 'conflict' };
-
 				const settled = matches && evidence.unsettled == null;
 				return {
 					ok: true,
 					released: settled || this.ledger.release(key, options.attemptId),
-					observed: settled ? 'pull-request-closed' : 'no-open-pull-request',
+					observed: evidence.open
+						? 'pull-request-open'
+						: settled
+							? 'pull-request-closed'
+							: 'no-open-pull-request',
 				};
 			});
 		}

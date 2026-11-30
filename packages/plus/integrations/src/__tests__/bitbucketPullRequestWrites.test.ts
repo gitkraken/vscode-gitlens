@@ -1671,7 +1671,7 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 		}
 	});
 
-	test('releases a held create only for its attempt, after a reread finds nothing deciding it', async () => {
+	test('releases a held create only for its attempt, even while a pull request from its branch is open', async () => {
 		const fixture = await setup();
 		try {
 			fixture.allowPrimary = true;
@@ -1715,7 +1715,11 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				},
 			);
 			fixture.openFromSource = [{ id: 60, source: { repository: { uuid: repo.uuid } } }];
-			assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(release), {
+			assert.deepEqual(
+				await fixture.manager.releaseBitbucketPullRequestWrite({ ...release, attemptId: 'other' }),
+				{ ok: true, released: false, observed: 'pull-request-open' },
+			);
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
 				ok: false,
 				reason: 'conflict',
 			});
@@ -1723,14 +1727,26 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), again);
 			assert.equal(fixture.mutations().length, 1);
 
+			fixture.openFromSource = [{ id: 60, source: { repository: { uuid: repo.uuid } } }];
 			assert.deepEqual(
 				await fixture.manager.releaseBitbucketPullRequestWrite({
 					...release,
 					connectionId: 'primary',
 					expectedAccountId: otherAccountId,
 				}),
-				{ ok: true, released: true, observed: 'no-open-pull-request' },
+				{ ok: true, released: true, observed: 'pull-request-open' },
 			);
+			assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(release), {
+				ok: true,
+				released: false,
+				observed: 'pull-request-open',
+			});
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
+				ok: false,
+				reason: 'conflict',
+			});
+			assert.equal(fixture.mutations().length, 1);
+			fixture.openFromSource = [];
 			assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(release), {
 				ok: true,
 				released: false,
