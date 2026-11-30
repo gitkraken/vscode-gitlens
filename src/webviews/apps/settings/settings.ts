@@ -177,6 +177,7 @@ export class GlSettingsApp extends SignalWatcherWebviewApp {
 							setDefaultDateLocales(snapshot.config.defaultDateLocale);
 							s.config.set(snapshot.config);
 							s.customSettings.set(snapshot.customSettings);
+							s.hiddenRefPatterns.set(snapshot.hiddenRefPatterns);
 						}),
 					() =>
 						settings.onAnchorRequested(e => {
@@ -222,6 +223,7 @@ export class GlSettingsApp extends SignalWatcherWebviewApp {
 			setDefaultDateLocales(context.config.defaultDateLocale);
 			s.config.set(context.config);
 			s.customSettings.set(context.customSettings);
+			s.hiddenRefPatterns.set(context.hiddenRefPatterns);
 			s.version.set(context.version);
 			s.scopes.set(context.scopes);
 			// The persisted scope can outlive its validity (e.g. workspace scope

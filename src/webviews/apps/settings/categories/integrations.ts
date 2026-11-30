@@ -1,5 +1,6 @@
 /* oxlint-disable no-template-curly-in-string -- GitLens format editor templates are literal strings */
 import * as l10n from '@vscode/l10n';
+import { createCommandLink } from '../../../../system/commands.js';
 import type { SettingsCategory } from '../model.js';
 
 const defaultBranchNameFormat = '${id}-${title}';
@@ -37,6 +38,13 @@ export const integrationsCategories: SettingsCategory[] = [
 		hint: l10n.t('Set your default coding agent, and install GitKraken MCP and hooks for supported agents'),
 		learnMoreUrl: 'https://help.gitkraken.com/gitlens/gl-gk-ai/',
 		controls: [
+			{
+				kind: 'info',
+				text: l10n.t(
+					'Agent checkpoint commits are hidden from the Commit Graph and commit search. Change it in {0}.',
+					`[${l10n.t('Hidden Refs')}](${createCommandLink<[undefined, string]>('gitlens.showSettingsPage', [undefined, 'hidden-refs'])})`,
+				),
+			},
 			{
 				kind: 'agents',
 				label: l10n.t('Agents'),

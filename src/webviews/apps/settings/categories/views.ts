@@ -1,5 +1,6 @@
 /* oxlint-disable no-template-curly-in-string -- descriptor data contains literal GitLens format tokens */
 import * as l10n from '@vscode/l10n';
+import { createCommandLink } from '../../../../system/commands.js';
 import type { CheckGroupOptionDescriptor, SettingsCategory } from '../model.js';
 
 /** Shared by `graph.scrollMarkers.additionalTypes` and `graph.minimap.additionalTypes` — both mark the
@@ -30,6 +31,13 @@ export const viewsCategories: SettingsCategory[] = [
 		learnMoreUrl: 'https://help.gitkraken.com/gitlens/gitlens-plus/#commit-graph',
 		preview: 'graph',
 		controls: [
+			{
+				kind: 'info',
+				text: l10n.t(
+					'Some tool-generated refs are hidden across GitLens. See {0}.',
+					`[${l10n.t('Hidden Refs')}](${createCommandLink<[undefined, string]>('gitlens.showSettingsPage', [undefined, 'hidden-refs'])})`,
+				),
+			},
 			{
 				kind: 'segmented',
 				key: 'graph.layout',

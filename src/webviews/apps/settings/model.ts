@@ -179,6 +179,10 @@ export interface RemotesDescriptor extends DescriptorBase {
  * `.hiddenViews` (per-row checkboxes, via the existing `applyCheck type:'object'`
  * write) and `views.scm.grouped.default` (via `applyValue`); no new apply family.
  */
+export interface HiddenRefsDescriptor extends DescriptorBase {
+	kind: 'hiddenRefs';
+}
+
 export interface ScmViewsDescriptor extends DescriptorBase {
 	kind: 'scm-views';
 }
@@ -256,6 +260,7 @@ export type SettingDescriptor =
 	| CheckGroupDescriptor
 	| AutolinksDescriptor
 	| RemotesDescriptor
+	| HiddenRefsDescriptor
 	| ScmViewsDescriptor
 	| IntegrationsPanelDescriptor
 	| AIPanelDescriptor
@@ -396,6 +401,8 @@ export function descriptorKeys(d: SettingDescriptor): string[] {
 			return ['autolinks'];
 		case 'remotes':
 			return ['remotes'];
+		case 'hiddenRefs':
+			return ['hiddenRefPatterns'];
 		case 'scm-views':
 			return ['views.scm.grouped.views', 'views.scm.grouped.hiddenViews', 'views.scm.grouped.default'];
 		// The AI panel reflects these settings (read-only or via commands), so a

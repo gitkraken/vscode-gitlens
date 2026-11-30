@@ -152,7 +152,6 @@ import { onDidChangeContext, setContext } from '../../../system/-webview/context
 import { isFolderUri } from '../../../system/-webview/path.js';
 import type { StorageChangeEvent } from '../../../system/-webview/storage.js';
 import { isDarkTheme, isLightTheme } from '../../../system/-webview/vscode.js';
-import { openSettingsEditor } from '../../../system/-webview/vscode/editors.js';
 import { openUrl } from '../../../system/-webview/vscode/uris.js';
 import { getWebviewCommand } from '../../../system/decorators/command.js';
 import { gate } from '../../../system/decorators/gate.js';
@@ -1319,7 +1318,9 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 				update: changes => this.updateGraphConfig(changes),
 				setDisplayMode: mode => this.setDisplayMode(mode),
 				showHiddenCommits: (repoPath, sha, pattern) => this.showHiddenCommits(repoPath, sha, pattern),
-				openHiddenRefPatternsSettings: () => openSettingsEditor('@id:gitlens.hiddenRefPatterns'),
+				openHiddenRefPatternsSettings: async () => {
+					await executeCommand<[undefined, string]>('gitlens.showSettingsPage', undefined, 'hidden-refs');
+				},
 				onDidChange: this._configurationChangedEvent.subscribe(buffer, tracker),
 			},
 			filters: {

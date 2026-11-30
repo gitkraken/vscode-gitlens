@@ -4,6 +4,9 @@ import { GitCommit, GitCommitIdentity } from '@gitlens/git/models/commit.js';
 import { GitFileChange } from '@gitlens/git/models/fileChange.js';
 import { GitFileIndexStatus } from '@gitlens/git/models/fileStatus.js';
 import { PullRequest } from '@gitlens/git/models/pullRequest.js';
+import type { HiddenRefPatternEdit } from '@gitlens/git/utils/hiddenRefs.utils.js';
+import { getHiddenRefPatternWrites } from '@gitlens/git/utils/hiddenRefs.utils.js';
+import { sequentialize } from '@gitlens/utils/decorators/sequentialize.js';
 import { map } from '@gitlens/utils/iterable.js';
 import { fileUri, joinUriPath } from '@gitlens/utils/uri.js';
 import { extensionPrefix } from '../../constants.js';
@@ -142,6 +145,7 @@ export class SettingsWebviewProvider implements WebviewProvider<State, State, Se
 				// ── Mutations ──
 
 				update: params => this.updateConfiguration(params),
+				updateHiddenRefPatterns: (edits, scope) => this.updateHiddenRefPatterns(edits, scope),
 
 				// ── Queries ──
 
@@ -168,11 +172,33 @@ export class SettingsWebviewProvider implements WebviewProvider<State, State, Se
 	}
 
 	private getConfigSnapshot(): SettingsConfigSnapshot {
+		const hiddenRefPatterns = configuration.inspect('hiddenRefPatterns');
 		return {
-			// Make sure to get the raw config, not from the container which has the modes mixed in
+			// KEEP: raw config, without the container's modes mixed in
 			config: configuration.getAll(true),
 			customSettings: this.getCustomSettings(),
+			hiddenRefPatterns: {
+				defaultValue: hiddenRefPatterns?.defaultValue,
+				globalValue: hiddenRefPatterns?.globalValue,
+				workspaceValue: hiddenRefPatterns?.workspaceValue,
+			},
 		};
+	}
+
+	@sequentialize()
+	private async updateHiddenRefPatterns(edits: HiddenRefPatternEdit[], scope: 'user' | 'workspace'): Promise<void> {
+		const writes = getHiddenRefPatternWrites(
+			configuration.inspect('hiddenRefPatterns') ?? {},
+			edits,
+			scope === 'workspace' ? 'workspace' : 'global',
+		);
+		for (const write of writes) {
+			await configuration.update(
+				'hiddenRefPatterns',
+				write.value,
+				write.target === 'workspace' ? ConfigurationTarget.Workspace : ConfigurationTarget.Global,
+			);
+		}
 	}
 
 	private async updateConfiguration(params: SettingsUpdateParams): Promise<void> {
