@@ -1856,14 +1856,16 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	getBitbucketServerPullRequestCreateCapability(
 		options: BitbucketServerPullRequestWriteScope,
 	): Promise<BitbucketServerPullRequestCreateCapabilityResult> {
-		return this.withBitbucketServerPullRequestWriter({ ...options }, writer => writer.getCreateCapability());
+		return this.withBitbucketServerPullRequestWriter({ ...options }, 'read', writer =>
+			writer.getCreateCapability(),
+		);
 	}
 
 	resolveBitbucketServerPullRequestWriteTarget(
 		options: BitbucketServerPullRequestWriteTargetOptions,
 	): Promise<BitbucketServerPullRequestWriteTargetResult> {
 		const { number, ...scope } = options;
-		return this.withBitbucketServerPullRequestWriter(scope, writer => writer.resolveTarget(number));
+		return this.withBitbucketServerPullRequestWriter(scope, 'read', writer => writer.resolveTarget(number));
 	}
 
 	async writeBitbucketServerPullRequest(
@@ -1882,6 +1884,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 				repositorySlug: input.repositorySlug,
 				expectedAccountId: input.expectedAccountId,
 			},
+			'write',
 			writer => writer.write(input),
 		);
 		if (result.ok || result.reason === 'outcome-unknown') {
@@ -1892,21 +1895,33 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 	private async withBitbucketServerPullRequestWriter<T>(
 		scope: BitbucketServerPullRequestWriteScope,
+		access: 'read' | 'write',
 		run: (writer: BitbucketServerPullRequestWriter) => T | Promise<T>,
 	): Promise<T | BitbucketServerPullRequestWriteFailure> {
 		if (!isBitbucketServerPullRequestScope(scope)) return { ok: false, reason: 'invalid-input' };
-		// KEEP: per-connection tokens are fetched by id alone, so the id must be one of this provider's connections.
-		const matches = this.getConfigured(scope.providerId).filter(c => c.id === scope.connectionId);
-		const connection = matches.find(c => c.cloud) ?? matches[0];
-		if (connection == null) return { ok: false, reason: 'no-connection' };
-
 		try {
-			const integration = await this.getIntegrationForRead(scope.providerId, scope.connectionId, scope.domain);
+			// KEEP: per-connection tokens are fetched by id alone, so the id must be one of this provider's connections.
+			const selection = await this.configuredIntegrationService.captureConnectionSelection(
+				scope.providerId,
+				scope.connectionId,
+			);
+			if (selection == null) return { ok: false, reason: 'no-connection' };
+
+			const domain =
+				selection.connection.domain ?? this.resolveDomainForRead(scope.providerId, undefined, scope.domain);
+			const integration = await this.get(scope.providerId, domain);
 			const writer =
 				integration?.id === GitSelfManagedHostIntegrationId.BitbucketServer
-					? await (integration as BitbucketServerIntegration).getPullRequestWriter(scope, connection.cloud)
+					? await (integration as BitbucketServerIntegration).getPullRequestWriter(
+							scope,
+							selection.connection,
+							selection.isCurrent,
+						)
 					: undefined;
-			return writer == null ? { ok: false, reason: 'no-connection' } : await run(writer);
+			if (writer == null) return { ok: false, reason: 'no-connection' };
+
+			const result = await run(writer);
+			return access === 'read' && !writer.isConnectionCurrent() ? { ok: false, reason: 'no-connection' } : result;
 		} catch (ex) {
 			return toBitbucketServerPullRequestWriteFailure(ex);
 		}

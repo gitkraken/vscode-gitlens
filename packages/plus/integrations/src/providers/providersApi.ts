@@ -1336,18 +1336,27 @@ export class ProvidersApi implements Disposable {
 			throw new BitbucketServerPullRequestWriteError('no-connection');
 		}
 
-		const request: ProviderRequestFunction = <T>(o: ProviderRequestOptions) => {
+		const request: ProviderRequestFunction = async <T>(o: ProviderRequestOptions) => {
 			const ignoreSSL = connection.getIgnoreSSLErrors();
-			return http.wrapForForcedInsecureSSL(ignoreSSL, async () => {
-				if (!canRequest() || ignoreSSL !== connection.getIgnoreSSLErrors()) {
-					throw new BitbucketServerPullRequestWriteError('no-connection');
-				}
-				const response = await this.request<T>({ ...o, redirect: 'error' });
+			const verifyRead = () => {
 				if ((o.method == null || o.method === 'GET') && !canRequest()) {
 					throw new BitbucketServerPullRequestWriteError('no-connection');
 				}
-				return response;
-			});
+			};
+			let response;
+			try {
+				response = await http.wrapForForcedInsecureSSL(ignoreSSL, () => {
+					if (!canRequest() || ignoreSSL !== connection.getIgnoreSSLErrors()) {
+						throw new BitbucketServerPullRequestWriteError('no-connection');
+					}
+					return this.request<T>({ ...o, redirect: 'error' });
+				});
+			} catch (ex) {
+				verifyRead();
+				throw ex;
+			}
+			verifyRead();
+			return response;
 		};
 		return BitbucketServerPullRequestWriter.connect(
 			{
@@ -1356,6 +1365,7 @@ export class ProvidersApi implements Disposable {
 				installationUrl: connection.installationUrl,
 				connectionId: connection.session.id,
 				isSessionCurrent: connection.isSessionCurrent,
+				isConnectionCurrent: canRequest,
 				getAccountId: async username => {
 					const { data: user } = await new BitbucketServer({ request: request }).getCurrentUser(
 						{},

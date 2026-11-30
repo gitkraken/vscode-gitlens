@@ -32,7 +32,7 @@ import type {
 	ProviderAuthenticationSession,
 	SessionPublication,
 } from '../authentication/models.js';
-import { getSessionIdentity } from '../authentication/models.js';
+import { getSessionIdentity, isSameAuthenticationSession } from '../authentication/models.js';
 import { RejectedTokenTracker } from '../authentication/rejectedTokenTracker.js';
 import type { ProviderRefusal, ProviderScopeFailure } from '../collectionMetadata.js';
 import {
@@ -447,11 +447,7 @@ export abstract class IntegrationBase<
 	): TrackedSession {
 		const verify = async () => {
 			const current = await this.resolveReadSessionOrThrow(session.id, undefined, options?.cloud);
-			return (
-				current != null &&
-				getSessionIdentity(current) === getSessionIdentity(session) &&
-				current.account?.id === session.account?.id
-			);
+			return current != null && isSameAuthenticationSession(current, session);
 		};
 		return this.authenticationService.trackIssuedSession(this.id, session, verify, options?.observeHostChanges);
 	}

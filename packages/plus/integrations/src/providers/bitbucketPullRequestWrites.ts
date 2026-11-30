@@ -116,7 +116,7 @@ function isSlugOrUuid(value: unknown): value is string {
 }
 
 function isBranchName(name: unknown): name is string {
-	return isGitBranchName(name) && !name.startsWith('refs/') && !name.includes('"');
+	return isGitBranchName(name) && name !== '@' && !name.startsWith('refs/') && !name.includes('"');
 }
 
 function isTitle(title: unknown): title is string {

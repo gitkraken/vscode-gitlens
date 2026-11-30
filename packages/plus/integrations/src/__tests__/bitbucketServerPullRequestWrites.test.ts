@@ -2,298 +2,30 @@ import * as assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { Emitter } from '@gitlens/utils/event.js';
 import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
-import { toCloudIntegrationType } from '../authentication/models.js';
-import { GitSelfManagedHostIntegrationId, IssuesSelfManagedHostIntegrationId } from '../constants.js';
-import type { IntegrationServiceHooks } from '../context.js';
-import type {
-	BitbucketServerPullRequestWriteOptions,
-	BitbucketServerPullRequestWriteScope,
-	IntegrationManager,
-} from '../index.js';
-import { createIntegrationManager } from '../index.js';
-import { createFakeRuntime } from './fakeRuntime.js';
+import {
+	accountId,
+	failure,
+	featureSha,
+	json,
+	mainSha,
+	outOfDate,
+	providerId,
+	ref,
+	repositoryId,
+	setup,
+	withServer,
+} from './bitbucketServerPullRequestWrites.fixture.js';
 
-const providerId = GitSelfManagedHostIntegrationId.BitbucketServer;
-const accountId = '42';
-const repositoryId = 7;
-const mainSha = 'a'.repeat(40);
-const featureSha = 'b'.repeat(40);
-const outOfDate = 'com.atlassian.bitbucket.pull.PullRequestOutOfDateException';
-
-type Call = { method: string; url: URL; route: string; body: Record<string, unknown> };
-type FakeServer = {
-	branches: Map<string, string>;
-	pullRequests: Map<number, RawPullRequest>;
-	strategies: { id: string; enabled: boolean }[] | undefined;
-	mergeability: Record<string, unknown>;
-	respond: ((call: Call) => Response | Promise<Response | undefined> | undefined) | undefined;
-	failNextMutation: boolean;
+const localSession = {
+	id: 'connection',
+	accessToken: 'me-token',
+	account: { id: accountId, label: 'me' },
+	cloud: false,
+	domain: 'bitbucket.test',
+	baseUrl: 'https://bitbucket.test/context',
+	type: 'pat' as const,
+	scopes: [],
 };
-type RawPullRequest = {
-	id: number;
-	version: number;
-	title: string;
-	description?: string;
-	state: 'OPEN' | 'DECLINED' | 'MERGED';
-	draft?: boolean;
-	author: { user: { id: number; name: string } };
-	reviewers: { user: { id: number; name: string } }[];
-	fromRef: Record<string, unknown>;
-	toRef: Record<string, unknown>;
-};
-
-function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-	return Response.json(body, {
-		status: status,
-		headers: { 'x-ausername': 'me', 'x-auserid': accountId, ...headers },
-	});
-}
-
-function failure(status: number, exceptionName: string | null, extra: Record<string, unknown> = {}): Response {
-	return json({ errors: [{ context: null, message: 'refused', exceptionName: exceptionName, ...extra }] }, status);
-}
-
-function ref(branch: string, sha: string, repository = { id: repositoryId, slug: 'web', key: 'PRJ' }) {
-	return {
-		id: `refs/heads/${branch}`,
-		displayId: branch,
-		latestCommit: sha,
-		repository: { id: repository.id, slug: repository.slug, project: { key: repository.key } },
-	};
-}
-
-function setup(options?: {
-	serverVersion?: string;
-	baseUrl?: string;
-	hooks?: IntegrationServiceHooks;
-	expiresIn?: number;
-}) {
-	const baseUrl = options?.baseUrl ?? 'https://bitbucket.test/context';
-	const runtime = createFakeRuntime();
-	runtime.account.getAccount = async () => ({ id: 'me' });
-	runtime.account.fetchGkApi = async path => {
-		const descriptors = [
-			{ tokenId: 'connection', provider: toCloudIntegrationType[providerId], type: 'pat', domain: baseUrl },
-			{
-				tokenId: 'jira-connection',
-				provider: toCloudIntegrationType[IssuesSelfManagedHostIntegrationId.JiraServer],
-				type: 'pat',
-				domain: baseUrl,
-			},
-		];
-		if (path === 'v1/provider-tokens') return Response.json({ data: descriptors });
-
-		const descriptor = descriptors.find(d => path === `v1/provider-tokens/tokens/${d.tokenId}`);
-		return descriptor == null
-			? Response.json({}, { status: 404 })
-			: Response.json({
-					data: { ...descriptor, accessToken: 'me-token', expiresIn: options?.expiresIn ?? 3600, scopes: '' },
-				});
-	};
-
-	const calls: Call[] = [];
-	const server: FakeServer = {
-		branches: new Map([
-			['main', mainSha],
-			['feature', featureSha],
-		]),
-		pullRequests: new Map<number, RawPullRequest>(),
-		strategies: [
-			{ id: 'no-ff', enabled: true },
-			{ id: 'squash', enabled: true },
-			{ id: 'ff-only', enabled: false },
-		],
-		mergeability: { canMerge: true, conflicted: false, outcome: 'CLEAN', vetoes: [] },
-		respond: undefined,
-		failNextMutation: false,
-	};
-	const add = (pr: Partial<RawPullRequest> & { id: number }): RawPullRequest => {
-		const value: RawPullRequest = {
-			version: 3,
-			title: 'Original',
-			description: 'Body',
-			state: 'OPEN',
-			draft: false,
-			author: { user: { id: 42, name: 'me' } },
-			reviewers: [{ user: { id: 5, name: 'reviewer' } }],
-			fromRef: ref('feature', featureSha),
-			toRef: ref('main', mainSha),
-			...pr,
-		};
-		server.pullRequests.set(value.id, value);
-		return value;
-	};
-
-	const installation = new URL(baseUrl).pathname.replace(/\/$/, '');
-	const repoPath = 'projects/PRJ/repos/web';
-	runtime.http.fetch = async (input, init) => {
-		const url = new URL(String(input));
-		assert.equal(url.origin, new URL(baseUrl).origin);
-		assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer me-token');
-		const prefix = `${installation}/rest/api/1.0/`;
-		const call: Call = {
-			method: init?.method ?? 'GET',
-			url: url,
-			route: url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : url.pathname,
-			body: typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {},
-		};
-		calls.push(call);
-		if (call.route !== 'users') {
-			assert.equal(init?.redirect, 'error');
-		}
-
-		const custom = await server.respond?.(call);
-		if (custom != null) return custom;
-		if (call.method !== 'GET' && server.failNextMutation) {
-			server.failNextMutation = false;
-			applyMutation(call);
-			throw new TypeError('fetch failed');
-		}
-
-		return applyMutation(call) ?? handleRead(call);
-	};
-
-	function handleRead(call: Call): Response {
-		const { route, url } = call;
-		if (route === 'application-properties') return json({ version: options?.serverVersion ?? '8.19.9' });
-		if (route === 'users') return json({ values: [{ id: 42, name: 'me', slug: 'me' }] });
-		if (route === repoPath) {
-			return json({ id: repositoryId, slug: 'web', name: 'Web', project: { id: 3, key: 'PRJ' } });
-		}
-		if (route === `${repoPath}/branches/default`) return json({ id: 'refs/heads/main', displayId: 'main' });
-		if (route === `${repoPath}/branches`) {
-			const filter = url.searchParams.get('filterText') ?? '';
-			return json({
-				isLastPage: true,
-				values: [...server.branches]
-					.filter(([name]) => name.includes(filter))
-					.map(([name, sha]) => ({ id: `refs/heads/${name}`, displayId: name, latestCommit: sha })),
-			});
-		}
-		if (route === `${repoPath}/settings/pull-requests`) {
-			return server.strategies == null
-				? failure(401, 'com.atlassian.bitbucket.AuthorisationException')
-				: json({ mergeConfig: { defaultStrategy: { id: 'no-ff' }, strategies: server.strategies } });
-		}
-		if (route === `${repoPath}/pull-requests`) {
-			return json({
-				values: [...server.pullRequests.values()].filter(pr => pr.state === 'OPEN'),
-				isLastPage: true,
-			});
-		}
-
-		const match = /^projects\/PRJ\/repos\/web\/pull-requests\/(\d+)(\/merge)?$/.exec(route);
-		const pr = match == null ? undefined : server.pullRequests.get(Number(match[1]));
-		if (pr == null) return failure(404, 'com.atlassian.bitbucket.pull.NoSuchPullRequestException');
-		if (match?.[2] != null) return json(server.mergeability);
-
-		return json(pr);
-	}
-
-	function applyMutation(call: Call): Response | undefined {
-		if (call.method === 'GET') return undefined;
-
-		if (call.route === `${repoPath}/pull-requests` && call.method === 'POST') {
-			const body = call.body as { title: string; description?: string; draft?: boolean; fromRef: { id: string } };
-			const source = body.fromRef.id.slice('refs/heads/'.length);
-			const target = (call.body.toRef as { id: string }).id.slice('refs/heads/'.length);
-			const existing = [...server.pullRequests.values()].find(
-				pr =>
-					pr.state === 'OPEN' && pr.fromRef.id === body.fromRef.id && pr.toRef.id === `refs/heads/${target}`,
-			);
-			if (existing != null) {
-				return failure(409, 'com.atlassian.bitbucket.pull.DuplicatePullRequestException', {
-					existingPullRequest: existing,
-				});
-			}
-
-			const created = add({
-				id: Math.max(0, ...server.pullRequests.keys()) + 1,
-				version: 0,
-				title: body.title,
-				description: body.description,
-				draft: body.draft === true,
-				reviewers: [],
-				fromRef: ref(source, server.branches.get(source)!),
-				toRef: ref(target, server.branches.get(target)!),
-			});
-			return json(created, 201);
-		}
-
-		const match = /^projects\/PRJ\/repos\/web\/pull-requests\/(\d+)(?:\/(decline|reopen|merge))?$/.exec(call.route);
-		const pr = match == null ? undefined : server.pullRequests.get(Number(match[1]));
-		if (pr == null) return failure(404, null);
-
-		const version = Number(call.url.searchParams.get('version') ?? call.body.version);
-		if (version !== pr.version) return failure(409, outOfDate);
-
-		const next = { ...pr, version: pr.version + 1 };
-		switch (match?.[2] ?? call.method) {
-			case 'PUT':
-				Object.assign(next, {
-					title: call.body.title,
-					description: call.body.description,
-					reviewers: call.body.reviewers ?? [],
-				});
-				break;
-			case 'decline':
-				next.state = 'DECLINED';
-				break;
-			case 'reopen':
-				next.state = 'OPEN';
-				break;
-			case 'merge':
-				next.state = 'MERGED';
-				break;
-			case 'DELETE':
-				server.pullRequests.delete(pr.id);
-				return new Response(null, { status: 204, headers: { 'x-ausername': 'me' } });
-		}
-		server.pullRequests.set(pr.id, next);
-		return json(next);
-	}
-
-	const scope: BitbucketServerPullRequestWriteScope = {
-		providerId: providerId,
-		connectionId: 'connection',
-		baseUrl: baseUrl,
-		projectKey: 'PRJ',
-		repositorySlug: 'web',
-	};
-	const manager = createIntegrationManager({ ...runtime, hooks: options?.hooks });
-	return {
-		manager: manager,
-		runtime: runtime,
-		server: server,
-		calls: calls,
-		scope: scope,
-		add: add,
-		mutations: () => calls.filter(c => c.method !== 'GET'),
-		write: (action: DistributiveOmit<BitbucketServerPullRequestWriteOptions, keyof WriteAddress>) =>
-			manager.writeBitbucketServerPullRequest({
-				...scope,
-				expectedAccountId: accountId,
-				repositoryId: repositoryId,
-				...action,
-			}),
-	};
-}
-
-type WriteAddress = BitbucketServerPullRequestWriteScope & { expectedAccountId: string; repositoryId: number };
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-
-async function withServer(
-	fn: (fixture: ReturnType<typeof setup>, manager: IntegrationManager) => Promise<void>,
-	options?: Parameters<typeof setup>[0],
-): Promise<void> {
-	const fixture = setup(options);
-	try {
-		await fixture.manager.refreshConnections();
-		await fn(fixture, fixture.manager);
-	} finally {
-		fixture.manager.dispose();
-	}
-}
 
 function merge(overrides: Record<string, unknown> = {}) {
 	return {
@@ -390,17 +122,36 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 		const { manager, runtime, add, write } = setup();
 		const store = new ConfiguredIntegrationService(runtime);
 		try {
-			await store.storeSession(providerId, {
-				id: 'connection',
-				accessToken: 'me-token',
-				account: { id: accountId, label: 'me' },
-				cloud: false,
-				domain: 'bitbucket.test',
-				baseUrl: 'https://bitbucket.test/context',
-				type: 'pat',
-				scopes: [],
-			});
+			await store.storeSession(providerId, localSession);
 			assert.equal(manager.getConfigured(providerId)[0]?.cloud, false);
+			add({ id: 1 });
+			const result = await write({ action: 'decline', number: 1, expectedVersion: 3 });
+			assert.ok(result.ok && result.status === 'declined');
+		} finally {
+			store.dispose();
+			manager.dispose();
+		}
+	});
+
+	test('routes a preferred cloud variant to its own host when the ID is shared', async () => {
+		const { manager, runtime, add, write } = setup();
+		const store = new ConfiguredIntegrationService(runtime);
+		try {
+			await store.storeSession(providerId, {
+				...localSession,
+				domain: 'other.test',
+				baseUrl: 'https://other.test',
+			});
+			await manager.refreshConnections();
+			assert.deepEqual(
+				manager
+					.getConfigured(providerId)
+					.map(({ id, cloud, domain }) => ({ id: id, cloud: cloud, domain: domain })),
+				[
+					{ id: 'connection', cloud: false, domain: 'other.test' },
+					{ id: 'connection', cloud: true, domain: 'bitbucket.test' },
+				],
+			);
 			add({ id: 1 });
 			const result = await write({ action: 'decline', number: 1, expectedVersion: 3 });
 			assert.ok(result.ok && result.status === 'declined');
@@ -473,6 +224,7 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 			server.respond = call => {
 				if (call.route.endsWith('/merge')) {
 					manager.dispose();
+					return failure(503, null);
 				}
 				return undefined;
 			};
@@ -484,22 +236,33 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 		});
 	});
 
+	test('does not publish a capability after retirement in SSL wrapper cleanup', async () => {
+		await withServer(async ({ runtime, scope, server }, manager) => {
+			let requests = 0;
+			server.respond = call => (call.route.endsWith('/default-branch') ? json(ref('main', mainSha)) : undefined);
+			runtime.http.wrapForForcedInsecureSSL = async (_ignore, send) => {
+				const request = ++requests;
+				const result = await send();
+				if (request === 3) {
+					manager.dispose();
+				}
+				return result;
+			};
+			assert.deepEqual(await manager.getBitbucketServerPullRequestCreateCapability(scope), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.equal(requests, 3);
+		});
+	});
+
 	test('checks host authentication changes inside the SSL wrapper before dispatch', async () => {
 		const changes = new Emitter<void>();
-		const { manager, runtime, add, write, mutations } = setup({
+		const { manager, runtime, add, write, mutations, server } = setup({
 			hooks: {
 				createAuthenticationProvider: async () => ({
 					onDidChange: changes.event,
-					getSession: async () => ({
-						id: 'connection',
-						accessToken: 'me-token',
-						account: { id: accountId, label: 'me' },
-						cloud: false,
-						domain: 'bitbucket.test',
-						baseUrl: 'https://bitbucket.test/context',
-						type: 'pat',
-						scopes: [],
-					}),
+					getSession: async () => localSession,
 					deleteSession: async () => {},
 					deleteAllSessions: async () => {},
 					dispose: () => {},
@@ -508,16 +271,7 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 		});
 		const store = new ConfiguredIntegrationService(runtime);
 		try {
-			await store.storeSession(providerId, {
-				id: 'connection',
-				accessToken: 'me-token',
-				account: { id: accountId, label: 'me' },
-				cloud: false,
-				domain: 'bitbucket.test',
-				baseUrl: 'https://bitbucket.test/context',
-				type: 'pat',
-				scopes: [],
-			});
+			await store.storeSession(providerId, localSession);
 			add({ id: 1 });
 			let requests = 0;
 			runtime.http.wrapForForcedInsecureSSL = async (_ignore, send) => {
@@ -531,6 +285,17 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 				reason: 'no-connection',
 			});
 			assert.equal(requests, 4);
+			server.respond = async call => {
+				if (call.route.endsWith('/pull-requests/1')) {
+					await store.deleteConnection(providerId, localSession.id, false);
+					await store.storeSession(providerId, localSession);
+				}
+				return undefined;
+			};
+			assert.deepEqual(await write({ action: 'delete', number: 1, expectedVersion: 3 }), {
+				ok: false,
+				reason: 'no-connection',
+			});
 			assert.equal(mutations().length, 0);
 		} finally {
 			store.dispose();
@@ -964,6 +729,14 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 			add({ id: 1 });
 			server.respond = call => (call.method === 'POST' ? failure(401, 'AuthorisationException') : undefined);
 			assert.deepEqual(await write(merge()), { ok: false, reason: 'forbidden' });
+			server.respond = call =>
+				call.method === 'POST'
+					? new Response('{', {
+							status: 401,
+							headers: { 'content-type': 'application/json', 'x-ausername': 'me' },
+						})
+					: undefined;
+			assert.deepEqual(await write(merge()), { ok: false, reason: 'forbidden' });
 
 			server.respond = call =>
 				call.method === 'POST' ? json({ errors: [] }, 403, { 'retry-after': '30' }) : undefined;
@@ -973,6 +746,24 @@ suite('IntegrationManager Bitbucket Data Center pull request writes', () => {
 			server.failNextMutation = true;
 			assert.deepEqual(await write(merge()), { ok: false, reason: 'outcome-unknown' });
 			assert.deepEqual(await write(merge()), { ok: false, reason: 'stale-version' });
+		});
+	});
+
+	test('requires DELETE 204 and keeps a confirmed receipt after retirement', async () => {
+		await withServer(async ({ add, write, server }, manager) => {
+			add({ id: 1, fromRef: ref('@', featureSha) });
+			const request = { action: 'delete', number: 1, expectedVersion: 3 } as const;
+			server.respond = call => (call.method === 'DELETE' ? json({ error: 'login_required' }) : undefined);
+			assert.deepEqual(await write(request), { ok: false, reason: 'outcome-unknown' });
+			assert.ok(server.pullRequests.has(1));
+			server.respond = call => {
+				if (call.method === 'DELETE') {
+					manager.dispose();
+				}
+				return undefined;
+			};
+			assert.deepEqual(await write(request), { ok: true, status: 'deleted', number: 1 });
+			assert.ok(!server.pullRequests.has(1));
 		});
 	});
 

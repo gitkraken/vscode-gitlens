@@ -27,7 +27,6 @@ export function isGitBranchName(name: unknown): name is string {
 		![...name].some(character => character <= ' ' || '~^:?*[\\\x7f'.includes(character)) &&
 		!name.includes('..') &&
 		!name.includes('@{') &&
-		name !== '@' &&
 		!name.endsWith('.') &&
 		name.split('/').every(part => part.length > 0 && !part.startsWith('.') && !part.endsWith('.lock'))
 	);

@@ -86,6 +86,7 @@ type ServerTransport = {
 	installationUrl: string;
 	connectionId: string;
 	isSessionCurrent: () => Promise<boolean>;
+	isConnectionCurrent: () => boolean;
 	getAccountId: (username: string) => Promise<string | undefined>;
 };
 
@@ -274,6 +275,10 @@ export class BitbucketServerPullRequestWriter {
 		this.repoUrl = `${apiUrl}/projects/${seg(repository.projectKey)}/repos/${seg(repository.repositorySlug)}`;
 	}
 
+	isConnectionCurrent(): boolean {
+		return this.transport.isConnectionCurrent();
+	}
+
 	async getCreateCapability(): Promise<BitbucketServerPullRequestCreateCapabilityResult> {
 		const defaultBranch = await this.readDefaultBranch();
 		return {
@@ -420,7 +425,7 @@ export class BitbucketServerPullRequestWriter {
 				const sent = await this.send(options, 'DELETE', url, { version: options.expectedVersion });
 				if (!sent.ok) return sent;
 
-				return sent.status === 204 || sent.status === 200
+				return sent.status === 204
 					? { ok: true, status: 'deleted', number: options.number }
 					: { ok: false, reason: 'outcome-unknown' };
 			}
@@ -475,13 +480,9 @@ export class BitbucketServerPullRequestWriter {
 				: `${this.apiUrl}/projects/${seg(read.sourceRepository.projectKey)}/repos/${seg(read.sourceRepository.slug)}`;
 		if (sourceRepoUrl == null) return { ok: false, reason: 'source-changed' };
 
-		const [mergeability, strategies] = await Promise.all([
-			this.readMergeability(options.number),
-			this.readMergeStrategies(),
-		]);
-		const blocked = getMergeabilityFailure(mergeability);
-		if (blocked != null) return blocked;
-		if (options.strategy !== undefined && !strategies.strategies.includes(options.strategy)) {
+		const policy = await this.readMergePolicy(options.number);
+		if ('ok' in policy) return policy;
+		if (options.strategy !== undefined && !policy.strategies.includes(options.strategy)) {
 			return { ok: false, reason: 'policy-blocked' };
 		}
 
@@ -522,26 +523,30 @@ export class BitbucketServerPullRequestWriter {
 		if (stateFailure != null) return { kind: 'unavailable', reason: stateFailure };
 
 		try {
-			const [mergeability, strategies] = await Promise.all([
-				this.readMergeability(read.pullRequest.number),
-				this.readMergeStrategies(),
-			]);
-			const blocked = getMergeabilityFailure(mergeability);
-			if (blocked != null) {
+			const policy = await this.readMergePolicy(read.pullRequest.number);
+			if ('ok' in policy) {
 				return {
 					kind: 'unavailable',
-					reason: blocked.reason,
-					...(blocked.vetoes?.length && { vetoes: blocked.vetoes }),
+					reason: policy.reason,
+					...(policy.vetoes?.length && { vetoes: policy.vetoes }),
 				};
 			}
 
-			return { kind: 'available', ...strategies };
+			return { kind: 'available', ...policy };
 		} catch (ex) {
 			const { reason } = toBitbucketServerPullRequestWriteFailure(ex);
 			if (reason === 'no-connection') throw ex;
 
 			return { kind: 'unavailable', reason: reason };
 		}
+	}
+
+	private async readMergePolicy(number: number): Promise<Failure | MergeStrategies> {
+		const [mergeability, strategies] = await Promise.all([
+			this.readMergeability(number),
+			this.readMergeStrategies(),
+		]);
+		return getMergeabilityFailure(mergeability) ?? strategies;
 	}
 
 	private pullRequestUrl(number: number): string {

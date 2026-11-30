@@ -1451,15 +1451,13 @@ default) or a repository administrator.
 Every action on an existing pull request names its `expectedVersion`, Bitbucket's optimistic-locking version. Core
 refuses with `stale-version` before dispatch when the pull request it reads is at another version, and Bitbucket
 refuses with `409`, also reported as `stale-version`, when the pull request changed in between. Bitbucket raises the
-version with every edit, decline, reopen and merge and when a push to either branch rescopes the PR, so a write approved before
-any of them answers `stale-version`. Edits send back the pull request's current reviewers as read, since Bitbucket's
-update removes every reviewer it is not sent. Core refuses the edit if it cannot read the full reviewer list. Because
-a write only applies at the version it names, retrying an edit,
-decline, reopen, merge or delete after `outcome-unknown` cannot apply it twice; read the target again and decide with
-its new version. Bitbucket allows one open pull request per source and target branch, so a create retried after
-`outcome-unknown` answers `conflict` with the pull request the first attempt opened as `pullRequest`. That protection
-ends once that pull request is closed: Core keeps no record of uncertain creates, so reconcile with a read before
-creating again.
+version with every edit, decline, reopen and merge and when a push to either branch rescopes the PR. Writes approved
+at an earlier version return `stale-version`. Edits send the current reviewers because Bitbucket's update replaces
+the full set. Core refuses the edit if it cannot read the complete reviewer list. Versioned writes can apply only
+once at the approved version. After `outcome-unknown`, read the target again before deciding whether to write at its
+new version. Bitbucket allows one open pull request per source and target branch pair. A retry while that PR is open
+returns `conflict` and includes the existing `pullRequest` when Core can read it. Once the PR closes, reconcile with
+a read before retrying an uncertain create.
 
 Merge capabilities come from the repository's enabled merge strategies (`settings/pull-requests`) and Bitbucket's
 merge test (`GET .../merge`). A conflicted pull request reports `conflict`; merge-check vetoes report

@@ -79,12 +79,9 @@ export async function parseFetchResponseForApi<T>(
 	} catch (ex) {
 		if (response.ok) throw ex;
 
-		const retryAfter = response.status === 403 ? response.headers.get('retry-after') : null;
 		throw Object.assign(new Error(`(${response.status}) Unable to decode the provider response.`), {
 			statusCode: response.status,
-			...(retryAfter != null && {
-				response: { status: response.status, headers: { 'retry-after': retryAfter } },
-			}),
+			response: { status: response.status, headers: headers },
 		});
 	}
 

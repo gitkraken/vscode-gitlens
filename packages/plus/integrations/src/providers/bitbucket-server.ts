@@ -22,6 +22,7 @@ import type { IntegrationAuthenticationProviderDescriptor } from '../authenticat
 import type { IntegrationAuthenticationService } from '../authentication/integrationAuthenticationService.js';
 import type {
 	AuthenticationSessionLike as AuthenticationSession,
+	ConfiguredIntegrationDescriptor,
 	ProviderAuthenticationSession,
 } from '../authentication/models.js';
 import { toTokenWithInfo } from '../authentication/models.js';
@@ -115,22 +116,30 @@ export class BitbucketServerIntegration extends GitHostIntegration<
 
 	async getPullRequestWriter(
 		options: BitbucketServerPullRequestWriteScope,
-		cloud: boolean,
+		connection: ConfiguredIntegrationDescriptor,
+		isSelectionCurrent: () => boolean,
 	): Promise<BitbucketServerPullRequestWriter | undefined> {
-		const session = await this.resolveReadSessionOrThrow(options.connectionId, undefined, cloud);
+		if (!isSelectionCurrent()) return undefined;
+
+		const session = await this.resolveReadSessionOrThrow(options.connectionId, undefined, connection.cloud);
 		if (session?.id !== options.connectionId || !session.accessToken) return undefined;
+		if (session.cloud != null && session.cloud !== connection.cloud) return undefined;
 
 		const installationUrl = this.getSelfManagedInstallationUrl(session);
-		if (getSelfManagedBaseUrl(this.id, options.baseUrl, session.protocol) !== installationUrl) {
+		if (
+			getSelfManagedBaseUrl(this.id, options.baseUrl, session.protocol) !== installationUrl ||
+			(connection.baseUrl != null &&
+				getSelfManagedBaseUrl(this.id, connection.baseUrl, session.protocol) !== installationUrl)
+		) {
 			throw new BitbucketServerPullRequestWriteError('not-found');
 		}
 
-		const isSessionCurrent = this.trackWriteSession(session, { cloud: cloud, observeHostChanges: true });
+		const isSessionCurrent = this.trackWriteSession(session, { cloud: connection.cloud, observeHostChanges: true });
 		return (await this.getProvidersApi()).getBitbucketServerPullRequestWriter(options, {
 			session: session,
 			installationUrl: installationUrl,
 			getIgnoreSSLErrors: () => this.getIgnoreSSLErrors(),
-			isAccessEnabled: () => this.isIntegrationAccessEnabled(),
+			isAccessEnabled: () => isSelectionCurrent() && this.isIntegrationAccessEnabled(),
 			isSessionCurrent: isSessionCurrent,
 		});
 	}
