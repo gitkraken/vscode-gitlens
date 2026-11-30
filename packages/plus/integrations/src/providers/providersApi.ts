@@ -40,6 +40,7 @@ import type {
 	AzureServerPullRequestWriteScope,
 } from '../models/azurePullRequestWrites.js';
 import type { BitbucketPullRequestCreateCapabilityOptions } from '../models/bitbucketPullRequestWrites.js';
+import type { BitbucketServerPullRequestWriteScope } from '../models/bitbucketServerPullRequestWrites.js';
 import type { IssueTrackerWriteConnection } from '../models/issueTrackerWrites.js';
 import type { ProviderPullRequestCount, ProviderPullRequestSearchPage } from '../models/pullRequestReads.js';
 import type { AzureServerWorkItemWriteScope, AzureServicesWorkItemWriteScope } from '../models/workItemWrites.js';
@@ -72,6 +73,8 @@ import {
 import { BitbucketPullRequestWriteError } from './bitbucketPullRequestWriteErrors.js';
 import type { BitbucketPullRequestWriteLedger } from './bitbucketPullRequestWriteLedger.js';
 import { BitbucketPullRequestWriter } from './bitbucketPullRequestWrites.js';
+import { BitbucketServerPullRequestWriteError } from './bitbucketServerPullRequestWriteErrors.js';
+import { BitbucketServerPullRequestWriter } from './bitbucketServerPullRequestWrites.js';
 import type { JiraIssueEtagResponse } from './jiraIssueByKey.js';
 import { requestJiraIssueByKey, requestJiraIssuesEtagFields } from './jiraIssueByKey.js';
 import { JiraIssueWriter } from './jiraIssueWrites.js';
@@ -372,6 +375,13 @@ export interface AsanaTaskPageOptions {
 	/** See {@link GetIssuesOptions.sort}. Asana can order by nothing, so any sort is refused by the SDK. */
 	sort?: IssueSorting;
 }
+
+export type BitbucketServerWriteConnection = {
+	session: ProviderAuthenticationSession;
+	installationUrl: string;
+	ignoreSSLErrors: boolean | 'force';
+	isSessionCurrent: TrackedSession;
+};
 
 export type AzureServerWriteConnection = {
 	session: ProviderAuthenticationSession;
@@ -1310,6 +1320,29 @@ export class ProvidersApi implements Disposable {
 			options,
 			isSessionCurrent,
 			ledger,
+		);
+	}
+
+	getBitbucketServerPullRequestWriter(
+		options: BitbucketServerPullRequestWriteScope,
+		connection: BitbucketServerWriteConnection,
+	): Promise<BitbucketServerPullRequestWriter> {
+		const http = this.authenticationService.ctx.http;
+		return BitbucketServerPullRequestWriter.connect(
+			{
+				request: o =>
+					http.wrapForForcedInsecureSSL(connection.ignoreSSLErrors, () =>
+						// KEEP: no await between this check and the fetch, so a retirement cannot land in between.
+						o.method != null && o.method !== 'GET' && connection.isSessionCurrent.isRetired()
+							? Promise.reject(new BitbucketServerPullRequestWriteError('no-connection'))
+							: this.request(o),
+					),
+				accessToken: connection.session.accessToken,
+				installationUrl: connection.installationUrl,
+				connectionId: connection.session.id,
+				isSessionCurrent: connection.isSessionCurrent,
+			},
+			options,
 		);
 	}
 

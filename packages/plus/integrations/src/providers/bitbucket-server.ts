@@ -30,6 +30,7 @@ import type { IntegrationServiceContext } from '../context.js';
 import type { ResponseHeaders } from '../errors.js';
 import { AuthenticationError, getAuthenticatedUser, IntegrationReadUnavailableError } from '../errors.js';
 import type { IntegrationConnectionChangeEvent } from '../integrationService.js';
+import type { BitbucketServerPullRequestWriteScope } from '../models/bitbucketServerPullRequestWrites.js';
 import { GitHostIntegration } from '../models/gitHostIntegration.js';
 import type { ProviderPullRequestCount, ProviderPullRequestSearchPage } from '../models/integration.js';
 import type {
@@ -37,9 +38,12 @@ import type {
 	SearchMyPullRequestsOptions,
 	SearchPullRequestsOptions,
 } from '../models/publicIntegration.js';
+import { getSelfManagedBaseUrl } from '../utils/integration.utils.js';
 import type { BitbucketServerSearchUser } from './bitbucket-server/pullRequestSearch.js';
 import { getBitbucketServerPullRequestIdentityFromMaybeUrl } from './bitbucket/bitbucket.utils.js';
 import type { BitbucketRepositoryDescriptor } from './bitbucket/models.js';
+import { BitbucketServerPullRequestWriteError } from './bitbucketServerPullRequestWriteErrors.js';
+import type { BitbucketServerPullRequestWriter } from './bitbucketServerPullRequestWrites.js';
 import { providersMetadata } from './metadata.js';
 import type {
 	ProviderHierarchyResult,
@@ -106,6 +110,25 @@ export class BitbucketServerIntegration extends GitHostIntegration<
 		return api.mergePullRequest(toTokenWithInfo(this.id, session), pr, {
 			mergeMethod: options?.mergeMethod,
 			baseUrl: this.apiBaseUrlFor(session),
+		});
+	}
+
+	async getPullRequestWriter(
+		options: BitbucketServerPullRequestWriteScope,
+	): Promise<BitbucketServerPullRequestWriter | undefined> {
+		const session = await this.resolveReadSessionOrThrow(options.connectionId, undefined);
+		if (session?.id !== options.connectionId || !session.accessToken) return undefined;
+
+		const installationUrl = this.getSelfManagedInstallationUrl(session);
+		if (getSelfManagedBaseUrl(this.id, options.baseUrl, session.protocol) !== installationUrl) {
+			throw new BitbucketServerPullRequestWriteError('not-found');
+		}
+
+		return (await this.getProvidersApi()).getBitbucketServerPullRequestWriter(options, {
+			session: session,
+			installationUrl: installationUrl,
+			ignoreSSLErrors: this.getIgnoreSSLErrors(),
+			isSessionCurrent: this.trackWriteSession(session),
 		});
 	}
 

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds Bitbucket Data Center pull request creation, title and description edits, declining, reopening, merging and deleting to `IntegrationManager`. Writes verify the selected connection and installation, the live account, and the repository's numeric id; every action on an existing pull request names its expected `version`, so a stale one reports `stale-version` and a retry after an uncertain result cannot apply twice. Merges follow the repository's enabled strategies and Bitbucket's merge checks, report vetoes, and recheck the approved branches and commits before dispatch; drafts need 8.17 or later and deletes 5.1 or later (plus/integrations) ([#6270](https://github.com/gitkraken/vscode-gitlens/issues/6270), [gitkraken/kepler#5436](https://github.com/gitkraken/kepler/issues/5436))
+
 ## [0.57.0] - 2026-11-30
 
 ## [0.56.1] - 2026-11-30

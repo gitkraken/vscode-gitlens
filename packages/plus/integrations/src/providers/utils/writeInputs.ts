@@ -18,3 +18,18 @@ export function sameIdentifier(actual: unknown, expected: string): boolean {
 export function isCommitSha(sha: unknown): sha is string {
 	return typeof sha === 'string' && /^(?!0{40}$)[\da-f]{40}$/i.test(sha);
 }
+
+export function isBranchName(name: unknown): name is string {
+	return (
+		typeof name === 'string' &&
+		name.length > 0 &&
+		!name.startsWith('refs/') &&
+		!name.startsWith('-') &&
+		![...name].some(character => character <= ' ' || '~^:?*[\\"\x7f'.includes(character)) &&
+		!name.includes('..') &&
+		!name.includes('@{') &&
+		name !== '@' &&
+		!name.endsWith('.') &&
+		name.split('/').every(part => part.length > 0 && !part.startsWith('.') && !part.endsWith('.lock'))
+	);
+}

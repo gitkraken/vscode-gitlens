@@ -1394,6 +1394,88 @@ Bitbucket's `555` timeout. For pending or uncertain writes, reconcile with a rea
 Core sends each mutation once. See the
 [pull requests API](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/).
 
+### Bitbucket Data Center pull request writes
+
+The following `IntegrationManager` methods and their types are exported from
+`@gitkraken/core-gitlens/plus/integrations/index.js`. They address one Bitbucket Data Center installation through
+the selected connection and are separate from the Bitbucket Cloud methods above.
+
+| Method                                          | Input                                                                                | Success                                                                                                     |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `getBitbucketServerPullRequestCreateCapability` | `BitbucketServerPullRequestWriteScope`.                                              | Live account id, canonical repository with its numeric ids and `serverVersion`, default branch and `draft`. |
+| `resolveBitbucketServerPullRequestWriteTarget`  | The same scope plus the pull request `number`.                                       | Live account id, pull request snapshot with its `version`, and action capabilities.                         |
+| `writeBitbucketServerPullRequest`               | The scope with `expectedAccountId`, the numeric `repositoryId` and one action below. | A typed write status and pull request receipt, or `deleted` with the number.                                |
+
+```ts
+const scope = {
+	providerId: GitSelfManagedHostIntegrationId.BitbucketServer,
+	connectionId,
+	baseUrl, // The selected connection's installation URL, including any context path.
+	projectKey, // As the read path reports the repository's owner.
+	repositorySlug,
+};
+const capability = await manager.getBitbucketServerPullRequestCreateCapability(scope);
+const target = await manager.resolveBitbucketServerPullRequestWriteTarget({ ...scope, number });
+```
+
+- `create` takes `sourceBranch` and `targetBranch` in the selected repository, `title`, optional `description` and
+  optional `draft`. Drafts need Bitbucket Data Center 8.17 or later; the capability reports `draft`, and a draft
+  create on an older server answers `unsupported`.
+- `edit` takes `number`, `expectedVersion` and at least one of `title` or `description`. Pass an empty description
+  to clear it.
+- `decline`, `reopen` and `delete` take `number` and `expectedVersion`. Only open pull requests decline and only
+  declined ones reopen.
+- `merge` takes `number`, `expectedVersion`, `expectedSourceBranch`, `expectedSourceSha`, `expectedTargetBranch`,
+  `expectedTargetSha` and an optional `strategy`, one of the strategy ids the target lists (`no-ff`, `squash`,
+  `ff-only` and so on, as the repository enables them). Without `strategy`, Bitbucket applies the repository's
+  default.
+
+Branches are plain branch names; Core sends them as `refs/heads/` refs. SHAs are full 40-character commit ids.
+`connectionId` must be one of `getConfigured(GitSelfManagedHostIntegrationId.BitbucketServer)`; any other id, including
+another provider's connection, answers `no-connection` before any request. `projectKey` accepts personal projects
+(`~username`). `baseUrl` is the connection's own installation URL or configured domain; Core compares it the way a
+request reaches it, ignoring host case, a default port, trailing slashes and a `/rest/api/1.0` suffix, and taking the
+connection's protocol for a bare host, while the context path must match exactly. Another installation, even on the same
+host, answers `not-found` before any repository request, and `domain` is only a fallback from trusted connection
+configuration, as for the other self-managed writes. Core reads the installation version from `application-properties`
+and the account from the `X-AUSERID` header of the repository read, and compares that account with `expectedAccountId`:
+the numeric Bitbucket user id as a string, the same `id` `getCurrentAccount` and pull request authors report for that
+connection. Keep the returned `accountId`, the numeric `repositoryId` and the pull request `number` and `version` across
+confirmation; a repository whose id is not `repositoryId` answers `not-found`. Core checks that the same credential is
+still current immediately before dispatch, sends every request through that connection's own address with redirects
+disabled, and honors the connection's SSL setting. Bitbucket evaluates permissions at dispatch, so a capability is not a
+grant: merging needs repository write access, deleting needs the pull request's author (when authors may delete, the
+default) or a repository administrator.
+
+Every action on an existing pull request names its `expectedVersion`, Bitbucket's optimistic-locking version. Core
+refuses with `stale-version` before dispatch when the pull request it reads is at another version, and Bitbucket
+refuses with `409`, also reported as `stale-version`, when the pull request changed in between. Bitbucket raises the
+version with every edit, decline, reopen and merge and with a push to the source branch, so a write approved before
+any of them answers `stale-version`. Edits send back the pull request's current reviewers as read, since Bitbucket's
+update removes every reviewer it is not sent. Because a write only applies at the version it names, retrying an edit,
+decline, reopen, merge or delete after `outcome-unknown` cannot apply it twice; read the target again and decide with
+its new version. Bitbucket allows one open pull request per source and target branch, so a create retried after
+`outcome-unknown` answers `conflict` with the pull request the first attempt opened as `pullRequest`. That protection
+ends once that pull request is closed: Core keeps no record of uncertain creates, so reconcile with a read before
+creating again.
+
+Merge capabilities come from the repository's enabled merge strategies (`settings/pull-requests`) and Bitbucket's
+merge test (`GET .../merge`). A conflicted pull request reports `conflict`; merge-check vetoes report
+`policy-blocked` with their `vetoes` (summary and detail); a draft reports `policy-blocked`. When the settings are not
+readable, `strategies` is empty and only a merge without `strategy` is accepted. Immediately before dispatch Core
+rereads the pull request, the merge test, the strategies and both live branch tips, rechecks the approved branches,
+source commit and target commit, and posts the merge at the approved version. The version guards what Bitbucket has
+recorded on the pull request; a push Bitbucket has not yet rescoped into the pull request can still be what merges,
+so a merged receipt whose source commit is not `expectedSourceSha` reports `outcome-unknown`, never `merged`.
+
+Delete is available for open and declined pull requests on Bitbucket Server 5.1 and later; a merged pull request
+reports `conflict` and an older server `unsupported`. Bitbucket answers a delete on an archived repository with
+`409` (`conflict`). Typed reasons follow the HTTP status: `forbidden` for a `401` or `403` from a credential that
+authenticated, `invalid-input` for `400`, `not-found` for `404`, `rate-limit` for throttling, and `conflict` for any
+other `409`. `outcome-unknown` means Core dispatched the write and could not confirm the result. Core sends each
+mutation once. See the
+[Bitbucket Data Center REST API](https://developer.atlassian.com/server/bitbucket/rest/v819/api-group-pull-requests/).
+
 ### GitHub and GitHub Enterprise Server pull request writes
 
 Use `providerId: 'github'` and the `connectionId` that read the repository or pull request. Pass the
