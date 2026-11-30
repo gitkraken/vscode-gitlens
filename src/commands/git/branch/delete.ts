@@ -189,6 +189,7 @@ export class BranchDeleteGitCommand extends QuickCommand<State> {
 							repo: state.repo,
 							uris: worktrees.map(wt => wt.uri),
 							fromBranchDelete: prune ? 'prune' : 'delete',
+							reason: state.references.length === 1 ? state.reason : undefined,
 						},
 					},
 					context,

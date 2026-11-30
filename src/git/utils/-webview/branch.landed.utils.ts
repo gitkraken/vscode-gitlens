@@ -11,6 +11,7 @@ import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import { getSettledValue, pauseOnCancelOrTimeout } from '@gitlens/utils/promise.js';
 import type { Container } from '../../../container.js';
 import { isSubscriptionTrialOrPaidFromState } from '../../../plus/gk/utils/subscription.utils.js';
+import type { DeleteBranchOrWorktreeRefs } from '../../../webviews/shared/branchRefs.js';
 import type { OverviewBranchLanded, OverviewBranchMergeTarget } from '../../../webviews/shared/overviewBranches.js';
 import type { GitRepositoryService } from '../../gitRepositoryService.js';
 import {
@@ -85,6 +86,32 @@ export async function getBranchLandedStatus(
 	return getBranchMergeTargetStatusInfo(container, branch, cancellation, associatedPullRequest, {
 		landedOnly: true,
 	});
+}
+
+export async function getBranchLandedDeleteContext(
+	container: Container,
+	branch: GitBranch,
+	status?: OverviewBranchMergeTarget,
+): Promise<
+	| { evidence: Pick<DeleteBranchOrWorktreeRefs, 'mergedPullRequest' | 'mergedByGit'>; mergeTargetName: string }
+	| undefined
+> {
+	status ??= await getBranchLandedStatus(container, branch);
+	const landed = status?.landed;
+	if (status == null || landed == null || !branch.sha || landed.tipSha !== branch.sha) return undefined;
+
+	const tip = branch.sha;
+	if (landed.via === 'pr') {
+		const pullRequest = landed.pullRequest;
+		if (pullRequest == null) return undefined;
+
+		return { evidence: { mergedPullRequest: { id: pullRequest.id, sha: tip } }, mergeTargetName: status.name };
+	}
+
+	const mergeTargetName = status.mergedStatus?.merged
+		? (status.mergedStatus.localBranchOnly?.name ?? status.name)
+		: status.name;
+	return { evidence: { mergedByGit: { confidence: landed.confidence, sha: tip } }, mergeTargetName: mergeTargetName };
 }
 
 // KEEP: Pro-gated, matching the merge/cherry-pick/rebase wizards and the pull conflict preview

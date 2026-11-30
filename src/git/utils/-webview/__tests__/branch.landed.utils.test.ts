@@ -2,8 +2,10 @@ import * as assert from 'assert';
 import * as sinon from 'sinon';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
+import type { GitBranchReference } from '@gitlens/git/models/reference.js';
 import type { Container } from '../../../../container.js';
-import { getBranchLandedStatus, hasMergedPullRequest } from '../branch.landed.utils.js';
+import type { OverviewBranchLanded, OverviewBranchMergeTarget } from '../../../../webviews/shared/overviewBranches.js';
+import { getBranchLandedDeleteContext, getBranchLandedStatus, hasMergedPullRequest } from '../branch.landed.utils.js';
 
 const tip = 'aaa';
 
@@ -233,6 +235,97 @@ suite('git/-webview/branch.landed.utils', () => {
 
 			assert.strictEqual(result?.name, 'origin/main');
 			assert.strictEqual(getBranchMergedStatus.callCount, 1);
+		});
+	});
+
+	suite('getBranchLandedDeleteContext', () => {
+		const container = {} as unknown as Container;
+
+		function landedStatus(
+			landed: OverviewBranchLanded,
+			mergedStatus?: OverviewBranchMergeTarget['mergedStatus'],
+		): OverviewBranchMergeTarget {
+			return {
+				repoPath: '/repo',
+				id: '/repo|remotes/origin/main',
+				sha: 'mmm',
+				name: 'origin/main',
+				mergedStatus: mergedStatus,
+				landed: landed,
+				targetBranch: 'origin/main',
+				baseBranch: undefined,
+				defaultBranch: undefined,
+			};
+		}
+
+		test('maps a merged pull request to PR evidence for the tip', async () => {
+			const context = await getBranchLandedDeleteContext(
+				container,
+				localBranch(),
+				landedStatus({
+					via: 'pr',
+					confidence: 'highest',
+					pullRequest: { id: '17', url: 'https://example.com/o/r/pull/17' },
+					tipSha: tip,
+				}),
+			);
+			assert.deepStrictEqual(context, {
+				evidence: { mergedPullRequest: { id: '17', sha: tip } },
+				mergeTargetName: 'origin/main',
+			});
+		});
+
+		test('answers nothing for PR evidence without its pull request', async () => {
+			const context = await getBranchLandedDeleteContext(
+				container,
+				localBranch(),
+				landedStatus({ via: 'pr', confidence: 'highest', tipSha: tip }),
+			);
+			assert.strictEqual(context, undefined);
+		});
+
+		test('maps git evidence to its confidence and the merge target', async () => {
+			const context = await getBranchLandedDeleteContext(
+				container,
+				localBranch(),
+				landedStatus({ via: 'git', confidence: 'medium', tipSha: tip }, { merged: true, confidence: 'medium' }),
+			);
+			assert.deepStrictEqual(context, {
+				evidence: { mergedByGit: { confidence: 'medium', sha: tip } },
+				mergeTargetName: 'origin/main',
+			});
+		});
+
+		test("names the target's local branch when only it has the work", async () => {
+			const localBranchOnly = { name: 'main', ref: 'main', refType: 'branch' } as unknown as GitBranchReference;
+			const context = await getBranchLandedDeleteContext(
+				container,
+				localBranch(),
+				landedStatus(
+					{ via: 'git', confidence: 'highest', tipSha: tip },
+					{ merged: true, confidence: 'highest', localBranchOnly: localBranchOnly },
+				),
+			);
+			assert.deepStrictEqual(context, {
+				evidence: { mergedByGit: { confidence: 'highest', sha: tip } },
+				mergeTargetName: 'main',
+			});
+		});
+
+		test('answers nothing when the verdict was for another tip', async () => {
+			for (const landed of [
+				{
+					via: 'pr',
+					confidence: 'highest',
+					pullRequest: { id: '17', url: 'https://example.com/o/r/pull/17' },
+					tipSha: 'old',
+				},
+				{ via: 'git', confidence: 'highest', tipSha: 'old' },
+				{ via: 'git', confidence: 'highest' },
+			] satisfies OverviewBranchLanded[]) {
+				const context = await getBranchLandedDeleteContext(container, localBranch(), landedStatus(landed));
+				assert.strictEqual(context, undefined, `${landed.via} at ${String(landed.tipSha)}`);
+			}
 		});
 	});
 });

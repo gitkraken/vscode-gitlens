@@ -1,12 +1,3 @@
-/**
- * Shared command handlers for BranchRef / BranchAndTargetRefs command links
- * fired from webviews (graph, …). These back the action buttons in
- * components like `gl-merge-target-status`.
- *
- * Each webview registers a matching `@command(...)` that delegates here, so
- * the logic stays in one place and the per-webview class just wires the ID.
- */
-
 import { env, l10n, Uri, window } from 'vscode';
 import { PushError } from '@gitlens/git/errors.js';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
@@ -16,7 +7,10 @@ import type { Container } from '../../../container.js';
 import { executeGitCommand } from '../../../git/actions.js';
 import * as RepoActions from '../../../git/actions/repository.js';
 import type { GlRepository } from '../../../git/models/repository.js';
-import { getBranchMergeTargetStatusInfo } from '../../../git/utils/-webview/branch.landed.utils.js';
+import {
+	getBranchLandedDeleteContext,
+	getBranchMergeTargetStatusInfo,
+} from '../../../git/utils/-webview/branch.landed.utils.js';
 import { getBranchMergeTargetInfo, getBranchWorktree } from '../../../git/utils/-webview/branch.utils.js';
 import { getReferenceFromBranch } from '../../../git/utils/-webview/reference.utils.js';
 import { showGitErrorMessage } from '../../../messages.js';
@@ -166,28 +160,19 @@ export async function getDeleteBranchDeepLinkDefaults(
 
 	const status = await getBranchMergeTargetStatusInfo(container, branch, undefined, undefined, { landedOnly: true });
 	const landed = status?.landed;
-	if (status == null || landed == null || landed.via !== claim.landed || landed.tipSha !== tip) {
-		return undefined;
-	}
+	if (landed == null || landed.via !== claim.landed || landed.tipSha !== tip) return undefined;
+	if (landed.via === 'pr' && landed.pullRequest?.id !== claim.prId) return undefined;
 
-	if (landed.via === 'pr') {
-		const pullRequest = landed.pullRequest;
-		if (pullRequest == null || pullRequest.id !== claim.prId) return undefined;
+	const context = await getBranchLandedDeleteContext(container, branch, status);
+	if (context == null) return undefined;
 
-		return getDeleteWizardDefaults(branch, { mergedPullRequest: { id: pullRequest.id, sha: tip } }, status.name);
-	}
-
-	// Merged into the target's local branch only, so that's the branch it landed in
-	const targetName = status.mergedStatus?.merged
-		? (status.mergedStatus.localBranchOnly?.name ?? status.name)
-		: status.name;
-	return getDeleteWizardDefaults(branch, { mergedByGit: { confidence: landed.confidence, sha: tip } }, targetName);
+	return getDeleteWizardDefaults(branch, context.evidence, context.mergeTargetName);
 }
 
 export async function deleteBranchOrWorktree(
 	container: Container,
 	ref: BranchRef,
-	mergeTarget?: BranchRef,
+	mergeTarget?: Pick<BranchRef, 'branchName'>,
 	evidence?: DeleteEvidence,
 ): Promise<void> {
 	const { repo, branch } = await resolveRepoAndBranch(container, ref);
@@ -195,8 +180,7 @@ export async function deleteBranchOrWorktree(
 	// This command only ever deleted local branches and worktrees; deleting a remote branch has its own command
 	if (branch.remote) return;
 
-	const worktree =
-		branch.worktree === false ? undefined : (branch.worktree ?? (await getBranchWorktree(container, branch)));
+	const worktree = await getBranchWorktree(container, branch);
 
 	const deleteWizardState = {
 		subcommand: 'delete',
@@ -251,7 +235,9 @@ export async function deleteBranchOrWorktree(
 		}
 
 		void executeGitCommand({ command: 'branch', state: deleteWizardState });
-	} else if (repo != null && worktree != null && !worktree.isDefault) {
+	} else if (!worktree.opened) {
+		void executeGitCommand({ command: 'branch', state: deleteWizardState });
+	} else if (repo != null) {
 		const commonRepo = await repo.git.getOrOpenCommonRepository();
 		const defaultWorktree = await repo.git.worktrees?.getWorktree(w => w.isDefault);
 		if (defaultWorktree == null || commonRepo == null) return;
