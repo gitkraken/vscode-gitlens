@@ -54,17 +54,19 @@ export type BitbucketPullRequestWriteFailure = {
 };
 
 /** A create or merge this manager dispatched without a known outcome, which blocks more writes to its destination. */
-export type BitbucketUnsettledPullRequestWrite = {
-	/** Opaque; names this attempt for {@link BitbucketPullRequestWriteReleaseOptions}. */
-	attemptId: string;
-	/** The account that dispatched it. */
-	accountId: string;
-	/** When it was dispatched, in milliseconds since the epoch. */
-	dispatchedAt: number;
-} & (
-	| { action: 'create'; sourceBranch: string; targetBranch: string; pullRequestNumber?: number }
-	| { action: 'merge'; number: number; mergeTaskId?: string }
-);
+export type BitbucketUnsettledPullRequestWrite = Readonly<
+	{
+		/** Opaque; names this attempt for {@link BitbucketPullRequestWriteReleaseOptions}. */
+		attemptId: string;
+		/** The account that dispatched it. */
+		accountId: string;
+		/** When it was dispatched, in milliseconds since the epoch. */
+		dispatchedAt: number;
+	} & (
+		| { action: 'create'; sourceBranch: string; targetBranch: string; pullRequestNumber?: number }
+		| { action: 'merge'; number: number; mergeTaskId?: string }
+	)
+>;
 
 export type BitbucketPullRequestCreateCapabilityOptions = {
 	providerId?: GitCloudHostIntegrationId.Bitbucket;
@@ -151,6 +153,8 @@ export type BitbucketPullRequestWriteResult =
 			pullRequest: BitbucketWrittenPullRequest;
 			/** The merge task Bitbucket named in its `202` answer, for {@link BitbucketPullRequestMergeStatusOptions}. */
 			mergeTaskId?: string;
+			/** This merge, which Core now holds unsettled until its task or the pull request settles it. */
+			unsettled: BitbucketUnsettledPullRequestWrite;
 	  }
 	| (BitbucketPullRequestWriteFailure & {
 			/** With `outcome-unknown`, the write to this destination Core holds unsettled, this one or an earlier one. */

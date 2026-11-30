@@ -1280,41 +1280,44 @@ and source branch for a create, repository and PR number for a merge. Edits, dec
 other managers are not covered. While such a write is unsettled, the manager sends no other create or merge to that
 destination: a create reports `conflict` while any open pull request from the branch exists, and `outcome-unknown`
 otherwise; a merge reports `outcome-unknown` while the PR is open; and `resolveBitbucketPullRequestWriteTarget`
-reports merge as `unavailable` with `outcome-unknown`. Every `outcome-unknown` caused by an unsettled write carries
-it as `unsettled`: its opaque `attemptId`, the `accountId` that dispatched it, `dispatchedAt`, and its branches and
-receipt's `pullRequestNumber` for a create, or its `number` and `mergeTaskId` for a merge.
+reports merge as `unavailable` with `outcome-unknown`. The write that records an entry, a `pending` merge or an
+`outcome-unknown` create or merge, carries it as `unsettled`, and so does every `outcome-unknown` the entry causes
+later: its opaque `attemptId`, the `accountId` that dispatched it, `dispatchedAt`, and its branches and receipt's
+`pullRequestNumber` for a create, or its `number` and `mergeTaskId` for a merge. `unsettled` is a frozen, `readonly`
+copy, so changing it cannot change what Core holds or how it settles or releases the attempt.
 
-An entry clears only on evidence attributable to its own attempt. For a create, that is a pull request from the
-repository that its readable receipt named, or one from the same source branch to the same target branch authored by
-the dispatching account and created no earlier than the preflight's server time, found open or, once closed, among
-the branch's merged, declined and superseded pull requests (if the named one is gone, the other evidence applies). A
-pull request of another account or to another target refuses the create with `conflict` and keeps the entry. For a
-merge, it is a PR that is no longer open or, when the `202` named a task, that task's own terminal result; a merge
-recorded without a task clears only when the PR is no longer open. A failure the transport proves came before
-anything was sent records nothing and reports `unknown`: in Node, a `fetch` whose cause is a name resolution
-(`getaddrinfo`) or connection (`connect`, `UND_ERR_CONNECT_TIMEOUT`) error. Any other failure after dispatch, such as
-a reset or a timeout while reading, stays `outcome-unknown`. Waiting has no deadline of its own: a write for a
+An entry clears only on evidence attributable to its own attempt. For a create, that is the pull request its
+readable receipt named, found open from the same branch of the repository or no longer open; a create whose receipt
+named no pull request never clears on its own, whatever pull requests from its branch show. Any open pull request
+from the branch that is not the named one refuses the create with `conflict` and keeps the entry. For a merge, it is
+a PR that is no longer open or, when the `202` named a task, that task's own terminal result; a merge recorded
+without a task clears only when the PR is no longer open. Any failure once Core called `fetch` for a create or merge
+records an entry and reports `outcome-unknown`, whatever the transport reports, a name resolution or connection
+error included, and so does a response whose body cannot be read. Waiting has no deadline of its own: a write for a
 destination waits for the one before it to settle. `getBitbucketPullRequestMergeStatus` does not wait for an
 in-flight merge.
 
-A write that never reached Bitbucket leaves no such evidence, and neither does a merge Bitbucket accepted (`202`)
-whose task has expired, since Bitbucket then answers `PENDING` for it. `releaseBitbucketPullRequestWrite` clears such
-an attempt, and is only for a host to call after a person checked in Bitbucket that the attempt did not arrive or is
-no longer running: a request still in flight or held by a proxy, or a merge Bitbucket is still running, can land
-after the release and duplicate the write. Under the destination's lock, it always rereads first, whether or not this
-manager still holds the attempt. A create with any open pull request from its branch refuses with `conflict`,
-settling the attempt if that pull request is its own. A merge whose PR is queued refuses with `conflict`, and so does
-one whose task (`mergeTaskId`, from the release or the held attempt) is still queued for this pull request or
-reports `SUCCESS`, a ref change (`409`) or leaving the merge queue, which also settles the attempt. A task id that
-does not belong to this pull request answers `invalid-input`. A task error Core cannot attribute to a failure (a
-`400` that also says it was unable, failed or erred) and a `PENDING` without this pull request's queue entry do not
-block the release; any other failed task read fails the release and keeps the attempt. Otherwise it answers `released`, `true` only when this manager held that `attemptId`, and `observed`:
-`no-open-pull-request` for a create, `pull-request-open` for a merge, or `pull-request-closed` when the reread found
-the attempt's pull request closed, which settles it. `released: false` with `ok` means the reread found nothing that
-decides the attempt, so the host can clear its own record of it, for example one kept across a restart; if this
-manager holds another attempt for that destination, writes there still report it as `unsettled`. The connection and
-repository are checked as for a write, but a person may release another account's attempt; the host should record
-who released it, with which account, and what the reread observed.
+A write that never reached Bitbucket leaves no such evidence, and neither does a create whose receipt named no pull
+request or a merge Bitbucket accepted (`202`) whose task has expired, since Bitbucket then answers `PENDING` for it.
+`releaseBitbucketPullRequestWrite` clears such an attempt, and is only for a host to call after a person checked in
+Bitbucket that the attempt did not arrive or is no longer running: a request still in flight or held by a proxy, or
+a merge Bitbucket is still running, can land after the release and duplicate the write. Under the destination's
+lock, it always rereads first, whether or not this manager still holds the attempt. A create with any open pull
+request from its branch refuses with `conflict`, settling the attempt if that pull request is the one its receipt
+named. A merge whose PR is queued refuses with `conflict`. When the manager holds a `mergeTaskId` for the PR, that
+task id decides, and a different `mergeTaskId` in the release answers `invalid-input` without reading or releasing
+anything; the release's own `mergeTaskId` is read only when the manager holds none, for example after a restart. Only
+a valid, bare `PENDING` of that task, one with no queue entry, lets the release go on. A task queued for this pull
+request, `SUCCESS`, a ref change (`409`) or leaving the merge queue refuses with `conflict`, the last three also
+settling the attempt; an empty or malformed body, an unknown status, a queue entry for another pull request and any
+other failed task read refuse with `outcome-unknown` and keep the attempt. A task id that does not belong to this
+pull request answers `invalid-input`. Otherwise it answers `released`, `true` only when this manager held that
+`attemptId`, and `observed`: `no-open-pull-request` for a create, `pull-request-open` for a merge, or
+`pull-request-closed` when the reread found the attempt's pull request closed, which settles it. `released: false`
+with `ok` means the reread found nothing that decides the attempt, so the host can clear its own record of it, for
+example one kept across a restart; if this manager holds another attempt for that destination, writes there still
+report it as `unsettled`. The connection and repository are checked as for a write, but a person may release another
+account's attempt; the host should record who released it, with which account, and what the reread observed.
 
 Core checks for an open pull request from the source branch before dispatch and refuses the create with `conflict`.
 It only reports `created` for a `201` receipt authored by the selected account whose `created_on` is no earlier than

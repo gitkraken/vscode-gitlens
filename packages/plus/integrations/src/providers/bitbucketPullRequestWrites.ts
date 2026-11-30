@@ -20,13 +20,9 @@ import type {
 import {
 	BitbucketPullRequestWriteError,
 	getBitbucketMergeRefusal,
-	isUndispatchedRequestError,
 	toBitbucketPullRequestWriteFailure,
 } from './bitbucketPullRequestWriteErrors.js';
-import type {
-	BitbucketPullRequestWriteLedger,
-	BitbucketPullRequestWriteLedgerEntry,
-} from './bitbucketPullRequestWriteLedger.js';
+import type { BitbucketPullRequestWriteLedger } from './bitbucketPullRequestWriteLedger.js';
 import type { ProviderRequestFunction } from './models.js';
 import { isCommitSha, isPositiveInt32, isWriteIdentifier, sameIdentifier } from './utils/writeInputs.js';
 
@@ -49,8 +45,15 @@ const mergeTaskIdPattern = /^(?!\.{1,2}$)[\w.:-]{1,256}$/;
 type FailureReason = BitbucketPullRequestWriteFailure['reason'];
 type MergeOptions = Extract<BitbucketPullRequestWriteOptions, { action: 'merge' }>;
 type CreateOptions = Extract<BitbucketPullRequestWriteOptions, { action: 'create' }>;
-type CreateAttempt = Extract<BitbucketUnsettledPullRequestWrite, { action: 'create' }>;
+type SendContext = {
+	createdNotBefore?: number;
+	onReceipt?: (pullRequest: BitbucketWrittenPullRequest) => void;
+};
 type WriteStatus = Extract<BitbucketPullRequestWriteResult, { ok: true }>['status'];
+type PendingResult = Extract<BitbucketPullRequestWriteResult, { status: 'pending' }>;
+type SettledResult = Exclude<BitbucketPullRequestWriteResult, PendingResult>;
+/** A dispatched write's result before Core records it as unsettled. */
+type SentResult = SettledResult | Omit<PendingResult, 'unsettled'>;
 
 type RawRepository = {
 	uuid?: unknown;
@@ -354,7 +357,7 @@ export class BitbucketPullRequestWriter {
 
 		const target = await this.getMergeTarget(read);
 		const { pullRequest } = target;
-		const unsettled = open ? this.ledger.get(key)?.write : undefined;
+		const unsettled = open ? this.ledger.get(key) : undefined;
 		let merge: BitbucketPullRequestMergeCapability = target.merge;
 		if (unsettled != null) {
 			merge =
@@ -432,108 +435,74 @@ export class BitbucketPullRequestWriter {
 			},
 		);
 		return this.recordUnsettled(key, result, {
-			write: {
-				attemptId: uuid(),
-				accountId: this.accountId,
-				dispatchedAt: dispatchedAt,
-				action: 'create',
-				sourceBranch: options.sourceBranch,
-				targetBranch: options.targetBranch,
-				...(pullRequestNumber !== undefined && { pullRequestNumber: pullRequestNumber }),
-			},
-			...(serverTime !== undefined && { createdNotBefore: serverTime }),
+			attemptId: uuid(),
+			accountId: this.accountId,
+			dispatchedAt: dispatchedAt,
+			action: 'create',
+			sourceBranch: options.sourceBranch,
+			targetBranch: options.targetBranch,
+			...(pullRequestNumber !== undefined && { pullRequestNumber: pullRequestNumber }),
 		});
 	}
 
 	/**
-	 * Reads the source branch's open pull requests, settling a held create on its own pull request, open or closed.
-	 * Returns the create still held, if no evidence settled it.
+	 * Reads the source branch's open pull requests and, for a held create, the pull request its receipt named, settling
+	 * the create once that pull request is known. Returns the create still held, if nothing settled it.
 	 */
 	private async readCreateEvidence(
 		key: string,
 		branch: string,
 	): Promise<{ open: boolean; serverTime: number | undefined; unsettled?: BitbucketUnsettledPullRequestWrite }> {
 		const entry = this.ledger.get(key);
-		const attempt = entry?.write.action === 'create' ? entry.write : undefined;
+		const receipt = entry?.action === 'create' ? entry.pullRequestNumber : undefined;
 		// KEEP: Bitbucket updates an open pull request from the same source branch instead of creating one.
 		let open = false;
 		let landed = false;
-		const serverTime = await this.scanPullRequests(this.getPullRequestsFromQuery(branch, ['OPEN']), pr => {
+		const serverTime = await this.scanPullRequests(this.getOpenPullRequestsFromQuery(branch), pr => {
 			if (!sameIdentifier(pr?.source?.repository?.uuid, this.repository.repositoryId)) return false;
 
 			open = true;
-			landed ||= attempt != null && this.isAttemptPullRequest(pr, attempt, entry?.createdNotBefore);
-			return attempt == null || landed;
+			landed ||= receipt !== undefined && pr.id === receipt;
+			return entry == null || landed;
 		});
-		if (entry == null || landed || (!open && (await this.hasAttemptClosed(entry)))) {
+		if (entry == null || landed || (!open && receipt !== undefined && (await this.isClosed(receipt)))) {
 			this.ledger.settle(key);
 			return { open: open, serverTime: serverTime };
 		}
 
-		return { open: open, serverTime: serverTime, unsettled: entry.write };
+		return { open: open, serverTime: serverTime, unsettled: entry };
 	}
 
-	/** Whether a pull request only the held create could have made is no longer open. */
-	private async hasAttemptClosed(entry: BitbucketPullRequestWriteLedgerEntry): Promise<boolean> {
-		const { write: attempt, createdNotBefore } = entry;
-		if (attempt.action !== 'create') return false;
+	/** Whether the pull request a held create's receipt named is no longer open. */
+	private async isClosed(number: number): Promise<boolean> {
+		const state = await this.readPullRequest(number).then(
+			({ pullRequest }) => pullRequest.state,
+			(ex: unknown) => {
+				if (toBitbucketPullRequestWriteFailure(ex).reason === 'not-found') return undefined;
 
-		if (attempt.pullRequestNumber != null) {
-			const state = await this.readPullRequest(attempt.pullRequestNumber).then(
-				({ pullRequest }) => pullRequest.state,
-				(ex: unknown) => {
-					if (toBitbucketPullRequestWriteFailure(ex).reason === 'not-found') return undefined;
-
-					throw ex;
-				},
-			);
-			if (state != null && state !== 'open') return true;
-		}
-		if (createdNotBefore == null) return false;
-
-		let closed = false;
-		const query = this.getPullRequestsFromQuery(attempt.sourceBranch, ['MERGED', 'DECLINED', 'SUPERSEDED']);
-		query.set('sort', '-created_on');
-		await this.scanPullRequests(query, pr => {
-			if (pr == null) return false;
-			// KEEP: sorted newest first, so the first pull request created before the preflight ends the search.
-			if (typeof pr.created_on === 'string' && Date.parse(pr.created_on) < createdNotBefore) return true;
-
-			closed =
-				typeof pr.state === 'string' &&
-				pr.state !== 'OPEN' &&
-				this.isAttemptPullRequest(pr, attempt, createdNotBefore);
-			return closed;
-		});
-		return closed;
-	}
-
-	/** Whether a pull request is the held create's: the one its receipt named, or the account's same-branch one since. */
-	private isAttemptPullRequest(raw: RawPullRequest, attempt: CreateAttempt, createdNotBefore?: number): boolean {
-		if (raw == null || !sameIdentifier(raw.source?.repository?.uuid, this.repository.repositoryId)) return false;
-		if (attempt.pullRequestNumber !== undefined && raw.id === attempt.pullRequestNumber) return true;
-
-		return (
-			raw.source?.branch?.name === attempt.sourceBranch &&
-			raw.destination?.branch?.name === attempt.targetBranch &&
-			isCreatedSince(raw, attempt.accountId, createdNotBefore)
+				throw ex;
+			},
 		);
+		return state != null && state !== 'open';
 	}
 
-	private recordUnsettled<T extends BitbucketPullRequestWriteResult>(
+	private recordUnsettled(
 		key: string,
-		result: T,
-		entry: BitbucketPullRequestWriteLedgerEntry,
-	): T {
-		if (!isUnsettled(result)) return result;
+		result: SentResult,
+		write: BitbucketUnsettledPullRequestWrite,
+	): BitbucketPullRequestWriteResult {
+		if (result.ok ? result.status !== 'pending' : result.reason !== 'outcome-unknown') {
+			return result as SettledResult;
+		}
 
-		this.ledger.record(key, entry);
-		return result.ok ? result : { ...result, unsettled: entry.write };
+		this.ledger.record(key, write);
+		const unsettled = this.ledger.get(key)!;
+		return result.ok ? { ...result, status: 'pending', unsettled: unsettled } : { ...result, unsettled: unsettled };
 	}
 
 	private async merge(options: MergeOptions, key: string): Promise<BitbucketPullRequestWriteResult> {
 		const current = await this.readPullRequest(options.number);
-		const held = this.ledger.get(key)?.write;
+		const held = this.ledger.get(key);
 		if (held != null) {
 			if (current.pullRequest.state === 'open') return { ok: false, reason: 'outcome-unknown', unsettled: held };
 
@@ -572,14 +541,12 @@ export class BitbucketPullRequestWriter {
 		);
 		const mergeTaskId = result.ok && result.status === 'pending' ? result.mergeTaskId : undefined;
 		return this.recordUnsettled(key, result, {
-			write: {
-				attemptId: uuid(),
-				accountId: this.accountId,
-				dispatchedAt: dispatchedAt,
-				action: 'merge',
-				number: options.number,
-				...(mergeTaskId !== undefined && { mergeTaskId: mergeTaskId }),
-			},
+			attemptId: uuid(),
+			accountId: this.accountId,
+			dispatchedAt: dispatchedAt,
+			action: 'merge',
+			number: options.number,
+			...(mergeTaskId !== undefined && { mergeTaskId: mergeTaskId }),
 		});
 	}
 
@@ -588,7 +555,7 @@ export class BitbucketPullRequestWriter {
 		if (options.action === 'create') {
 			const key = getCreateKey(this.repository.repositoryId, options.sourceBranch);
 			return this.ledger.run(key, async () => {
-				const matches = this.ledger.get(key)?.write.attemptId === options.attemptId;
+				const matches = this.ledger.get(key)?.attemptId === options.attemptId;
 				const evidence = await this.readCreateEvidence(key, options.sourceBranch);
 				if (evidence.open) return { ok: false, reason: 'conflict' };
 
@@ -603,7 +570,7 @@ export class BitbucketPullRequestWriter {
 
 		const key = getMergeKey(this.repository.repositoryId, options.number);
 		return this.ledger.run(key, async () => {
-			const held = this.ledger.get(key)?.write;
+			const held = this.ledger.get(key);
 			const matches = held?.action === 'merge' && held.attemptId === options.attemptId;
 			const { pullRequest } = await this.readPullRequest(options.number);
 			if (pullRequest.state !== 'open') {
@@ -612,17 +579,32 @@ export class BitbucketPullRequestWriter {
 			}
 			if (pullRequest.queued) return { ok: false, reason: 'conflict' };
 
-			const mergeTaskId = options.mergeTaskId ?? (matches ? held.mergeTaskId : undefined);
-			if (mergeTaskId != null && (await this.isMergeTaskDecided(options.number, mergeTaskId))) {
-				return { ok: false, reason: 'conflict' };
+			// KEEP: the held write's own task id is authoritative; the host's only stands in when Core holds none.
+			const heldTaskId = held?.action === 'merge' ? held.mergeTaskId : undefined;
+			if (heldTaskId != null && options.mergeTaskId != null && options.mergeTaskId !== heldTaskId) {
+				return { ok: false, reason: 'invalid-input' };
+			}
+
+			const mergeTaskId = heldTaskId ?? options.mergeTaskId;
+			if (mergeTaskId != null) {
+				const task = await this.readMergeTaskForRelease(options.number, mergeTaskId);
+				if (task !== 'expired') return { ok: false, reason: task };
 			}
 
 			return { ok: true, released: this.ledger.release(key, options.attemptId), observed: 'pull-request-open' };
 		});
 	}
 
-	/** Whether the task is still queued for this pull request or has a terminal result, settling the latter. */
-	private async isMergeTaskDecided(number: number, mergeTaskId: string): Promise<boolean> {
+	/**
+	 * Reads a merge task before a release: `expired` only for a well-formed bare `PENDING`, which Bitbucket also answers
+	 * for an unknown or expired task. A queued or terminal task is `conflict`, settling a terminal one; any other answer
+	 * is `outcome-unknown`.
+	 */
+	private async readMergeTaskForRelease(
+		number: number,
+		mergeTaskId: string,
+	): Promise<'expired' | 'conflict' | 'outcome-unknown'> {
+		const key = getMergeKey(this.repository.repositoryId, number);
 		let task: RawMergeTask | undefined;
 		try {
 			({ body: task } = await this.request<RawMergeTask>({
@@ -634,18 +616,21 @@ export class BitbucketPullRequestWriter {
 			const refusal = getBitbucketMergeRefusal(ex);
 			if (refusal == null) throw ex;
 			if (refusal === 'invalid-input') throw new BitbucketPullRequestWriteError(refusal);
-			if (refusal !== 'conflict' && refusal !== 'policy-blocked') return false;
+			if (refusal !== 'conflict' && refusal !== 'policy-blocked') return 'outcome-unknown';
 
-			this.ledger.settleMergeTask(getMergeKey(this.repository.repositoryId, number), mergeTaskId);
-			return true;
+			this.ledger.settleMergeTask(key, mergeTaskId);
+			return 'conflict';
 		}
 
-		if (task?.task_status === 'SUCCESS') {
-			this.ledger.settleMergeTask(getMergeKey(this.repository.repositoryId, number), mergeTaskId);
-			return true;
+		if (task == null || typeof task !== 'object') return 'outcome-unknown';
+		if (task.task_status === 'SUCCESS') {
+			this.ledger.settleMergeTask(key, mergeTaskId);
+			return 'conflict';
 		}
+		if (task.task_status !== 'PENDING') return 'outcome-unknown';
+		if (task.queued_pullrequest == null) return 'expired';
 
-		return task?.task_status === 'PENDING' && this.isQueuedPullRequest(task.queued_pullrequest, number);
+		return this.isQueuedPullRequest(task.queued_pullrequest, number) ? 'conflict' : 'outcome-unknown';
 	}
 
 	async readMergeStatus(
@@ -879,18 +864,14 @@ export class BitbucketPullRequestWriter {
 		return values as RawMergeabilityCheck[];
 	}
 
-	private getPullRequestsFromQuery(branch: string, states: string[]): URLSearchParams {
-		// SEE: the list answers only open pull requests unless `state` is repeated for each state wanted.
-		// https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-get
-		const query = new URLSearchParams({
+	private getOpenPullRequestsFromQuery(branch: string): URLSearchParams {
+		// SEE: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-get
+		return new URLSearchParams({
 			q: `source.branch.name="${branch}"`,
-			fields: 'next,values.id,values.state,values.created_on,values.author.uuid,values.source.branch.name,values.source.repository.uuid,values.destination.branch.name',
+			state: 'OPEN',
+			fields: 'next,values.id,values.source.repository.uuid',
 			pagelen: '50',
 		});
-		for (const state of states) {
-			query.append('state', state);
-		}
-		return query;
 	}
 
 	/** Pages pull requests until `visit` answers `true`, and returns the server time of the first page. */
@@ -941,17 +922,27 @@ export class BitbucketPullRequestWriter {
 			: undefined;
 	}
 
+	private send(
+		options: BitbucketPullRequestWriteOptions,
+		method: 'POST' | 'PUT',
+		url: string,
+		body?: object,
+		context?: SendContext & { pending?: undefined },
+	): Promise<SettledResult>;
+	private send(
+		options: BitbucketPullRequestWriteOptions,
+		method: 'POST' | 'PUT',
+		url: string,
+		body: object,
+		context: SendContext & { pending: BitbucketWrittenPullRequest },
+	): Promise<SentResult>;
 	private async send(
 		options: BitbucketPullRequestWriteOptions,
 		method: 'POST' | 'PUT',
 		url: string,
 		body?: object,
-		context?: {
-			pending?: BitbucketWrittenPullRequest;
-			createdNotBefore?: number;
-			onReceipt?: (pullRequest: BitbucketWrittenPullRequest) => void;
-		},
-	): Promise<BitbucketPullRequestWriteResult> {
+		context?: SendContext & { pending?: BitbucketWrittenPullRequest },
+	): Promise<SentResult> {
 		const pending = context?.pending;
 		if (!(await this.isSessionCurrent())) return { ok: false, reason: 'no-connection' };
 
@@ -965,8 +956,6 @@ export class BitbucketPullRequestWriter {
 				redirect: 'error',
 			});
 		} catch (ex) {
-			if (isUndispatchedRequestError(ex)) return { ok: false, reason: 'unknown' };
-
 			return toBitbucketPullRequestWriteFailure(ex, { action: options.action });
 		}
 
@@ -993,10 +982,6 @@ export class BitbucketPullRequestWriter {
 			? { ok: false, reason: 'outcome-unknown' }
 			: { ok: true, status: status, pullRequest: read.pullRequest };
 	}
-}
-
-function isUnsettled(result: BitbucketPullRequestWriteResult): boolean {
-	return result.ok ? result.status === 'pending' : result.reason === 'outcome-unknown';
 }
 
 function getAllowedStrategies(

@@ -24,6 +24,7 @@ import {
 	type BitbucketPullRequestMergeStatusOptions,
 	type BitbucketPullRequestWriteOptions,
 	type BitbucketPullRequestWriteReleaseOptions,
+	type BitbucketPullRequestWriteResult,
 	type ConfigChangeEvent,
 	type GetAutolinkReferencesOptions,
 	GitCloudHostIntegrationId,
@@ -306,6 +307,15 @@ async function main(): Promise<void> {
 				ok: false,
 				reason: 'no-connection',
 			});
+			const heldAttemptOf = (result: BitbucketPullRequestWriteResult): string | undefined => {
+				if (!result.ok) return result.unsettled?.attemptId;
+				if (result.status !== 'pending') return undefined;
+
+				// @ts-expect-error A held write is a read-only snapshot.
+				result.unsettled.attemptId = 'forged';
+				return result.unsettled.attemptId;
+			};
+			assert.equal(heldAttemptOf(await manager.writeBitbucketPullRequest(write)), undefined);
 		} finally {
 			manager.dispose();
 		}
