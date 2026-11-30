@@ -385,6 +385,21 @@ export async function getBranchWorktree(
 		.worktrees?.getWorktree(wt => wt.path === path, undefined, cancellation);
 }
 
+export async function getPullRequestHeadLocalBranch(
+	container: Container,
+	repoPath: string,
+	remoteName: string,
+	pr: PullRequest,
+	cancellation?: AbortSignal,
+): Promise<GitBranch | undefined> {
+	const headBranch = pr.refs?.head?.branch;
+	if (!headBranch || pr.refs?.isCrossRepository === true) return undefined;
+
+	return container.git
+		.getRepositoryService(repoPath)
+		.branches.getLocalBranchByUpstream?.(`${remoteName}/${headBranch}`, cancellation);
+}
+
 export async function setBranchDisposition(
 	container: Container,
 	branch: GitBranch,

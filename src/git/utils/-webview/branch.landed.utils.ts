@@ -127,6 +127,17 @@ export async function getMergedPullRequestCleanupStatus(
 	return status?.landed?.via === 'pr' ? status : undefined;
 }
 
+export async function getPullRequestBranchLandedStatus(
+	branch: GitBranch,
+	pr: PullRequest,
+	getTipMatchedStatus: () => Promise<OverviewBranchMergeTarget | undefined>,
+	getDefaultStatus: () => Promise<OverviewBranchMergeTarget | undefined>,
+): Promise<OverviewBranchMergeTarget | undefined> {
+	const headSha = pr.refs?.head?.sha;
+	const status = await (headSha && branch.sha === headSha ? getTipMatchedStatus() : getDefaultStatus());
+	return status?.landed != null ? status : undefined;
+}
+
 // KEEP: Pro-gated, matching the merge/cherry-pick/rebase wizards and the pull conflict preview
 export async function getMergeTargetPotentialConflicts(
 	container: Container,

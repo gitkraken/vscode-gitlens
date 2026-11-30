@@ -29,6 +29,7 @@ import type { SharedWebviewServices } from '../../rpc/services/common.js';
 import type { NotificationsRpcService } from '../../rpc/services/notifications.js';
 import type { RpcEventSubscription } from '../../rpc/services/types.js';
 import type { WalkthroughProgressPayload } from '../../rpc/walkthroughService.js';
+import type { DeleteBranchOrWorktreeRefs } from '../../shared/branchRefs.js';
 import type { GetOverviewEnrichmentResponse, GetOverviewWipResponse } from '../../shared/overviewBranches.js';
 import type {
 	ChoosePathParams,
@@ -1101,6 +1102,7 @@ export interface GraphSidebarService {
 		target: { number: string; url?: string } | { stackNumber: number },
 		options?: { fresh?: boolean },
 	): Promise<GraphPullRequestSheetData | undefined>;
+	getPullRequestCleanup(number: string, signal?: AbortSignal): Promise<DeleteBranchOrWorktreeRefs | undefined>;
 	toggleLayout(panel: GraphSidebarPanel): void;
 	toggleShowRemoteBranches(): void;
 	refresh(panel: GraphSidebarPanel): void;

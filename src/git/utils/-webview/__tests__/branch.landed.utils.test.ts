@@ -9,6 +9,7 @@ import {
 	getBranchLandedDeleteContext,
 	getBranchLandedStatus,
 	getMergedPullRequestCleanupStatus,
+	getPullRequestBranchLandedStatus,
 	hasMergedPullRequest,
 } from '../branch.landed.utils.js';
 
@@ -396,6 +397,77 @@ suite('git/-webview/branch.landed.utils', () => {
 			);
 			assert.strictEqual(result, undefined);
 			assert.strictEqual(getStatus.called, false);
+		});
+	});
+
+	suite('getPullRequestBranchLandedStatus', () => {
+		const prStatus: OverviewBranchMergeTarget = {
+			repoPath: '/repo',
+			id: '/repo|remotes/origin/main',
+			sha: 'mmm',
+			name: 'origin/main',
+			landed: {
+				via: 'pr',
+				confidence: 'highest',
+				pullRequest: { id: '1', url: 'https://example.com/o/r/pull/1' },
+				tipSha: tip,
+			},
+			targetBranch: 'origin/main',
+			baseBranch: undefined,
+			defaultBranch: undefined,
+		};
+		const gitStatus: OverviewBranchMergeTarget = {
+			...prStatus,
+			landed: { via: 'git', confidence: 'high', tipSha: tip },
+		};
+
+		test('reads the pull request verdict when the tip matches its head, without the default reader', async () => {
+			const getDefaultStatus = sinon.stub().resolves(gitStatus);
+			const result = await getPullRequestBranchLandedStatus(
+				localBranch(),
+				pullRequest('merged', tip),
+				() => Promise.resolve(prStatus),
+				getDefaultStatus,
+			);
+			assert.strictEqual(result, prStatus);
+			assert.strictEqual(result?.landed?.via, 'pr');
+			assert.strictEqual(getDefaultStatus.called, false);
+		});
+
+		test('reads the default verdict when the tip is past the pull request head', async () => {
+			const getTipMatchedStatus = sinon.stub().resolves(prStatus);
+			const result = await getPullRequestBranchLandedStatus(
+				localBranch(),
+				pullRequest('merged', 'bbb'),
+				getTipMatchedStatus,
+				() => Promise.resolve(gitStatus),
+			);
+			assert.strictEqual(result, gitStatus);
+			assert.strictEqual(getTipMatchedStatus.called, false);
+		});
+
+		test('answers nothing for an open pull request at the tip', async () => {
+			const getDefaultStatus = sinon.stub().resolves(gitStatus);
+			const result = await getPullRequestBranchLandedStatus(
+				localBranch(),
+				pullRequest('opened', tip),
+				() => Promise.resolve({ ...prStatus, landed: undefined }),
+				getDefaultStatus,
+			);
+			assert.strictEqual(result, undefined);
+			assert.strictEqual(getDefaultStatus.called, false);
+		});
+
+		test('reads the default verdict when the pull request has no head sha', async () => {
+			const getTipMatchedStatus = sinon.stub().resolves(prStatus);
+			const result = await getPullRequestBranchLandedStatus(
+				localBranch(),
+				pullRequest('merged'),
+				getTipMatchedStatus,
+				() => Promise.resolve(gitStatus),
+			);
+			assert.strictEqual(result, gitStatus);
+			assert.strictEqual(getTipMatchedStatus.called, false);
 		});
 	});
 });

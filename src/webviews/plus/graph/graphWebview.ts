@@ -110,6 +110,7 @@ import {
 	getBranchMergeTarget,
 	getBranchMergeTargetInfo,
 	getBranchRemote,
+	getPullRequestHeadLocalBranch,
 } from '../../../git/utils/-webview/branch.utils.js';
 import {
 	getCommitAssociatedPullRequest,
@@ -968,6 +969,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			getLastWorktreeChange: path => this._wip.getLastWorktreeChange(path),
 			fireSidebarInvalidated: () => this._sidebarInvalidatedEvent.fire(undefined),
 			didReadFreshPullRequest: pr => this.updateBranchStatePullRequest(pr),
+			getSharedMergeTargetStatus: branch => this._mergeTarget.getStatus(branch),
 		};
 	}
 
@@ -1333,6 +1335,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 					(await this._wip.getStatusFromCache(normalizePath(path), signal))?.diffStatus ?? null,
 				findPullRequest: number => this._panels.onFindPullRequest({ number: number }),
 				resolvePullRequestSheet: (target, options) => this._panels.onResolvePullRequestSheet(target, options),
+				getPullRequestCleanup: (number, signal) => this._panels.onGetPullRequestCleanup(number, signal),
 				toggleLayout: panel => this.onSidebarToggleLayout({ panel: panel }),
 				toggleShowRemoteBranches: () => this.onSidebarToggleShowRemoteBranches(),
 				refresh: panel => this.onSidebarRefresh({ panel: panel }),
@@ -3398,16 +3401,13 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	}
 
 	private async offerCleanupForMergedPullRequest(number: string, pr: PullRequest): Promise<void> {
-		const headBranch = pr.refs?.head?.branch;
 		const repoPath = this.repository?.path;
-		if (!headBranch || pr.refs?.isCrossRepository === true || !repoPath) return;
+		if (!repoPath) return;
 
 		const remote = await getBestRemoteWithIntegration(repoPath);
 		if (remote == null) return;
 
-		const branch = await this.container.git
-			.getRepositoryService(repoPath)
-			.branches.getLocalBranchByUpstream?.(`${remote.name}/${headBranch}`);
+		const branch = await getPullRequestHeadLocalBranch(this.container, repoPath, remote.name, pr);
 		if (branch == null || branch.current) return;
 
 		await offerMergedPullRequestCleanup(
