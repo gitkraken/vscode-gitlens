@@ -1073,6 +1073,7 @@ export class Cache implements Disposable {
 		this._caches.currentBranchReference?.delete(worktreePath);
 		this._caches.branch?.delete(worktreePath);
 		this._caches.branches?.delete(worktreePath);
+		this._caches.pausedOperationStatus?.delete(worktreePath);
 	}
 
 	/**
@@ -1361,7 +1362,6 @@ export class Cache implements Disposable {
 		const keysToClear = new Set<keyof AllCaches>();
 
 		if (!types.length) {
-			// Clear all caches
 			for (const key of Object.keys(this._caches)) {
 				keysToClear.add(key as keyof AllCaches);
 			}
@@ -1372,7 +1372,6 @@ export class Cache implements Disposable {
 				this.evictMergeTargetsOnCheckout(repoPath);
 			}
 		} else {
-			// Clear specific cache types
 			if (types.includes('blame')) {
 				keysToClear.add('blame');
 			}
@@ -1398,6 +1397,7 @@ export class Cache implements Disposable {
 				keysToClear.add('leftRightCommitCount');
 				// `mergeBase` keyed by ref-pairs — symbolic refs can move; cascade-clear.
 				keysToClear.add('mergeBase');
+				keysToClear.add('pausedOperationStatus');
 				keysToClear.add('reachability');
 				keysToClear.add('resolvedRevisions');
 			}
@@ -1525,6 +1525,7 @@ export class Cache implements Disposable {
 				// Keyed by ref names too, so a count or fork point taken against a tag-named base would outlive its move
 				keysToClear.add('leftRightCommitCount');
 				keysToClear.add('mergeBase');
+				keysToClear.add('pausedOperationStatus');
 				// Lists the tags a commit is reachable from, which a tag created or deleted changes
 				keysToClear.add('reachability');
 			}

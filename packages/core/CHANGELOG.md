@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Fixes `getPausedOperationStatus` reporting a clean cherry-pick, merge, rebase or multi-commit pick or revert as still in progress after it ended, when it was read while the run's operation files briefly existed and no paused-operation change followed their removal. The git dir is now checked on every read, so a stale "in progress" answer is corrected on the next read, and an unforced read re-runs the operation's git commands only when its files change or HEAD, a branch or a tag moves, including a linked worktree's HEAD reported from another worktree (git)
+- Fixes `getPausedOperationStatus` reporting step 0 of 0 for a rebase stopped with the apply backend (`git rebase --apply`), which keeps its step counters in other files than the merge backend (git)
 - Fixes `isGitUnanswered` reading a failed git lookup as git's answer: when the locator rejected with `UnableToFindGitError` or `InvalidGitConfigError`, a repository lookup answered "not a repository" and the untrusted bare clone check was skipped. Both errors now count as no answer from git, so callers reject rather than remember a wrong answer (git-cli)
 
 ## [0.55.0] - 2026-11-29
