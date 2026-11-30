@@ -1249,6 +1249,7 @@ The following `IntegrationManager` methods and their types are exported from
 | `getBitbucketPullRequestCreateCapability` | `connectionId`, `workspace` and `repository` (slug or `{UUID}`), optional `expectedAccountId`.           | Live account UUID, canonical workspace and repository, and the repository main branch.   |
 | `resolveBitbucketPullRequestWriteTarget`  | The same scope plus the pull request `number`.                                                           | Live account UUID, pull request snapshot and action capabilities, including merge types. |
 | `writeBitbucketPullRequest`               | `connectionId`, `expectedAccountId`, `workspaceId`, `repositoryId` (UUIDs) and one of the actions below. | A typed write status and pull request receipt.                                           |
+| `getBitbucketPullRequestMergeStatus`      | The write address plus `number`, the pending `mergeTaskId` and the approved `expectedSourceSha`.         | `merged`, `pending` or `failed` with a reason, and the pull request snapshot.            |
 
 - `create` takes `sourceBranch` and `targetBranch` in the selected repository, `title` and optional `description`.
 - `edit` takes `number` and at least one of `title` or `description`. Pass an empty description to clear it.
@@ -1271,12 +1272,14 @@ not part of this contract; a pull request whose source lives in another reposito
 reports merge as `unsupported`. Draft pull requests report merge as `policy-blocked`.
 
 Bitbucket can answer a create for a source branch that already has an open pull request by updating that pull
-request. Core checks for one before dispatch and refuses the create with `conflict`. That check is not atomic, so
-Core only reports `created` for a `201` receipt authored by the selected account whose `updated_on` is at most five
-seconds after its `created_on` and that names the requested branches and title; any other receipt reports
-`outcome-unknown`. A pull request the same account opened from the same branch, with the same title, within that window
-can still be reported as `created`. Title and description comparisons ignore surrounding whitespace and line-ending
-differences.
+request. Core checks for one before dispatch and refuses the create with `conflict`, and runs that check and the
+create one at a time per repository and source branch within the process, so two Core creates cannot both pass it.
+Bitbucket offers no atomic guard, so a pull request opened from the same branch by another client between the check
+and the create can still be updated by it. Core only reports `created` for a `201` receipt authored by the selected
+account whose `updated_on` is at most five seconds after its `created_on` and that names the requested branches,
+title and description; any other receipt reports `outcome-unknown`. A pull request the same account opened from the
+same branch elsewhere, with the same title and description, within that window can still be reported as `created`.
+Title and description comparisons ignore surrounding whitespace and line-ending differences.
 
 Merge capabilities come from the target branch's `merge_strategies` and Bitbucket's
 [mergeability checks](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-mergeability-checks-get).
@@ -1292,9 +1295,16 @@ Bitbucket reports as `UNKNOWN` or `PENDING` without blocking leaves merge availa
 dispatch.
 
 `merged` confirms Bitbucket reported the PR merged. `pending` acknowledges a merge Bitbucket queued or that outlasted
-its synchronous timeout (`202` with a task-status link). Reconcile pending merges with a typed read before
-publishing a merged state. `forbidden` includes missing privileges and scopes; `rate-limit` includes Bitbucket's
-throttling `403`. `outcome-unknown` means Core dispatched a write and could not confirm the result, including
+its synchronous timeout (`202`). When the `202` names this pull request's task-status link, `pending` carries its
+`mergeTaskId`; a missing or foreign link leaves it out. A pending merge may still run while the PR reads open and not
+queued, so do not offer or send another merge for it; reconcile with `getBitbucketPullRequestMergeStatus`, which
+checks the same connection, account and repository as a write. It reports `merged` only when Bitbucket shows the PR
+merged from the approved `expectedSourceSha`, `pending` only while the PR is still in the merge queue, and `failed`
+with `conflict` or `policy-blocked` when the task or the PR shows the merge did not happen. Bitbucket answers an
+unknown or expired task as `PENDING`, so a PR that is open and not queued reports `outcome-unknown`; read the PR
+again later before deciding to merge it again. `forbidden` includes missing privileges and scopes; `rate-limit`
+includes Bitbucket's throttling `403` and a `403` with `Retry-After`. Typed reasons follow the HTTP status even when
+Bitbucket's error body cannot be decoded. `outcome-unknown` means Core dispatched a write and could not confirm the result, including
 Bitbucket's `555` timeout. For pending or uncertain writes, reconcile with a read before attempting another write.
 Core sends each mutation once. See the
 [pull requests API](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/).

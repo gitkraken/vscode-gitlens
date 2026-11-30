@@ -476,8 +476,8 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 						})
 					: undefined;
 			const result = await fixture.manager.writeBitbucketPullRequest(merge);
-			assert.ok(result.ok);
-			assert.equal(result.status, 'pending');
+			assert.ok(result.ok && result.status === 'pending');
+			assert.equal(result.mergeTaskId, 't1');
 			assert.equal(result.pullRequest.state, 'open');
 			assert.equal(fixture.mutations().length, 1);
 
@@ -748,9 +748,16 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 		try {
 			fixture.respond = ({ method }) =>
 				method === 'POST'
-					? Response.json(toPullRequest({ title: 'New', updated_on: '2026-11-29T10:00:00.016384+00:00' }), {
-							status: 201,
-						})
+					? Response.json(
+							toPullRequest({
+								title: 'New',
+								description: '',
+								updated_on: '2026-11-29T10:00:00.016384+00:00',
+							}),
+							{
+								status: 201,
+							},
+						)
 					: undefined;
 			const result = await fixture.manager.writeBitbucketPullRequest(create);
 			assert.equal(result.ok && result.status, 'created');
@@ -933,6 +940,216 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			assert.deepEqual(mutations, []);
 		} finally {
 			api.dispose();
+		}
+	});
+
+	test('sends one create per source branch at a time, so a parallel create sees the first', async () => {
+		const fixture = await setup();
+		try {
+			fixture.branches['feature/456'] = sourceSha;
+			const open = new Set<string>();
+			fixture.respond = ({ method, url, body }) => {
+				if (url.pathname !== `${repoPath}/pullrequests`) return undefined;
+				if (method === 'POST') {
+					open.add((body.source as { branch: { name: string } }).branch.name);
+					return undefined;
+				}
+
+				const branch = /source\.branch\.name="([^"]+)"/.exec(url.searchParams.get('q') ?? '')?.[1] ?? '';
+				return Response.json({
+					values: open.has(branch) ? [{ id: 43, source: { repository: { uuid: repo.uuid } } }] : [],
+				});
+			};
+			const results = await Promise.all([
+				fixture.manager.writeBitbucketPullRequest(create),
+				fixture.manager.writeBitbucketPullRequest(create),
+				fixture.manager.writeBitbucketPullRequest({ ...create, sourceBranch: 'feature/456' }),
+			]);
+			assert.deepEqual(
+				results.map(result => (result.ok ? result.status : result.reason)),
+				['created', 'conflict', 'created'],
+			);
+			assert.equal(fixture.mutations().length, 2);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('reports a create receipt whose description differs from the request as uncertain', async () => {
+		const fixture = await setup();
+		try {
+			fixture.respond = ({ method }) =>
+				method === 'POST'
+					? Response.json(toPullRequest({ title: 'New', description: 'older description' }), { status: 201 })
+					: undefined;
+			assert.deepEqual(
+				await fixture.manager.writeBitbucketPullRequest({ ...create, description: 'new description' }),
+				{ ok: false, reason: 'outcome-unknown' },
+			);
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
+				ok: false,
+				reason: 'outcome-unknown',
+			});
+			assert.equal(fixture.mutations().length, 2);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('keeps a pending merge without a task id when Location is missing or names another pull request', async () => {
+		const fixture = await setup();
+		try {
+			const locations = [
+				undefined,
+				`https://api.bitbucket.org${repoPath}/pullrequests/41/merge/task-status/t1`,
+				`https://api.bitbucket.org/2.0/repositories/acme/other/pullrequests/42/merge/task-status/t1`,
+				`https://example.com${repoPath}/pullrequests/42/merge/task-status/t1`,
+			];
+			for (const location of locations) {
+				fixture.respond = ({ method }) =>
+					method === 'POST'
+						? new Response(null, {
+								status: 202,
+								headers: location == null ? {} : { location: location },
+							})
+						: undefined;
+				const result = await fixture.manager.writeBitbucketPullRequest(merge);
+				assert.ok(result.ok && result.status === 'pending');
+				assert.equal(result.mergeTaskId, undefined);
+			}
+
+			fixture.respond = ({ method }) =>
+				method === 'POST'
+					? new Response(null, {
+							status: 202,
+							headers: {
+								location: `https://api.bitbucket.org/2.0/repositories/acme/web/pullrequests/42/merge/task-status/t2`,
+							},
+						})
+					: undefined;
+			const result = await fixture.manager.writeBitbucketPullRequest(merge);
+			assert.ok(result.ok && result.status === 'pending');
+			assert.equal(result.mergeTaskId, 't2');
+			assert.equal(fixture.mutations().length, locations.length + 1);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('reads a merge task through the same connection, account and repository', async () => {
+		const fixture = await setup();
+		try {
+			const status = {
+				...address,
+				number: 42,
+				mergeTaskId: 't1',
+				expectedSourceSha: sourceSha,
+			};
+			let task: Response = Response.json({ task_status: 'PENDING' });
+			fixture.respond = ({ url }) =>
+				url.pathname === `${repoPath}/pullrequests/42/merge/task-status/t1` ? task.clone() : undefined;
+			const outcome = async () => {
+				const result = await fixture.manager.getBitbucketPullRequestMergeStatus(status);
+				return result.ok
+					? result.status === 'failed'
+						? `failed:${result.reason}`
+						: result.status
+					: result.reason;
+			};
+
+			fixture.current = toPullRequest({ queued: true });
+			assert.equal(await outcome(), 'pending');
+
+			fixture.current = toPullRequest();
+			assert.equal(await outcome(), 'outcome-unknown');
+
+			task = Response.json({ task_status: 'SUCCESS', merge_result: toPullRequest({ state: 'MERGED' }) });
+			const before = fixture.cacheInvalidations();
+			assert.equal(await outcome(), 'merged');
+			assert.equal(fixture.cacheInvalidations(), before + 1);
+
+			task = Response.json({
+				task_status: 'SUCCESS',
+				merge_result: toPullRequest({
+					state: 'MERGED',
+					source: { ...toPullRequest().source, commit: { hash: 'c'.repeat(12) } },
+				}),
+			});
+			assert.equal(await outcome(), 'outcome-unknown');
+
+			task = errorResponse(400, 'The pull request left the merge queue without merging');
+			assert.equal(await outcome(), 'failed:policy-blocked');
+			task = errorResponse(409, 'Unable to merge because one of the refs changed');
+			assert.equal(await outcome(), 'failed:conflict');
+			task = new Response('{', { status: 400, headers: { 'content-type': 'application/problem+json' } });
+			assert.equal(await outcome(), 'outcome-unknown');
+			task = errorResponse(400, 'The provided task ID does not relate to this pull request');
+			assert.equal(await outcome(), 'invalid-input');
+
+			task = errorResponse(409, 'Unable to merge because one of the refs changed');
+			fixture.current = toPullRequest({ queued: true });
+			assert.equal(await outcome(), 'outcome-unknown');
+
+			task = Response.json({ task_status: 'PENDING' });
+			fixture.current = toPullRequest({ state: 'MERGED' });
+			assert.equal(await outcome(), 'merged');
+			fixture.current = toPullRequest({ state: 'DECLINED' });
+			assert.equal(await outcome(), 'failed:conflict');
+
+			assert.deepEqual(
+				await fixture.manager.getBitbucketPullRequestMergeStatus({ ...status, mergeTaskId: '../t1' }),
+				{ ok: false, reason: 'invalid-input' },
+			);
+			assert.deepEqual(
+				await fixture.manager.getBitbucketPullRequestMergeStatus({
+					...status,
+					expectedAccountId: '{00000000-0000-4000-8000-000000000002}',
+				}),
+				{ ok: false, reason: 'no-connection' },
+			);
+			assert.equal(fixture.mutations().length, 0);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('keeps HTTP refusals typed when the transport cannot decode their body', async () => {
+		const fixture = await setup();
+		try {
+			const cases: [BitbucketPullRequestWriteOptions, number, Record<string, string>, string][] = [
+				[create, 400, {}, 'invalid-input'],
+				[merge, 400, {}, 'policy-blocked'],
+				[create, 403, {}, 'forbidden'],
+				[create, 403, { 'retry-after': '20' }, 'rate-limit'],
+				[create, 404, {}, 'not-found'],
+				[merge, 409, {}, 'conflict'],
+				[create, 429, {}, 'rate-limit'],
+				[merge, 555, {}, 'outcome-unknown'],
+			];
+			for (const [options, status, headers, reason] of cases) {
+				for (const response of [
+					new Response('{"type":"about:blank"}', {
+						status: status,
+						headers: { 'content-type': 'application/problem+json', ...headers },
+					}),
+					new Response('{not json', {
+						status: status,
+						headers: { 'content-type': 'application/json', ...headers },
+					}),
+				]) {
+					fixture.current = toPullRequest();
+					const before = fixture.mutations().length;
+					fixture.respond = ({ method }) => (method !== 'GET' ? response.clone() : undefined);
+					assert.deepEqual(
+						await fixture.manager.writeBitbucketPullRequest(options),
+						{ ok: false, reason: reason },
+						`${status} ${response.headers.get('content-type')}`,
+					);
+					assert.equal(fixture.mutations().length, before + 1);
+				}
+			}
+		} finally {
+			fixture.dispose();
 		}
 	});
 });

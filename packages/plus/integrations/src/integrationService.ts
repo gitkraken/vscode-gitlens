@@ -94,6 +94,8 @@ import type {
 import type {
 	BitbucketPullRequestCreateCapabilityOptions,
 	BitbucketPullRequestCreateCapabilityResult,
+	BitbucketPullRequestMergeStatusOptions,
+	BitbucketPullRequestMergeStatusResult,
 	BitbucketPullRequestWriteFailure,
 	BitbucketPullRequestWriteOptions,
 	BitbucketPullRequestWriteResult,
@@ -151,7 +153,11 @@ import type { AzureWorkItemWriter } from './providers/azureWorkItemWrites.js';
 import type { BitbucketIntegration } from './providers/bitbucket.js';
 import { toBitbucketPullRequestWriteFailure } from './providers/bitbucketPullRequestWriteErrors.js';
 import type { BitbucketPullRequestWriter } from './providers/bitbucketPullRequestWrites.js';
-import { isBitbucketPullRequestScope, isBitbucketPullRequestWrite } from './providers/bitbucketPullRequestWrites.js';
+import {
+	isBitbucketPullRequestMergeStatusRead,
+	isBitbucketPullRequestScope,
+	isBitbucketPullRequestWrite,
+} from './providers/bitbucketPullRequestWrites.js';
 import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
 import { toJiraIssueWriteFailure } from './providers/jiraIssueWriteErrors.js';
 import type { JiraIssueWriter } from './providers/jiraIssueWrites.js';
@@ -1763,6 +1769,27 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			writer => writer.write(input),
 		);
 		if (result.ok || result.reason === 'outcome-unknown') {
+			this.ctx.cache.deletePullRequests();
+		}
+		return result;
+	}
+
+	async getBitbucketPullRequestMergeStatus(
+		options: BitbucketPullRequestMergeStatusOptions,
+	): Promise<BitbucketPullRequestMergeStatusResult> {
+		const input = { ...options };
+		if (!isBitbucketPullRequestMergeStatusRead(input)) return { ok: false, reason: 'invalid-input' };
+
+		const result = await this.withBitbucketPullRequestWriter(
+			{
+				connectionId: input.connectionId,
+				workspace: input.workspaceId,
+				repository: input.repositoryId,
+				expectedAccountId: input.expectedAccountId,
+			},
+			writer => writer.readMergeStatus(input),
+		);
+		if (result.ok && result.status !== 'pending') {
 			this.ctx.cache.deletePullRequests();
 		}
 		return result;

@@ -280,6 +280,8 @@ export type {
 	BitbucketPullRequestCreateCapabilityOptions,
 	BitbucketPullRequestCreateCapabilityResult,
 	BitbucketPullRequestMergeCapability,
+	BitbucketPullRequestMergeStatusOptions,
+	BitbucketPullRequestMergeStatusResult,
 	BitbucketPullRequestMergeStrategy,
 	BitbucketPullRequestRepository,
 	BitbucketPullRequestWriteAction,

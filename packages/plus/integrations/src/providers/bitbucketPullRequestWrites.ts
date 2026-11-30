@@ -1,7 +1,10 @@
+import { getResponseHeader } from '../errors.js';
 import type {
 	BitbucketPullRequestCreateCapabilityOptions,
 	BitbucketPullRequestCreateCapabilityResult,
 	BitbucketPullRequestMergeCapability,
+	BitbucketPullRequestMergeStatusOptions,
+	BitbucketPullRequestMergeStatusResult,
 	BitbucketPullRequestMergeStrategy,
 	BitbucketPullRequestRepository,
 	BitbucketPullRequestWriteFailure,
@@ -12,6 +15,7 @@ import type {
 } from '../models/bitbucketPullRequestWrites.js';
 import {
 	BitbucketPullRequestWriteError,
+	getBitbucketMergeRefusal,
 	toBitbucketPullRequestWriteFailure,
 } from './bitbucketPullRequestWriteErrors.js';
 import type { ProviderRequestFunction } from './models.js';
@@ -27,10 +31,12 @@ const mergeStrategies: BitbucketPullRequestMergeStrategy[] = [
 	'rebase_fast_forward',
 	'rebase_merge',
 ];
-// SEE: merge queues support only these strategies (Bitbucket Cloud REST, POST .../pullrequests/{id}/merge).
+// SEE: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-merge-post
 const queueStrategies: BitbucketPullRequestMergeStrategy[] = ['merge_commit', 'squash', 'rebase_merge'];
 const uuidPattern = /^\{[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\}$/i;
 const slugPattern = /^[\w.-]+$/;
+const mergeTaskIdPattern = /^[\w.:-]{1,256}$/;
+const createLocks = new Map<string, Promise<void>>();
 
 type FailureReason = BitbucketPullRequestWriteFailure['reason'];
 type MergeOptions = Extract<BitbucketPullRequestWriteOptions, { action: 'merge' }>;
@@ -106,6 +112,38 @@ function isTitle(title: unknown): title is string {
 
 function seg(value: string): string {
 	return encodeURIComponent(value);
+}
+
+function withCreateLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+	const run = (createLocks.get(key) ?? Promise.resolve()).then(fn);
+	const settled = run.then(
+		() => undefined,
+		() => undefined,
+	);
+	createLocks.set(key, settled);
+	void settled.then(() => {
+		if (createLocks.get(key) === settled) {
+			createLocks.delete(key);
+		}
+	});
+	return run;
+}
+
+function isBitbucketMergeTaskId(value: unknown): value is string {
+	return typeof value === 'string' && mergeTaskIdPattern.test(value);
+}
+
+export function isBitbucketPullRequestMergeStatusRead(options: BitbucketPullRequestMergeStatusOptions): boolean {
+	return (
+		(options.providerId === undefined || options.providerId === 'bitbucket') &&
+		isWriteIdentifier(options.connectionId) &&
+		isBitbucketUuid(options.workspaceId) &&
+		isBitbucketUuid(options.repositoryId) &&
+		isBitbucketUuid(options.expectedAccountId) &&
+		isPositiveInt32(options.number) &&
+		isBitbucketMergeTaskId(options.mergeTaskId) &&
+		isCommitSha(options.expectedSourceSha)
+	);
 }
 
 export function isBitbucketPullRequestScope(options: BitbucketPullRequestCreateCapabilityOptions): boolean {
@@ -308,7 +346,16 @@ export class BitbucketPullRequestWriter {
 		}
 	}
 
-	private async create(
+	private create(
+		options: Extract<BitbucketPullRequestWriteOptions, { action: 'create' }>,
+	): Promise<BitbucketPullRequestWriteResult> {
+		// KEEP: Bitbucket upserts by source branch, so this process sends one create per branch at a time.
+		return withCreateLock(`${this.repository.repositoryId.toLowerCase()}\n${options.sourceBranch}`, () =>
+			this.createUnlocked(options),
+		);
+	}
+
+	private async createUnlocked(
 		options: Extract<BitbucketPullRequestWriteOptions, { action: 'create' }>,
 	): Promise<BitbucketPullRequestWriteResult> {
 		const [source, target] = await Promise.all([
@@ -358,6 +405,49 @@ export class BitbucketPullRequestWriter {
 			{ type: 'pullrequest', merge_strategy: options.strategy },
 			latest.pullRequest,
 		);
+	}
+
+	async readMergeStatus(
+		options: BitbucketPullRequestMergeStatusOptions,
+	): Promise<BitbucketPullRequestMergeStatusResult> {
+		let task: { task_status?: unknown; merge_result?: RawPullRequest } | undefined;
+		let refusal: FailureReason | undefined;
+		try {
+			({ body: task } = await this.request<{ task_status?: unknown; merge_result?: RawPullRequest }>({
+				url: `${this.pullRequestUrl(options.number)}/merge/task-status/${seg(options.mergeTaskId)}`,
+				headers: this.headers,
+				redirect: 'error',
+			}));
+		} catch (ex) {
+			refusal = getBitbucketMergeRefusal(ex);
+			if (refusal == null) throw ex;
+		}
+
+		if (task?.task_status === 'SUCCESS' && task.merge_result != null) {
+			const merged = getMergedStatus(options, this.toPullRequestRead(task.merge_result, options.number));
+			if (merged != null) return merged;
+		}
+
+		// SEE: unknown or expired task ids answer PENDING, so only a queued pull request proves a pending merge.
+		// https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-merge-task-status-task-id-get
+		const read = await this.readPullRequest(options.number);
+		const { pullRequest } = read;
+		if (pullRequest.state === 'merged') {
+			return getMergedStatus(options, read) ?? { ok: false, reason: 'outcome-unknown' };
+		}
+		if (pullRequest.state !== 'open') {
+			return { ok: true, status: 'failed', reason: 'conflict', pullRequest: pullRequest };
+		}
+		if (refusal === 'invalid-input' || refusal === 'outcome-unknown') return { ok: false, reason: refusal };
+		if (refusal != null) {
+			return pullRequest.queued
+				? { ok: false, reason: 'outcome-unknown' }
+				: { ok: true, status: 'failed', reason: refusal, pullRequest: pullRequest };
+		}
+
+		return task?.task_status === 'PENDING' && pullRequest.queued
+			? { ok: true, status: 'pending', pullRequest: pullRequest }
+			: { ok: false, reason: 'outcome-unknown' };
 	}
 
 	private async getMergeTarget(
@@ -539,6 +629,26 @@ export class BitbucketPullRequestWriter {
 		}
 	}
 
+	private getMergeTaskId(number: number, headers: Record<string, unknown>): string | undefined {
+		const location = getResponseHeader(headers, 'location');
+		if (typeof location !== 'string' || !URL.canParse(location, apiUrl)) return undefined;
+
+		const url = new URL(location, apiUrl);
+		const match = /^\/2\.0\/repositories\/([^/]+)\/([^/]+)\/pullrequests\/(\d+)\/merge\/task-status\/([^/]+)$/.exec(
+			url.pathname,
+		);
+		if (url.origin !== new URL(apiUrl).origin || url.search !== '' || match == null) return undefined;
+
+		const [, workspace, repository, id, taskId] = match.map(part => safeDecode(part));
+		const { workspaceId, workspaceSlug, repositoryId, repositorySlug } = this.repository;
+		return Number(id) === number &&
+			(sameIdentifier(workspace, workspaceId) || sameIdentifier(workspace, workspaceSlug)) &&
+			(sameIdentifier(repository, repositoryId) || sameIdentifier(repository, repositorySlug)) &&
+			isBitbucketMergeTaskId(taskId)
+			? taskId
+			: undefined;
+	}
+
 	private async send(
 		options: BitbucketPullRequestWriteOptions,
 		method: 'POST' | 'PUT',
@@ -548,7 +658,7 @@ export class BitbucketPullRequestWriter {
 	): Promise<BitbucketPullRequestWriteResult> {
 		if (!(await this.isSessionCurrent())) return { ok: false, reason: 'no-connection' };
 
-		let response: { status: number; body: RawPullRequest };
+		let response: { status: number; body: RawPullRequest; headers: Record<string, unknown> };
 		try {
 			response = await this.request<RawPullRequest>({
 				url: url,
@@ -561,9 +671,14 @@ export class BitbucketPullRequestWriter {
 			return toBitbucketPullRequestWriteFailure(ex, { action: options.action });
 		}
 
-		// SEE: a merge Bitbucket queues or that outlasts its timeout answers 202 with a task-status link.
 		if (options.action === 'merge' && response.status === 202 && pending != null) {
-			return { ok: true, status: 'pending', pullRequest: pending };
+			const mergeTaskId = this.getMergeTaskId(options.number, response.headers);
+			return {
+				ok: true,
+				status: 'pending',
+				pullRequest: pending,
+				...(mergeTaskId !== undefined && { mergeTaskId: mergeTaskId }),
+			};
 		}
 
 		let read: PullRequestRead;
@@ -589,6 +704,29 @@ function getAllowedStrategies(
 }
 
 const freshCreateWindowMs = 5_000;
+
+function safeDecode(value: string): string | undefined {
+	try {
+		return decodeURIComponent(value);
+	} catch {
+		return undefined;
+	}
+}
+
+function isApprovedSource(expectedSourceSha: string, read: PullRequestRead): boolean {
+	return read.sourceHash != null && expectedSourceSha.toLowerCase().startsWith(read.sourceHash);
+}
+
+function getMergedStatus(
+	options: BitbucketPullRequestMergeStatusOptions,
+	read: PullRequestRead,
+): BitbucketPullRequestMergeStatusResult | undefined {
+	if (read.pullRequest.state !== 'merged') return undefined;
+
+	return isApprovedSource(options.expectedSourceSha, read)
+		? { ok: true, status: 'merged', pullRequest: read.pullRequest }
+		: { ok: false, reason: 'outcome-unknown' };
+}
 
 function sameText(actual: string, expected: string): boolean {
 	return actual.replaceAll('\r\n', '\n').trim() === expected.replaceAll('\r\n', '\n').trim();
@@ -619,7 +757,8 @@ function getReceiptStatus(
 				!pullRequest.isCrossRepository &&
 				pullRequest.sourceBranch === options.sourceBranch &&
 				pullRequest.targetBranch === options.targetBranch &&
-				sameText(pullRequest.title, options.title)
+				sameText(pullRequest.title, options.title) &&
+				sameText(pullRequest.description, options.description ?? '')
 				? 'created'
 				: undefined;
 		case 'edit':
@@ -639,9 +778,7 @@ function getReceiptStatus(
 			}
 			if (pullRequest.state === 'merged') {
 				// KEEP: Bitbucket has no compare-and-swap, so a source pushed after the last read may be what merged.
-				return read.sourceHash != null && options.expectedSourceSha.toLowerCase().startsWith(read.sourceHash)
-					? 'merged'
-					: undefined;
+				return isApprovedSource(options.expectedSourceSha, read) ? 'merged' : undefined;
 			}
 
 			return pullRequest.state === 'open' && pullRequest.queued ? 'pending' : undefined;

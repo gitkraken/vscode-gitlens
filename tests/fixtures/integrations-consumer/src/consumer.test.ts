@@ -21,6 +21,7 @@ import {
 	type AzurePullRequestWriteOptions,
 	type AzureServerPullRequestWriteScope,
 	type BitbucketPullRequestCreateCapabilityOptions,
+	type BitbucketPullRequestMergeStatusOptions,
 	type BitbucketPullRequestWriteOptions,
 	type ConfigChangeEvent,
 	type GetAutolinkReferencesOptions,
@@ -276,6 +277,19 @@ async function main(): Promise<void> {
 				reason: 'no-connection',
 			});
 			assert.deepEqual(await manager.writeBitbucketPullRequest(write), { ok: false, reason: 'no-connection' });
+			const status: BitbucketPullRequestMergeStatusOptions = {
+				connectionId: write.connectionId,
+				expectedAccountId: write.expectedAccountId,
+				workspaceId: write.workspaceId,
+				repositoryId: write.repositoryId,
+				number: 42,
+				mergeTaskId: 'task',
+				expectedSourceSha: 'a'.repeat(40),
+			};
+			assert.deepEqual(await manager.getBitbucketPullRequestMergeStatus(status), {
+				ok: false,
+				reason: 'no-connection',
+			});
 		} finally {
 			manager.dispose();
 		}

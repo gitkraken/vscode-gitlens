@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
-- Adds Bitbucket Cloud pull request creation, title and description edits, declining, and merging to `IntegrationManager`. Writes verify the selected connection, account, workspace, and repository. Merge strategies follow the target branch and Bitbucket's blocking merge checks, and merges recheck the approved branches and commits before dispatch (plus/integrations) ([#6269](https://github.com/gitkraken/vscode-gitlens/issues/6269), [gitkraken/kepler#5435](https://github.com/gitkraken/kepler/issues/5435))
+- Adds Bitbucket Cloud pull request creation, title and description edits, declining, and merging to `IntegrationManager`. Writes verify the selected connection, account, workspace, and repository. Merge strategies follow the target branch and Bitbucket's blocking merge checks, merges recheck the approved branches and commits before dispatch, and pending merges keep their task id for `getBitbucketPullRequestMergeStatus` (plus/integrations) ([#6269](https://github.com/gitkraken/vscode-gitlens/issues/6269), [gitkraken/kepler#5435](https://github.com/gitkraken/kepler/issues/5435))
 
 ### Fixed
 

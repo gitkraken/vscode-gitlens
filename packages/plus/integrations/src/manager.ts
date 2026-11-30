@@ -42,6 +42,8 @@ import type {
 import type {
 	BitbucketPullRequestCreateCapabilityOptions,
 	BitbucketPullRequestCreateCapabilityResult,
+	BitbucketPullRequestMergeStatusOptions,
+	BitbucketPullRequestMergeStatusResult,
 	BitbucketPullRequestWriteOptions,
 	BitbucketPullRequestWriteResult,
 	BitbucketPullRequestWriteTargetOptions,
@@ -1301,6 +1303,9 @@ export interface IntegrationManager {
 		options: BitbucketPullRequestWriteTargetOptions,
 	): Promise<BitbucketPullRequestWriteTargetResult>;
 	writeBitbucketPullRequest(options: BitbucketPullRequestWriteOptions): Promise<BitbucketPullRequestWriteResult>;
+	getBitbucketPullRequestMergeStatus(
+		options: BitbucketPullRequestMergeStatusOptions,
+	): Promise<BitbucketPullRequestMergeStatusResult>;
 
 	getWorkItemCreateOptions(options: WorkItemCreateOptions): Promise<WorkItemCreateOptionsResult>;
 	getWorkItemWriteOptions(options: WorkItemAddress): Promise<WorkItemWriteOptionsResult>;

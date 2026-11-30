@@ -1,4 +1,4 @@
-import { isRateLimitResponse } from '../errors.js';
+import { getResponseHeader, isRateLimitResponse } from '../errors.js';
 import type { BitbucketPullRequestWriteFailure } from '../models/bitbucketPullRequestWrites.js';
 import {
 	AnonymousResponseError,
@@ -23,9 +23,7 @@ export function toBitbucketPullRequestWriteFailure(
 		return { ok: false, reason: dispatched == null ? 'no-connection' : 'outcome-unknown' };
 	}
 
-	const response = (ex as { response?: { status?: unknown; body?: unknown } } | undefined)?.response;
-	const status = typeof response?.status === 'number' ? response.status : undefined;
-	const message = getProviderResponseBodyMessage(response?.body) ?? '';
+	const { status, message, headers } = getErrorResponse(ex);
 	let reason: FailureReason;
 	switch (status) {
 		case 400:
@@ -35,7 +33,11 @@ export function toBitbucketPullRequestWriteFailure(
 			reason = dispatched == null ? 'no-connection' : 'forbidden';
 			break;
 		case 403:
-			reason = isRateLimitResponse({ status: status, message: message }) ? 'rate-limit' : 'forbidden';
+			reason =
+				isRateLimitResponse({ status: status, message: message }) ||
+				getResponseHeader(headers, 'retry-after') != null
+					? 'rate-limit'
+					: 'forbidden';
 			break;
 		case 404:
 		case 410:
@@ -56,6 +58,47 @@ export function toBitbucketPullRequestWriteFailure(
 	}
 
 	return { ok: false, reason: reason };
+}
+
+export function getBitbucketMergeRefusal(ex: unknown): FailureReason | undefined {
+	if (
+		ex instanceof BitbucketPullRequestWriteError ||
+		UnexpectedHtmlResponseError.is(ex) ||
+		AnonymousResponseError.is(ex)
+	) {
+		return undefined;
+	}
+
+	const { status, message } = getErrorResponse(ex);
+	if (status === 409) return 'conflict';
+	if (status !== 400) return undefined;
+	if (message.length === 0) return 'outcome-unknown';
+	if (/\bdoes not relate\b/i.test(message)) return 'invalid-input';
+
+	return getDispatchRefusal('merge', message);
+}
+
+function getErrorResponse(ex: unknown): {
+	status: number | undefined;
+	message: string;
+	headers: Record<string, unknown> | undefined;
+} {
+	const error = ex as
+		| { statusCode?: unknown; response?: { status?: unknown; body?: unknown; headers?: Record<string, unknown> } }
+		| undefined;
+	const response = error?.response;
+	let status: number | undefined;
+	if (typeof response?.status === 'number') {
+		status = response.status;
+	} else if (typeof error?.statusCode === 'number') {
+		status = error.statusCode;
+	}
+
+	return {
+		status: status,
+		message: getProviderResponseBodyMessage(response?.body) ?? '',
+		headers: response?.headers,
+	};
 }
 
 function getDispatchRefusal(action: 'create' | 'edit' | 'decline' | 'merge', message: string): FailureReason {

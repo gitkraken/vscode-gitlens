@@ -90,7 +90,7 @@ export type BitbucketPullRequestWriteTargetResult =
 			capabilities: {
 				edit: boolean;
 				decline: boolean;
-				/** SEE: Bitbucket Cloud cannot reopen a declined pull request (support.atlassian.com). */
+				/** SEE: https://support.atlassian.com/bitbucket-cloud/docs/decline-a-pull-request/ (no reopen). */
 				reopen: false;
 				merge: BitbucketPullRequestMergeCapability;
 			};
@@ -124,7 +124,38 @@ export type BitbucketPullRequestWriteOptions = {
 export type BitbucketPullRequestWriteResult =
 	| {
 			ok: true;
-			status: 'created' | 'updated' | 'declined' | 'merged' | 'pending';
+			status: 'created' | 'updated' | 'declined' | 'merged';
+			pullRequest: BitbucketWrittenPullRequest;
+	  }
+	| {
+			ok: true;
+			status: 'pending';
+			pullRequest: BitbucketWrittenPullRequest;
+			/** The merge task Bitbucket named in its `202` answer, for {@link BitbucketPullRequestMergeStatusOptions}. */
+			mergeTaskId?: string;
+	  }
+	| BitbucketPullRequestWriteFailure;
+
+export type BitbucketPullRequestMergeStatusOptions = {
+	providerId?: GitCloudHostIntegrationId.Bitbucket;
+	connectionId: string;
+	expectedAccountId: string;
+	/** The workspace UUID including braces. */
+	workspaceId: string;
+	/** The repository UUID including braces. */
+	repositoryId: string;
+	number: number;
+	mergeTaskId: string;
+	/** The source commit the merge was approved for. */
+	expectedSourceSha: string;
+};
+
+export type BitbucketPullRequestMergeStatusResult =
+	| { ok: true; status: 'merged' | 'pending'; pullRequest: BitbucketWrittenPullRequest }
+	| {
+			ok: true;
+			status: 'failed';
+			reason: BitbucketPullRequestWriteFailure['reason'];
 			pullRequest: BitbucketWrittenPullRequest;
 	  }
 	| BitbucketPullRequestWriteFailure;
