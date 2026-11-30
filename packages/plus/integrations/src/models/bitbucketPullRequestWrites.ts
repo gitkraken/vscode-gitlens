@@ -239,7 +239,7 @@ export type BitbucketPullRequestWriteReleaseResult =
 			pullRequest?: BitbucketWrittenPullRequest;
 			/**
 			 * With `conflict` or `invalid-input`, the attempt Core holds for this destination when the release named
-			 * another `attemptId` or `mergeTaskId`; release that one instead.
+			 * another `attemptId` (release with its `attemptId`) or `mergeTaskId` (release with its `mergeTaskId`, or none).
 			 */
 			unsettled?: BitbucketUnsettledPullRequestWrite;
 	  });
