@@ -1474,6 +1474,41 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 					: undefined;
 			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(lost)), 'outcome-unknown');
 			assert.equal(fixture.mutations().length, 5);
+			const receipted = await fixture.manager.writeBitbucketPullRequest(lost);
+			assert.ok(!receipted.ok && receipted.unsettled?.action === 'create');
+			assert.equal(receipted.unsettled.pullRequestNumber, 43);
+			const release = {
+				...address,
+				action: 'create',
+				sourceBranch: create.sourceBranch,
+				attemptId: receipted.unsettled.attemptId,
+			} satisfies BitbucketPullRequestWriteReleaseOptions;
+			fixture.openFromSource = [{ id: 43, source: { repository: { uuid: repo.uuid } } }];
+			assert.deepEqual(await fixture.manager.releaseBitbucketPullRequestWrite(release), {
+				ok: true,
+				released: true,
+				observed: 'pull-request-open',
+			});
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(lost), { ok: false, reason: 'conflict' });
+			fixture.openFromSource = [];
+			assert.equal(fixture.mutations().length, 5);
+
+			fixture.serverDate = undefined;
+			const declined = await fixture.manager.writeBitbucketPullRequest(lost);
+			assert.ok(!declined.ok && declined.unsettled?.action === 'create');
+			fixture.serverDate = 'Sun, 29 Nov 2026 10:00:00 GMT';
+			fixture.respond = ({ method, url }) =>
+				method === 'GET' && url.pathname === `${repoPath}/pullrequests/43`
+					? Response.json(toPullRequest({ id: 43, created_on: createdOn, state: 'DECLINED' }))
+					: undefined;
+			assert.deepEqual(
+				await fixture.manager.releaseBitbucketPullRequestWrite({
+					...release,
+					attemptId: declined.unsettled.attemptId,
+				}),
+				{ ok: true, released: true, observed: 'pull-request-closed' },
+			);
+			assert.equal(fixture.mutations().length, 6);
 		} finally {
 			fixture.dispose();
 		}
