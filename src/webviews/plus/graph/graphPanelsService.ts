@@ -1680,6 +1680,7 @@ export class GraphPanelsService {
 							position: stack.position,
 							size: stack.size,
 							baseRef: stack.baseRef,
+							mergedLayers: stack.mergedLayers,
 							behind: behindByStack?.get(stack.number),
 						}
 					: undefined,

@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Fixes _Merge Stack_ and _Rebase Stack_ counting pull requests in a stack that have already merged &mdash; after lower layers merge, merging a layer from the _Commit Graph_, _Launchpad_ or a branch's card now confirms only the pull requests it will actually merge ([#6408](https://github.com/gitkraken/vscode-gitlens/issues/6408))
 - Fixes GitLens silently failing when Git can't be found or used &mdash; blame, history and repositories disappeared without the error explaining why; GitLens now shows it, and setting `git.path` to a working Git restores everything without reloading the window ([#6343](https://github.com/gitkraken/vscode-gitlens/issues/6343))
 - Fixes the _Commit Graph_ header, _Working Changes_, branch details and _Overview_ offering _Push_, _Force Push_ or _Publish_ for a branch whose pull request was merged while its remote branch was kept, or deleted on the remote but not yet pruned locally &mdash; they now offer _Pull_ only to bring in follow-up work ([#6335](https://github.com/gitkraken/vscode-gitlens/issues/6335))
 - Fixes the _Branches_, _Commits_, _Repositories_ and _Worktrees_ views offering _Publish Branch_, _Create Pull Request_, _Recompose_ and _Push_ in their inline actions for a branch or worktree whose pull request was merged, and inline _Publish Branch_ for one whose remote branch is gone &mdash; context menus still offer them ([#6336](https://github.com/gitkraken/vscode-gitlens/issues/6336))

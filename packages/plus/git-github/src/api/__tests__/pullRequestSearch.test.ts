@@ -637,6 +637,31 @@ suite('GitHubApi.searchPullRequestsPage', () => {
 		assert.doesNotMatch(getCalls()[0].query, /stack \{/);
 	});
 
+	test('selects the merged stack layers on every facet only when the host opts in, and never off github.com', async () => {
+		const search = async (options?: { optIn?: boolean; baseUrl?: string }): Promise<string> => {
+			const { config, getCalls } = capture();
+			const api = new GitHubApi(
+				options?.optIn ? { ...config, getPullRequestReadOptions: () => ({ stackMergedLayers: true }) } : config,
+			);
+			await api.searchPullRequestsPage(provider, token, {
+				repos: ['o/a'],
+				baseUrl: options?.baseUrl,
+				criteria: {
+					relationships: [PullRequestFilter.Author, PullRequestFilter.Assignee],
+					states: ['open', 'closed'],
+				},
+			});
+			return getCalls()[0].query;
+		};
+		assert.doesNotMatch(await search(), /entries\(first: 100\)/);
+		assert.equal(
+			(await search({ optIn: true })).match(/entries\(first: 100\)/g)?.length,
+			4,
+			'two relationships x two states',
+		);
+		assert.doesNotMatch(await search({ optIn: true, baseUrl: 'https://github.acme.com/api/v3' }), /stack \{/);
+	});
+
 	// Same shape of risk as the stack selection: `mergeQueueEntry` is optional on the node type, so a facet that
 	// forgets it type-checks and silently reports a queued pull request as not queued.
 	test('selects the merge queue entry on every facet, not just the first', async () => {

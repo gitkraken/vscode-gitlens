@@ -70,6 +70,18 @@ suite('Merge routing', () => {
 			'merge',
 		);
 	});
+
+	test('a top layer whose lower layers have merged routes like an unstacked pull request', () => {
+		const stack = { position: 3, size: 3, mergedLayers: 2 };
+		assert.strictEqual(
+			getPullRequestMergeRoute({ state: 'opened', mergeQueueRequired: true, stack: stack }),
+			'enqueue',
+		);
+		assert.strictEqual(
+			getPullRequestMergeRoute({ state: 'opened', mergeQueueRequired: true, stack: stack }, { wholeStack: true }),
+			'enqueue',
+		);
+	});
 });
 
 suite('Merge queue action failure messages', () => {

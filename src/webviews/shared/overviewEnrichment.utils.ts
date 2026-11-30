@@ -198,7 +198,12 @@ export async function getPullRequestInfo(
 		providerId: pr.provider.id,
 		stack:
 			pr.stack != null
-				? { number: pr.stack.number, position: pr.stack.position, size: pr.stack.size }
+				? {
+						number: pr.stack.number,
+						position: pr.stack.position,
+						size: pr.stack.size,
+						mergedLayers: pr.stack.mergedLayers,
+					}
 				: undefined,
 		mergeQueue: serializePullRequestMergeQueue(pr),
 		mergeQueueRequired: pr.mergeQueueRequired,

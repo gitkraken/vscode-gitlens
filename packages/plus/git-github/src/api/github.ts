@@ -371,6 +371,27 @@ function gqlPullRequestStackFragmentFor(options?: { baseUrl?: string }): string 
 	return isGitHubDotCom(options) ? gqlPullRequestStackFragment : '';
 }
 
+const gqlPullRequestStackMergedLayersFragment = `
+stack {
+	entries(first: 100) {
+		nodes {
+			pullRequest {
+				merged
+			}
+		}
+	}
+}
+`;
+
+function gqlPullRequestStackMergedLayersFragmentFor(
+	options: { baseUrl?: string } | undefined,
+	config: Pick<GitHubApiConfig, 'getPullRequestReadOptions'>,
+): string {
+	return isGitHubDotCom(options) && config.getPullRequestReadOptions?.()?.stackMergedLayers === true
+		? gqlPullRequestStackMergedLayersFragment
+		: '';
+}
+
 /** A `MergeQueueEntry`'s selection, shared by the per-pull-request fragment and the per-branch queue read so both
  *  answer the one `GitHubMergeQueueEntry` shape `fromGitHubMergeQueueEntry` maps. */
 const gqlMergeQueueEntryFields = `
@@ -765,6 +786,7 @@ function gqlCommitAssociatedPullRequests(
 					nodes {
 						${gqlPullRequestLiteFragment}
 						${gqlPullRequestStackFragmentFor(options)}
+						${gqlPullRequestStackMergedLayersFragmentFor(options, config)}
 						${gqlPullRequestMergeQueueFragmentFor(options, config)}
 					}
 				}`;
@@ -1431,6 +1453,7 @@ export class GitHubApi {
 		pullRequest(number: $number) {
 			${gqlPullRequestLiteFragment}
 			${gqlPullRequestStackFragmentFor(options)}
+			${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}
 			${gqlPullRequestMergeQueueFragmentFor(options, this.config)}
 		}
 	}
@@ -1517,6 +1540,7 @@ export class GitHubApi {
 				nodes {
 					${gqlPullRequestLiteFragment}
 					${gqlPullRequestStackFragmentFor(options)}
+					${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}
 					${gqlPullRequestMergeQueueFragmentFor(options, this.config)}
 				}
 			}
@@ -4582,6 +4606,7 @@ export class GitHubApi {
 				...on PullRequest {
 					${options?.summary ? gqlPullRequestLiteFragment : gqlPullRequestFragment}
 					${gqlPullRequestStackFragmentFor(options)}
+					${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}
 					${gqlPullRequestMergeQueueFragmentFor(options, this.config)}
 				}
 			}
@@ -5184,7 +5209,7 @@ export class GitHubApi {
 		const scope = getScopedLogger();
 		if (coordinates.length === 0) return [];
 
-		const stackFragment = gqlPullRequestStackFragmentFor(options);
+		const stackFragment = `${gqlPullRequestStackFragmentFor(options)}${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}`;
 		const mergeQueueFragment = gqlPullRequestMergeQueueFragmentFor(options, this.config);
 		const checkRuns: CheckContextsFragment | undefined =
 			options?.checkRuns === true
@@ -5402,6 +5427,7 @@ export class GitHubApi {
 			include => gqlPullRequestEtagIncludeFragments[include],
 		);
 		const mergeQueueFragment = gqlPullRequestEtagMergeQueueFragmentFor(options, this.config);
+		const stackMergedLayersFragment = gqlPullRequestStackMergedLayersFragmentFor(options, this.config);
 		const checkRuns = options?.checkRuns === true;
 
 		const params = coordinates
@@ -5413,6 +5439,7 @@ export class GitHubApi {
 					pullRequest(number: $k${i}) {
 						${gqlPullRequestEtagFragment}
 						${mergeQueueFragment}
+						${stackMergedLayersFragment}
 						${includeFragments.join('')}${checkRuns ? gqlPullRequestCheckRunsFragment(etagCheckContextsFragment, i) : ''}
 					}
 				}`,
@@ -5602,7 +5629,7 @@ export class GitHubApi {
 			headRepositoryOwner: { login: string } | null;
 		}
 
-		const stackFragment = gqlPullRequestStackFragmentFor(options);
+		const stackFragment = `${gqlPullRequestStackFragmentFor(options)}${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}`;
 		const mergeQueueFragment = gqlPullRequestMergeQueueFragmentFor(options, this.config);
 		const checkRuns: CheckContextsFragment | undefined =
 			// KEEP: no pull request number is known before this query answers, so it can't select `isRequired`.
@@ -6476,7 +6503,7 @@ export class GitHubApi {
 		const requestedPageSize = Math.min(facetBudget, Math.max(1, Math.trunc(options?.pageSize ?? facetBudget)));
 
 		const includeVar = (alias: string): string => `include${alias.charAt(0).toUpperCase()}${alias.slice(1)}`;
-		const stackFragment = gqlPullRequestStackFragmentFor(options);
+		const stackFragment = `${gqlPullRequestStackFragmentFor(options)}${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}`;
 		const mergeQueueFragment = gqlPullRequestMergeQueueFragmentFor(options, this.config);
 		const params = facets.flatMap(f => [
 			`$${f.alias}Search: String!`,
@@ -6697,7 +6724,7 @@ export class GitHubApi {
 		>;
 
 		try {
-			const stackFragment = gqlPullRequestStackFragmentFor(options);
+			const stackFragment = `${gqlPullRequestStackFragmentFor(options)}${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}`;
 			const mergeQueueFragment = gqlPullRequestMergeQueueFragmentFor(options, this.config);
 			const params = stateSearches.map(({ alias }) =>
 				alias === 'search' ? '$searchQuery: String!' : `$${alias}SearchQuery: String!`,

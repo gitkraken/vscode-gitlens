@@ -1284,6 +1284,7 @@ export interface GraphSidebarPullRequest {
 		position: number;
 		size: number;
 		baseRef: string;
+		mergedLayers?: number;
 		/** Commits the stack's trunk has that its bottom layer doesn't — how far the whole stack is behind
 		 *  what it targets. Same value on every layer, since it describes the stack. `undefined` means it
 		 *  couldn't be determined; treat that as unknown and KEEP offering a rebase rather than hiding it. */

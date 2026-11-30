@@ -458,6 +458,9 @@ export interface PullRequestStackInfo {
 	position: number;
 	/** The branch the bottom of the stack targets. */
 	baseRef: string;
+	/** How many of the stack's layers have merged; they stay counted in {@link size} and `position`.
+	 *  `undefined` when the read didn't fetch it. */
+	mergedLayers?: number;
 }
 
 /**

@@ -207,6 +207,26 @@ suite('GitHubApi.getPullRequestsEtagFieldsBatch', () => {
 		assert.doesNotMatch(requests[0].query, /mergeQueueEntry/);
 	});
 
+	test("selects the stack's merged layers only when the host opts in, and never off github.com, as the full read does", async () => {
+		const query = async (optIn: boolean, baseUrl?: string): Promise<string> => {
+			const { config, requests } = batchServe({ p0: { pullRequest: prNode(1) } });
+			const api = new GitHubApi(
+				optIn ? { ...config, getPullRequestReadOptions: () => ({ stackMergedLayers: true }) } : config,
+			);
+			await api.getPullRequestsEtagFieldsBatch(provider, token, [{ owner: 'o', repo: 'a', number: 1 }], {
+				baseUrl: baseUrl,
+			});
+			return requests[0].query;
+		};
+
+		assert.doesNotMatch(await query(false), /\bstack\b/);
+		assert.match(
+			await query(true),
+			/stack \{\s*entries\(first: 100\) \{\s*nodes \{\s*pullRequest \{\s*merged\s*\}\s*\}\s*\}\s*\}/,
+		);
+		assert.doesNotMatch(await query(true, 'https://ghe.example.com/api/v3'), /\bstack\b/);
+	});
+
 	for (const includes of includeSets) {
 		test(`declares no $avatarSize and uses every variable it declares (etagIncludes: [${includes.join(', ')}])`, async () => {
 			const { config, requests } = batchServe({ p0: { pullRequest: prNode(1) }, p1: { pullRequest: prNode(2) } });

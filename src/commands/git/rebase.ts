@@ -6,6 +6,7 @@ import type { ConflictDetectionResult } from '@gitlens/git/models/mergeConflicts
 import type { GitReference } from '@gitlens/git/models/reference.js';
 import { parseGitBoolean } from '@gitlens/git/utils/config.utils.js';
 import { getConflictDetectionErrorDisplayMessage } from '@gitlens/git/utils/mergeConflicts.utils.js';
+import { getStackedMergeCount } from '@gitlens/git/utils/pullRequest.utils.js';
 import { getReferenceLabel, isRevisionReference } from '@gitlens/git/utils/reference.utils.js';
 import { createRevisionRange } from '@gitlens/git/utils/revision.utils.js';
 import { createDisposable } from '@gitlens/utils/disposable.js';
@@ -385,14 +386,14 @@ export class RebaseGitCommand extends QuickCommand<State> {
 		const destinationTitleLabel = getReferenceLabel(state.destination, { icon: false, label: false });
 		const ahead = counts?.right ?? 0;
 		const behind = counts?.left ?? 0;
-		// Stack membership, detected cheaply: `cached: true` only ever reads the local pull request
-		// cache, never the network, so this can't block the picker — a cache miss (no pull request
-		// fetched for this branch yet) just means the stack modes below don't show. It can under-detect,
-		// never falsely detect: `stack` is only ever set when a previously-fetched pull request carried it.
+		// KEEP: `cached: true` — reading the network here would block the picker.
 		const stackPullRequest = await getBranchAssociatedPullRequest(this.container, context.branch, {
 			cached: true,
 		});
-		const stack = stackPullRequest?.stack;
+		const stack =
+			stackPullRequest?.stack != null && stackPullRequest.stack.size > (stackPullRequest.stack.mergedLayers ?? 0)
+				? stackPullRequest.stack
+				: undefined;
 
 		// A stack cascade rebases each layer onto the one below it, so it has work to do even when the
 		// branch is already up to date with the destination picked above — only bail when there's neither.
@@ -527,18 +528,12 @@ export class RebaseGitCommand extends QuickCommand<State> {
 			});
 		}
 
-		// Rebase Stack — cascades the rebase across every branch of the current branch's pull-request
-		// stack, bottom to top. Offered only when the branch is a stack member; the destination picked
-		// above is irrelevant to this mode, since the cascade rebases each layer onto the layer below it
-		// (and the bottom layer onto the stack's own trunk).
 		if (stack != null) {
-			// The cascade passes neither `--update-refs` nor `--autosquash`, so neither toggle changes what
-			// these modes do — the same detail stands for all four combinations.
 			const stackDetail = formatPlural(
 				l10n.t(
 					'{size, plural, one{Will rebase the {size} branch in the stack, bottom to top, stopping at each conflict} other{Will rebase all {size} branches in the stack, bottom to top, stopping at each conflict}}',
 				),
-				{ size: stack.size },
+				{ size: getStackedMergeCount(stack, { wholeStack: true }) },
 			);
 
 			modes.push({
@@ -549,15 +544,13 @@ export class RebaseGitCommand extends QuickCommand<State> {
 				picked: false,
 			});
 
-			// Auto-Rebase Stack — the AI counterpart. Gated on plain AI eligibility rather than `aiOffered`,
-			// whose `behind > 0` half is measured against the destination picked above — irrelevant here,
-			// since each layer rebases onto the layer below it.
+			// KEEP: gate on `aiEligible`, not `aiOffered` — its `behind` is against the picked destination.
 			if (aiEligible) {
 				const autoStackDetail = formatPlural(
 					l10n.t(
 						'{size, plural, one{Will rebase the {size} branch in the stack, bottom to top, resolving conflicts with AI and pausing only when it needs help} other{Will rebase all {size} branches in the stack, bottom to top, resolving conflicts with AI and pausing only when it needs help}}',
 					),
-					{ size: stack.size },
+					{ size: getStackedMergeCount(stack, { wholeStack: true }) },
 				);
 
 				modes.push({

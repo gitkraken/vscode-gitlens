@@ -19,6 +19,7 @@ import { pullRequestWriteFailure } from '@gitlens/git-github/api/pullRequestWrit
 import type { GitHubTokenInfo } from '@gitlens/git-github/api/token.js';
 import type { GitHubCheckRunRef, GitHubIssueEtagNode, GitHubPullRequestEtagNode } from '@gitlens/git-github/models.js';
 import {
+	countGitHubStackMergedLayers,
 	decodeGitHubCheckRunId,
 	fromGitHubCheckContextState,
 	fromGitHubIssueOrPullRequestState,
@@ -271,6 +272,11 @@ function toPullRequestEtagFields(
 			}),
 			node.checkRuns.truncated,
 		);
+	}
+
+	const stackMergedLayers = countGitHubStackMergedLayers(node.stack);
+	if (stackMergedLayers != null) {
+		fields.stackMergedLayers = stackMergedLayers;
 	}
 
 	return fields;
@@ -1648,13 +1654,12 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 
 		const byNumber = new Map<number, PullRequestStackInfo>();
 		for (const stack of stacks) {
-			// Defensive: this is a public-preview payload reaching us through an unvalidated cast, and a
-			// malformed entry must cost its own stack's badges, not the whole panel.
+			// KEEP: skip a malformed entry — the public-preview payload arrives through an unvalidated cast.
 			const members = stack?.pull_requests;
 			const baseRef = stack?.base?.ref;
 			if (members == null || baseRef == null) continue;
 
-			// `pull_requests` is ordered bottom to top, and `position` is 1-based from the bottom.
+			const mergedLayers = members.filter(pr => pr.merged_at != null).length;
 			members.forEach((pr, i) => {
 				byNumber.set(pr.number, {
 					id: String(stack.id),
@@ -1662,6 +1667,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 					size: members.length,
 					position: i + 1,
 					baseRef: baseRef,
+					mergedLayers: mergedLayers,
 				});
 			});
 		}
