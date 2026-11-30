@@ -3,6 +3,9 @@ import type { AccountStatus, SimulationState } from '../../../src/plus/gk/__debu
 import { MaxTimeout, ShortTimeout } from '../baseTest.js';
 import { VSCodePage } from './vscodePage.js';
 
+/** A GitLens gutter glyph of a file annotation: its 1-based line number, the line's text, its decoration class and its colour */
+export type FileAnnotationGlyph = { lineNumber: number; line: string; decoration: string; fill: string };
+
 /**
  * Page object for GitLens-specific UI interactions.
  * Extends VSCodePage with GitLens views, commands, and components.
@@ -314,32 +317,53 @@ export class GitLensPage extends VSCodePage {
 		}, expectedText);
 	}
 
-	async getFileAnnotationGlyphs(): Promise<{ line: string; decoration: string; fill?: string }[] | undefined> {
+	/**
+	 * Returns the GitLens gutter glyphs (changes and heatmap annotations) of the active editor, sorted by line number.
+	 * Only lines Monaco has rendered are in the DOM, so keep fixtures shorter than the viewport.
+	 */
+	async getFileAnnotationGlyphs(): Promise<FileAnnotationGlyph[] | undefined> {
 		return this.page.evaluate(() => {
 			const editor = document.querySelector('.editor-group-container.active .monaco-editor');
 			if (editor == null) return undefined;
 
-			const lines = new Map<string, string>();
+			const texts = new Map<string, string>();
 			for (const line of editor.querySelectorAll<HTMLElement>('.view-lines .view-line')) {
-				lines.set(line.style.top, (line.textContent ?? '').replace(/\s/g, ' ').trimEnd());
+				texts.set(line.style.top, (line.textContent ?? '').replace(/\s/g, ' ').trimEnd());
 			}
 
-			return Array.from(
-				editor.querySelectorAll<HTMLElement>('.glyph-margin-widgets .cgmr[class*="ced-"]'),
-				glyph => {
-					let image = window.getComputedStyle(glyph).backgroundImage;
+			const numbers = new Map<string, number>();
+			for (const overlay of editor.querySelectorAll<HTMLElement>('.margin-view-overlays > div')) {
+				const number = Number(overlay.querySelector('.line-numbers')?.textContent?.trim());
+				if (Number.isInteger(number) && number > 0) {
+					numbers.set(overlay.style.top, number);
+				}
+			}
+
+			const glyphs: { lineNumber: number; line: string; decoration: string; fill: string }[] = [];
+			for (const glyph of editor.querySelectorAll<HTMLElement>('.glyph-margin-widgets .cgmr[class*="ced-"]')) {
+				let image = window.getComputedStyle(glyph).backgroundImage;
+				// KEEP: the gutter icon is a percent-encoded SVG data URI, possibly encoded more than once
+				for (let i = 0; i < 3 && image.includes('%'); i++) {
 					try {
-						for (let i = 0; i < 3 && image.includes('%'); i++) {
-							image = decodeURIComponent(image);
-						}
-					} catch {}
-					return {
-						line: lines.get(glyph.style.top) ?? `<no line at ${glyph.style.top}>`,
-						decoration: [...glyph.classList].find(c => c.startsWith('ced-')) ?? '',
-						fill: /fill='(rgb\(\d+,\d+,\d+\))'/.exec(image)?.[1],
-					};
-				},
-			).sort((a, b) => a.line.localeCompare(b.line, undefined, { numeric: true }));
+						image = decodeURIComponent(image);
+					} catch {
+						break;
+					}
+				}
+
+				// KEEP: GitLens draws its file annotation glyphs as SVGs filled with an rgb() colour; skip other extensions' glyphs
+				const fill = /fill='(rgb\(\d+,\d+,\d+\))'/.exec(image)?.[1];
+				if (fill == null) continue;
+
+				glyphs.push({
+					lineNumber: numbers.get(glyph.style.top) ?? -1,
+					line: texts.get(glyph.style.top) ?? `<no line at ${glyph.style.top}>`,
+					decoration: [...glyph.classList].find(c => c.startsWith('ced-')) ?? '',
+					fill: fill,
+				});
+			}
+
+			return glyphs.sort((a, b) => a.lineNumber - b.lineNumber);
 		});
 	}
 

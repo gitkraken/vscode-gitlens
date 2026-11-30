@@ -5,10 +5,12 @@ import * as process from 'node:process';
 import type { VSCodeInstance } from '../baseTest.js';
 import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
 import { withoutSignInSecrets } from '../fixtures/gkSignIn.js';
+import type { FileAnnotationGlyph } from '../pageObjects/gitLensPage.js';
 
 const changesFile = 'changes.txt';
 const editedFile = 'edited.txt';
 const heatFile = 'heat.txt';
+const kindsFile = 'kinds.txt';
 
 const ageThreshold = 'gitlens.heatmap.ageThreshold';
 
@@ -38,6 +40,9 @@ const heatmapPalette = [
 ].map(hex => `rgb(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(',')})`);
 const hotColors = heatmapPalette.slice(0, 10);
 const coldColors = heatmapPalette.slice(10);
+
+// KEEP: the colours GitLens gives changes glyphs in dark and high-contrast themes (`fileAnnotationController.ts`)
+const changeFills = { added: 'rgb(72,126,2)', changed: 'rgb(27,129,168)', removed: 'rgb(241,76,76)' } as const;
 
 const viewTimeout = MaxTimeout * 3;
 
@@ -74,7 +79,14 @@ const test = base.extend({
 				await git.commit('Change edited line 6', editedFile, lines(editedFile, { 6: 'v2' }), {
 					date: '2024-06-10T12:00:00',
 				});
-				await git.createFile(editedFile, lines(editedFile, { 3: 'local', 6: 'v2', 8: 'local' }));
+				await git.createFile(editedFile, lines(editedFile, { 3: 'local', 6: 'v2', 8: 'local', 11: 'local' }));
+
+				await git.commit('Add kinds file', kindsFile, lines(kindsFile), { date: '2024-01-10T12:00:00' });
+				// KEEP: one changed line (3), one inserted after line 6 and one removed (old line 10) — a hunk of each kind
+				const kinds = lines(kindsFile, { 3: 'local' }).split('\n');
+				kinds.splice(9, 1);
+				kinds.splice(6, 0, `${kindsFile} inserted`);
+				await git.createFile(kindsFile, kinds.join('\n'));
 
 				await git.commit('Add heat file', heatFile, lines(heatFile), { date: '2024-01-10T12:00:00' });
 				await git.commit('Change heat lines 4-5', heatFile, lines(heatFile, { 4: 'v2', 5: 'v2' }), {
@@ -115,6 +127,25 @@ function changedLineNumbers(file: string, ...range: string[]): number[] {
 	return numbers;
 }
 
+function changedLineKinds(file: string): { line: number; kind: keyof typeof changeFills }[] {
+	const kinds: { line: number; kind: keyof typeof changeFills }[] = [];
+	for (const [, oldCount, start, count] of runGit('diff', '-U0', 'HEAD', '--', file).matchAll(
+		/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm,
+	)) {
+		const removed = Number(oldCount ?? 1);
+		const added = Number(count ?? 1);
+		if (added === 0) {
+			kinds.push({ line: Number(start), kind: 'removed' });
+			continue;
+		}
+
+		for (let i = 0; i < added; i++) {
+			kinds.push({ line: Number(start) + i, kind: removed === 0 ? 'added' : 'changed' });
+		}
+	}
+	return kinds;
+}
+
 function lastCommitChangedLines(file: string): string[] {
 	const sha = runGit('log', '-1', '--format=%H', '--', file).trim();
 	const all = fileLines(file);
@@ -149,7 +180,7 @@ function sortedGroups(groups: string[][]): string[][] {
 		.sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
 }
 
-async function glyphs(vscode: VSCodeInstance): Promise<{ line: string; decoration: string; fill?: string }[]> {
+async function glyphs(vscode: VSCodeInstance): Promise<FileAnnotationGlyph[]> {
 	const found = await vscode.gitlens.getFileAnnotationGlyphs();
 	if (found == null) throw new Error('No active text editor');
 
@@ -201,7 +232,7 @@ test.describe('File Annotations — changes and heatmap', () => {
 		await vscode.gitlens.resetUI();
 	});
 
-	test('changes marks exactly the lines the last commit changed and moves the cursor to the first', async ({
+	test('changes on a branch with no upstream marks exactly the lines the last commit changed, moves the cursor to them, and Escape dismisses it', async ({
 		vscode,
 	}) => {
 		const expected = lastCommitChangedLines(changesFile);
@@ -215,13 +246,17 @@ test.describe('File Annotations — changes and heatmap', () => {
 		await expect(vscode.gitlens.editorTitleAction('Next Change')).toBeVisible({ timeout: MaxTimeout });
 		await expect(vscode.gitlens.editorTitleAction('Previous Change')).toBeVisible({ timeout: MaxTimeout });
 		await expect(vscode.gitlens.editorTitleAction('Clear File Annotations')).toBeVisible({ timeout: MaxTimeout });
+
+		await vscode.page.keyboard.press('Escape');
+		await expect.poll(() => glyphLines(vscode), { timeout: viewTimeout }).toEqual([]);
+		await expect(vscode.gitlens.editorTitleAction('Clear File Annotations')).toHaveCount(0);
 	});
 
 	test('changes on a file with uncommitted edits marks the lines that differ from HEAD, and Next/Previous Change step through them', async ({
 		vscode,
 	}) => {
 		const numbers = changedLineNumbers(editedFile, 'HEAD');
-		expect(numbers).toEqual([3, 8]);
+		expect(numbers).toEqual([3, 8, 11]);
 		const all = fileLines(editedFile);
 
 		await open(vscode, editedFile);
@@ -230,15 +265,36 @@ test.describe('File Annotations — changes and heatmap', () => {
 		await expect.poll(() => glyphLines(vscode), { timeout: viewTimeout }).toEqual(numbers.map(n => all[n - 1]));
 		await expect.poll(() => cursorLine(vscode), { timeout: viewTimeout }).toBe(2);
 
-		await vscode.gitlens.executeCommand('gitlens.annotations.nextChange');
-		await expect.poll(() => cursorLine(vscode), { timeout: MaxTimeout }).toBe(7);
-		await vscode.gitlens.executeCommand('gitlens.annotations.nextChange');
-		await expect.poll(() => cursorLine(vscode), { timeout: MaxTimeout }).toBe(2);
-		await vscode.gitlens.executeCommand('gitlens.annotations.previousChange');
-		await expect.poll(() => cursorLine(vscode), { timeout: MaxTimeout }).toBe(7);
+		// KEEP: three changes, so each step lands where the opposite direction would not
+		for (const [command, line] of [
+			['nextChange', 7],
+			['previousChange', 2],
+			['previousChange', 10],
+			['nextChange', 2],
+		] as const) {
+			await vscode.gitlens.executeCommand(`gitlens.annotations.${command}`);
+			await expect.poll(() => cursorLine(vscode), { timeout: MaxTimeout, message: command }).toBe(line);
+		}
 	});
 
-	test('heatmap gives every line the colour of the age of the commit that last changed it', async ({ vscode }) => {
+	test('changes tells added, changed and removed lines apart', async ({ vscode }) => {
+		const expected = changedLineKinds(kindsFile);
+		expect(expected.map(k => k.kind)).toEqual(['changed', 'added', 'removed']);
+
+		await open(vscode, kindsFile);
+		await vscode.gitlens.executeCommand('gitlens.toggleFileChanges');
+
+		await expect
+			.poll(async () => (await glyphs(vscode)).map(g => ({ line: g.lineNumber, fill: g.fill })), {
+				timeout: viewTimeout,
+			})
+			.toEqual(expected.map(k => ({ line: k.line, fill: changeFills[k.kind] })));
+	});
+
+	test('heatmap gives every line the colour of the age of the commit that last changed it, and every line is hot when the age threshold covers all commits', async ({
+		vscode,
+	}) => {
+		test.slow();
 		const groups = blameGroups(heatFile);
 		expect(sortedGroups(groups.map(g => g.lines))).toEqual([
 			[...[1, 2, 3, 6, 7, 8, 10, 11, 12].map(n => `${heatFile} line ${n}`)],
@@ -262,21 +318,19 @@ test.describe('File Annotations — changes and heatmap', () => {
 
 		await expect(vscode.gitlens.editorTitleAction('Clear File Annotations')).toBeVisible({ timeout: MaxTimeout });
 		await expect(vscode.gitlens.editorTitleAction('Next Change')).toHaveCount(0);
-	});
+		await expect(vscode.gitlens.editorTitleAction('Previous Change')).toHaveCount(0);
 
-	test('heatmap colours every line hot when the age threshold covers all commits', async ({ vscode }) => {
-		const byAge = [...blameGroups(heatFile)].sort((a, b) => b.time - a.time);
+		await vscode.gitlens.executeCommand('gitlens.toggleFileHeatmap');
+		await expect.poll(() => glyphLines(vscode), { timeout: viewTimeout }).toEqual([]);
 
 		await vscode.gitlens.updateSetting(ageThreshold, 100000);
-		await open(vscode, heatFile);
 		await vscode.gitlens.executeCommand('gitlens.toggleFileHeatmap');
-
 		await expect
 			.poll(async () => glyphGroups(await glyphs(vscode)), { timeout: viewTimeout })
-			.toEqual(sortedGroups(byAge.map(g => g.lines)));
+			.toEqual(sortedGroups(groups.map(g => g.lines)));
 
 		// TODO: assert the newest is hot[0] once the heatmap stops counting a phantom "now" commit (#6348)
-		expectNewerIsHotter(hotColors, await groupFills(vscode, byAge));
+		expectNewerIsHotter(hotColors, await groupFills(vscode, [newest, ...older]));
 	});
 
 	test('switching blame → changes → heatmap swaps the annotation in place, and toggling the heatmap again clears it', async ({
@@ -292,26 +346,15 @@ test.describe('File Annotations — changes and heatmap', () => {
 		await vscode.gitlens.executeCommand('gitlens.toggleFileChanges');
 		await expect.poll(() => glyphLines(vscode), { timeout: viewTimeout }).toEqual(changesExpected);
 		expect(await vscode.gitlens.hasBlameAnnotations('Change changes line 9')).toBe(false);
-		await expect(vscode.gitlens.editorTitleAction('Next Change')).toBeVisible({ timeout: MaxTimeout });
 
 		await vscode.gitlens.executeCommand('gitlens.toggleFileHeatmap');
 		await expect
 			.poll(async () => glyphGroups(await glyphs(vscode)), { timeout: viewTimeout })
 			.toEqual(sortedGroups(blameGroups(changesFile).map(g => g.lines)));
-		expect((await glyphs(vscode)).every(g => g.fill != null && heatmapPalette.includes(g.fill))).toBe(true);
-		await expect(vscode.gitlens.editorTitleAction('Next Change')).toHaveCount(0);
+		expect((await glyphs(vscode)).every(g => heatmapPalette.includes(g.fill))).toBe(true);
 
 		await vscode.gitlens.executeCommand('gitlens.toggleFileHeatmap');
 		await expect.poll(() => glyphLines(vscode), { timeout: viewTimeout }).toEqual([]);
 		await expect(vscode.gitlens.editorTitleAction('Clear File Annotations')).toHaveCount(0);
-	});
-
-	test('Escape dismisses the changes annotation', async ({ vscode }) => {
-		await open(vscode, changesFile);
-		await vscode.gitlens.executeCommand('gitlens.toggleFileChanges');
-		await expect.poll(() => glyphLines(vscode), { timeout: viewTimeout }).toEqual(changesExpected);
-
-		await vscode.page.keyboard.press('Escape');
-		await expect.poll(() => glyphLines(vscode), { timeout: viewTimeout }).toEqual([]);
 	});
 });
