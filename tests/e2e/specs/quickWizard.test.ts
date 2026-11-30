@@ -506,6 +506,12 @@ test.describe('Quick Wizard — Branch Commands', () => {
 				placeholder: /Choose branches/i,
 			});
 
+			await quickPick.waitForItems();
+			expect(await quickPick.locator.locator('.quick-input-list [role=checkbox]').count()).toBeGreaterThan(0);
+			expect(
+				await quickPick.locator.locator('.quick-input-list [role=checkbox][aria-checked="true"]').count(),
+			).toBe(0);
+
 			// Select a branch with missing upstreams
 			await quickPick.selectItemMulti(/stale-feature/i);
 

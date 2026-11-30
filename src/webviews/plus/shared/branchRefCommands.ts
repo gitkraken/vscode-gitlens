@@ -11,7 +11,9 @@ import type { GlRepository } from '../../../git/models/repository.js';
 import {
 	getBranchLandedDeleteContext,
 	getBranchMergeTargetStatusInfo,
+	getMergedByGitReason,
 	getMergedPullRequestCleanupStatus,
+	getMergedPullRequestReason,
 } from '../../../git/utils/-webview/branch.landed.utils.js';
 import {
 	cacheBranchAssociatedPullRequest,
@@ -134,15 +136,12 @@ function getDeleteWizardDefaults(
 ): { flags?: ('--force' | '--remotes')[]; reason?: string } | undefined {
 	const { mergedPullRequest, mergedByGit } = evidence ?? {};
 	if (mergedPullRequest != null && mergedPullRequest.sha === branch.sha) {
-		return { flags: ['--force'], reason: l10n.t('Pull request #{0} was merged', mergedPullRequest.id) };
+		return { flags: ['--force'], reason: getMergedPullRequestReason(mergedPullRequest.id) };
 	}
 
 	if (mergedByGit != null && mergedByGit.sha === branch.sha && targetName) {
 		return {
-			reason:
-				mergedByGit.confidence === 'highest'
-					? l10n.t("Its commits are in '{0}'", targetName)
-					: l10n.t("Its changes are in '{0}' (likely squash or rebase merged)", targetName),
+			reason: getMergedByGitReason(mergedByGit.confidence === 'highest' ? 'commits' : 'changes', targetName),
 		};
 	}
 

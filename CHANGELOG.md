@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
+- Changes _Prune Branches_ to also find branches whose pull request was merged while their remote branch was kept, and to show why each branch is offered &mdash; nothing is pre-selected, _Select Merged Branches_ selects the ones proven merged, and branches with a missing upstream that aren't known to be merged stay listed but are never forced ([#6404](https://github.com/gitkraken/vscode-gitlens/issues/6404))
 - Shows a specific error on macOS when Git can't run because the Xcode license agreement hasn't been accepted, with the command to accept it, instead of reporting that Git couldn't be found ([#6343](https://github.com/gitkraken/vscode-gitlens/issues/6343))
 - Hides VS Code agent checkpoint commits (`refs/agents/*`) and Git maintenance prefetch commits (`refs/prefetch/*`) from the _Commit Graph_, _Search & Compare_ and _Search Commits_ &mdash; commits on a branch, remote, tag or stash are never hidden, and jumping to a hidden commit explains why and offers to open it in _Commit Details_ or show the hidden commits ([#5929](https://github.com/gitkraken/vscode-gitlens/issues/5929))
 - Replaces the third-party component library behind GitLens' tooltips, popovers, dropdowns, sliders and switches with lighter built-in controls &mdash; webviews load less code, dropdown lists follow the VS Code theme, and the _Interactive Rebase Editor_ renders large rebases faster ([#6326](https://github.com/gitkraken/vscode-gitlens/issues/6326))

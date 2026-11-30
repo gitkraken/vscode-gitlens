@@ -1,3 +1,4 @@
+import { l10n } from 'vscode';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import type { ConflictDetectionResult } from '@gitlens/git/models/mergeConflicts.js';
 import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
@@ -86,6 +87,16 @@ export async function getBranchLandedStatus(
 	return getBranchMergeTargetStatusInfo(container, branch, cancellation, associatedPullRequest, {
 		landedOnly: true,
 	});
+}
+
+export function getMergedPullRequestReason(pullRequestId: string): string {
+	return l10n.t('Pull request #{0} was merged', pullRequestId);
+}
+
+export function getMergedByGitReason(inTarget: 'commits' | 'changes', targetName: string): string {
+	return inTarget === 'commits'
+		? l10n.t("Its commits are in '{0}'", targetName)
+		: l10n.t("Its changes are in '{0}' (likely squash or rebase merged)", targetName);
 }
 
 export async function getBranchLandedDeleteContext(
