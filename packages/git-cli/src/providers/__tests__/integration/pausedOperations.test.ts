@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PausedOperationContinueError } from '@gitlens/git/errors.js';
+import type { LogChannel } from '@gitlens/utils/logger.js';
 import type { TestRepo } from './helpers.js';
 import { addCommit, createTestRepo } from './helpers.js';
 
@@ -310,6 +311,142 @@ suite('PausedOperationsGitSubProvider.getPausedOperationStatus', () => {
 			const status = await r.provider.pausedOps.getPausedOperationStatus(r.path, { force: true });
 			assert.ok(status?.type === 'cherry-pick');
 			assert.strictEqual(status.incoming.message, 'Feature commit one');
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('a stopped apply-backend rebase reads its step', async () => {
+		const r = createTestRepo();
+		try {
+			setupDivergedBranches(r);
+			execFileSync('git', ['checkout', 'feature'], { cwd: r.path, stdio: 'pipe' });
+			assert.throws(() =>
+				execFileSync('git', ['-c', 'rebase.updateRefs=false', 'rebase', '--apply', 'main'], {
+					cwd: r.path,
+					stdio: 'pipe',
+				}),
+			);
+
+			const status = await r.provider.pausedOps.getPausedOperationStatus(r.path, { force: true });
+			assert.ok(status?.type === 'rebase');
+			assert.strictEqual(status.steps.current.number, 1);
+			assert.strictEqual(status.steps.total, 1);
+			assert.strictEqual(status.hasStarted, true);
+		} finally {
+			r.cleanup();
+		}
+	});
+});
+
+suite('PausedOperationsGitSubProvider.getPausedOperationStatus — unforced reads with no change event', () => {
+	test('an aborted cherry-pick reads as none', async () => {
+		const r = createTestRepo();
+		try {
+			setupConflictedCherryPick(r);
+
+			const before = await r.provider.pausedOps.getPausedOperationStatus(r.path);
+			assert.strictEqual(before?.type, 'cherry-pick');
+
+			execFileSync('git', ['cherry-pick', '--abort'], { cwd: r.path, stdio: 'pipe' });
+
+			assert.strictEqual(await r.provider.pausedOps.getPausedOperationStatus(r.path), undefined);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('a rebase continued to its next stop reads the step it advanced to', async () => {
+		const r = createTestRepo();
+		try {
+			setupTwoStepConflictedRebase(r);
+
+			const before = await r.provider.pausedOps.getPausedOperationStatus(r.path);
+			assert.ok(before?.type === 'rebase');
+			assert.strictEqual(before.steps.current.number, 1);
+
+			resolveReadme(r, '# Test Repository\nresolved one\n');
+			assert.throws(() =>
+				execFileSync('git', ['rebase', '--continue'], {
+					cwd: r.path,
+					stdio: 'pipe',
+					env: { ...process.env, GIT_EDITOR: 'true' },
+				}),
+			);
+
+			const after = await r.provider.pausedOps.getPausedOperationStatus(r.path);
+			assert.ok(after?.type === 'rebase');
+			assert.strictEqual(after.steps.current.number, 2);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('a rebase of another branch stopped at the same step reads the branch it rebases', async () => {
+		const r = createTestRepo();
+		try {
+			setupConflictedRebase(r);
+
+			const before = await r.provider.pausedOps.getPausedOperationStatus(r.path);
+			assert.ok(before?.type === 'rebase');
+			assert.strictEqual(before.incoming.name, 'feature');
+
+			execFileSync('git', ['rebase', '--abort'], { cwd: r.path, stdio: 'pipe' });
+			execFileSync('git', ['checkout', '-b', 'feature-copy'], { cwd: r.path, stdio: 'pipe' });
+			assert.throws(() =>
+				execFileSync('git', ['-c', 'rebase.updateRefs=false', 'rebase', 'main'], {
+					cwd: r.path,
+					stdio: 'pipe',
+				}),
+			);
+
+			const after = await r.provider.pausedOps.getPausedOperationStatus(r.path);
+			assert.ok(after?.type === 'rebase');
+			assert.strictEqual(after.incoming.name, 'feature-copy');
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('staging a resolution during a stopped merge runs no new git command for it', async () => {
+		const spawns: string[] = [];
+		const spawnLogger: LogChannel = {
+			name: 'spawn-counter',
+			logLevel: 0,
+			dispose: () => {},
+			trace: () => {},
+			debug: () => {},
+			info: (msg: string) => {
+				if (msg.includes('• completed')) {
+					spawns.push(msg);
+				}
+			},
+			warn: () => {},
+			error: (msg: string) => {
+				if (msg.includes('• FAILED')) {
+					spawns.push(msg);
+				}
+			},
+		};
+		const mergeHeadReads = () => spawns.filter(s => s.includes('rev-parse --quiet --verify MERGE_HEAD')).length;
+
+		const r = createTestRepo({ gitOptions: { logger: spawnLogger } });
+		try {
+			setupDivergedBranches(r);
+			assert.throws(() => execFileSync('git', ['merge', '--no-ff', 'feature'], { cwd: r.path, stdio: 'pipe' }));
+
+			const before = await r.provider.pausedOps.getPausedOperationStatus(r.path);
+			assert.strictEqual(before?.type, 'merge');
+			assert.strictEqual(mergeHeadReads(), 1);
+
+			resolveReadme(r, '# Test Repository\nresolved\n');
+			r.provider.cache.onRepositoryChanged(r.path, ['index']);
+			const spawnsBefore = spawns.length;
+
+			const after = await r.provider.pausedOps.getPausedOperationStatus(r.path);
+			assert.strictEqual(after, before);
+			assert.strictEqual(mergeHeadReads(), 1);
+			assert.strictEqual(spawns.length, spawnsBefore);
 		} finally {
 			r.cleanup();
 		}

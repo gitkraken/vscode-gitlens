@@ -22,6 +22,7 @@ import type { ScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { getScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { joinPaths } from '@gitlens/utils/path.js';
 import { getSettledValue } from '@gitlens/utils/promise.js';
+import type { CacheController } from '@gitlens/utils/promiseCache.js';
 import type { CliGitProviderInternal } from '../cliGitProvider.js';
 import type { Git } from '../exec/git.js';
 import { getGitCommandError } from '../exec/git.js';
@@ -35,6 +36,34 @@ type Operation = 'cherry-pick' | 'merge' | 'rebase-apply' | 'rebase-merge' | 're
 // Note: 'sequencer' is checked after specific HEAD files since those take precedence
 // The sequencer directory is used for multi-commit cherry-picks/reverts
 const orderedOperations: Operation[] = ['rebase-apply', 'rebase-merge', 'merge', 'cherry-pick', 'revert', 'sequencer'];
+
+const rebaseStepFiles = {
+	'rebase-apply': { number: 'next', total: 'last' },
+	'rebase-merge': { number: 'msgnum', total: 'end' },
+} as const;
+
+const fingerprintFiles: Record<Operation, string[][]> = {
+	'cherry-pick': [['CHERRY_PICK_HEAD']],
+	merge: [['MERGE_HEAD']],
+	revert: [['REVERT_HEAD']],
+	'rebase-apply': [
+		['REBASE_HEAD'],
+		['rebase-apply', 'next'],
+		['rebase-apply', 'last'],
+		['rebase-apply', 'onto'],
+		['rebase-apply', 'head-name'],
+		['rebase-apply', 'orig-head'],
+	],
+	'rebase-merge': [
+		['REBASE_HEAD'],
+		['rebase-merge', 'msgnum'],
+		['rebase-merge', 'end'],
+		['rebase-merge', 'onto'],
+		['rebase-merge', 'head-name'],
+		['rebase-merge', 'orig-head'],
+	],
+	sequencer: [],
+};
 
 export class PausedOperationsGitSubProvider implements GitPausedOperationsSubProvider {
 	constructor(
@@ -131,32 +160,38 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 			: this.readPausedOperationStatus(repoPath, options, scope, cancellation);
 	}
 
-	private readPausedOperationStatus(
+	private readonly _fingerprints = new WeakMap<Promise<GitPausedOperationStatus | undefined>, string>();
+
+	private async readPausedOperationStatus(
 		repoPath: string,
 		options: { force?: boolean } | undefined,
 		scope: ScopedLogger | undefined,
 		cancellation: AbortSignal | undefined,
 	): Promise<GitPausedOperationStatus | undefined> {
-		// Self-heal callers (WIP refresh) bypass the cache so a missed `'pausedOp'` FS-watcher
-		// event (CLI-driven completion, torn-down secondary-worktree watcher) can't leave the
-		// status stuck — the readdir-based detection is cheap enough to repeat on every tick.
-		if (options?.force) {
-			this.cache.pausedOperationStatus.delete(repoPath);
+		const map = this.cache.pausedOperationStatus;
+
+		let gitDir: GitDir;
+		let operations: Set<Operation>;
+		try {
+			gitDir = await this.provider.config.getGitDir(repoPath);
+			operations = await this.scanGitDir(gitDir);
+		} catch {
+			map.delete(repoPath);
+			return undefined;
 		}
 
-		const status = this.cache.pausedOperationStatus.getOrCreate(repoPath, async cacheable => {
-			// An unresolved or unreadable git dir reads as "nothing paused" here — the status is best-effort and self-heals.
-			// Neither is kept, since this cache has no expiry and a paused operation would read as none until cleared
-			const gitDir = await this.provider.config.getGitDir(repoPath).catch(() => undefined);
-			const operations = gitDir != null ? await this.scanGitDir(gitDir).catch(() => undefined) : undefined;
-			if (gitDir == null || operations == null) {
-				cacheable.invalidate();
-				return undefined;
-			}
+		if (!operations.size) {
+			map.delete(repoPath);
+			return undefined;
+		}
 
-			if (!operations.size) return undefined;
-			if (cancellation?.aborted) throw new CancellationError();
+		const fingerprint = await this.readFingerprint(gitDir, operations);
+		if (cancellation?.aborted) throw new CancellationError();
 
+		const read = async (
+			cacheable: CacheController,
+			signal?: AbortSignal,
+		): Promise<GitPausedOperationStatus | undefined> => {
 			const sortedOperations = [...operations].sort(
 				(a, b) => orderedOperations.indexOf(a) - orderedOperations.indexOf(b),
 			);
@@ -166,32 +201,32 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 			switch (operation) {
 				case 'cherry-pick': {
 					const result = await this.git.run(
-						{ cwd: repoPath, cancellation: cancellation, errors: 'ignore' },
+						{ cwd: repoPath, cancellation: signal, errors: 'ignore' },
 						'rev-parse',
 						'--quiet',
 						'--verify',
 						'CHERRY_PICK_HEAD',
 					);
-					if (result.completion.status === 'cancelled' || cancellation?.aborted) {
+					if (result.completion.status === 'cancelled' || signal?.aborted) {
 						throw new CancellationError();
 					}
 
 					const cherryPickHead = result.stdout.trim();
 					if (!cherryPickHead) {
 						scope?.addExitInfo('No CHERRY_PICK_HEAD found');
+						cacheable.invalidate();
 						return undefined;
 					}
 
 					const [branchResult, mergeBaseResult, messageResult] = await Promise.allSettled([
-						this.provider.branches.getCurrentBranchReference(repoPath, cancellation),
-						this.provider.refs.getMergeBase(repoPath, 'CHERRY_PICK_HEAD', 'HEAD', undefined, cancellation),
-						this.getCommitMessage(repoPath, cherryPickHead, cancellation),
+						this.provider.branches.getCurrentBranchReference(repoPath, signal),
+						this.provider.refs.getMergeBase(repoPath, 'CHERRY_PICK_HEAD', 'HEAD', undefined, signal),
+						this.getCommitMessage(repoPath, cherryPickHead, signal),
 					]);
-					if (cancellation?.aborted) throw new CancellationError();
+					if (signal?.aborted) throw new CancellationError();
 
 					const current = getSettledValue(branchResult)!;
 					const mergeBase = getSettledValue(mergeBaseResult);
-					// Names the commit being applied, so consumers can say which one a skip would drop
 					const message = getSettledValue(messageResult);
 
 					return {
@@ -200,40 +235,44 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 						mergeBase: mergeBase,
 						HEAD: createReference(cherryPickHead, repoPath, { refType: 'revision', message: message }),
 						current: current,
-						incoming: createReference(cherryPickHead, repoPath, { refType: 'revision', message: message }),
+						incoming: createReference(cherryPickHead, repoPath, {
+							refType: 'revision',
+							message: message,
+						}),
 					} satisfies GitCherryPickStatus;
 				}
 				case 'merge': {
 					const result = await this.git.run(
-						{ cwd: repoPath, cancellation: cancellation, errors: 'ignore' },
+						{ cwd: repoPath, cancellation: signal, errors: 'ignore' },
 						'rev-parse',
 						'--quiet',
 						'--verify',
 						'MERGE_HEAD',
 					);
-					if (result.completion.status === 'cancelled' || cancellation?.aborted) {
+					if (result.completion.status === 'cancelled' || signal?.aborted) {
 						throw new CancellationError();
 					}
 
 					const mergeHead = result.stdout.trim();
 					if (!mergeHead) {
 						scope?.addExitInfo('No MERGE_HEAD found');
+						cacheable.invalidate();
 						return undefined;
 					}
 
 					const [branchResult, mergeBaseResult, possibleSourceBranchesResult] = await Promise.allSettled([
-						this.provider.branches.getCurrentBranchReference(repoPath, cancellation),
-						this.provider.refs.getMergeBase(repoPath, 'MERGE_HEAD', 'HEAD', undefined, cancellation),
+						this.provider.branches.getCurrentBranchReference(repoPath, signal),
+						this.provider.refs.getMergeBase(repoPath, 'MERGE_HEAD', 'HEAD', undefined, signal),
 						this.provider.branches.getBranchesWithCommits(
 							repoPath,
 							['MERGE_HEAD'],
 							undefined,
 							{ all: true, mode: 'pointsAt' },
-							cancellation,
+							signal,
 						),
 					]);
 
-					if (cancellation?.aborted) throw new CancellationError();
+					if (signal?.aborted) throw new CancellationError();
 
 					const current = getSettledValue(branchResult)!;
 					const mergeBase = getSettledValue(mergeBaseResult);
@@ -257,32 +296,32 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 				}
 				case 'revert': {
 					const result = await this.git.run(
-						{ cwd: repoPath, cancellation: cancellation, errors: 'ignore' },
+						{ cwd: repoPath, cancellation: signal, errors: 'ignore' },
 						'rev-parse',
 						'--quiet',
 						'--verify',
 						'REVERT_HEAD',
 					);
-					if (result.completion.status === 'cancelled' || cancellation?.aborted) {
+					if (result.completion.status === 'cancelled' || signal?.aborted) {
 						throw new CancellationError();
 					}
 
 					const revertHead = result.stdout.trim();
 					if (!revertHead) {
 						scope?.addExitInfo('No REVERT_HEAD found');
+						cacheable.invalidate();
 						return undefined;
 					}
 
 					const [branchResult, mergeBaseResult, messageResult] = await Promise.allSettled([
-						this.provider.branches.getCurrentBranchReference(repoPath, cancellation),
-						this.provider.refs.getMergeBase(repoPath, 'REVERT_HEAD', 'HEAD', undefined, cancellation),
-						this.getCommitMessage(repoPath, revertHead, cancellation),
+						this.provider.branches.getCurrentBranchReference(repoPath, signal),
+						this.provider.refs.getMergeBase(repoPath, 'REVERT_HEAD', 'HEAD', undefined, signal),
+						this.getCommitMessage(repoPath, revertHead, signal),
 					]);
-					if (cancellation?.aborted) throw new CancellationError();
+					if (signal?.aborted) throw new CancellationError();
 
 					const current = getSettledValue(branchResult)!;
 					const mergeBase = getSettledValue(mergeBaseResult);
-					// Names the commit being reverted, so consumers can say which one a skip would drop
 					const message = getSettledValue(messageResult);
 
 					return {
@@ -299,6 +338,7 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 					let branch = await this.readDotGitFile(gitDir, [operation, 'head-name']);
 					if (!branch) {
 						scope?.addExitInfo(`No '${operation}/head-name' found`);
+						cacheable.invalidate();
 						return undefined;
 					}
 
@@ -312,7 +352,7 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 						isInteractiveResult,
 					] = await Promise.allSettled([
 						this.git.run(
-							{ cwd: repoPath, cancellation: cancellation, errors: 'ignore' },
+							{ cwd: repoPath, cancellation: signal, errors: 'ignore' },
 							'rev-parse',
 							'--quiet',
 							'--verify',
@@ -320,8 +360,8 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 						),
 						this.readDotGitFile(gitDir, [operation, 'orig-head']),
 						this.readDotGitFile(gitDir, [operation, 'onto']),
-						this.readDotGitFile(gitDir, [operation, 'msgnum'], { numeric: true }),
-						this.readDotGitFile(gitDir, [operation, 'end'], { numeric: true }),
+						this.readDotGitFile(gitDir, [operation, rebaseStepFiles[operation].number], { numeric: true }),
+						this.readDotGitFile(gitDir, [operation, rebaseStepFiles[operation].total], { numeric: true }),
 						this.readDotGitFile(gitDir, [operation, 'message'], { throw: true }).catch(() =>
 							this.readDotGitFile(gitDir, [operation, 'message-squashed']),
 						),
@@ -331,12 +371,13 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 						),
 					]);
 
-					if (cancellation?.aborted) throw new CancellationError();
+					if (signal?.aborted) throw new CancellationError();
 
 					const origHead = getSettledValue(origHeadResult);
 					const onto = getSettledValue(ontoResult);
 					if (origHead == null || onto == null) {
 						scope?.addExitInfo(`Neither '${operation}/orig-head' nor '${operation}/onto' found`);
+						cacheable.invalidate();
 						return undefined;
 					}
 
@@ -348,8 +389,8 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 
 					const [mergeBaseResult, branchTipsResult, tagTipsResult] = await Promise.allSettled([
 						rebaseHead
-							? this.provider.refs.getMergeBase(repoPath, rebaseHead, 'HEAD', undefined, cancellation)
-							: this.provider.refs.getMergeBase(repoPath, onto, origHead, undefined, cancellation),
+							? this.provider.refs.getMergeBase(repoPath, rebaseHead, 'HEAD', undefined, signal)
+							: this.provider.refs.getMergeBase(repoPath, onto, origHead, undefined, signal),
 						this.provider.branches.getBranchesWithCommits(
 							repoPath,
 							[onto],
@@ -358,12 +399,12 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 								all: true,
 								mode: 'pointsAt',
 							},
-							cancellation,
+							signal,
 						),
-						this.provider.tags.getTagsWithCommit(repoPath, onto, { mode: 'pointsAt' }, cancellation),
+						this.provider.tags.getTagsWithCommit(repoPath, onto, { mode: 'pointsAt' }, signal),
 					]);
 
-					if (cancellation?.aborted) throw new CancellationError();
+					if (signal?.aborted) throw new CancellationError();
 
 					const mergeBase = getSettledValue(mergeBaseResult);
 					const branchTips = getSettledValue(branchTipsResult);
@@ -424,40 +465,39 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 						hasStarted: stepsNumber > 0,
 						// REBASE_HEAD only exists when git is paused and waiting for user action
 						isPaused: stepsNumber > 0 && rebaseHead != null,
-						// 'interactive' file exists for `git rebase -i`, absent for `git pull --rebase`
 						isInteractive: getSettledValue(isInteractiveResult) ?? false,
 					} satisfies GitRebaseStatus;
 				}
 				case 'sequencer': {
-					// Used for multi-commit cherry-picks/reverts when CHERRY_PICK_HEAD/REVERT_HEAD don't exist
 					const todoContent = await this.readDotGitFile(gitDir, ['sequencer', 'todo']);
 					if (!todoContent) {
 						scope?.addExitInfo('No sequencer/todo file found');
+						cacheable.invalidate();
 						return undefined;
 					}
 
-					// Get the first line and determine if it's a cherry-pick or revert
 					const firstLine = todoContent.split('\n')[0]?.trim();
 					if (!firstLine) {
 						scope?.addExitInfo('Empty sequencer/todo file');
+						cacheable.invalidate();
 						return undefined;
 					}
 
-					// Check if it's a pick (cherry-pick) or revert command
 					// Format: "pick <sha> <message>" or "p <sha> <message>" or "revert <sha> <message>"
 					const isCherryPick = /^p(?:ick)?\s/.test(firstLine);
 					const isRevert = /^revert\s/.test(firstLine);
 
 					if (!isCherryPick && !isRevert) {
 						scope?.addExitInfo(`Unknown sequencer command: ${firstLine}`);
+						cacheable.invalidate();
 						return undefined;
 					}
 
-					// Parse the commit sha being applied from the todo file
 					const match = firstLine.match(todoCommitRegex);
 					const currentCommitSha = match?.[1];
 					if (!currentCommitSha) {
 						scope?.addExitInfo('Could not parse commit sha from sequencer/todo');
+						cacheable.invalidate();
 						return undefined;
 					}
 
@@ -466,10 +506,10 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 					const message = match?.[2]?.trim() || undefined;
 
 					const [branchResult, mergeBaseResult] = await Promise.allSettled([
-						this.provider.branches.getCurrentBranchReference(repoPath, cancellation),
-						this.provider.refs.getMergeBase(repoPath, currentCommitSha, 'HEAD', undefined, cancellation),
+						this.provider.branches.getCurrentBranchReference(repoPath, signal),
+						this.provider.refs.getMergeBase(repoPath, currentCommitSha, 'HEAD', undefined, signal),
 					]);
-					if (cancellation?.aborted) throw new CancellationError();
+					if (signal?.aborted) throw new CancellationError();
 
 					const current = getSettledValue(branchResult)!;
 					const mergeBase = getSettledValue(mergeBaseResult);
@@ -495,7 +535,10 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 						type: 'revert',
 						repoPath: repoPath,
 						mergeBase: mergeBase,
-						HEAD: createReference(currentCommitSha, repoPath, { refType: 'revision', message: message }),
+						HEAD: createReference(currentCommitSha, repoPath, {
+							refType: 'revision',
+							message: message,
+						}),
 						current: current,
 						incoming: createReference(currentCommitSha, repoPath, {
 							refType: 'revision',
@@ -504,9 +547,35 @@ export class PausedOperationsGitSubProvider implements GitPausedOperationsSubPro
 					} satisfies GitRevertStatus;
 				}
 			}
-		});
+		};
+
+		const cached = map.get(repoPath);
+		if (cached != null && (options?.force || this._fingerprints.get(cached) !== fingerprint)) {
+			map.delete(repoPath);
+		}
+
+		const status = map.getOrCreate(repoPath, read, cancellation);
+		const entry = map.get(repoPath);
+		if (entry != null && !this._fingerprints.has(entry)) {
+			this._fingerprints.set(entry, fingerprint);
+		}
 
 		return status;
+	}
+
+	private async readFingerprint(gitDir: GitDir, operations: Set<Operation>): Promise<string> {
+		const sortedOperations = [...operations].sort();
+		const [todo, ...files] = await Promise.all([
+			operations.has('sequencer') ? this.readDotGitFile(gitDir, ['sequencer', 'todo']) : undefined,
+			...sortedOperations.flatMap(operation =>
+				fingerprintFiles[operation].map(pathParts => this.readDotGitFile(gitDir, pathParts)),
+			),
+		]);
+		return [
+			sortedOperations.join(','),
+			todo?.split('\n', 1)[0]?.trim() ?? '',
+			...files.map(contents => contents ?? ''),
+		].join('\0');
 	}
 
 	/** Memoized per repo by sha — forced status re-reads on FS noise (every file save while resolving
