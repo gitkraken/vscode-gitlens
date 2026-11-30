@@ -1789,7 +1789,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			},
 			writer => writer.readMergeStatus(input),
 		);
-		if (result.ok && result.status !== 'pending') {
+		if (result.ok ? result.status !== 'pending' : result.reason === 'outcome-unknown') {
 			this.ctx.cache.deletePullRequests();
 		}
 		return result;

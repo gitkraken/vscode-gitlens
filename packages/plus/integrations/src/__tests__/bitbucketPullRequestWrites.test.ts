@@ -986,10 +986,8 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				await fixture.manager.writeBitbucketPullRequest({ ...create, description: 'new description' }),
 				{ ok: false, reason: 'outcome-unknown' },
 			);
-			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
-				ok: false,
-				reason: 'outcome-unknown',
-			});
+			const defaulted = await fixture.manager.writeBitbucketPullRequest(create);
+			assert.equal(defaulted.ok && defaulted.status, 'created');
 			assert.equal(fixture.mutations().length, 2);
 		} finally {
 			fixture.dispose();
@@ -1075,8 +1073,17 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 					source: { ...toPullRequest().source, commit: { hash: 'c'.repeat(12) } },
 				}),
 			});
+			const mismatched = fixture.cacheInvalidations();
 			assert.equal(await outcome(), 'outcome-unknown');
+			assert.equal(fixture.cacheInvalidations(), mismatched + 1);
 
+			task = Response.json({ task_status: 'SUCCESS', merge_result: { id: 42, state: 'MERGED' } });
+			fixture.current = toPullRequest({ state: 'MERGED' });
+			assert.equal(await outcome(), 'merged');
+			fixture.current = toPullRequest();
+
+			task = errorResponse(400, 'Something unexpected happened');
+			assert.equal(await outcome(), 'outcome-unknown');
 			task = errorResponse(400, 'The pull request left the merge queue without merging');
 			assert.equal(await outcome(), 'failed:policy-blocked');
 			task = errorResponse(409, 'Unable to merge because one of the refs changed');
@@ -1108,6 +1115,46 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 				{ ok: false, reason: 'no-connection' },
 			);
 			assert.equal(fixture.mutations().length, 0);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('keeps reads and permission refusals typed whatever their body', async () => {
+		const fixture = await setup();
+		try {
+			const undecodable = (status: number) =>
+				new Response('{', { status: status, headers: { 'content-type': 'application/problem+json' } });
+			fixture.respond = ({ method, url }) =>
+				method === 'GET' && url.pathname === `${repoPath}/refs/branches/main` ? undecodable(404) : undefined;
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
+				ok: false,
+				reason: 'not-found',
+			});
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(merge), {
+				ok: false,
+				reason: 'target-changed',
+			});
+
+			fixture.respond = ({ method, url }) =>
+				method === 'GET' && url.pathname === `${repoPath}/pullrequests/42` ? undecodable(403) : undefined;
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(merge), {
+				ok: false,
+				reason: 'forbidden',
+			});
+
+			fixture.respond = ({ method }) =>
+				method === 'POST'
+					? Response.json(
+							{ type: 'error', error: { message: 'You do not have permission to create pull requests' } },
+							{ status: 403, headers: { 'retry-after': '20' } },
+						)
+					: undefined;
+			assert.deepEqual(await fixture.manager.writeBitbucketPullRequest(create), {
+				ok: false,
+				reason: 'forbidden',
+			});
+			assert.equal(fixture.mutations().length, 1);
 		} finally {
 			fixture.dispose();
 		}

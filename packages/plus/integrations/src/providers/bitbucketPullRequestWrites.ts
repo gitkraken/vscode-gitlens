@@ -424,7 +424,10 @@ export class BitbucketPullRequestWriter {
 		}
 
 		if (task?.task_status === 'SUCCESS' && task.merge_result != null) {
-			const merged = getMergedStatus(options, this.toPullRequestRead(task.merge_result, options.number));
+			let merged: BitbucketPullRequestMergeStatusResult | undefined;
+			try {
+				merged = getMergedStatus(options, this.toPullRequestRead(task.merge_result, options.number));
+			} catch {}
 			if (merged != null) return merged;
 		}
 
@@ -758,7 +761,7 @@ function getReceiptStatus(
 				pullRequest.sourceBranch === options.sourceBranch &&
 				pullRequest.targetBranch === options.targetBranch &&
 				sameText(pullRequest.title, options.title) &&
-				sameText(pullRequest.description, options.description ?? '')
+				(options.description === undefined || sameText(pullRequest.description, options.description))
 				? 'created'
 				: undefined;
 		case 'edit':

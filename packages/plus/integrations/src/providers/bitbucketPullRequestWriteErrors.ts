@@ -35,7 +35,7 @@ export function toBitbucketPullRequestWriteFailure(
 		case 403:
 			reason =
 				isRateLimitResponse({ status: status, message: message }) ||
-				getResponseHeader(headers, 'retry-after') != null
+				(message.length === 0 && getResponseHeader(headers, 'retry-after') != null)
 					? 'rate-limit'
 					: 'forbidden';
 			break;
@@ -72,10 +72,11 @@ export function getBitbucketMergeRefusal(ex: unknown): FailureReason | undefined
 	const { status, message } = getErrorResponse(ex);
 	if (status === 409) return 'conflict';
 	if (status !== 400) return undefined;
-	if (message.length === 0) return 'outcome-unknown';
 	if (/\bdoes not relate\b/i.test(message)) return 'invalid-input';
+	if (/\bconflicts?\b/i.test(message)) return 'conflict';
+	if (/\b(?:merge queue|without merging|approvals?|checks?|builds?)\b/i.test(message)) return 'policy-blocked';
 
-	return getDispatchRefusal('merge', message);
+	return 'outcome-unknown';
 }
 
 function getErrorResponse(ex: unknown): {
