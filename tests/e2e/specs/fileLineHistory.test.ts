@@ -151,6 +151,11 @@ async function showLineHistory(vscode: VSCodeInstance, file: string, line: numbe
 test.describe('File History and Line History', () => {
 	test.describe.configure({ mode: 'serial' });
 
+	// KEEP: start every test without the previous test's diff editor or views
+	test.afterEach(async ({ vscode }) => {
+		await vscode.gitlens.resetUI();
+	});
+
 	test.afterAll(async ({ vscode }) => {
 		await vscode.gitlens.updateSetting(followRenames, undefined);
 	});
