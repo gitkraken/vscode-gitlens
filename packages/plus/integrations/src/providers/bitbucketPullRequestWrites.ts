@@ -354,11 +354,14 @@ export class BitbucketPullRequestWriter {
 
 		const target = await this.getMergeTarget(read);
 		const { pullRequest } = target;
-		const unsettled = this.ledger.get(key)?.write;
-		const merge: BitbucketPullRequestMergeCapability =
-			unsettled != null && target.merge.kind === 'available'
-				? { kind: 'unavailable', reason: 'outcome-unknown', unsettled: unsettled }
-				: target.merge;
+		const unsettled = open ? this.ledger.get(key)?.write : undefined;
+		let merge: BitbucketPullRequestMergeCapability = target.merge;
+		if (unsettled != null) {
+			merge =
+				merge.kind === 'available'
+					? { kind: 'unavailable', reason: 'outcome-unknown', unsettled: unsettled }
+					: { ...merge, unsettled: unsettled };
+		}
 		return {
 			ok: true,
 			accountId: this.accountId,

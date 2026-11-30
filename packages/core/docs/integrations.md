@@ -1297,16 +1297,22 @@ a reset or a timeout while reading, stays `outcome-unknown`. Waiting has no dead
 destination waits for the one before it to settle. `getBitbucketPullRequestMergeStatus` does not wait for an
 in-flight merge.
 
-A write that never reached Bitbucket leaves no such evidence. `releaseBitbucketPullRequestWrite` clears it, and is
-only for a host to call after a person checked in Bitbucket that the attempt did not arrive: a request still in
-flight or held by a proxy can land after the release and duplicate the write. Under the destination's lock, it always
-rereads first, whether or not this manager still holds the attempt. A create with any open pull request from its
-branch refuses with `conflict`. A merge whose PR is queued, or whose task (`mergeTaskId`, from the release or the held
-attempt) is still queued for this pull request or has a terminal result, refuses with `conflict`, settling the
-latter. Otherwise it answers `released`, `true` only when this manager held that `attemptId`, and `observed`:
+A write that never reached Bitbucket leaves no such evidence, and neither does a merge Bitbucket accepted (`202`)
+whose task has expired, since Bitbucket then answers `PENDING` for it. `releaseBitbucketPullRequestWrite` clears such
+an attempt, and is only for a host to call after a person checked in Bitbucket that the attempt did not arrive or is
+no longer running: a request still in flight or held by a proxy, or a merge Bitbucket is still running, can land
+after the release and duplicate the write. Under the destination's lock, it always rereads first, whether or not this
+manager still holds the attempt. A create with any open pull request from its branch refuses with `conflict`,
+settling the attempt if that pull request is its own. A merge whose PR is queued refuses with `conflict`, and so does
+one whose task (`mergeTaskId`, from the release or the held attempt) is still queued for this pull request or
+reports `SUCCESS`, a ref change (`409`) or leaving the merge queue, which also settles the attempt. A task id that
+does not belong to this pull request answers `invalid-input`. A task error Core cannot attribute to a failure (a
+`400` that also says it was unable, failed or erred) and a `PENDING` without this pull request's queue entry do not
+block the release; any other failed task read fails the release and keeps the attempt. Otherwise it answers `released`, `true` only when this manager held that `attemptId`, and `observed`:
 `no-open-pull-request` for a create, `pull-request-open` for a merge, or `pull-request-closed` when the reread found
-the attempt's own pull request closed, which settles it. `released: false` with `ok` means nothing the reread found
-prevents the write, so the host can clear its own record, for example one kept across a restart. The connection and
+the attempt's pull request closed, which settles it. `released: false` with `ok` means the reread found nothing that
+decides the attempt, so the host can clear its own record of it, for example one kept across a restart; if this
+manager holds another attempt for that destination, writes there still report it as `unsettled`. The connection and
 repository are checked as for a write, but a person may release another account's attempt; the host should record
 who released it, with which account, and what the reread observed.
 

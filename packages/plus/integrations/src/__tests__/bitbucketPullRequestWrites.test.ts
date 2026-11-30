@@ -505,7 +505,9 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			fixture.current = toPullRequest({ queued: true });
 			const queued = await fixture.manager.resolveBitbucketPullRequestWriteTarget({ ...scope, number: 42 });
 			assert.ok(queued.ok);
-			assert.deepEqual(queued.capabilities.merge, { kind: 'unavailable', reason: 'conflict' });
+			assert.ok(queued.capabilities.merge.kind === 'unavailable');
+			assert.equal(queued.capabilities.merge.reason, 'conflict');
+			assert.equal(queued.capabilities.merge.unsettled?.action, 'merge');
 			assert.equal(reasonOf(await fixture.manager.writeBitbucketPullRequest(merge)), 'outcome-unknown');
 			assert.equal(fixture.mutations().length, 1);
 		} finally {
@@ -1785,6 +1787,16 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			assert.equal(held.number, 42);
 			assert.equal(held.mergeTaskId, 't1');
 			assert.equal(held.accountId, accountId);
+
+			fixture.current = toPullRequest({ draft: true });
+			const blocked = await fixture.manager.resolveBitbucketPullRequestWriteTarget({ ...scope, number: 42 });
+			assert.ok(blocked.ok);
+			assert.deepEqual(blocked.capabilities.merge, {
+				kind: 'unavailable',
+				reason: 'policy-blocked',
+				unsettled: held,
+			});
+			fixture.current = toPullRequest();
 
 			const release = {
 				...address,

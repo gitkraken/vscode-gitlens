@@ -292,6 +292,7 @@ export type {
 	BitbucketPullRequestWriteResult,
 	BitbucketPullRequestWriteTargetOptions,
 	BitbucketPullRequestWriteTargetResult,
+	BitbucketUnsettledPullRequestWrite,
 	BitbucketWrittenPullRequest,
 } from './models/bitbucketPullRequestWrites.js';
 export type {
