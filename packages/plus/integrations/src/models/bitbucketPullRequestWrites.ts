@@ -146,7 +146,9 @@ export type BitbucketPullRequestMergeStatusOptions = {
 	repositoryId: string;
 	number: number;
 	mergeTaskId: string;
-	/** The source commit the merge was approved for. */
+	/** The branches and source commit the merge was approved for. */
+	expectedSourceBranch: string;
+	expectedTargetBranch: string;
 	expectedSourceSha: string;
 };
 

@@ -39,6 +39,7 @@ import {
 import { getBitbucketPullRequestIdentityFromMaybeUrl } from './bitbucket/bitbucket.utils.js';
 import type { BitbucketRepositoryDescriptor, BitbucketWorkspaceDescriptor } from './bitbucket/models.js';
 import { bitbucketEtagFieldsMaxIds, toBitbucketPullRequestEtagFields } from './bitbucket/models.js';
+import { BitbucketPullRequestWriteLedger } from './bitbucketPullRequestWriteLedger.js';
 import type { BitbucketPullRequestWriter } from './bitbucketPullRequestWrites.js';
 import { providersMetadata } from './metadata.js';
 import type {
@@ -84,6 +85,8 @@ export class BitbucketIntegration extends GitHostIntegration<
 		return 'https://api.bitbucket.org/2.0';
 	}
 
+	private readonly pullRequestWriteLedger = new BitbucketPullRequestWriteLedger();
+
 	protected override async mergeProviderPullRequest(
 		session: ProviderAuthenticationSession,
 		pr: PullRequest,
@@ -105,7 +108,7 @@ export class BitbucketIntegration extends GitHostIntegration<
 
 		const isSessionCurrent = this.trackWriteSession(session);
 		const api = await this.getProvidersApi();
-		return api.getBitbucketPullRequestWriter(options, session, isSessionCurrent);
+		return api.getBitbucketPullRequestWriter(options, session, isSessionCurrent, this.pullRequestWriteLedger);
 	}
 
 	public override async getRepoInfo(repo: {

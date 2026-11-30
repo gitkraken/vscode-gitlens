@@ -284,6 +284,8 @@ async function main(): Promise<void> {
 				repositoryId: write.repositoryId,
 				number: 42,
 				mergeTaskId: 'task',
+				expectedSourceBranch: 'feature/123',
+				expectedTargetBranch: 'main',
 				expectedSourceSha: 'a'.repeat(40),
 			};
 			assert.deepEqual(await manager.getBitbucketPullRequestMergeStatus(status), {

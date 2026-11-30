@@ -558,16 +558,24 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 					);
 					break;
 
-				case GitCloudHostIntegrationId.Bitbucket:
-					integration = new (
-						await import(/* webpackChunkName: "integrations" */ './providers/bitbucket.js')
-					).BitbucketIntegration(
+				case GitCloudHostIntegrationId.Bitbucket: {
+					const { BitbucketIntegration } = await import(
+						/* webpackChunkName: "integrations" */ './providers/bitbucket.js'
+					);
+					if (this._disposed) throw new CancellationError();
+
+					// KEEP: one instance per manager, since it owns the ledger of unsettled pull request writes.
+					const cached = this.getCached(id);
+					if (cached != null) return cached;
+
+					integration = new BitbucketIntegration(
 						this.ctx,
 						this.authenticationService,
 						this.getProvidersApi.bind(this),
 						this._onDidChangeIntegrationConnection,
 					);
 					break;
+				}
 
 				case GitSelfManagedHostIntegrationId.BitbucketServer:
 					if (domain == null) {

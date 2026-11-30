@@ -70,6 +70,7 @@ import {
 	searchBitbucketServerPullRequestsPage,
 } from './bitbucket-server/pullRequestSearch.js';
 import { BitbucketPullRequestWriteError } from './bitbucketPullRequestWriteErrors.js';
+import type { BitbucketPullRequestWriteLedger } from './bitbucketPullRequestWriteLedger.js';
 import { BitbucketPullRequestWriter } from './bitbucketPullRequestWrites.js';
 import type { JiraIssueEtagResponse } from './jiraIssueByKey.js';
 import { requestJiraIssueByKey, requestJiraIssuesEtagFields } from './jiraIssueByKey.js';
@@ -1297,6 +1298,7 @@ export class ProvidersApi implements Disposable {
 		options: BitbucketPullRequestCreateCapabilityOptions,
 		session: ProviderAuthenticationSession,
 		isSessionCurrent: TrackedSession,
+		ledger: BitbucketPullRequestWriteLedger,
 	): Promise<BitbucketPullRequestWriter> {
 		return BitbucketPullRequestWriter.connect(
 			// KEEP: no await between this check and the fetch, so a retirement cannot land in between.
@@ -1307,6 +1309,7 @@ export class ProvidersApi implements Disposable {
 			session.accessToken,
 			options,
 			isSessionCurrent,
+			ledger,
 		);
 	}
 
