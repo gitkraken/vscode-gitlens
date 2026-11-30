@@ -1339,7 +1339,7 @@ receipt's, when one has no valid id, or when the read made only to show it fails
 never present with `no-open-pull-request`. An `ok` release means this manager holds no attempt for that destination
 any more; with `released: false` it held none for it, so the host can clear its own record of it, for example one
 kept across a restart. The connection and repository are checked as for a write. A person may release another
-account's attempt with its `attemptId`, but another account is never told about the attempt; the host should record
+account's attempt with its `attemptId`, but another account learns only that one is held, never its details; the host should record
 who released it, with which account, and what the reread observed.
 
 Core checks for an open pull request from the source branch before dispatch and refuses the create with `conflict`.
