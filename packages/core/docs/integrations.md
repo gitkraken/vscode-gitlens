@@ -1421,6 +1421,28 @@ Pass `cancellation` to abort the read: the request in flight, a retry waiting to
 page-number walk still has to read. The read then rejects with a `CancellationError` rather than resolving, so a
 cancelled read is never mistaken for a failed or an empty one.
 
+`criteria.changedSince` (GitHub/GHE only; check `pullRequestSearch.changedSince`) turns the search into a change
+feed. It takes a UTC timestamp, `YYYY-MM-DDTHH:MM:SSZ`, and returns pull requests in every state updated at or after
+it (and within `updatedAfter`, when both are set), oldest update first. It requires `states` omitted or `['all']`,
+`sort` omitted or `'updated:asc'`, and at most one relationship; anything else, or a malformed timestamp, is refused
+like any unsupported criterion. Every page of the walk also carries `openCount`: the number of open pull requests the
+same search with `states: ['open']` and no `changedSince` would report as its total. It is absent when the count
+couldn't be read.
+
+To keep a list of open pull requests current with it:
+
+- Advance your cursor to the newest `updatedDate` returned, minus a few minutes. Never use your local clock: the
+  search index lags behind the pull requests it indexes. On a walk of more than one page, advance only to the newest
+  `updatedDate` of the first page: GitHub's search cursors are positions, so a pull request updated mid-walk moves to
+  the end and pushes a row back onto a page already read, and the next pass must read from before it.
+- Merge the returned rows into what you hold by number, and drop the ones no longer open.
+- Do a full read instead when `openCount` disagrees with the number of open rows you hold, when it is absent, or
+  when the read was truncated. Above GitHub's 1,000-result search ceiling a full read can't reach `openCount`, so the
+  count can't confirm such a list: narrow the scope.
+
+It sees only what moves a pull request's update time. Checks, mergeability and a push to the base branch don't, so
+cover those with `getPullRequestsBatch` etags.
+
 ### 5.1 The filtered issue search and its count probe
 
 `searchIssuesPage` answers "every issue in this scope matching X", which no other issue read can: the
@@ -1876,7 +1898,8 @@ const filters = wanted.filter(f => capability.includes(f));
   `relationships` and `states`, plus `text`, `updatedAfter`, `createdAfter`, `includeArchived`, `draft`,
   `repositoryScope`, `organizationScope`, and `sorts` — the ordering vocabulary, as `field:direction` keys. A key
   not in `sorts` refuses the whole read, exactly like an inexpressible filter; `updated:desc` is always in it when
-  the search exists at all, so omitting `criteria.sort` never refuses.
+  the search exists at all, so omitting `criteria.sort` never refuses. `changedSince` says whether
+  `criteria.changedSince` and the `openCount` it returns are supported (GitHub/GHE only; see §5).
 - `issues` — the **repo-scoped** git-host read, **and** the issue-tracker read
   (`listIssueTrackerIssuesPage` validates against this field).
 - `issuesAccountWide` — the account-wide git-host read only. Usually narrower (GitLab can express

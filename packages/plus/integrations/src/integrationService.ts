@@ -186,6 +186,7 @@ import type {
 	ProviderBroadenResult,
 	ProviderLinearProjectShape,
 	ProviderPagedResult,
+	ProviderPullRequestSearchResult,
 	ProviderResult,
 	ProviderSweepResult,
 	ProviderWarning,
@@ -1375,7 +1376,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		mergeQueue?: boolean;
 		/** See {@link IntegrationManager.searchPullRequestsPage}. */
 		cancellation?: AbortSignal;
-	}): Promise<ProviderPagedResult<PullRequestShape>> {
+	}): Promise<ProviderPullRequestSearchResult> {
 		return searchPullRequestsPage(this, options);
 	}
 

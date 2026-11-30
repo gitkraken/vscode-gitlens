@@ -449,6 +449,7 @@ function describePullRequestSearchCapabilities(capabilities: PullRequestSearchCa
 		...(capabilities.repositoryScope ? ['repository scope'] : []),
 		...(capabilities.organizationScope ? ['organization scope'] : []),
 		...(capabilities.sorts.length ? [`sorts:${capabilities.sorts.join('|')}`] : []),
+		...(capabilities.changedSince ? ['changedSince'] : []),
 	].join(', ');
 }
 

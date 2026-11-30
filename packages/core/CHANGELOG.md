@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Added
 
 - Adds `etagIncludes` to `sweepPullRequests` and `sweepClosedPullRequests` on GitHub and GitHub Enterprise, which puts `getPullRequestsBatch`'s `etag` on each row as complete as a batch row, so a caller can seed its batch reads from the sweeps it already runs (plus/integrations) ([#6372](https://github.com/gitkraken/vscode-gitlens/issues/6372))
+- Adds `changedSince` to `searchPullRequestsPage` criteria on GitHub and GitHub Enterprise, which returns the pull requests in every state updated since a timestamp, oldest first, with the scope's current `openCount` on every page, so a caller can keep its open pull requests current without re-reading them all (plus/integrations) ([#6372](https://github.com/gitkraken/vscode-gitlens/issues/6372))
 
 ### Fixed
 

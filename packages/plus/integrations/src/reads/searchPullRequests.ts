@@ -1,11 +1,11 @@
 import type { PullRequestSearchCriteria, PullRequestShape } from '@gitlens/git/models/pullRequest.js';
-import { defaultPullRequestSort } from '@gitlens/git/models/pullRequest.js';
+import { effectivePullRequestSearchSort } from '@gitlens/git/utils/pullRequest.utils.js';
 import { CancellationError } from '@gitlens/utils/cancellation.js';
 import { mergeAssessmentInto } from '../collectionMetadata.js';
 import type { IntegrationIds } from '../constants.js';
 import { isGitHostIntegration } from '../models/publicIntegration.js';
 import type { ProviderReposInput } from '../providers/models.js';
-import type { ProviderPagedResult, ProviderWarning } from '../results.js';
+import type { ProviderPullRequestSearchResult, ProviderWarning } from '../results.js';
 import { isIssuesHostIntegrationId, warnOnMissingSessionForDomain } from '../utils/integration.utils.js';
 import type { ProviderReadContext } from './context.js';
 import { runCaptured } from './drains.js';
@@ -56,7 +56,7 @@ export async function searchPullRequestsPage(
 		/** See {@link IntegrationManager.searchPullRequestsPage}. */
 		cancellation?: AbortSignal;
 	},
-): Promise<ProviderPagedResult<PullRequestShape>> {
+): Promise<ProviderPullRequestSearchResult> {
 	const cancellation = options.cancellation;
 	if (cancellation?.aborted) throw new CancellationError();
 
@@ -234,7 +234,7 @@ export async function searchPullRequestsPage(
 				domain,
 				options.connectionId,
 				totalCount,
-				options.criteria?.sort ?? defaultPullRequestSort,
+				effectivePullRequestSearchSort(options.criteria),
 				limitReached,
 			) ??
 				truncationWarning(options.providerId, domain, options.connectionId, 'Pull request search', 'exhausted'),
@@ -259,5 +259,6 @@ export async function searchPullRequestsPage(
 		hasMore: continuation.hasMore,
 		cursor: continuation.cursor,
 		fetchFailed: drained.fetchFailed || assessment.fetchFailed || undefined,
+		openCount: requestedPageMissing ? undefined : value?.openCount,
 	};
 }

@@ -4,6 +4,10 @@ import type {
 	PullRequestStateFilter,
 } from '@gitlens/git/models/pullRequest.js';
 import { defaultPullRequestSort, PullRequestFilter } from '@gitlens/git/models/pullRequest.js';
+import {
+	effectivePullRequestSearchSort,
+	isValidPullRequestChangedSince,
+} from '@gitlens/git/utils/pullRequest.utils.js';
 import { sanitizeGitHubQualifierValue, sanitizeGitHubSearchText } from './issueSearchQuery.js';
 
 export type GitHubPullRequestSearchFacet = {
@@ -96,9 +100,14 @@ export function toGitHubPullRequestSearchFacets(
 	const relationships: (PullRequestFilter | undefined)[] = criteria?.relationships?.length
 		? [...new Set(criteria.relationships)]
 		: [undefined];
+	const changedSince = criteria?.changedSince;
+	if (criteria != null && changedSince != null) {
+		assertGitHubChangedSinceCriteria(changedSince, criteria, relationships.length);
+	}
+
 	const requestedStates: PullRequestStateFilter[] = criteria?.states?.length
 		? [...new Set(criteria.states)]
-		: ['open'];
+		: [changedSince != null ? 'all' : 'open'];
 	const states: PullRequestStateFilter[] = requestedStates.includes('all') ? ['all'] : requestedStates;
 	const text = criteria?.text != null ? sanitizeGitHubSearchText(criteria.text) : '';
 	// Ordering is part of the contract, not an option: without an explicit `sort:` GitHub answers in relevance
@@ -116,7 +125,7 @@ export function toGitHubPullRequestSearchFacets(
 	// this one hands its merged page to `getPullRequestComparator`, so a dropped qualifier here means the query and
 	// the comparator disagree about the order the ceiling was applied under. Refusing is the only answer that
 	// cannot lie about which rows were reachable.
-	const sort = criteria?.sort ?? defaultPullRequestSort;
+	const sort = effectivePullRequestSearchSort(criteria);
 	const sortQualifier = toGitHubPullRequestSortQualifier(sort);
 	if (sortQualifier == null) {
 		throw new Error(`GitHub cannot order a pull request search by '${sort}'`);
@@ -132,7 +141,11 @@ export function toGitHubPullRequestSearchFacets(
 			dateQualifiers.push(toQualifier(sanitized));
 		}
 	};
-	pushDate(criteria?.updatedAfter, v => `updated:>=${v}`);
+	// SEE: GitHub search honors only one of two `updated:` qualifiers (observed against api.github.com, 2026-11).
+	pushDate(
+		changedSince != null ? laterUpdatedBound(criteria?.updatedAfter, changedSince) : criteria?.updatedAfter,
+		v => `updated:>=${v}`,
+	);
 	pushDate(criteria?.createdAfter, v => `created:>=${v}`);
 
 	return relationships.flatMap(relationship =>
@@ -151,4 +164,44 @@ export function toGitHubPullRequestSearchFacets(
 			],
 		})),
 	);
+}
+
+export function toGitHubPullRequestOpenCountQualifiers(
+	criteria: PullRequestSearchCriteria | undefined,
+): string[] | undefined {
+	if (criteria?.changedSince == null) return undefined;
+
+	const [facet] = toGitHubPullRequestSearchFacets({
+		...criteria,
+		states: ['open'],
+		sort: undefined,
+		changedSince: undefined,
+	});
+	const sortQualifier = toGitHubPullRequestSortQualifier(defaultPullRequestSort);
+	return facet.qualifiers.filter(q => q !== sortQualifier);
+}
+
+function assertGitHubChangedSinceCriteria(
+	changedSince: string,
+	criteria: PullRequestSearchCriteria,
+	relationshipCount: number,
+): void {
+	if (!isValidPullRequestChangedSince(changedSince)) {
+		throw new Error(`GitHub cannot search pull requests changed since '${changedSince}'`);
+	}
+	if (criteria.states?.length && criteria.states.some(s => s !== 'all')) {
+		throw new Error('GitHub cannot search pull requests changed since a time in only some states');
+	}
+	if (criteria.sort != null && criteria.sort !== 'updated:asc') {
+		throw new Error(`GitHub cannot order pull requests changed since a time by '${criteria.sort}'`);
+	}
+	if (relationshipCount > 1) {
+		throw new Error('GitHub cannot count the open pull requests of several relationships');
+	}
+}
+
+function laterUpdatedBound(updatedAfter: string | undefined, changedSince: string): string {
+	if (updatedAfter == null) return changedSince;
+
+	return Date.parse(updatedAfter) > Date.parse(changedSince) ? updatedAfter : changedSince;
 }

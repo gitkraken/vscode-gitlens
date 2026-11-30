@@ -215,6 +215,7 @@ const githubPullRequestSearchCapabilities: PullRequestSearchCapabilities = {
 	organizationScope: true,
 	// `sort:updated`, `sort:updated-asc`, `sort:created-desc`, `sort:created-asc` — see `githubPullRequestSorts`.
 	sorts: githubPullRequestSorts,
+	changedSince: true,
 };
 
 /**
@@ -239,6 +240,7 @@ const bitbucketServerPullRequestSearchCapabilities: PullRequestSearchCapabilitie
 	repositoryScope: true,
 	organizationScope: false,
 	sorts: ['updated:desc', 'updated:asc'],
+	changedSince: false,
 };
 
 /**
@@ -263,6 +265,7 @@ const azureServerPullRequestSearchCapabilities: PullRequestSearchCapabilities = 
 	repositoryScope: true,
 	organizationScope: true,
 	sorts: azurePullRequestSearchSorts,
+	changedSince: false,
 };
 
 /**
