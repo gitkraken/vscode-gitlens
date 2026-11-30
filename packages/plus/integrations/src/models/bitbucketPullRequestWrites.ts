@@ -209,14 +209,26 @@ export type BitbucketPullRequestWriteReleaseOptions = {
 );
 
 export type BitbucketPullRequestWriteReleaseResult =
-	| {
+	| ({
 			ok: true;
 			/** Whether Core held this attempt and no longer does. */
 			released: boolean;
-			/**
-			 * What the reread saw: whether a pull request from the create's branch is open, the merge's pull request
-			 * still open with no queued or decided task, or a pull request of the attempt no longer open.
-			 */
-			observed: 'no-open-pull-request' | 'pull-request-open' | 'pull-request-closed';
-	  }
+	  } & (
+			| {
+					/** The reread found no open pull request from the create's branch. */
+					observed: 'no-open-pull-request';
+			  }
+			| {
+					/**
+					 * The reread found a pull request from the create's branch open, the merge's pull request still open
+					 * with no queued or decided task, or a pull request of the attempt no longer open.
+					 */
+					observed: 'pull-request-open' | 'pull-request-closed';
+					/**
+					 * The pull request as the reread found it; for a create, the one its receipt named or the only open
+					 * one from its branch, and absent when several are open and none is the receipt's.
+					 */
+					pullRequest?: BitbucketWrittenPullRequest;
+			  }
+	  ))
 	| BitbucketPullRequestWriteFailure;

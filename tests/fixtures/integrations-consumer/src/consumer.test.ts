@@ -24,6 +24,7 @@ import {
 	type BitbucketPullRequestMergeStatusOptions,
 	type BitbucketPullRequestWriteOptions,
 	type BitbucketPullRequestWriteReleaseOptions,
+	type BitbucketPullRequestWriteReleaseResult,
 	type BitbucketPullRequestWriteResult,
 	type ConfigChangeEvent,
 	type GetAutolinkReferencesOptions,
@@ -316,6 +317,16 @@ async function main(): Promise<void> {
 				return result.unsettled.attemptId;
 			};
 			assert.equal(heldAttemptOf(await manager.writeBitbucketPullRequest(write)), undefined);
+			const releasedNumberOf = (result: BitbucketPullRequestWriteReleaseResult): number | undefined => {
+				if (!result.ok) return undefined;
+				if (result.observed === 'no-open-pull-request') {
+					// @ts-expect-error A release that saw no open pull request names none.
+					return result.pullRequest?.number;
+				}
+
+				return result.pullRequest?.number;
+			};
+			assert.equal(releasedNumberOf(await manager.releaseBitbucketPullRequestWrite(release)), undefined);
 		} finally {
 			manager.dispose();
 		}

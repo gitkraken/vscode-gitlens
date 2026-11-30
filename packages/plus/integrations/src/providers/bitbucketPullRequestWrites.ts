@@ -406,7 +406,7 @@ export class BitbucketPullRequestWriter {
 		if (source == null || target == null) return { ok: false, reason: 'not-found' };
 
 		const preflight = await this.readCreateEvidence(key, options.sourceBranch);
-		if (preflight.open) return { ok: false, reason: 'conflict' };
+		if (preflight.open.length) return { ok: false, reason: 'conflict' };
 		if (preflight.unsettled != null) {
 			return { ok: false, reason: 'outcome-unknown', unsettled: preflight.unsettled };
 		}
@@ -447,37 +447,43 @@ export class BitbucketPullRequestWriter {
 	private async readCreateEvidence(
 		key: string,
 		branch: string,
-	): Promise<{ open: boolean; serverTime: number | undefined; unsettled?: BitbucketUnsettledPullRequestWrite }> {
+	): Promise<{
+		open: number[];
+		serverTime: number | undefined;
+		landed?: number;
+		closed?: BitbucketWrittenPullRequest;
+		unsettled?: BitbucketUnsettledPullRequestWrite;
+	}> {
 		const entry = this.ledger.get(key);
 		const receipt = entry?.action === 'create' ? entry.pullRequestNumber : undefined;
 		// KEEP: Bitbucket updates an open pull request from the same source branch instead of creating one.
-		let open = false;
-		let landed = false;
+		const open: number[] = [];
 		const serverTime = await this.scanPullRequests(this.getOpenPullRequestsFromQuery(branch), pr => {
 			if (!sameIdentifier(pr?.source?.repository?.uuid, this.repository.repositoryId)) return false;
 
-			open = true;
-			landed ||= receipt !== undefined && pr.id === receipt;
-			return entry == null || landed;
+			open.push(isPositiveInt32(pr.id) ? pr.id : Number.NaN);
+			return receipt !== undefined ? pr.id === receipt : open.length > 1;
 		});
-		if (entry == null || landed || (!open && receipt !== undefined && (await this.isClosed(receipt)))) {
+		const landed = receipt !== undefined && open.includes(receipt) ? receipt : undefined;
+		const closed = !open.length && receipt !== undefined ? await this.readClosed(receipt) : undefined;
+		if (entry == null || landed !== undefined || closed != null) {
 			this.ledger.settle(key);
-			return { open: open, serverTime: serverTime };
+			return { open: open, serverTime: serverTime, landed: landed, closed: closed };
 		}
 
 		return { open: open, serverTime: serverTime, unsettled: entry };
 	}
 
-	private async isClosed(number: number): Promise<boolean> {
-		const state = await this.readPullRequest(number).then(
-			({ pullRequest }) => pullRequest.state,
+	private async readClosed(number: number): Promise<BitbucketWrittenPullRequest | undefined> {
+		const pullRequest = await this.readPullRequest(number).then(
+			read => read.pullRequest,
 			(ex: unknown) => {
 				if (toBitbucketPullRequestWriteFailure(ex).reason === 'not-found') return undefined;
 
 				throw ex;
 			},
 		);
-		return state != null && state !== 'open';
+		return pullRequest != null && pullRequest.state !== 'open' ? pullRequest : undefined;
 	}
 
 	private recordUnsettled(
@@ -552,15 +558,26 @@ export class BitbucketPullRequestWriter {
 				// KEEP: an open pull request from the branch makes every later create's preflight refuse, so release is safe.
 				const evidence = await this.readCreateEvidence(key, options.sourceBranch);
 				const settled = matches && evidence.unsettled == null;
-				return {
-					ok: true,
-					released: settled || this.ledger.release(key, options.attemptId),
-					observed: evidence.open
-						? 'pull-request-open'
-						: settled
-							? 'pull-request-closed'
-							: 'no-open-pull-request',
-				};
+				const only =
+					evidence.open.length === 1 && isPositiveInt32(evidence.open[0]) ? evidence.open[0] : undefined;
+				const shown = evidence.landed ?? only;
+				const released = settled || this.ledger.release(key, options.attemptId);
+				// KEEP: the decision is made; a failed read of the pull request to show only leaves it out.
+				const pullRequest =
+					shown !== undefined
+						? await this.readPullRequest(shown).then(
+								read => read.pullRequest,
+								() => undefined,
+							)
+						: evidence.closed;
+				if (evidence.open.length) {
+					return { ok: true, released: released, observed: 'pull-request-open', pullRequest: pullRequest };
+				}
+				if (evidence.closed != null && matches) {
+					return { ok: true, released: released, observed: 'pull-request-closed', pullRequest: pullRequest };
+				}
+
+				return { ok: true, released: released, observed: 'no-open-pull-request' };
 			});
 		}
 
@@ -571,7 +588,7 @@ export class BitbucketPullRequestWriter {
 			const { pullRequest } = await this.readPullRequest(options.number);
 			if (pullRequest.state !== 'open') {
 				this.ledger.settle(key);
-				return { ok: true, released: matches, observed: 'pull-request-closed' };
+				return { ok: true, released: matches, observed: 'pull-request-closed', pullRequest: pullRequest };
 			}
 			if (pullRequest.queued) return { ok: false, reason: 'conflict' };
 
@@ -587,7 +604,12 @@ export class BitbucketPullRequestWriter {
 				if (task !== 'expired') return { ok: false, reason: task };
 			}
 
-			return { ok: true, released: this.ledger.release(key, options.attemptId), observed: 'pull-request-open' };
+			return {
+				ok: true,
+				released: this.ledger.release(key, options.attemptId),
+				observed: 'pull-request-open',
+				pullRequest: pullRequest,
+			};
 		});
 	}
 
