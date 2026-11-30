@@ -1280,7 +1280,7 @@ account whose `updated_on` is at most five seconds after its `created_on` and th
 title and description, when one was sent; any other receipt reports `outcome-unknown`. A create without a description
 does not compare it, because Bitbucket may fill in the repository's default description. A pull request the same
 account opened from the same branch elsewhere, with the same title and description, within that window can still be
-reported as `created`. Title and description comparisons ignore surrounding whitespace and line-ending differences.
+reported as `created`; without a description, only the title tells them apart. Title and description comparisons ignore surrounding whitespace and line-ending differences.
 The serialization has no deadline of its own: a create for a branch waits for the one before it to settle.
 
 Merge capabilities come from the target branch's `merge_strategies` and Bitbucket's
@@ -1302,7 +1302,8 @@ its synchronous timeout (`202`). When the `202` names this pull request's task-s
 queued, so do not offer or send another merge for it; reconcile with `getBitbucketPullRequestMergeStatus`, which
 checks the same connection, account and repository as a write. It reports `merged` only when Bitbucket shows the PR
 merged from the approved `expectedSourceSha`, `pending` only while the PR is still in the merge queue, and `failed`
-with `conflict` or `policy-blocked` when the PR was declined or the task reports a recognized merge failure. Bitbucket
+with `conflict` or `policy-blocked` when the PR was declined, the task reports conflicts in the pull request, or the
+PR left the merge queue without merging. Bitbucket
 answers an unknown or expired task as `PENDING`, so a PR that is open and not queued reports `outcome-unknown`, as
 does an unrecognized task error; read the PR again later before deciding to merge it again. `forbidden` includes
 missing privileges and scopes; `rate-limit` includes Bitbucket's throttling `403` and a `403` with `Retry-After` and no

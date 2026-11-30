@@ -1082,8 +1082,22 @@ suite('IntegrationManager Bitbucket Cloud pull request writes', () => {
 			assert.equal(await outcome(), 'merged');
 			fixture.current = toPullRequest();
 
-			task = errorResponse(400, 'Something unexpected happened');
-			assert.equal(await outcome(), 'outcome-unknown');
+			for (const message of [
+				'Something unexpected happened',
+				'Failed to read build status',
+				'Error running checks',
+				'Unable to check for conflicts',
+				'The service needs to check approvals later',
+				'Build service has conflicts with cache',
+				'Failed to check whether the pull request has conflicts',
+				'Merge requires a retry',
+				'Merging requires 2 approvals',
+			]) {
+				task = errorResponse(400, message);
+				assert.equal(await outcome(), 'outcome-unknown', message);
+			}
+			task = errorResponse(400, 'This pull request has conflicts');
+			assert.equal(await outcome(), 'failed:conflict');
 			task = errorResponse(400, 'The pull request left the merge queue without merging');
 			assert.equal(await outcome(), 'failed:policy-blocked');
 			task = errorResponse(409, 'Unable to merge because one of the refs changed');

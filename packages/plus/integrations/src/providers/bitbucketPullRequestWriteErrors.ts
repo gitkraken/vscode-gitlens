@@ -73,8 +73,9 @@ export function getBitbucketMergeRefusal(ex: unknown): FailureReason | undefined
 	if (status === 409) return 'conflict';
 	if (status !== 400) return undefined;
 	if (/\bdoes not relate\b/i.test(message)) return 'invalid-input';
-	if (/\bconflicts?\b/i.test(message)) return 'conflict';
-	if (/\b(?:merge queue|without merging|approvals?|checks?|builds?)\b/i.test(message)) return 'policy-blocked';
+	if (/\b(?:unable|failed|could not|cannot|error)\b/i.test(message)) return 'outcome-unknown';
+	if (/\b(?:pull request|branch(?:es)?) (?:has|have) (?:merge )?conflicts\b/i.test(message)) return 'conflict';
+	if (/\bleft the merge queue without merging\b/i.test(message)) return 'policy-blocked';
 
 	return 'outcome-unknown';
 }
