@@ -21,8 +21,12 @@ import {
 } from '../../../../../plus/integrations/utils/pullRequest.mergeQueue.utils.js';
 import { serializeWebviewItemContext } from '../../../../../system/webview.js';
 import type { GraphSidebarPullRequest } from '../../../../plus/graph/protocol.js';
+import type { DeleteBranchOrWorktreeRefs } from '../../../../shared/branchRefs.js';
 import type { GlPopoverConfirm } from '../../../shared/components/overlays/popover-confirm.js';
 import { splitButtonStyles } from '../../../shared/components/styles/lit/split-button.css.js';
+import type { WebviewContext } from '../../../shared/contexts/webview.js';
+import { webviewContext } from '../../../shared/contexts/webview.js';
+import { getDeleteBranchOrWorktreeLabel } from '../../shared/deleteBranchOrWorktree.utils.js';
 import type { MergeQueueEntryLike } from '../../shared/mergeQueue.utils.js';
 import {
 	getQueuedPullRequestEntry,
@@ -780,6 +784,9 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 	@consume({ context: sidebarActionsContext, subscribe: true })
 	private _sidebarActions?: SidebarActions;
 
+	@consume({ context: webviewContext })
+	private _webview!: WebviewContext;
+
 	@property({ attribute: false })
 	pullRequest?: GraphSidebarPullRequest;
 
@@ -805,6 +812,14 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 	 *  with {@link pullRequest} itself the stack's top layer. */
 	@property({ type: Boolean })
 	stackRoot = false;
+
+	@property({ attribute: false })
+	changeStamp?: number;
+
+	@state()
+	private _cleanup: DeleteBranchOrWorktreeRefs | undefined;
+
+	private _cleanupAbort?: AbortController;
 
 	@state()
 	private _descriptionOverflows = false;
@@ -862,8 +877,44 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 
 	/** Resets (and re-measures) the description box per opened pull request — a re-render for the
 	 *  same pull request (any other prop change) keeps the user's expanded/collapsed choice. */
+	override disconnectedCallback(): void {
+		this._cleanupAbort?.abort();
+		this._cleanupAbort = undefined;
+		super.disconnectedCallback?.();
+	}
+
+	private refreshCleanup(clear: boolean): void {
+		this._cleanupAbort?.abort();
+		this._cleanupAbort = undefined;
+		if (clear) {
+			this._cleanup = undefined;
+		}
+
+		const pr = this.pullRequest;
+		if (pr?.state !== 'merged' || this.stackRoot || this._sidebarActions == null) return;
+
+		const abort = new AbortController();
+		this._cleanupAbort = abort;
+		void this._sidebarActions.getPullRequestCleanup(pr.number, abort.signal).then(
+			refs => {
+				if (!abort.signal.aborted) {
+					this._cleanup = refs;
+				}
+			},
+			() => {
+				if (!abort.signal.aborted) {
+					this._cleanup = undefined;
+				}
+			},
+		);
+	}
+
 	protected override updated(changedProperties: Map<string, unknown>): void {
 		super.updated(changedProperties);
+
+		if (changedProperties.has('pullRequest') || changedProperties.has('changeStamp')) {
+			this.refreshCleanup(changedProperties.has('pullRequest'));
+		}
 
 		if (changedProperties.has('pullRequest')) {
 			this._descriptionOverflows = false;
@@ -1827,6 +1878,20 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 		return html`<div class="verdict verdict--merged">
 			<div class="verdict__head">
 				<span class="verdict__title">${mergedTitle}</span>
+				${
+					this._cleanup != null && !this.stackRoot
+						? html`<span class="verdict__actions"
+								><gl-button
+									appearance="secondary"
+									href=${this._webview.createCommandLink<DeleteBranchOrWorktreeRefs>(
+										'gitlens.deleteBranchOrWorktree:',
+										this._cleanup,
+									)}
+									>${getDeleteBranchOrWorktreeLabel(this._cleanup.worktree)}</gl-button
+								></span
+							>`
+						: nothing
+				}
 			</div>
 			${reasons.length > 0 ? html`<div class="verdict__reasons">${reasons}</div>` : nothing}
 		</div>`;

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Added
 
 - Adds an offer to delete the local branch or worktree after merging its pull request from _Launchpad_ or the _Commit Graph_, when the merge carried all of the branch's work &mdash; turn it off with `gitlens.advanced.messages` ([#6336](https://github.com/gitkraken/vscode-gitlens/issues/6336))
+- Adds _Delete Branch_ or _Delete Worktree_ to a merged pull request's details in the _Commit Graph_ when its local branch's work has landed ([#6403](https://github.com/gitkraken/vscode-gitlens/issues/6403))
 
 ### Changed
 

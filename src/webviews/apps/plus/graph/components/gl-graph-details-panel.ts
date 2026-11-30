@@ -1514,6 +1514,7 @@ export class GlGraphDetailsPanel extends SignalWatcher(LitElement) {
 					.layers=${d.layers}
 					.dateFormat=${this._state.preferences.get()?.dateFormat}
 					.stackRoot=${d.stackRoot ?? false}
+					.changeStamp=${this._branchSheetChangeStamp}
 					?ai-enabled=${this._state.preferences.get()?.aiEnabled ?? false}
 					@gl-detail-sheet-close=${this.handleClosePrSheet}
 				></gl-graph-pr-sheet>`;

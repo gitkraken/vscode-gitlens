@@ -10,6 +10,7 @@ import type {
 	GraphSidebarPullRequest,
 	SidebarWorktreeChange,
 } from '../../../../plus/graph/protocol.js';
+import type { DeleteBranchOrWorktreeRefs } from '../../../../shared/branchRefs.js';
 import { isConnectionClosedError } from '../../../shared/actions/rpc.js';
 import { waitForFocusSettled } from '../../../shared/focus.js';
 import type { Resource } from '../../../shared/state/resource.js';
@@ -94,6 +95,7 @@ export interface SidebarActions {
 		target: { number: string; url?: string } | { stackNumber: number },
 		options?: { fresh?: boolean },
 	): Promise<GraphPullRequestSheetData | undefined>;
+	getPullRequestCleanup(number: string, signal?: AbortSignal): Promise<DeleteBranchOrWorktreeRefs | undefined>;
 	applyWorktreeChanges(changes: Record<string, SidebarWorktreeChange | undefined>): void;
 	dispose(): void;
 }
@@ -383,6 +385,9 @@ export function createSidebarActions(): SidebarActions {
 			options?: { fresh?: boolean },
 		) {
 			return service?.resolvePullRequestSheet(target, options);
+		},
+		getPullRequestCleanup: async function (number: string, signal?: AbortSignal) {
+			return service?.getPullRequestCleanup(number, signal);
 		},
 		toggleLayout: function (panel: GraphSidebarPanel) {
 			if (panel === 'agents') {
