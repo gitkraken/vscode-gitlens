@@ -1620,6 +1620,7 @@
 	"Create Worktree…": "Create Worktree…",
 	"Create a Merge Commit...": "Create a Merge Commit...",
 	"Create a Pull Request": "Create a Pull Request",
+	"Create a branch or worktree from one of your issues": "Create a branch or worktree from one of your issues",
 	"Create a folder and initialize a repository": "Create a folder and initialize a repository",
 	"Create a remote repository and publish this branch to it": "Create a remote repository and publish this branch to it",
 	"Create a remote repository and publish {branch} to it": "Create a remote repository and publish {branch} to it",

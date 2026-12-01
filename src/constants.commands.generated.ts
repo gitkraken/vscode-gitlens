@@ -670,6 +670,7 @@ export type ContributedCommands =
 	| 'gitlens.views.launchpad.setFilesLayoutToTree'
 	| 'gitlens.views.launchpad.setShowAvatarsOff'
 	| 'gitlens.views.launchpad.setShowAvatarsOn'
+	| 'gitlens.views.launchpad.startWork'
 	| 'gitlens.views.launchpad.viewOptionsTitle'
 	| 'gitlens.views.lineHistory.changeBase'
 	| 'gitlens.views.lineHistory.refresh'

@@ -1576,6 +1576,7 @@
 	"Create Worktree…": "Crear árbol de trabajo…",
 	"Create a Merge Commit...": "Crear un commit de fusión...",
 	"Create a Pull Request": "Crear una solicitud de incorporación de cambios",
+	"Create a branch or worktree from one of your issues": "Crear una rama o un árbol de trabajo a partir de uno de sus problemas",
 	"Create a remote repository and publish this branch to it": "Crear un repositorio remoto y publicar esta rama en él",
 	"Create a remote repository and publish {branch} to it": "Crear un repositorio remoto y publicar {branch} en él",
 	"Create a worktree for the PR and review it in VS Code": "Crear un worktree para la PR y revisarla en VS Code",

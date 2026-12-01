@@ -1576,6 +1576,7 @@
 	"Create Worktree…": "建立工作樹…",
 	"Create a Merge Commit...": "建立合併認可...",
 	"Create a Pull Request": "建立提取要求",
+	"Create a branch or worktree from one of your issues": "從你的其中一個問題建立分支或工作樹",
 	"Create a remote repository and publish this branch to it": "建立遠端儲存庫並將此分支發佈到其中",
 	"Create a remote repository and publish {branch} to it": "建立遠端儲存庫並將 {branch} 發佈到其中",
 	"Create a worktree for the PR and review it in VS Code": "為 PR 建立工作樹並在 VS Code 中審查",

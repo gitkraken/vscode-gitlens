@@ -11434,6 +11434,11 @@
 				"title": "%command.gitlens.views.launchpad.setShowAvatarsOn.title%"
 			},
 			{
+				"command": "gitlens.views.launchpad.startWork",
+				"title": "%command.gitlens.views.launchpad.startWork.title%",
+				"icon": "$(issues)"
+			},
+			{
 				"command": "gitlens.views.launchpad.viewOptionsTitle",
 				"title": "%command.gitlens.views.launchpad.viewOptionsTitle.title%",
 				"enablement": "false"
@@ -17137,6 +17142,10 @@
 				},
 				{
 					"command": "gitlens.views.launchpad.setShowAvatarsOn",
+					"when": "false"
+				},
+				{
+					"command": "gitlens.views.launchpad.startWork",
 					"when": "false"
 				},
 				{
@@ -27032,6 +27041,11 @@
 					"command": "gitlens.helpCenter",
 					"when": "view == gitlens.views.graph",
 					"group": "9_gitlens@1"
+				},
+				{
+					"command": "gitlens.views.launchpad.startWork",
+					"when": "view == gitlens.views.launchpad",
+					"group": "navigation@1"
 				},
 				{
 					"command": "gitlens.views.launchpad.setFilesLayoutToAuto",

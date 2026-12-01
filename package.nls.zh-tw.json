@@ -932,6 +932,7 @@
 	"command.gitlens.views.launchpad.setFilesLayoutToTree.title": "以樹形式檢視檔案",
 	"command.gitlens.views.launchpad.setShowAvatarsOff.title": "隱藏頭像",
 	"command.gitlens.views.launchpad.setShowAvatarsOn.title": "顯示頭像",
+	"command.gitlens.views.launchpad.startWork.title": "從問題開始工作...",
 	"command.gitlens.views.launchpad.viewOptionsTitle.title": "Launchpad 檢視選項",
 	"command.gitlens.views.lineHistory.changeBase.title": "變更基準...",
 	"command.gitlens.views.lineHistory.copy.title": "複製",

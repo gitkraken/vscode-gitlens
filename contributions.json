@@ -13823,6 +13823,19 @@
 				]
 			}
 		},
+		"gitlens.views.launchpad.startWork": {
+			"label": "Start Work on an Issue...",
+			"icon": "$(issues)",
+			"menus": {
+				"view/title": [
+					{
+						"when": "view == gitlens.views.launchpad",
+						"group": "navigation",
+						"order": 1
+					}
+				]
+			}
+		},
 		"gitlens.views.launchpad.viewOptionsTitle": {
 			"label": "Launchpad View Options",
 			"enablement": "false",

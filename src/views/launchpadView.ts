@@ -14,6 +14,7 @@ import type { LaunchpadItem } from '../plus/launchpad/launchpadProvider.js';
 import { groupAndSortLaunchpadItems } from '../plus/launchpad/launchpadProvider.js';
 import type { LaunchpadGroup } from '../plus/launchpad/models/launchpad.js';
 import { launchpadGroupIconMap, launchpadGroupLabelMap } from '../plus/launchpad/models/launchpad.js';
+import type { StartWorkCommandArgs } from '../plus/startWork/startWork.js';
 import { createCommand, executeCommand } from '../system/-webview/command.js';
 import { configuration } from '../system/-webview/configuration.js';
 import { CacheableChildrenViewNode } from './nodes/abstract/cacheableChildrenViewNode.js';
@@ -311,6 +312,15 @@ export class LaunchpadView extends ViewBase<'launchpad', LaunchpadViewNode, Laun
 					window.withProgress({ location: { viewId: this.id } }, () =>
 						this.container.launchpad.getCategorizedItems({ force: true }),
 					),
+				this,
+			),
+			registerViewCommand(
+				this.getQualifiedCommand('startWork'),
+				() =>
+					executeCommand<StartWorkCommandArgs>('gitlens.startWork', {
+						command: 'startWork',
+						source: 'launchpad-view',
+					}),
 				this,
 			),
 			registerViewCommand(
