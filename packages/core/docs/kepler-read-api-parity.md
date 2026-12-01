@@ -271,7 +271,8 @@ same whichever read found it. Bitbucket DC and Azure DevOps serve base-repositor
 demand. Before it, Kepler learned the viewer's account only when its `IntegrationManagerCacheProvider`
 `getCurrentAccount` hook fired during some other read, so "is this pull request mine" could stay unanswered until
 something else resolved the account. The read goes through that same hook, so there is still one cache. `account`
-is never absent without a warning. Jira Data Center refuses.
+is never absent without a warning. Jira Data Center looks up the user key at the selected connection's
+full installation URL.
 
 **Kepler-side follow-up:** `ProviderScopeFilter` carries a single `repo?: string` today and needs the criteria
 set; the `provider-data` adapter then routes "All visible" to `searchIssuesPage` + `countIssues`.
