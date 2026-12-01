@@ -208,12 +208,8 @@ export class VSCodePage {
 		);
 	}
 
-	/**
-	 * Returns the git refs on both sides of the active diff tab when they are GitLens revision URIs (`gitlens:` scheme).
-	 * Undefined sides are not GitLens revisions; undefined overall means the active tab is not a diff.
-	 */
 	async getActiveGitLensDiffRefs(): Promise<{ original?: string; modified?: string } | undefined> {
-		// KEEP: mirrors `decodeGitLensRevisionUriAuthority` (packages/git/src/utils/uriAuthority.ts) — hex-encoded JSON in the authority
+		// KEEP: decode the authority as hex-encoded JSON — the format GitLens revision URIs are written in
 		return this.evaluate(vscode => {
 			const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input as
 				| { original?: Uri; modified?: Uri }
