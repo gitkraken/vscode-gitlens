@@ -6,6 +6,7 @@ import type { Issue, IssueProjection, IssueShape } from '@gitlens/git/models/iss
 import type { IssueOrPullRequest } from '@gitlens/git/models/issueOrPullRequest.js';
 import type { IssueResourceDescriptor } from '@gitlens/git/models/resourceDescriptor.js';
 import type { Emitter } from '@gitlens/utils/event.js';
+import { fnv1aHash64 } from '@gitlens/utils/hash.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import type { IntegrationAuthenticationProviderDescriptor } from '../authentication/integrationAuthenticationProvider.js';
 import type { IntegrationAuthenticationService } from '../authentication/integrationAuthenticationService.js';
@@ -110,6 +111,10 @@ export class JiraServerIntegration extends IssuesIntegration<IssuesSelfManagedHo
 
 	get domain(): string {
 		return this._domain;
+	}
+
+	protected override getSessionFingerprint(session: ProviderAuthenticationSession): string {
+		return fnv1aHash64(JSON.stringify([this.apiBaseUrlFor(session), session.accessToken]));
 	}
 
 	async getIssueWriter(

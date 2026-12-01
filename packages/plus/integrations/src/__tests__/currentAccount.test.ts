@@ -126,25 +126,28 @@ suite('IntegrationManager.getCurrentAccount', () => {
 		const providerId = IssuesSelfManagedHostIntegrationId.JiraServer;
 		const host = 'jira.example';
 		const runtime = createFakeRuntime();
-		const configured = new ConfiguredIntegrationService(runtime);
-		for (const site of ['west', 'east']) {
-			await configured.storeSession(providerId, {
-				...trackerSession(host),
-				id: site,
-				accessToken: `test-token-${site}`,
-				baseUrl: `https://${host}/${site}/jira`,
-			});
-		}
-
-		configured.dispose();
-		const requested: string[] = [];
+		const storeConnection = async (id: string, site: string) => {
+			const configured = new ConfiguredIntegrationService(runtime);
+			try {
+				await configured.storeSession(providerId, {
+					...trackerSession(host),
+					id: id,
+					accessToken: `test-token-${id}`,
+					baseUrl: `https://${host}/${site}/jira`,
+				});
+			} finally {
+				configured.dispose();
+			}
+		};
+		await storeConnection('west', 'west');
+		await storeConnection('east', 'east');
+		const requested: { path: string; auth: string | null }[] = [];
 		runtime.http.fetch = async (input, init) => {
 			const url = new URL(String(input));
 			assert.equal(url.origin, `https://${host}`);
 			assert.match(url.pathname, /^\/(west|east)\/jira\/rest\/api\/2\/myself$/);
 			const site = url.pathname.split('/')[1];
-			assert.equal(new Headers(init?.headers).get('authorization'), `Bearer test-token-${site}`);
-			requested.push(url.pathname);
+			requested.push({ path: url.pathname, auth: new Headers(init?.headers).get('authorization') });
 			return Response.json({
 				key: `account-${site}`,
 				name: 'same-username',
@@ -160,7 +163,15 @@ suite('IntegrationManager.getCurrentAccount', () => {
 			assert.equal(west.account?.id, 'account-west');
 			assert.deepEqual(east.warnings, []);
 			assert.deepEqual(west.warnings, []);
-			assert.deepEqual(requested, ['/east/jira/rest/api/2/myself', '/west/jira/rest/api/2/myself']);
+
+			await storeConnection('east', 'west');
+			const moved = await manager.getCurrentAccount({ providerId: providerId, connectionId: 'east' });
+			assert.equal(moved.account?.id, 'account-west');
+			assert.deepEqual(requested, [
+				{ path: '/east/jira/rest/api/2/myself', auth: 'Bearer test-token-east' },
+				{ path: '/west/jira/rest/api/2/myself', auth: 'Bearer test-token-west' },
+				{ path: '/west/jira/rest/api/2/myself', auth: 'Bearer test-token-east' },
+			]);
 		} finally {
 			manager.dispose();
 		}
