@@ -13,12 +13,13 @@ import { addEmptyCommits, createTestRepo, getHeadSha, revParse } from './helpers
 type Interception =
 	/** Aborts `controller` once the matching process has handed over its first chunk and is asked for another */
 	| { kind: 'abortAfterFirstChunk'; matches: (args: readonly string[]) => boolean; controller: AbortController }
-	/** Aborts `controller` as soon as the matching process is launched, before it has written anything */
+	/** Launches a process that writes nothing and never exits in place of the matching one, and aborts `controller` at once */
 	| { kind: 'abortAtLaunch'; matches: (args: readonly string[]) => boolean; controller: AbortController }
 	/** Launches a process that writes nothing and never exits in place of the matching one */
 	| { kind: 'silent'; matches: (args: readonly string[]) => boolean };
 
 const isCancellation = (ex: unknown) => isCancellationError(ex);
+const neverExitingArgs = ['-e', 'setTimeout(() => {}, 60000)'];
 
 /**
  * Reads whose git output is cut short because their caller cancelled them: what the read hands back, and what it keeps.
@@ -40,9 +41,13 @@ suite('Reads cancelled midway through their git stream (real git)', () => {
 		if (current == null || !current.matches(args)) return spawnProcess(command, args, options);
 
 		interception = undefined;
-		if (current.kind === 'silent') return spawnProcess(execPath, ['-e', 'setTimeout(() => {}, 60000)'], options);
+		if (current.kind === 'silent') return spawnProcess(execPath, neverExitingArgs, options);
 
-		const child = spawnProcess(command, args, options);
+		// KEEP: real git can exit before the abort lands on a loaded runner, so an abort at launch gets a stand-in
+		const child =
+			current.kind === 'abortAtLaunch'
+				? spawnProcess(execPath, neverExitingArgs, options)
+				: spawnProcess(command, args, options);
 		interceptedClosed = new Promise(resolve => child.once('close', () => setImmediate(resolve)));
 		if (current.kind === 'abortAtLaunch') {
 			// Once the stream has its listeners on the process (the abort emits `error` on it), and before any of
