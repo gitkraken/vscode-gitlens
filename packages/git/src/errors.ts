@@ -1618,9 +1618,9 @@ export class RevertError extends GitCommandError<RevertErrorDetails> {
 	}
 }
 
-export type StageErrorReason = 'indexLocked' | 'other';
+export type StageErrorReason = 'indexLocked';
 interface StageErrorDetails {
-	reason?: StageErrorReason;
+	reason: StageErrorReason;
 	action: 'stage' | 'unstage';
 	gitCommand?: GitCommandContext;
 }
@@ -1636,20 +1636,13 @@ export class StageError extends GitCommandError<StageErrorDetails> {
 	}
 
 	protected override buildErrorMessage(details: StageErrorDetails, l10n: Translator): string {
-		switch (details.reason) {
-			case 'indexLocked':
-				return details.action === 'unstage'
-					? l10n.t(
-							'Unable to unstage changes because another Git process is using the repository. Wait for it to finish, then try again',
-						)
-					: l10n.t(
-							'Unable to stage changes because another Git process is using the repository. Wait for it to finish, then try again',
-						);
-			default:
-				return details.action === 'unstage'
-					? l10n.t('Unable to unstage changes')
-					: l10n.t('Unable to stage changes');
-		}
+		return details.action === 'unstage'
+			? l10n.t(
+					'Unable to unstage changes because another Git process is using the repository. Wait for it to finish, then try again',
+				)
+			: l10n.t(
+					'Unable to stage changes because another Git process is using the repository. Wait for it to finish, then try again',
+				);
 	}
 }
 

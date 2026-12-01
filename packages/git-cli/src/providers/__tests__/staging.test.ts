@@ -62,11 +62,7 @@ suite('StagingGitSubProvider — runOptions passthrough', () => {
 			{} as unknown as CliGitProviderInternal,
 		);
 
-		await assert.rejects(
-			failing.stageFile(repoPath, '/repo/a.txt'),
-			(ex: unknown) =>
-				StageError.is(ex, 'other') && ex.original?.message === 'fatal: unable to write new index file',
-		);
+		await assert.rejects(failing.stageFile(repoPath, '/repo/a.txt'), /unable to write new index file/);
 
 		assert.deepStrictEqual(onReset.lastCall.args, [repoPath, 'status', 'diff', 'tracking']);
 		assert.deepStrictEqual(onChanged.lastCall.args, [repoPath, ['index']]);
@@ -88,10 +84,7 @@ suite('StagingGitSubProvider — runOptions passthrough', () => {
 			path: '/tmp/idx',
 			env: { GIT_INDEX_FILE: '/tmp/idx' },
 		} as unknown as DisposableTemporaryGitIndex;
-		await assert.rejects(
-			failing.stageFiles(repoPath, ['/repo/a.txt'], { index: index }),
-			(ex: unknown) => StageError.is(ex, 'other') && ex.original?.message === 'boom',
-		);
+		await assert.rejects(failing.stageFiles(repoPath, ['/repo/a.txt'], { index: index }), /boom/);
 
 		assert.ok(onChanged.notCalled);
 	});
@@ -191,7 +184,7 @@ suite('StagingGitSubProvider — StageError', () => {
 		});
 	});
 
-	test("any other git failure rejects with 'other'", async () => {
+	test('any other git failure rejects as git reported it', async () => {
 		withSpawn(() =>
 			Promise.reject(
 				new RunError(
@@ -203,14 +196,14 @@ suite('StagingGitSubProvider — StageError', () => {
 		);
 
 		await assert.rejects(staging.stageFiles(repoPath, ['x']), (ex: unknown) => {
-			assert.ok(StageError.is(ex, 'other'));
-			assert.strictEqual(ex.details.action, 'stage');
-			assert.strictEqual(ex.message, 'Unable to stage changes');
+			assert.ok(ex instanceof GitError);
+			assert.ok(!StageError.is(ex));
+			assert.strictEqual(ex.stderr, "fatal: pathspec 'x' did not match any files");
 			return true;
 		});
 		await assert.rejects(staging.unstageFiles(repoPath, ['x']), (ex: unknown) => {
-			assert.ok(StageError.is(ex, 'other'));
-			assert.strictEqual(ex.message, 'Unable to unstage changes');
+			assert.ok(ex instanceof GitError);
+			assert.ok(!StageError.is(ex));
 			return true;
 		});
 		assert.strictEqual(spawned, 2, 'not retried');

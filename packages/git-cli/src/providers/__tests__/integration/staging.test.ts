@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { CachedGitTypes } from '@gitlens/git/cache.js';
 import { StageError } from '@gitlens/git/errors.js';
 import type { RepositoryChange } from '@gitlens/git/models/repository.js';
+import { GitError } from '../../../exec/git.js';
 import type { TestRepo } from './helpers.js';
 import { createTestRepo } from './helpers.js';
 
@@ -169,10 +170,11 @@ suite('StagingSubProvider', () => {
 		assert.ok(!stagedNames().includes('held.txt'), 'nothing should be staged');
 	});
 
-	test("stageFile rejects with 'other' for an unrelated failure", async () => {
+	test('stageFile rejects as git reported it for an unrelated failure', async () => {
 		await assert.rejects(repo.provider.staging.stageFile(repo.path, 'does-not-exist.txt'), (ex: unknown) => {
-			assert.ok(StageError.is(ex, 'other'));
-			assert.strictEqual(ex.details.action, 'stage');
+			assert.ok(!StageError.is(ex));
+			assert.ok(ex instanceof GitError);
+			assert.match(ex.stderr ?? '', /did not match any files/);
 			return true;
 		});
 	});

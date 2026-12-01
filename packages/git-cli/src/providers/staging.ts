@@ -7,7 +7,6 @@ import { StageError } from '@gitlens/git/errors.js';
 import type { GitOperationRunOptions } from '@gitlens/git/providers/operations.js';
 import type { DisposableTemporaryGitIndex, GitStagingSubProvider } from '@gitlens/git/providers/staging.js';
 import { countStringLength } from '@gitlens/utils/array.js';
-import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import { debug } from '@gitlens/utils/decorators/log.js';
 import { mixinAsyncDisposable } from '@gitlens/utils/disposable.js';
 import { chunk } from '@gitlens/utils/iterable.js';
@@ -17,7 +16,7 @@ import type { Uri } from '@gitlens/utils/uri.js';
 import { toFsPath } from '@gitlens/utils/uri.js';
 import type { CliGitProviderInternal } from '../cliGitProvider.js';
 import type { Git } from '../exec/git.js';
-import { GitError, isRunHookFailure, maxGitCliLength } from '../exec/git.js';
+import { GitError, maxGitCliLength } from '../exec/git.js';
 import { isIndexLockHeldError } from '../exec/indexLock.js';
 
 export class StagingGitSubProvider implements GitStagingSubProvider {
@@ -349,14 +348,10 @@ export class StagingGitSubProvider implements GitStagingSubProvider {
 }
 
 function toStageError(ex: unknown, action: 'stage' | 'unstage', repoPath: string, args: readonly string[]): unknown {
-	if (isCancellationError(ex) || isRunHookFailure(ex)) return ex;
+	if (!(ex instanceof GitError) || !isIndexLockHeldError(ex.original)) return ex;
 
 	return new StageError(
-		{
-			reason: ex instanceof GitError && isIndexLockHeldError(ex.original) ? 'indexLocked' : 'other',
-			action: action,
-			gitCommand: { repoPath: repoPath, args: args },
-		},
-		ex instanceof Error ? ex : undefined,
+		{ reason: 'indexLocked', action: action, gitCommand: { repoPath: repoPath, args: args } },
+		ex,
 	);
 }

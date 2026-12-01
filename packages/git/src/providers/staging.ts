@@ -10,22 +10,22 @@ export interface DisposableTemporaryGitIndex extends UnifiedAsyncDisposable {
 export interface GitStagingSubProvider {
 	createTemporaryIndex(repoPath: string, from: 'empty' | 'current'): Promise<DisposableTemporaryGitIndex>;
 	createTemporaryIndex(repoPath: string, from: 'ref', ref: string): Promise<DisposableTemporaryGitIndex>;
-	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait, else `'other'` */
+	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait; other failures reject as git reported them */
 	stageFile(repoPath: string, pathOrUri: string | Uri, runOptions?: GitOperationRunOptions): Promise<void>;
-	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait, else `'other'` */
+	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait; other failures reject as git reported them */
 	stageFiles(
 		repoPath: string,
 		pathsOrUris: (string | Uri)[],
 		options?: { index?: DisposableTemporaryGitIndex; intentToAdd?: boolean },
 		runOptions?: GitOperationRunOptions,
 	): Promise<void>;
-	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait, else `'other'` */
+	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait; other failures reject as git reported them */
 	stageDirectory(repoPath: string, directoryOrUri: string | Uri, runOptions?: GitOperationRunOptions): Promise<void>;
-	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait, else `'other'` */
+	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait; other failures reject as git reported them */
 	unstageFile(repoPath: string, pathOrUri: string | Uri, runOptions?: GitOperationRunOptions): Promise<void>;
-	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait, else `'other'` */
+	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait; other failures reject as git reported them */
 	unstageFiles(repoPath: string, pathsOrUris: (string | Uri)[], runOptions?: GitOperationRunOptions): Promise<void>;
-	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait, else `'other'` */
+	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait; other failures reject as git reported them */
 	unstageDirectory(
 		repoPath: string,
 		directoryOrUri: string | Uri,
@@ -43,9 +43,9 @@ export interface GitStagingSubProvider {
 	 * Batched form of {@link removeFile}. Chunks paths to stay under the CLI length limit.
 	 */
 	removeFiles(repoPath: string, pathsOrUris: (string | Uri)[], options?: { force?: boolean }): Promise<void>;
-	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait, else `'other'` */
+	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait; other failures reject as git reported them */
 	stageAll(repoPath: string, runOptions?: GitOperationRunOptions): Promise<void>;
-	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait, else `'other'` */
+	/** @throws {StageError} `'indexLocked'` when another process held `index.lock` past the wait; other failures reject as git reported them */
 	unstageAll(repoPath: string, runOptions?: GitOperationRunOptions): Promise<void>;
 	/**
 	 * Removes untracked files from the working tree (`git clean`). `force` defaults to `true`, since git
