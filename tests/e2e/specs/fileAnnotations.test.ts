@@ -52,6 +52,10 @@ function lines(file: string, changed: Record<number, string> = {}): string {
 	return `${Array.from({ length: 12 }, (_, i) => `${file} line ${i + 1}${changed[i + 1] ? ` ${changed[i + 1]}` : ''}`).join('\n')}\n`;
 }
 
+function daysAgo(days: number): string {
+	return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+}
+
 const test = base.extend({
 	vscodeOptions: [
 		{
@@ -88,9 +92,10 @@ const test = base.extend({
 				kinds.splice(6, 0, `${kindsFile} inserted`);
 				await git.createFile(kindsFile, kinds.join('\n'));
 
-				await git.commit('Add heat file', heatFile, lines(heatFile), { date: '2024-01-10T12:00:00' });
+				// KEEP: dated relative to now — fixed dates drift into one heatmap bucket as time passes
+				await git.commit('Add heat file', heatFile, lines(heatFile), { date: daysAgo(730) });
 				await git.commit('Change heat lines 4-5', heatFile, lines(heatFile, { 4: 'v2', 5: 'v2' }), {
-					date: '2024-06-10T12:00:00',
+					date: daysAgo(365),
 				});
 				// KEEP: undated — the newest commit must fall inside the default 90-day heatmap threshold
 				await git.commit('Change heat line 9', heatFile, lines(heatFile, { 4: 'v2', 5: 'v2', 9: 'v3' }));
