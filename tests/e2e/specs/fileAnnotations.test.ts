@@ -215,7 +215,7 @@ async function open(vscode: VSCodeInstance, file: string): Promise<void> {
 	await expect(editor).toContainText(`${file} line 1`, { timeout: MaxTimeout });
 	// KEEP: focus, then start the cursor on line 0 — away from every change the tests expect it to jump to
 	await editor.click();
-	await vscode.page.keyboard.press('Control+Home');
+	await vscode.gitlens.executeCommand('cursorTop');
 	await expect.poll(() => cursorLine(vscode), { timeout: MaxTimeout }).toBe(0);
 }
 
