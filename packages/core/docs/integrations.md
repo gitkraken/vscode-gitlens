@@ -1208,8 +1208,9 @@ the live source tip and sends Azure the approved SHA in `lastMergeSourceCommit`.
 
 Before dispatch Core checks the strategy and live refs, rereads the PR for retargeting, and checks the
 approved target tip again. A conflict from the current preview blocks completion. If the preview targets
-an older tip, Azure evaluates the current merge on dispatch. A queued merge remains unavailable for
-completion. Azure's update API provides no atomic target or PR revision comparison, so the target may
+an older tip, Azure evaluates the current merge on dispatch. When Azure reports the PR as active with
+a queued merge evaluation, completion is unavailable with reason `unknown` before dispatch.
+Azure's update API provides no atomic target or PR revision comparison, so the target may
 move after the preflight reads.
 Completion explicitly requests the selected merge strategy with policy bypass disabled.
 See the [Azure DevOps update API](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/update?view=azure-devops-rest-7.1)
