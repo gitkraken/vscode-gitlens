@@ -383,6 +383,7 @@ export interface AzurePullRequest {
 	isDraft: boolean;
 	mergeId: string;
 	mergeStatus?: AzurePullRequestAsyncStatus;
+	mergeFailureMessage?: string;
 	lastMergeCommit?: AzureGitCommitRef;
 	lastMergeSourceCommit: AzureGitCommitRef;
 	lastMergeTargetCommit: AzureGitCommitRef;
@@ -411,7 +412,6 @@ export interface AzurePullRequestWithLinks extends AzurePullRequest {
 	completionQueueTime?: string;
 	hasMultipleMergeBases?: boolean;
 	labels?: AzureWebApiTagDefinition[];
-	mergeFailureMessage?: string;
 	mergeFailureType?: 'caseSensitive' | 'none' | 'objectTooLarge' | 'unknown';
 	mergeOptions?: AzureGitPullRequestMergeOptions;
 	remoteUrl?: string;
