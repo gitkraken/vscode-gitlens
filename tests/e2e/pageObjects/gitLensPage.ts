@@ -3,7 +3,6 @@ import type { AccountStatus, SimulationState } from '../../../src/plus/gk/__debu
 import { MaxTimeout, ShortTimeout } from '../baseTest.js';
 import { VSCodePage } from './vscodePage.js';
 
-/** A GitLens gutter glyph of a file annotation: its 1-based line number, the line's text, its decoration class and its colour */
 export type FileAnnotationGlyph = { lineNumber: number; line: string; decoration: string; fill: string };
 
 /**
@@ -317,10 +316,7 @@ export class GitLensPage extends VSCodePage {
 		}, expectedText);
 	}
 
-	/**
-	 * Returns the GitLens gutter glyphs (changes and heatmap annotations) of the active editor, sorted by line number.
-	 * Only lines Monaco has rendered are in the DOM, so keep fixtures shorter than the viewport.
-	 */
+	// KEEP: fixtures must fit the viewport — Monaco puts only rendered lines in the DOM
 	async getFileAnnotationGlyphs(): Promise<FileAnnotationGlyph[] | undefined> {
 		return this.page.evaluate(() => {
 			const editor = document.querySelector('.editor-group-container.active .monaco-editor');
