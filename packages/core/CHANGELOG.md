@@ -10,11 +10,16 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Adds `PullRequestStackInfo.mergedLayers` — how many of a stack's layers have already merged, since GitHub keeps merged layers in the stack's `size` at their positions. `getStackedMergeCount` now subtracts it, so a layer whose lower layers merged counts only what its merge still lands. The repository stacks read always sets it; GitHub.com GraphQL reads set it only for a host that opts in with `getPullRequestReadOptions()` answering `stackMergedLayers: true` (one more connection per pull request read, a rate-limit point per 100 rows), and with it the pull request etag includes the merged layers, so a held row whose lower layers merge reads as changed; otherwise it is `undefined` and counts are as before (git, plus/git-github, plus/integrations)
 - Adds `indexLockWait: 'extended'` to `GitRunOptions` and `GitOperationRunOptions`, which keeps retrying a write that finds `index.lock` held by another process for about 3s instead of 0.7s, for a write the user started and is waiting on. The staging writes (`stageFile`, `stageFiles`, `stageDirectory`, `unstageFile`, `unstageFiles`, `unstageDirectory`, `stageAll`, `unstageAll`) now take run options (git, git-cli) ([#6352](https://github.com/gitkraken/vscode-gitlens/issues/6352))
-- Adds GitLab.com issue write discovery, creation, title and description editing, close, reopen, and permanent deletion to `IntegrationManager`. The API uses the selected account's effective permissions and verifies the canonical project and issue identities before dispatch (plus/integrations) ([#6261](https://github.com/gitkraken/vscode-gitlens/issues/6261), [gitkraken/kepler#5427](https://github.com/gitkraken/kepler/issues/5427))
 
 ### Changed
 
 - **Breaking (git, git-cli)** — The staging writes (`stageFile`, `stageFiles`, `stageDirectory`, `unstageFile`, `unstageFiles`, `unstageDirectory`, `stageAll`, `unstageAll`) reject with a `StageError` (reason `'indexLocked'`, with `action` saying stage or unstage) when another process still held `index.lock` after the wait, where they rejected with git-cli's `GitError`; git's error stays on `.original`. Every other failure rejects as before, and a cancellation or a rejecting `beforeIndexLockRetry` still rejects as thrown ([#6352](https://github.com/gitkraken/vscode-gitlens/issues/6352))
+
+## [0.60.0] - 2026-12-01
+
+### Added
+
+- Adds GitLab.com issue write discovery, creation, title and description editing, close, reopen, and permanent deletion to `IntegrationManager`. The API uses the selected account's effective permissions and verifies the canonical project and issue identities before dispatch (plus/integrations) ([#6261](https://github.com/gitkraken/vscode-gitlens/issues/6261), [#6433](https://github.com/gitkraken/vscode-gitlens/pull/6433), [gitkraken/kepler#5427](https://github.com/gitkraken/kepler/issues/5427))
 
 ## [0.59.0] - 2026-12-01
 
@@ -1547,7 +1552,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.59.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.60.0...HEAD
+[0.60.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.59.0..releases/core/v0.60.0
 [0.59.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.58.0..releases/core/v0.59.0
 [0.58.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.57.0...gitkraken:releases/core/v0.58.0
 [0.57.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.56.1...gitkraken:releases/core/v0.57.0
