@@ -5,6 +5,7 @@ import { ConfiguredIntegrationService } from '../authentication/configuredIntegr
 import { IssuesSelfManagedHostIntegrationId } from '../constants.js';
 import type { IssueTrackerDeleteOptions, IssueTrackerWriteConnection, IssueTrackerWriteOptions } from '../index.js';
 import { createIntegrationManager } from '../index.js';
+import type { FakeRuntime } from './fakeRuntime.js';
 import { createFakeRuntime } from './fakeRuntime.js';
 
 const siteA = { id: 'jira.example:8443', url: 'https://jira.example:8443/team/jira' };
@@ -60,21 +61,43 @@ const transitions = [
 ];
 type Call = { method: string; url: URL; path: string; body: unknown; token: string | null; resourceId?: string };
 
-async function setup(respond?: (call: Call) => object | undefined | Promise<object | undefined>, baseUrl = siteA.url) {
+async function setup(
+	respond?: (call: Call, runtime: FakeRuntime) => object | undefined | Promise<object | undefined>,
+	{
+		baseUrl = siteA.url,
+		legacyDomain,
+		variant = 'cloud',
+	}: {
+		baseUrl?: string;
+		legacyDomain?: string;
+		variant?: 'cloud' | 'local' | 'mixed';
+	} = {},
+) {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
-	for (const id of ['primary', 'selected']) {
-		await configured.storeSession(connection.providerId, {
-			id: id,
-			accessToken: `token-${id}`,
-			account: { id: 'backend-id', label: 'backend-label' },
-			scopes: [],
-			cloud: true,
-			type: 'pat',
-			domain: siteA.id,
-			baseUrl: id === 'selected' ? baseUrl : siteB.url,
-		});
+	const session = {
+		id: legacyDomain ?? connection.connectionId,
+		accessToken: 'token-selected',
+		account: { id: 'backend-id', label: 'backend-label' },
+		scopes: [],
+		cloud: variant !== 'local',
+		type: 'pat' as const,
+		domain: legacyDomain ?? siteA.id,
+		baseUrl: legacyDomain == null ? baseUrl : undefined,
+	};
+	if (variant === 'mixed') {
+		await configured.storeSession(connection.providerId, { ...session, cloud: false, accessToken: 'token-local' });
 	}
+
+	await configured.storeSession(connection.providerId, {
+		...session,
+		id: 'primary',
+		accessToken: 'token-primary',
+		cloud: true,
+		domain: siteB.id,
+		baseUrl: siteB.url,
+	});
+	await configured.storeSession(connection.providerId, session);
 
 	configured.dispose();
 
@@ -98,7 +121,7 @@ async function setup(respond?: (call: Call) => object | undefined | Promise<obje
 		};
 		calls.push(call);
 		assert.equal(call.token, url.pathname.startsWith('/team/') ? 'Bearer token-selected' : 'Bearer token-primary');
-		const response = await respond?.(call);
+		const response = await respond?.(call, runtime);
 		if (response != null) return response instanceof Response ? response : Response.json(response);
 
 		switch (`${call.method} ${path}`) {
@@ -140,7 +163,7 @@ async function setup(respond?: (call: Call) => object | undefined | Promise<obje
 				return Response.json({ fields: editFields });
 			case 'GET /issue/123/transitions':
 				assert.equal(url.searchParams.get('expand'), 'transitions.fields');
-				return Response.json({ transitions: transitions });
+				return Response.json({ transitions: liveIssue.fields.status.id === fixed.id ? [] : transitions });
 			case 'POST /issue':
 				liveIssue = { ...issue, fields: { ...issue.fields, summary: 'Created' } };
 				return Response.json({ id: issue.id, key: issue.key }, { status: 201 });
@@ -226,7 +249,13 @@ suite('IntegrationManager Jira Data Center issue writes', () => {
 				assert.equal(result.accountId, 'actual-account');
 				assert.equal(result.issue.siteUrl, siteA.url);
 				assert.equal(result.issue.url, `${siteA.url}/browse/ABC-42`);
+				assert.equal(result.issue.status.id, input.action === 'transition' ? fixed.id : status.id);
 			}
+			assert.deepEqual(await manager.writeIssueTrackerIssue(transition), {
+				ok: false,
+				reason: 'transition-unavailable',
+				mutationDispatched: false,
+			});
 			assert.deepEqual(
 				(mutations()[0].body as { fields: { description: string } }).fields.description,
 				create.description,
@@ -361,7 +390,7 @@ suite('IntegrationManager Jira Data Center issue writes', () => {
 		});
 	}
 	test('preserves the full configured context path when the stored URL omits its scheme', async () => {
-		const { manager, mutations } = await setup(undefined, 'jira.example:8443/team/jira');
+		const { manager, mutations } = await setup(undefined, { baseUrl: 'jira.example:8443/team/jira' });
 		try {
 			const result = await manager.writeIssueTrackerIssue(edit);
 			assert.ok(result.ok);
@@ -371,6 +400,135 @@ suite('IntegrationManager Jira Data Center issue writes', () => {
 			manager.dispose();
 		}
 	});
+	for (const legacyDomain of [siteA.url, 'jira.example:8443/team/jira']) {
+		test(`uses a legacy path-bearing stored domain and connection ID (${legacyDomain})`, async () => {
+			const { manager, mutations } = await setup(undefined, { legacyDomain: legacyDomain });
+			try {
+				const result = await manager.writeIssueTrackerIssue({ ...edit, connectionId: legacyDomain });
+				assert.ok(result.ok);
+				assert.equal(result.issue.siteUrl, siteA.url);
+				assert.equal(mutations()[0].url.href, `${siteA.url}/rest/api/2/issue/123`);
+			} finally {
+				manager.dispose();
+			}
+		});
+	}
+
+	for (const variant of ['local', 'mixed'] as const) {
+		test(`uses the configured credential for a ${variant} connection`, async () => {
+			const { manager, mutations } = await setup(undefined, { variant: variant });
+			try {
+				assert.ok((await manager.writeIssueTrackerIssue(edit)).ok);
+				assert.equal(mutations()[0].token, 'Bearer token-selected');
+			} finally {
+				manager.dispose();
+			}
+		});
+	}
+
+	test('refuses to publish a target when the selected credential retires during the last read', async () => {
+		const { manager, mutations } = await setup(async ({ path }, runtime) => {
+			if (path === '/mypermissions') {
+				const configured = new ConfiguredIntegrationService(runtime);
+				try {
+					await configured.deleteConnection(connection.providerId, connection.connectionId, true);
+				} finally {
+					configured.dispose();
+				}
+			}
+			return undefined;
+		});
+		try {
+			assert.deepEqual(await manager.resolveIssueTrackerIssueWriteTarget({ ...address, intent: 'delete' }), {
+				ok: false,
+				reason: 'no-connection',
+				mutationDispatched: false,
+			});
+			assert.equal(mutations().length, 0);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('checks integration access before preflight and again before dispatch', async () => {
+		const { manager, runtime, calls, mutations } = await setup(({ path }, runtime) => {
+			if (path === '/mypermissions') {
+				runtime.config.isIntegrationsEnabled = () => false;
+			}
+			return undefined;
+		});
+		try {
+			const refused = { ok: false, reason: 'no-connection', mutationDispatched: false };
+			const connectedKey = `connected:${connection.providerId}:${siteA.id}` as const;
+			await runtime.storage.storeWorkspace(connectedKey, false);
+			assert.deepEqual(await manager.writeIssueTrackerIssue(edit), refused);
+			assert.equal(calls.length, 0);
+			await runtime.storage.deleteWorkspace(connectedKey);
+			assert.deepEqual(await manager.deleteIssueTrackerIssue(deletion), refused);
+			assert.ok(calls.some(call => call.path === '/mypermissions'));
+			assert.equal(mutations().length, 0);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('a failed transition receipt preserves uncertainty and does not repeat the write', async () => {
+		let transitionSent = false;
+		const { manager, calls, mutations } = await setup(({ method, path }) => {
+			if (method === 'POST' && path.endsWith('/transitions')) {
+				transitionSent = true;
+			}
+			if (transitionSent && method === 'GET' && path === '/issue/123') {
+				return Response.json({}, { status: 503 });
+			}
+			return undefined;
+		});
+		try {
+			assert.deepEqual(await manager.writeIssueTrackerIssue(transition), {
+				ok: false,
+				reason: 'unknown',
+				applied: 'maybe',
+			});
+			assert.equal(mutations().length, 1);
+			assert.equal(calls.at(-1)?.path, '/issue/123');
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	for (const action of ['edit', 'transition', 'delete'] as const) {
+		test(`refuses to ${action} after the issue changes projects during preflight`, async () => {
+			let moved = false;
+			const { manager, mutations } = await setup(({ path }) => {
+				if (path === '/mypermissions') {
+					moved = true;
+				}
+				if (moved && path === '/issue/123') {
+					return {
+						...issue,
+						key: 'MOVED-42',
+						fields: { ...issue.fields, project: { id: '999', key: 'MOVED' } },
+					};
+				}
+				return undefined;
+			});
+			try {
+				const result =
+					action === 'delete'
+						? await manager.deleteIssueTrackerIssue({ ...deletion, issue: issue.id })
+						: await manager.writeIssueTrackerIssue({
+								...(action === 'edit' ? edit : transition),
+								issue: issue.id,
+							});
+				assert.deepEqual(result, { ok: false, reason: 'conflict', mutationDispatched: false });
+				assert.ok(moved);
+				assert.equal(mutations().length, 0);
+			} finally {
+				manager.dispose();
+			}
+		});
+	}
+
 	test('refuses numeric-address mutations after a project move and requires the expected project', async () => {
 		const { manager, mutations } = await setup(({ path }) =>
 			path === '/issue/123'

@@ -16,7 +16,7 @@ import type {
 	IssueTrackerWriteTargetOptions,
 	IssueTrackerWriteTargetResult,
 } from '../models/issueTrackerWrites.js';
-import { baseUrlFromDomain } from '../utils/domain.utils.js';
+import { baseUrlFromDomain, hostFromDomain, matchesInstallationOrigin } from '../utils/domain.utils.js';
 import { toIssueWebUrl, toStatusCategory } from './jiraIssueByKey.js';
 import { JiraIssueWriteError, toJiraIssueWriteFailure } from './jiraIssueWriteErrors.js';
 import type { ProviderRequestFunction } from './models.js';
@@ -41,7 +41,7 @@ type JiraTransition = Omit<IssueTrackerTransition, 'to' | 'fields' | 'isAvailabl
 	isConditional?: boolean;
 	hasScreen?: boolean;
 };
-type JiraPage = {
+type JiraPage<T> = {
 	startAt?: number;
 	start?: number;
 	total?: number;
@@ -50,7 +50,7 @@ type JiraPage = {
 	fields?: JiraField[];
 	results?: JiraField[];
 	issueTypes?: IssueType[];
-	values?: (JiraField & IssueType)[];
+	values?: T[];
 };
 type JiraSite = { id: string; url: string; scopes: string[]; server?: boolean };
 type JiraPermissions = Record<string, { havePermission?: boolean; key?: string }>;
@@ -174,7 +174,10 @@ export class JiraIssueWriter {
 		if (normalizeJiraServerSiteUrl(options.siteUrl) !== siteUrl || options.siteUrl !== siteUrl) {
 			throw new JiraIssueWriteError('conflict');
 		}
-		if (session.domain !== options.resourceId || new URL(siteUrl).host !== session.domain) {
+		if (
+			hostFromDomain(session.domain) !== options.resourceId ||
+			!matchesInstallationOrigin(session.domain, siteUrl)
+		) {
 			throw new JiraIssueWriteError('conflict');
 		}
 
@@ -213,7 +216,7 @@ export class JiraIssueWriter {
 			project: project,
 		};
 		if (options.issueTypeId === undefined) {
-			const { values, truncated } = await this.readPages(this.createMetadataPath(project.id), page =>
+			const { values, truncated } = await this.readPages<IssueType>(this.createMetadataPath(project.id), page =>
 				this.site.server ? page.values : page.issueTypes,
 			);
 			return {
@@ -274,8 +277,12 @@ export class JiraIssueWriter {
 			throw new JiraIssueWriteError('invalid-input');
 		}
 
-		const issue = await this.resolveMutationIssue(options);
-		await this.ensureDeletable(issue);
+		const resolved = await this.resolveMutationIssue(options);
+		await this.ensureDeletable(resolved);
+		const issue = this.site.server ? await this.resolveMutationIssue(options) : resolved;
+		const reason = this.getDeleteRefusal(true, issue);
+		if (reason !== undefined) throw new JiraIssueWriteError(reason);
+
 		const receipt = this.toReceipt(issue);
 		return this.dispatch('DELETE', `/issue/${issue.id}?deleteSubtasks=false`, 204, () => receipt);
 	}
@@ -324,6 +331,10 @@ export class JiraIssueWriter {
 			);
 			if (Object.keys(fields).length === 0) throw new JiraIssueWriteError('invalid-input');
 
+			if (this.site.server) {
+				await this.resolveMutationIssue(options);
+			}
+
 			return this.dispatch('PUT', path, 204, readReceipt, { fields: fields });
 		}
 
@@ -338,6 +349,10 @@ export class JiraIssueWriter {
 			this.editableFields(options),
 			transition.hasScreen ? transition.fields : [],
 		);
+		if (this.site.server) {
+			await this.resolveMutationIssue(options);
+		}
+
 		return this.dispatch('POST', `${path}/transitions`, 204, readReceipt, {
 			transition: { id: transition.id },
 			fields: fields,
@@ -491,7 +506,7 @@ export class JiraIssueWriter {
 	): Promise<{ values: IssueTrackerField[]; truncated: boolean }> {
 		if (!isNumericId(issueTypeId)) throw new JiraIssueWriteError('invalid-input');
 
-		const { values, truncated } = await this.readPages(
+		const { values, truncated } = await this.readPages<JiraField>(
 			`${this.createMetadataPath(projectId)}/${issueTypeId}`,
 			page => (this.site.server ? page.values : (page.fields ?? page.results)),
 		);
@@ -512,12 +527,12 @@ export class JiraIssueWriter {
 
 	private async readPages<T>(
 		path: string,
-		items: (page: JiraPage) => T[] | undefined,
+		items: (page: JiraPage<T>) => T[] | undefined,
 	): Promise<{ values: T[]; truncated: boolean }> {
 		const values: T[] = [];
 		for (let index = 0; index < maxPages; index++) {
 			const startAt = values.length;
-			const page = await this.read<JiraPage>(`${path}?startAt=${startAt}&maxResults=${pageSize}`);
+			const page = await this.read<JiraPage<T>>(`${path}?startAt=${startAt}&maxResults=${pageSize}`);
 			const rows = items(page);
 			if (
 				!Array.isArray(rows) ||

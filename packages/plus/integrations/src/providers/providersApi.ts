@@ -1496,24 +1496,26 @@ export class ProvidersApi implements Disposable {
 	async getJiraServerIssueWriter(
 		options: Extract<IssueTrackerWriteConnection, { providerId: IssuesSelfManagedHostIntegrationId.JiraServer }>,
 		session: ProviderAuthenticationSession,
+		isCurrent: () => boolean,
+		isSessionCurrent: () => Promise<boolean>,
+		getIgnoreSSLErrors: () => boolean | 'force',
 	): Promise<JiraIssueWriter> {
-		const isSessionCurrent = this.authenticationService.trackStoredSession(options.providerId, session, true);
-		if (session.id !== options.connectionId || !session.accessToken || !(await isSessionCurrent())) {
+		const verify = async () => isCurrent() && (await isSessionCurrent()) && isCurrent();
+		if (session.id !== options.connectionId || !session.accessToken || !(await verify())) {
 			throw new JiraIssueWriteError('no-connection');
 		}
 
-		const ignoreSSLErrors = this.authenticationService.ignoreSSLErrors({
-			id: options.providerId,
-			domain: session.domain,
-		});
-		const request: ProviderRequestFunction = o =>
-			this.authenticationService.ctx.http.wrapForForcedInsecureSSL(ignoreSSLErrors, () => {
-				if (o.method != null && o.method !== 'GET' && isSessionCurrent.isRetired()) {
+		const request: ProviderRequestFunction = o => {
+			const ignoreSSLErrors = getIgnoreSSLErrors();
+			return this.authenticationService.ctx.http.wrapForForcedInsecureSSL(ignoreSSLErrors, () => {
+				if (!isCurrent() || ignoreSSLErrors !== getIgnoreSSLErrors()) {
 					return Promise.reject(new JiraIssueWriteError('no-connection'));
 				}
+
 				return this.request(o);
 			});
-		return JiraIssueWriter.connectServer(request, session, options, isSessionCurrent);
+		};
+		return JiraIssueWriter.connectServer(request, session, options, verify);
 	}
 
 	async getJiraIssueWriter(options: IssueTrackerWriteConnection): Promise<JiraIssueWriter | undefined> {
