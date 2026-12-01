@@ -24,7 +24,7 @@ const issue = {
 	key: 'ABC-42',
 	fields: { project: project, issuetype: issueType, summary: 'Original', status: status, subtasks: [] },
 };
-const address = { ...connection, issue: issue.key, expectedIssueId: issue.id };
+const address = { ...connection, issue: issue.key, expectedIssueId: issue.id, expectedProjectId: project.id };
 const create = {
 	...connection,
 	action: 'create',
@@ -367,6 +367,35 @@ suite('IntegrationManager Jira Data Center issue writes', () => {
 			assert.ok(result.ok);
 			assert.equal(result.issue.siteUrl, siteA.url);
 			assert.equal(mutations()[0].url.href, `${siteA.url}/rest/api/2/issue/123`);
+		} finally {
+			manager.dispose();
+		}
+	});
+	test('refuses numeric-address mutations after a project move and requires the expected project', async () => {
+		const { manager, mutations } = await setup(({ path }) =>
+			path === '/issue/123'
+				? { ...issue, key: 'MOVED-42', fields: { ...issue.fields, project: { id: '999', key: 'MOVED' } } }
+				: undefined,
+		);
+		try {
+			for (const options of [edit, transition]) {
+				assert.deepEqual(await manager.writeIssueTrackerIssue({ ...options, issue: issue.id }), {
+					ok: false,
+					reason: 'conflict',
+					mutationDispatched: false,
+				});
+			}
+			assert.deepEqual(await manager.deleteIssueTrackerIssue({ ...deletion, issue: issue.id }), {
+				ok: false,
+				reason: 'conflict',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(await manager.deleteIssueTrackerIssue({ ...deletion, expectedProjectId: '' }), {
+				ok: false,
+				reason: 'invalid-input',
+				mutationDispatched: false,
+			});
+			assert.equal(mutations().length, 0);
 		} finally {
 			manager.dispose();
 		}

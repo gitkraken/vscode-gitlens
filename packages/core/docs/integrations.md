@@ -984,7 +984,7 @@ An `ok: false` result contains a typed reason. GitHub can report inaccessible pr
 before the response was lost. For an Enterprise failure with `mutationDispatched: false`, Core stopped
 before sending a mutation.
 
-### Jira Cloud issue writes
+### Jira Cloud and Data Center issue writes
 
 Use the tracker methods on `IntegrationManager` from `@gitkraken/core-gitlens/plus/integrations/index.js`.
 Each call takes `providerId: IssuesCloudHostIntegrationId.Jira`, the selected `connectionId` and that
@@ -992,6 +992,20 @@ connection's `resourceId` (the Atlassian cloud ID). The manager looks up the sit
 credential used for reads. If you supply `expectedAccountId`, the account returned by Jira's `/myself`
 must match. Use the returned `accountId` for subsequent calls. Issue and project keys can repeat across
 sites, so retain the cloud ID alongside the canonical issue ID.
+
+For Data Center, use `providerId: IssuesSelfManagedHostIntegrationId.JiraServer` with the selected
+`connectionId`, the existing read `resourceId` (the installation host, including any port), and `siteUrl`.
+`siteUrl` must be the exact normalized scheme, host, port and full context path returned by discovery,
+without a trailing slash. Core binds it to the selected stored session's configured address; it never
+uses the caller's URL as an independent destination. Different connections on the same host can name
+different context paths. Scheme-less stored addresses use the session's protocol, defaulting to HTTPS.
+The returned Data Center `accountId` is `/myself.key`, not the username. Supply it as `expectedAccountId`
+to bind subsequent calls; it is mandatory for deletion.
+
+Data Center edit, transition and delete also require `expectedProjectId`, taken from the resolved
+receipt's `project.id`. Core checks that project alongside the canonical issue ID, including when
+`issue` is a numeric ID. Keep the canonical key too, so moved-key aliases are refused. Cloud callers
+do not need the additional project precondition. The methods and success DTOs are shared:
 
 | Method                                | Additional input                                                                                                   | Success                                                                                                                           |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -1017,10 +1031,23 @@ or an ID that differs from the observed ID returns `conflict`. Each receipt cont
 and key, browser URL, project ID and key, issue type, summary, and workflow status ID, name and category.
 
 Before presenting a delete confirmation, resolve with `intent: 'delete'`. Delete checks the same
-site, account and issue on execution. Issues with subtasks are refused. The site grant must include
+site, account and issue on execution. Issues with subtasks are refused. For Cloud, the site grant must include
 the `delete:issue:jira` granular scope or the `write:jira-work` classic scope, and the user also needs
 Jira's Delete Issues permission. The GitKraken Jira grant currently needs an updated scope and
 reconnection before delete is available.
+
+Data Center checks the current user's project/issue permissions and the transitions Jira currently
+returns, including their editable screen fields. It does not use Cloud OAuth discovery, Cloud scopes
+or ADF. Pass a provider-native string description; convert Markdown to Jira wiki markup in the caller.
+Create metadata requires Jira 8.4 or newer and uses the project/type-scoped REST v2 endpoints.
+Both the documented `start`/`last` and newer `startAt`/`isLast` page formats are supported.
+See [Atlassian's create metadata guide](https://developer.atlassian.com/server/jira/platform/jira-rest-api-examples/)
+and [Data Center REST reference](https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/).
+
+Data Center refuses invalid or mismatched configured URLs, redirects and percent-encoded context paths.
+Expired stored credentials return `no-connection`; writes do not refresh them. Core rechecks session
+currency before dispatch, but Jira does not provide an atomic project/issue precondition for these
+mutations. Subtask cascade deletion and attachment uploads are outside this API.
 
 Failures have `ok: false` and a typed `reason`. An `invalid-input` result may include `fieldErrors`
 and `messages` from Jira. A scope mismatch returns `insufficient-scope` without expiring the read
