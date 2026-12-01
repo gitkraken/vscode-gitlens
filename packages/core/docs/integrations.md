@@ -1045,9 +1045,11 @@ See [Atlassian's create metadata guide](https://developer.atlassian.com/server/j
 and [Data Center REST reference](https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/).
 
 Data Center refuses invalid or mismatched configured URLs, redirects and percent-encoded context paths.
-Expired stored credentials return `no-connection`; writes do not refresh them. Core rechecks session
-currency before dispatch, but Jira does not provide an atomic project/issue precondition for these
-mutations. Subtask cascade deletion and attachment uploads are outside this API.
+Expired stored credentials return `no-connection`; writes do not refresh them. Core checks that the
+connection remains current before returning discovery results or dispatching a mutation. For existing
+issues it also rechecks issue and project identity after reading permission and workflow metadata.
+Jira does not provide an atomic project/issue precondition for these mutations. Subtask cascade
+deletion and attachment uploads are outside this API.
 
 Failures have `ok: false` and a typed `reason`. An `invalid-input` result may include `fieldErrors`
 and `messages` from Jira. A scope mismatch returns `insufficient-scope` without expiring the read

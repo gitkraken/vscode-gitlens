@@ -178,6 +178,7 @@ import {
 	isBitbucketServerPullRequestWrite,
 } from './providers/bitbucketServerPullRequestWrites.js';
 import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
+import type { JiraServerIntegration } from './providers/jira-server.js';
 import { toJiraIssueWriteFailure } from './providers/jiraIssueWriteErrors.js';
 import type { JiraIssueWriter } from './providers/jiraIssueWrites.js';
 import { isJiraWriteIdentifier } from './providers/jiraIssueWrites.js';
@@ -1991,35 +1992,36 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 	getIssueTrackerCreateOptions(options: IssueTrackerCreateOptions): Promise<IssueTrackerCreateOptionsResult> {
 		const input = { ...options };
-		return this.withJiraIssueWriter(input, writer => writer.getCreateOptions(input));
+		return this.withJiraIssueWriter(input, 'read', writer => writer.getCreateOptions(input));
 	}
 
 	getIssueTrackerIssueWriteOptions(
 		options: IssueTrackerIssueWriteOptions,
 	): Promise<IssueTrackerIssueWriteOptionsResult> {
 		const input = { ...options };
-		return this.withJiraIssueWriter(input, writer => writer.getIssueOptions(input));
+		return this.withJiraIssueWriter(input, 'read', writer => writer.getIssueOptions(input));
 	}
 
 	writeIssueTrackerIssue(options: IssueTrackerWriteOptions): Promise<IssueTrackerWriteResult> {
 		const input = { ...options };
-		return this.withJiraIssueWriter(input, writer => writer.write(input));
+		return this.withJiraIssueWriter(input, 'write', writer => writer.write(input));
 	}
 
 	deleteIssueTrackerIssue(options: IssueTrackerDeleteOptions): Promise<IssueTrackerWriteResult> {
 		const input = { ...options };
-		return this.withJiraIssueWriter(input, writer => writer.delete(input));
+		return this.withJiraIssueWriter(input, 'write', writer => writer.delete(input));
 	}
 
 	resolveIssueTrackerIssueWriteTarget(
 		options: IssueTrackerWriteTargetOptions,
 	): Promise<IssueTrackerWriteTargetResult> {
 		const input = { ...options };
-		return this.withJiraIssueWriter(input, writer => writer.resolveTarget(input));
+		return this.withJiraIssueWriter(input, 'read', writer => writer.resolveTarget(input));
 	}
 
 	private async withJiraIssueWriter<T>(
 		options: IssueTrackerWriteConnection,
+		access: 'read' | 'write',
 		callback: (writer: JiraIssueWriter) => Promise<T>,
 	): Promise<T | IssueTrackerWriteFailure> {
 		if (options.providerId == null) return { ok: false, reason: 'invalid-input', mutationDispatched: false };
@@ -2029,8 +2031,15 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		) {
 			return { ok: false, reason: 'unsupported', mutationDispatched: false };
 		}
+
+		const validConnectionId =
+			options.providerId === IssuesSelfManagedHostIntegrationId.JiraServer
+				? typeof options.connectionId === 'string' &&
+					options.connectionId.length !== 0 &&
+					options.connectionId.trim() === options.connectionId
+				: isJiraWriteIdentifier(options.connectionId);
 		if (
-			!isJiraWriteIdentifier(options.connectionId) ||
+			!validConnectionId ||
 			!isJiraWriteIdentifier(options.resourceId) ||
 			(options.expectedAccountId !== undefined && !isJiraWriteIdentifier(options.expectedAccountId))
 		) {
@@ -2039,24 +2048,36 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 		try {
 			if (options.providerId === IssuesSelfManagedHostIntegrationId.JiraServer) {
-				const connection = this.getConfigured(options.providerId).find(
-					c => c.id === options.connectionId && c.domain === options.resourceId,
+				const selection = await this.configuredIntegrationService.captureConnectionSelection(
+					options.providerId,
+					options.connectionId,
 				);
-				if (connection?.domain == null) {
+				if (selection?.connection.domain !== options.resourceId) {
+					return { ok: false, reason: 'no-connection', mutationDispatched: false };
+				}
+
+				const integration = (await this.get(options.providerId, options.resourceId)) as
+					| JiraServerIntegration
+					| undefined;
+				if (integration == null || !selection.isCurrent()) {
 					return { ok: false, reason: 'no-connection', mutationDispatched: false };
 				}
 
 				const session = await this.configuredIntegrationService.peekStoredSession(
 					options.providerId,
 					options.connectionId,
-					connection.cloud ?? false,
-					connection.domain,
+					selection.connection.cloud,
+					options.resourceId,
 				);
-				if (session == null) return { ok: false, reason: 'no-connection', mutationDispatched: false };
+				if (session == null || session.cloud !== selection.connection.cloud) {
+					return { ok: false, reason: 'no-connection', mutationDispatched: false };
+				}
 
-				const api = await this.getProvidersApi();
-				const writer = await api.getJiraServerIssueWriter(options, session);
-				return await callback(writer);
+				const { writer, isCurrent } = await integration.getIssueWriter(options, session, selection.isCurrent);
+				const result = await callback(writer);
+				return access === 'read' && !isCurrent()
+					? { ok: false, reason: 'no-connection', mutationDispatched: false }
+					: result;
 			}
 
 			if (
