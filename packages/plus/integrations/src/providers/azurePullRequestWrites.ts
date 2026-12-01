@@ -177,7 +177,8 @@ function getCompletionRefFailure(
 function getCompletionStateFailure(raw: AzurePullRequest): FailureReason | undefined {
 	if (raw.forkSource != null) return 'unsupported';
 	if (raw.isDraft) return 'policy-blocked';
-	if (raw.status !== 'active' || raw.mergeStatus === 'queued') return 'conflict';
+	if (raw.status !== 'active') return 'conflict';
+	if (raw.mergeStatus === 'queued') return 'unknown';
 
 	return undefined;
 }

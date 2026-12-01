@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes false conflict reports while Azure DevOps Services and Server evaluate the merge of a reactivated pull request (plus/integrations) ([#6386](https://github.com/gitkraken/vscode-gitlens/issues/6386))
+
 ## [0.60.0] - 2026-12-01
 
 ### Added
