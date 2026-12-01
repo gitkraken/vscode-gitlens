@@ -214,7 +214,7 @@ it with `page` + `hasMore` + `cursor?`. **No read throws for a provider-side fai
 | `sweepClosedPullRequests`    | `ProviderSweepResult`        | Same, pinned to `['closed','merged']`.                                                       |
 | `broadenIssues`              | `ProviderBroadenResult`      | Per-org fan-out for every visible issue, unfiltered by assignee.                             |
 | `resolveRepository`          | `ResolveRepositoryResult`    | Remote URL → canonical provider identity (the `gk repo resolve` equivalent).                 |
-| `getCurrentAccount`          | `CurrentAccountResult`       | Who a connection is signed in as; Jira Data Center refuses.                                  |
+| `getCurrentAccount`          | `CurrentAccountResult`       | Who a connection is signed in as.                                                            |
 | `getSupportedFilters`        | filter capability table      | Static, connection-free. See §7.                                                             |
 
 A provider that cannot serve a surface says so explicitly — a `kind: 'unsupported'` warning (§6) plus

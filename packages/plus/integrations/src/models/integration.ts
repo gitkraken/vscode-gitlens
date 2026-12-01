@@ -1811,7 +1811,7 @@ export abstract class IntegrationBase<
 		options?: { avatarSize?: number },
 	): Promise<Account | undefined>;
 
-	/** Whether this integration can answer {@link getCurrentAccount} at all — Jira Data Center cannot. */
+	/** Whether this integration can answer {@link getCurrentAccount}. */
 	get supportsCurrentAccount(): boolean {
 		return this.getProviderCurrentAccount != null;
 	}

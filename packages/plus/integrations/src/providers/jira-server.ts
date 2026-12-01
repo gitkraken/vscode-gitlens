@@ -228,6 +228,10 @@ export class JiraServerIntegration extends IssuesIntegration<IssuesSelfManagedHo
 		}
 	}
 
+	protected override getProviderCurrentAccount(session: ProviderAuthenticationSession): Promise<Account | undefined> {
+		return this.getProviderAccountForResource(session, this.resourceFor(session));
+	}
+
 	protected override async getProviderAccountForResource(
 		session: ProviderAuthenticationSession,
 		_resource: JiraServerResourceDescriptor,
