@@ -3,7 +3,13 @@ import { resolve } from 'path';
 import { RunError } from '../exec.errors.js';
 import type { RunResult } from '../exec.js';
 import { Git, GitError, isRunHookFailure } from '../git.js';
-import { indexLockRetryDelays, isConfigCommand, isConfigLockHeldError, isIndexWriteCommand } from '../indexLock.js';
+import {
+	extendedIndexLockRetryDelays,
+	indexLockRetryDelays,
+	isConfigCommand,
+	isConfigLockHeldError,
+	isIndexWriteCommand,
+} from '../indexLock.js';
 
 type FakeSpawn = (
 	args: readonly string[],
@@ -408,6 +414,73 @@ suite('Git index.lock handling', () => {
 		});
 	});
 
+	suite('indexLockWait', () => {
+		test("'extended' retries through the longer schedule before rethrowing the lock error", async () => {
+			fake(() => Promise.reject(lockHeld()));
+			let hookCalls = 0;
+			const start = Date.now();
+
+			await assert.rejects(
+				git.run(
+					{ cwd: repoA, indexLockWait: 'extended', beforeIndexLockRetry: () => void hookCalls++ },
+					'add',
+					'file.ts',
+				),
+				(ex: unknown) => ex instanceof GitError && ex.message.includes('index.lock'),
+			);
+
+			assert.strictEqual(spawned.length, extendedIndexLockRetryDelays.length + 1);
+			assert.ok(spawned.length > indexLockRetryDelays.length + 1, 'more attempts than the default');
+			assert.strictEqual(hookCalls, extendedIndexLockRetryDelays.length, 'the hook runs before every retry');
+			const total = extendedIndexLockRetryDelays.reduce((sum, ms) => sum + ms, 0);
+			assert.ok(Date.now() - start >= total - 10, 'waited out every delay');
+		});
+
+		test("'extended' outlasts a lock the default gives up on", async () => {
+			let calls = 0;
+			fake(() => (++calls <= indexLockRetryDelays.length + 1 ? Promise.reject(lockHeld()) : ok()));
+
+			const result = await git.run({ cwd: repoA, indexLockWait: 'extended' }, 'add', 'file.ts');
+
+			assert.strictEqual(result.exitCode, 0);
+			assert.strictEqual(spawned.length, indexLockRetryDelays.length + 2);
+		});
+
+		test('a run asking for it is not shared with an identical run without it', async () => {
+			let release!: () => void;
+			const gate = new Promise<void>(r => (release = r));
+			fake(async () => {
+				await gate;
+				return ok();
+			});
+
+			const extended = git.run({ cwd: repoA, indexLockWait: 'extended' }, 'add', 'file.ts');
+			const short = git.run({ cwd: repoA }, 'add', 'file.ts');
+			await sleep(20);
+			release();
+			await Promise.all([extended, short]);
+
+			assert.strictEqual(spawned.length, 2);
+		});
+
+		test('identical runs asking for it are still shared', async () => {
+			let release!: () => void;
+			const gate = new Promise<void>(r => (release = r));
+			fake(async () => {
+				await gate;
+				return ok();
+			});
+
+			const first = git.run({ cwd: repoA, indexLockWait: 'extended' }, 'add', 'file.ts');
+			const second = git.run({ cwd: repoA, indexLockWait: 'extended' }, 'add', 'file.ts');
+			await sleep(20);
+			release();
+			await Promise.all([first, second]);
+
+			assert.strictEqual(spawned.length, 1);
+		});
+	});
+
 	suite('ordering', () => {
 		/** Fakes a 40ms spawn and records how many were in flight at once, overall and per working directory. */
 		function recordOverlap(): { overall: () => number; forCwd: (cwd: string) => number } {
@@ -648,6 +721,16 @@ suite('Git index.lock handling', () => {
 			const result = await git.run({ cwd: repoA, errors: 'ignore' }, 'config', 'a.b', 'c');
 			assert.match(result.stderr ?? '', /could not lock config file/);
 			assert.strictEqual(spawned.length, (indexLockRetryDelays.length + 1) * 2);
+		});
+
+		test("keeps the default schedule under indexLockWait: 'extended'", async () => {
+			fake(() => Promise.reject(configLockHeld()));
+
+			await assert.rejects(
+				git.run({ cwd: repoA, indexLockWait: 'extended' }, 'config', 'a.b', 'c'),
+				/could not lock config file/,
+			);
+			assert.strictEqual(spawned.length, indexLockRetryDelays.length + 1);
 		});
 
 		test('does not retry other verbs that write config, or a different config failure', async () => {

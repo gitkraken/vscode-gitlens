@@ -10,8 +10,9 @@ export interface GitOperationResult {
 
 /**
  * Spawn-layer overrides callers can pass to user-initiated git operations to inject per-call
- * environment variables, an `AbortSignal` for cancellation, a custom `timeout`, or a `beforeIndexLockRetry`
- * hook to re-verify state before an index write is retried. Forwarded
+ * environment variables, an `AbortSignal` for cancellation, a custom `timeout`, a `beforeIndexLockRetry`
+ * hook to re-verify state before an index write is retried, or an `indexLockWait` to wait longer for a held
+ * `index.lock`. Forwarded
  * verbatim to the underlying `git.run(...)` invocation; cannot override op-owned fields like
  * `cwd`, `configs`, `errors`, or `stdin`.
  *
@@ -19,7 +20,10 @@ export interface GitOperationResult {
  * intentionally disable the timeout (set it to 0) because those operations can take a long
  * time; a caller-supplied `timeout` will replace that "no timeout" setting, so use with care.
  */
-export type GitOperationRunOptions = Pick<GitRunOptions, 'env' | 'cancellation' | 'timeout' | 'beforeIndexLockRetry'>;
+export type GitOperationRunOptions = Pick<
+	GitRunOptions,
+	'env' | 'cancellation' | 'timeout' | 'beforeIndexLockRetry' | 'indexLockWait'
+>;
 
 export interface GitOperationsSubProvider {
 	/**

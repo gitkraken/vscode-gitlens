@@ -103,6 +103,12 @@ export interface GitRunOptions {
 	 */
 	beforeIndexLockRetry?: (lockError: Error) => void | Promise<void>;
 	/**
+	 * How long a write that finds `index.lock` held by another process keeps retrying before it fails. Left unset, it
+	 * gives up after about 0.7s; `'extended'` waits about 3s, for a write the user started and is waiting on. A run is
+	 * only shared with an identical concurrent run asking for the same wait.
+	 */
+	indexLockWait?: 'extended';
+	/**
 	 * Non-zero exit codes that are answers rather than failures (e.g. `1` from `diff --quiet`, "has differences");
 	 * a listed code resolves as `exited` with that `exitCode` in every `errors` mode.
 	 */

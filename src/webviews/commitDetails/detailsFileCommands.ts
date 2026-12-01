@@ -33,6 +33,7 @@ import {
 	openWipChanges,
 	restoreFile,
 } from '../../git/actions/commit.js';
+import * as StagingActions from '../../git/actions/staging.js';
 import * as StashActions from '../../git/actions/stash.js';
 import { getReachableWorktrees } from '../../git/utils/-webview/worktree.utils.js';
 import { showGitErrorMessage } from '../../messages.js';
@@ -326,13 +327,19 @@ export class DetailsFileCommands {
 	@command('gitlens.views.stageFile:')
 	@debug()
 	async stageFile(commit: GitCommit, file: GitFileChange): Promise<void> {
-		await this.container.git.getRepositoryService(commit.repoPath).staging?.stageFile(file.uri);
+		const svc = this.container.git.getRepositoryService(commit.repoPath);
+		await StagingActions.runStagingAction(async runOptions => {
+			await svc.staging?.stageFile(file.uri, runOptions);
+		});
 	}
 
 	@command('gitlens.views.unstageFile:')
 	@debug()
 	async unstageFile(commit: GitCommit, file: GitFileChange): Promise<void> {
-		await this.container.git.getRepositoryService(commit.repoPath).staging?.unstageFile(file.uri);
+		const svc = this.container.git.getRepositoryService(commit.repoPath);
+		await StagingActions.runStagingAction(async runOptions => {
+			await svc.staging?.unstageFile(file.uri, runOptions);
+		});
 	}
 
 	@command('gitlens.discardChanges:')
@@ -841,7 +848,13 @@ export class DetailsFileCommands {
 
 		// All rows in a file tree share a repo; stage them in one git op.
 		const svc = this.container.git.getRepositoryService(files[0].commit.repoPath);
-		await svc.staging?.stageFiles(files.map(i => i.file.uri));
+		await StagingActions.runStagingAction(async runOptions => {
+			await svc.staging?.stageFiles(
+				files.map(i => i.file.uri),
+				undefined,
+				runOptions,
+			);
+		});
 	}
 
 	@multiCommand('gitlens.views.unstageFile.multi:')
@@ -853,7 +866,12 @@ export class DetailsFileCommands {
 		if (!files.length) return;
 
 		const svc = this.container.git.getRepositoryService(files[0].commit.repoPath);
-		await svc.staging?.unstageFiles(files.map(i => i.file.uri));
+		await StagingActions.runStagingAction(async runOptions => {
+			await svc.staging?.unstageFiles(
+				files.map(i => i.file.uri),
+				runOptions,
+			);
+		});
 	}
 
 	@multiCommand('gitlens.discardChanges.multi:')

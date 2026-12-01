@@ -58,7 +58,9 @@ import { getPrimaryGitCommand, GitQueue, inferGitCommandPriority } from './gitQu
 import type { HeadState } from './headState.js';
 import { getMovedHead } from './headState.js';
 import {
+	extendedIndexLockRetryDelays,
 	gitFatalExitCode,
+	indexLockRetryDelays,
 	isConfigCommand,
 	isIndexWriteCommand,
 	KeyedSequencer,
@@ -1503,6 +1505,7 @@ export class Git {
 			errors: errorHandling,
 			encoding,
 			expectedExitCodes,
+			indexLockWait,
 			runLocally: _,
 			selfMaintenance,
 			slownessCategory,
@@ -1532,7 +1535,9 @@ export class Git {
 			encoding === 'buffer';
 		const cacheKey = `${correlationKey !== undefined ? `${correlationKey}:` : ''}${
 			unshared ? `${unsharedRunCounter.next()}:` : ''
-		}${encoding != null && encoding !== 'utf8' ? `${encoding}:` : ''}${cancellation != null ? `${getAbortSignalId(cancellation)}:` : ''}${gitCommand}`;
+		}${encoding != null && encoding !== 'utf8' ? `${encoding}:` : ''}${cancellation != null ? `${getAbortSignalId(cancellation)}:` : ''}${
+			indexLockWait != null ? `indexLockWait=${indexLockWait}:` : ''
+		}${gitCommand}`;
 
 		// When the subprocess actually started — `start` includes GitQueue wait, which is congestion rather
 		// than anything the repository did. Stays undefined for a dedup rider or a command aborted while queued.
@@ -1622,7 +1627,13 @@ export class Git {
 						}
 					: undefined;
 			const spawnWithRetry = writesIndex
-				? () => retryWhileIndexLocked(spawnQueued, cancellation, beforeRetry)
+				? () =>
+						retryWhileIndexLocked(
+							spawnQueued,
+							cancellation,
+							beforeRetry,
+							indexLockWait === 'extended' ? extendedIndexLockRetryDelays : indexLockRetryDelays,
+						)
 				: isConfigCommand(args)
 					? () => retryWhileConfigLocked(spawnQueued, cancellation)
 					: spawnQueued;
