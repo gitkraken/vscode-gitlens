@@ -153,6 +153,9 @@ name and attribute on a row is internal and may change.
 
 - `.gl-graph__row.is-workdir` marks the working-changes row.
 - `.gl-graph__row.is-selected` marks a selected row.
+- `.gl-graph__row.is-selected-continued` marks a selected row whose row above is also selected. Style the seam
+  between consecutive selected rows with it rather than a `+` or `~` selector between rows: Chrome re-checks a
+  sibling selector for every row the list inserts while scrolling. The package draws nothing from it.
 - `data-wip-state` is only ever on a working-changes row. It is `clean` when there is nothing to commit (the state
   that draws the stats pill's check) and `dirty` otherwise; a paused operation or conflicts count as `dirty`. It is
   absent until the row's state is known: its counts (`workDirStats` in `wipStateById`, read through the profile's
