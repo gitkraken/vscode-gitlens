@@ -9,7 +9,7 @@ import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
 import type { Container } from '../../container.js';
 import type { CommandContext } from '../commandContext.js';
 import type { KeplerCommandArgs } from '../kepler.js';
-import { KeplerCommand } from '../kepler.js';
+import { KeplerCommand, KeplerInstallCommand } from '../kepler.js';
 
 const localPath = '/Users/keith/code/vscode-gitlens';
 
@@ -137,5 +137,25 @@ suite('KeplerCommand', () => {
 		await command.preExecute({ type: 'unknown', command: 'gitlens.kepler.startReview', args: [] });
 
 		assert.strictEqual(openExternal.callCount, 0);
+	});
+});
+
+suite('KeplerInstallCommand', () => {
+	function run(src?: { source: 'welcome' }): unknown {
+		const install = sinon.spy((_src?: unknown) => Promise.resolve(true));
+		const instance = Object.create(KeplerInstallCommand.prototype) as KeplerInstallCommand;
+		(instance as unknown as { container: Container }).container = {
+			kepler: { install: install },
+		} as unknown as Container;
+		void instance.execute(src);
+		return install.firstCall.args[0];
+	}
+
+	test('reports the Command Palette as the source when run without one', () => {
+		assert.deepStrictEqual(run(), { source: 'commandPalette' });
+	});
+
+	test('keeps the source it is given', () => {
+		assert.deepStrictEqual(run({ source: 'welcome' }), { source: 'welcome' });
 	});
 });
