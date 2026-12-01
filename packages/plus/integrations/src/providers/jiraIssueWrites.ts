@@ -1,5 +1,5 @@
 import type { ProviderAuthenticationSession } from '../authentication/models.js';
-import { IssuesSelfManagedHostIntegrationId } from '../constants.js';
+import type { IssuesSelfManagedHostIntegrationId } from '../constants.js';
 import type {
 	IssueTrackerCreateOptions,
 	IssueTrackerCreateOptionsResult,
@@ -136,7 +136,7 @@ export class JiraIssueWriter {
 		options: IssueTrackerWriteConnection,
 		isSessionCurrent: () => Promise<boolean>,
 	): Promise<JiraIssueWriter> {
-		const { body: sites } = await request<JiraSite[]>({
+		const { body: sites } = await request<Omit<JiraSite, 'server'>[]>({
 			url: 'https://api.atlassian.com/oauth/token/accessible-resources',
 			redirect: 'error',
 			headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
@@ -152,7 +152,13 @@ export class JiraIssueWriter {
 			throw new JiraIssueWriteError('unknown');
 		}
 
-		const writer = new JiraIssueWriter(request, accessToken, site, isSessionCurrent);
+		const { id, url, scopes } = site;
+		const writer = new JiraIssueWriter(
+			request,
+			accessToken,
+			{ id: id, url: url, scopes: scopes },
+			isSessionCurrent,
+		);
 		const { accountId } = await writer.read<{ accountId: string }>('/myself');
 		if (typeof accountId !== 'string' || !accountId) throw new JiraIssueWriteError('unknown');
 
@@ -380,18 +386,13 @@ export class JiraIssueWriter {
 	private async resolveMutationIssue(
 		options: Exclude<IssueTrackerWriteOptions, { action: 'create' }> | IssueTrackerDeleteOptions,
 	): Promise<JiraIssue> {
-		if (
-			options.providerId === IssuesSelfManagedHostIntegrationId.JiraServer &&
-			!isNumericId(options.expectedProjectId)
-		) {
+		const expectedProjectId = 'expectedProjectId' in options ? options.expectedProjectId : undefined;
+		if (this.site.server && !isNumericId(expectedProjectId)) {
 			throw new JiraIssueWriteError('invalid-input');
 		}
 
 		const issue = await this.resolveIssue(options);
-		if (
-			options.providerId === IssuesSelfManagedHostIntegrationId.JiraServer &&
-			options.expectedProjectId !== issue.fields.project.id
-		) {
+		if (this.site.server && expectedProjectId !== issue.fields.project.id) {
 			throw new JiraIssueWriteError('conflict');
 		}
 
