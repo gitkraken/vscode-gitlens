@@ -38,6 +38,7 @@ export type AzurePullRequestWriteFailure = {
 		| 'unsupported'
 		| 'no-connection'
 		| 'forbidden'
+		| 'insufficient-scope'
 		| 'not-found'
 		| 'invalid-input'
 		| 'rate-limit'
@@ -47,6 +48,8 @@ export type AzurePullRequestWriteFailure = {
 		| 'target-changed'
 		| 'unknown'
 		| 'outcome-unknown';
+	messages?: readonly string[];
+	policy?: 'required-reviewers';
 };
 
 export type AzurePullRequestCreateCapabilityOptions = {

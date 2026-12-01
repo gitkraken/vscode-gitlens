@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Preserves redacted provider validation messages in Azure DevOps Services and Server pull request write failures, distinguishes explicit missing-scope responses from permission failures, and identifies required-reviewer policy refusals without changing the existing policy reason (plus/integrations) ([#6385](https://github.com/gitkraken/vscode-gitlens/issues/6385))
 - Fixes `isGitUnanswered` reading a failed git lookup as git's answer: when the locator rejected with `UnableToFindGitError` or `InvalidGitConfigError`, a repository lookup answered "not a repository" and the untrusted bare clone check was skipped. Both errors now count as no answer from git, so callers reject rather than remember a wrong answer (git-cli)
 
 ## [0.58.0] - 2026-11-30

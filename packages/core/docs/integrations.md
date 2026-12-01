@@ -1161,7 +1161,12 @@ Completion explicitly requests the selected merge strategy with policy bypass di
 See the [Azure DevOps update API](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/update?view=azure-devops-rest-7.1)
 and [scoped policy configurations API](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/policy-configurations/get?view=azure-devops-rest-7.1).
 
-`forbidden` includes write-scope and permission rejections. `policy-blocked`, `invalid-input`,
+`insufficient-scope` identifies an explicit missing-scope response from Azure; ordinary permission
+rejections remain `forbidden`, and an expired or rejected credential remains `no-connection` before dispatch.
+Validation rejections of dispatched writes can include bounded, redacted provider `messages`.
+A completion refused explicitly for required reviewers carries `policy: 'required-reviewers'` alongside
+`reason: 'policy-blocked'`; other policy refusals retain the generic reason.
+`policy-blocked`, `invalid-input`,
 `conflict`, `source-changed`, and `target-changed` distinguish provider and preflight failures.
 `completed` confirms Azure reported the PR completed and the merge succeeded. `pending` acknowledges a queued completion.
 The typed target read reports the PR as active while Azure still reports the merge queued, even if Azure
