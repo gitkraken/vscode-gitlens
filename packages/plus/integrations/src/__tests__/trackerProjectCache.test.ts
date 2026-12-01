@@ -514,6 +514,7 @@ suite('Tracker project cache (#5907)', () => {
 			state.projects = [];
 			state.user = undefined;
 
+			const accountReads = state.accountReads;
 			const result = await read({ project: 'ALPHA' });
 			assert.deepEqual(result.items, []);
 			assert.equal(result.fetchFailed, true);
@@ -523,7 +524,11 @@ suite('Tracker project cache (#5907)', () => {
 				false,
 			);
 			assert.equal(state.projectReads, 1, 'the anonymous empty response fails its first discovery read');
-			assert.equal(state.accountReads, 1, 'a fresh account check proves the credential was refused');
+			assert.equal(
+				state.accountReads - accountReads,
+				1,
+				'a fresh account check proves the credential was refused',
+			);
 
 			// The same answers with a credential the account lookup accepts prove the project gone.
 			state.user = 'julian';
