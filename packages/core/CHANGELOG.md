@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - **Breaking (git, git-cli)** — The staging writes (`stageFile`, `stageFiles`, `stageDirectory`, `unstageFile`, `unstageFiles`, `unstageDirectory`, `stageAll`, `unstageAll`) reject with a `StageError` (reason `'indexLocked'`, with `action` saying stage or unstage) when another process still held `index.lock` after the wait, where they rejected with git-cli's `GitError`; git's error stays on `.original`. Every other failure rejects as before, and a cancellation or a rejecting `beforeIndexLockRetry` still rejects as thrown ([#6352](https://github.com/gitkraken/vscode-gitlens/issues/6352))
 
+## [0.59.0] - 2026-12-01
+
+### Added
+
+- Adds Jira Data Center issue write options and create, edit, transition, and delete operations to `IntegrationManager`. Writes verify the configured connection, full installation URL, account, and canonical project and issue identities. The API discovers required fields and workflow transitions, reports refused or unconfirmed writes, and uses the installation's current account (plus/integrations) ([#6272](https://github.com/gitkraken/vscode-gitlens/issues/6272), [#6427](https://github.com/gitkraken/vscode-gitlens/pull/6427), [gitkraken/kepler#5438](https://github.com/gitkraken/kepler/issues/5438))
+
 ### Fixed
 
 - Preserves redacted provider validation messages in Azure DevOps Services and Server pull request write failures, distinguishes explicit missing-scope responses from permission failures, and identifies required-reviewer policy refusals without changing the existing policy reason (plus/integrations) ([#6385](https://github.com/gitkraken/vscode-gitlens/issues/6385))
@@ -1540,7 +1546,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.57.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.59.0...HEAD
+[0.59.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.58.0..releases/core/v0.59.0
 [0.58.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.57.0...gitkraken:releases/core/v0.58.0
 [0.57.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.56.1...gitkraken:releases/core/v0.57.0
 [0.56.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.56.0...gitkraken:releases/core/v0.56.1
