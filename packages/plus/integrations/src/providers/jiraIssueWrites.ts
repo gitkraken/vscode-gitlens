@@ -1,3 +1,5 @@
+import type { ProviderAuthenticationSession } from '../authentication/models.js';
+import type { IssuesSelfManagedHostIntegrationId } from '../constants.js';
 import type {
 	IssueTrackerCreateOptions,
 	IssueTrackerCreateOptionsResult,
@@ -14,6 +16,7 @@ import type {
 	IssueTrackerWriteTargetOptions,
 	IssueTrackerWriteTargetResult,
 } from '../models/issueTrackerWrites.js';
+import { baseUrlFromDomain } from '../utils/domain.utils.js';
 import { toIssueWebUrl, toStatusCategory } from './jiraIssueByKey.js';
 import { JiraIssueWriteError, toJiraIssueWriteFailure } from './jiraIssueWriteErrors.js';
 import type { ProviderRequestFunction } from './models.js';
@@ -39,14 +42,18 @@ type JiraTransition = Omit<IssueTrackerTransition, 'to' | 'fields' | 'isAvailabl
 	hasScreen?: boolean;
 };
 type JiraPage = {
-	startAt: number;
-	total: number;
+	startAt?: number;
+	start?: number;
+	total?: number;
+	last?: boolean;
+	isLast?: boolean;
 	fields?: JiraField[];
 	results?: JiraField[];
 	issueTypes?: IssueType[];
+	values?: (JiraField & IssueType)[];
 };
-type JiraSite = { id: string; url: string; scopes: string[] };
-type JiraPermissions = Record<string, { havePermission?: boolean }>;
+type JiraSite = { id: string; url: string; scopes: string[]; server?: boolean };
+type JiraPermissions = Record<string, { havePermission?: boolean; key?: string }>;
 
 const pageSize = 50;
 const maxPages = 20;
@@ -157,6 +164,36 @@ export class JiraIssueWriter {
 		return writer;
 	}
 
+	static async connectServer(
+		request: ProviderRequestFunction,
+		session: ProviderAuthenticationSession,
+		options: Extract<IssueTrackerWriteConnection, { providerId: IssuesSelfManagedHostIntegrationId.JiraServer }>,
+		isSessionCurrent: () => Promise<boolean>,
+	): Promise<JiraIssueWriter> {
+		const siteUrl = normalizeJiraServerSiteUrl(session.baseUrl ?? session.domain, session.protocol);
+		if (normalizeJiraServerSiteUrl(options.siteUrl) !== siteUrl || options.siteUrl !== siteUrl) {
+			throw new JiraIssueWriteError('conflict');
+		}
+		if (session.domain !== options.resourceId || new URL(siteUrl).host !== session.domain) {
+			throw new JiraIssueWriteError('conflict');
+		}
+
+		const writer = new JiraIssueWriter(
+			request,
+			session.accessToken,
+			{ id: options.resourceId, url: siteUrl, scopes: [], server: true },
+			isSessionCurrent,
+		);
+		const { key } = await writer.read<{ key: string }>('/myself');
+		if (!isJiraWriteIdentifier(key)) throw new JiraIssueWriteError('unknown');
+		if (options.expectedAccountId !== undefined && options.expectedAccountId !== key) {
+			throw new JiraIssueWriteError('forbidden');
+		}
+
+		writer.accountId = key;
+		return writer;
+	}
+
 	private accountId = '';
 
 	private constructor(
@@ -176,9 +213,8 @@ export class JiraIssueWriter {
 			project: project,
 		};
 		if (options.issueTypeId === undefined) {
-			const { values, truncated } = await this.readPages(
-				this.createMetadataPath(project.id),
-				page => page.issueTypes,
+			const { values, truncated } = await this.readPages(this.createMetadataPath(project.id), page =>
+				this.site.server ? page.values : page.issueTypes,
 			);
 			return {
 				...result,
@@ -395,8 +431,15 @@ export class JiraIssueWriter {
 
 	private async readPermissionsFor(params: Record<string, string>): Promise<JiraPermissions> {
 		const query = new URLSearchParams(params);
+		if (this.site.server) {
+			query.delete('permissions');
+		}
 		const { permissions } = await this.read<{ permissions: JiraPermissions }>(`/mypermissions?${query.toString()}`);
-		return permissions;
+		return this.site.server
+			? Object.fromEntries(
+					Object.entries(permissions).map(([key, permission]) => [permission.key ?? key, permission]),
+				)
+			: permissions;
 	}
 
 	private async readTransitions(issueId: string): Promise<IssueTrackerTransition[]> {
@@ -407,7 +450,9 @@ export class JiraIssueWriter {
 			id: transition.id,
 			name: transition.name,
 			to: toStatus(transition.to),
-			hasScreen: transition.hasScreen === true,
+			hasScreen:
+				transition.hasScreen === true ||
+				(this.site.server === true && Object.keys(transition.fields ?? {}).length > 0),
 			isAvailable: transition.isAvailable !== false,
 			isConditional: transition.isConditional === true,
 			fields: toFields(transition.fields ?? {}),
@@ -427,7 +472,7 @@ export class JiraIssueWriter {
 
 		const { values, truncated } = await this.readPages(
 			`${this.createMetadataPath(projectId)}/${issueTypeId}`,
-			page => page.fields ?? page.results,
+			page => (this.site.server ? page.values : (page.fields ?? page.results)),
 		);
 		return {
 			values: values.map(field => {
@@ -455,15 +500,19 @@ export class JiraIssueWriter {
 			const rows = items(page);
 			if (
 				!Array.isArray(rows) ||
-				!Number.isSafeInteger(page.total) ||
-				page.total < 0 ||
-				page.startAt !== startAt
+				(this.site.server
+					? typeof (page.last ?? page.isLast) !== 'boolean'
+					: !Number.isSafeInteger(page.total) || (page.total ?? -1) < 0) ||
+				(this.site.server ? (page.start ?? page.startAt) : page.startAt) !== startAt
 			) {
 				throw new Error('Jira returned invalid create metadata pagination');
 			}
 
 			values.push(...rows);
-			if (values.length >= page.total) return { values: values, truncated: false };
+			if (this.site.server ? (page.last ?? page.isLast) : values.length >= page.total!) {
+				return { values: values, truncated: false };
+			}
+
 			if (rows.length === 0) break;
 		}
 
@@ -475,7 +524,10 @@ export class JiraIssueWriter {
 		issue: JiraIssue,
 	): 'forbidden' | 'insufficient-scope' | 'invalid-input' | undefined {
 		if (!allowed) return 'forbidden';
-		if (!this.site.scopes?.some(scope => scope === 'delete:issue:jira' || scope === 'write:jira-work')) {
+		if (
+			!this.site.server &&
+			!this.site.scopes?.some(scope => scope === 'delete:issue:jira' || scope === 'write:jira-work')
+		) {
 			return 'insufficient-scope';
 		}
 		if (!Array.isArray(issue.fields.subtasks) || issue.fields.subtasks.length !== 0) return 'invalid-input';
@@ -550,6 +602,8 @@ export class JiraIssueWriter {
 	}
 
 	private url(path: string): string {
+		if (this.site.server) return `${this.site.url}/rest/api/2${path}`;
+
 		return `https://api.atlassian.com/ex/jira/${encodeURIComponent(this.site.id)}/rest/api/2${path}`;
 	}
 
@@ -559,3 +613,29 @@ export class JiraIssueWriter {
 }
 
 type IssueTrackerIssueWriteOptionsSuccess = Extract<IssueTrackerIssueWriteOptionsResult, { ok: true }>;
+
+function normalizeJiraServerSiteUrl(value: string, protocol = 'https:'): string {
+	if (typeof value !== 'string' || value.trim() !== value || /[\\?#]/.test(value)) {
+		throw new JiraIssueWriteError('invalid-input');
+	}
+
+	let url: URL;
+	try {
+		url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `${protocol}//${value}`);
+	} catch {
+		throw new JiraIssueWriteError('invalid-input');
+	}
+	if (
+		!['https:', 'http:'].includes(url.protocol) ||
+		url.username ||
+		url.password ||
+		/%|(?:^|\/)\.\.?(?:\/|$)/.test(value.replace(/^[a-z]+:\/\/[^/]+/i, ''))
+	) {
+		throw new JiraIssueWriteError('invalid-input');
+	}
+
+	const normalized = baseUrlFromDomain(value, protocol);
+	if (normalized == null) throw new JiraIssueWriteError('invalid-input');
+
+	return normalized;
+}

@@ -77,6 +77,7 @@ import { BitbucketServerPullRequestWriteError } from './bitbucketServerPullReque
 import { BitbucketServerPullRequestWriter } from './bitbucketServerPullRequestWrites.js';
 import type { JiraIssueEtagResponse } from './jiraIssueByKey.js';
 import { requestJiraIssueByKey, requestJiraIssuesEtagFields } from './jiraIssueByKey.js';
+import { JiraIssueWriteError } from './jiraIssueWriteErrors.js';
 import { JiraIssueWriter } from './jiraIssueWrites.js';
 import type { LinearIssueEtagNode } from './linearIssuesEtag.js';
 import { requestLinearIssuesEtagFields } from './linearIssuesEtag.js';
@@ -1490,6 +1491,29 @@ export class ProvidersApi implements Disposable {
 					)
 				)?.apiVersion,
 		};
+	}
+
+	async getJiraServerIssueWriter(
+		options: Extract<IssueTrackerWriteConnection, { providerId: IssuesSelfManagedHostIntegrationId.JiraServer }>,
+		session: ProviderAuthenticationSession,
+	): Promise<JiraIssueWriter> {
+		const isSessionCurrent = this.authenticationService.trackStoredSession(options.providerId, session, true);
+		if (session.id !== options.connectionId || !session.accessToken || !(await isSessionCurrent())) {
+			throw new JiraIssueWriteError('no-connection');
+		}
+
+		const ignoreSSLErrors = this.authenticationService.ignoreSSLErrors({
+			id: options.providerId,
+			domain: session.domain,
+		});
+		const request: ProviderRequestFunction = o =>
+			this.authenticationService.ctx.http.wrapForForcedInsecureSSL(ignoreSSLErrors, () => {
+				if (o.method != null && o.method !== 'GET' && isSessionCurrent.isRetired()) {
+					return Promise.reject(new JiraIssueWriteError('no-connection'));
+				}
+				return this.request(o);
+			});
+		return JiraIssueWriter.connectServer(request, session, options, isSessionCurrent);
 	}
 
 	async getJiraIssueWriter(options: IssueTrackerWriteConnection): Promise<JiraIssueWriter | undefined> {
