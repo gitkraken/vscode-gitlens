@@ -2023,7 +2023,10 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		callback: (writer: JiraIssueWriter) => Promise<T>,
 	): Promise<T | IssueTrackerWriteFailure> {
 		if (options.providerId == null) return { ok: false, reason: 'invalid-input', mutationDispatched: false };
-		if (options.providerId !== IssuesCloudHostIntegrationId.Jira) {
+		if (
+			options.providerId !== IssuesCloudHostIntegrationId.Jira &&
+			options.providerId !== IssuesSelfManagedHostIntegrationId.JiraServer
+		) {
 			return { ok: false, reason: 'unsupported', mutationDispatched: false };
 		}
 		if (
@@ -2035,6 +2038,27 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		}
 
 		try {
+			if (options.providerId === IssuesSelfManagedHostIntegrationId.JiraServer) {
+				const connection = this.getConfigured(options.providerId).find(
+					c => c.id === options.connectionId && c.domain === options.resourceId,
+				);
+				if (connection?.domain == null) {
+					return { ok: false, reason: 'no-connection', mutationDispatched: false };
+				}
+
+				const session = await this.configuredIntegrationService.peekStoredSession(
+					options.providerId,
+					options.connectionId,
+					connection.cloud ?? false,
+					connection.domain,
+				);
+				if (session == null) return { ok: false, reason: 'no-connection', mutationDispatched: false };
+
+				const api = await this.getProvidersApi();
+				const writer = await api.getJiraServerIssueWriter(options, session);
+				return await callback(writer);
+			}
+
 			if (
 				this.getConfigured(options.providerId, { cloud: true }).some(
 					connection => connection.id === options.connectionId,
