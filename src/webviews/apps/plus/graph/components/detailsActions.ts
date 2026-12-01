@@ -3821,6 +3821,11 @@ export class DetailsActions {
 				Logger.debug(`Staging op dropped by deliberate connection teardown (${context})`);
 			} else {
 				Logger.error(ex, `Staging op failed (${context})`);
+
+				const repoPath = this.state.wip.get()?.repo.path;
+				if (repoPath != null) {
+					void this.refetchWipQuiet(repoPath, true);
+				}
 			}
 			if (telemetry != null) {
 				this.sendTelemetryEvent('graph/wip/staging/failed', telemetry);
