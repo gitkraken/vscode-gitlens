@@ -218,6 +218,7 @@ export interface RowRenderContext {
 	 *  itself so it's NEARER than the row's own `commit.contextData` and wins there. */
 	avatarContextData?: string;
 	isSelected: boolean;
+	isSelectionContinued: boolean;
 	/** This row is the one a jump just landed on, and its announcing flash is playing. Bound to the ROW
 	 *  rather than read off `.is-selected` at animation time, so a selection that moves during the 700ms
 	 *  can't inherit a wash it didn't earn. */
@@ -1334,14 +1335,13 @@ export function renderRow(row: ProcessedGraphRow, ctx: RowRenderContext): Templa
 			? renderInlineRefs(row, refs)
 			: nothing;
 
-	// String concatenation (not array+filter+join) — this runs for every visible row on every
-	// render; avoid the two intermediate array allocations on the hot path.
+	// KEEP: string concatenation, not array+join; this runs for every visible row on every render.
 	let rowClasses = 'gl-graph__row';
 	if (ctx.style === 'list') {
 		rowClasses += ' is-list';
 	}
 	if (ctx.isSelected) {
-		rowClasses += ' is-selected';
+		rowClasses += ctx.isSelectionContinued ? ' is-selected is-selected-continued' : ' is-selected';
 	}
 	if (ctx.isLandingFlash) {
 		rowClasses += ' is-landing-flash';

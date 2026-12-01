@@ -1135,20 +1135,11 @@ export class GlCommitGraph extends LitElement {
 		}
 		const ghostRef: RowRenderContext['ghostRef'] =
 			ghostRefSource != null ? { name: ghostRefSource.name, kind: ghostRefSource.kind } : undefined;
-		// Sticky-timeline hairline: a 1px separator overlay where this row's group differs from the row
-		// ABOVE it in display order (never row 0 — no "previous" to differ from). Gated on its OWN option
-		// (the host's `config.timelineSeparators`), independent of the pill's `stickyTimeline` — this is the
-		// FIRST condition in the `&&` chain, so it's a real short-circuit: disabled means zero
-		// sticky-timeline group-key calls, not just a discarded result. Compares raw row dates (NOT
-		// workdir-anchor-normalized like the pill's topmost-row read) — a WIP row's own "now" stamp
-		// legitimately reading as a different (newer) group than its anchor below it is the correct
-		// visual: it says "this is uncommitted, everything below is history". The extension's group-key
-		// function is allocation-free — no object/label/lo/hi built — and uses pure
-		// arithmetic off the per-render-cached `nowMs`; the full group is built ONLY in
-		// the sticky-timeline controller's `update`, which runs far less often than
-		// once-per-visible-row-per-render.
-		const prevRowDate = index > 0 ? this.displayRows[index - 1]?.date : undefined;
+		const prevRow = index > 0 ? this.displayRows[index - 1] : undefined;
+		const prevRowDate = prevRow?.date;
+		const isSelected = c.selected.has(row.sha);
 		const stickyTimelineGroupKey = this.profile.stickyTimeline?.groupKey;
+		// KEEP: raw row dates, not workdir-normalized; a WIP row grouping newer than its anchor is intended.
 		const isBucketBoundary =
 			stickyTimelineGroupKey != null &&
 			this.config?.timelineSeparators !== false &&
@@ -1186,7 +1177,8 @@ export class GlCommitGraph extends LitElement {
 			gutterCache: this.gutterCache,
 			nodeMode: c.nodeMode,
 			avatars: c.nodeAvatars,
-			isSelected: c.selected.has(row.sha),
+			isSelected: isSelected,
+			isSelectionContinued: isSelected && prevRow != null && c.selected.has(prevRow.sha),
 			isLandingFlash: c.landingFlashSha != null && row.sha === c.landingFlashSha,
 			isFocused: row.sha === c.focusedSha,
 			isAnchor: isAnchor,
@@ -5582,10 +5574,11 @@ export class GlCommitGraph extends LitElement {
 		//    explicit bump: `settleSkeletonScroll` (its `requestUpdate` relies on this closure being
 		//    recreated — see its comment), `invalidateAdornments`, the in-place `failedAvatarUrls` add,
 		//    the payload-only `commits` swap, the palette epoch, and the relative-date minute tick.
-		//  • Selection/focus would move to an imperative reconcile — they reach the row as two class
-		//    tokens plus `aria-selected`/`data-focused` and nothing else, and hover already works this way
-		//    (it triggers no render at all). The template must KEEP stamping them from the context so a
-		//    later re-render self-heals.
+		//  • Selection/focus would move to an imperative reconcile — they reach the row as three class
+		//    tokens plus `aria-selected`/`data-focused` and nothing else, but `is-selected-continued` reads
+		//    the row ABOVE's selection, so a selection change restamps the row below it too. Hover already
+		//    works this way (it triggers no render at all). The template must KEEP stamping them from the
+		//    context so a later re-render self-heals.
 		// Note the scroll path is unaffected either way: the virtualize directive re-runs `renderItem` over
 		// the whole range on every `rangeChanged`, independent of this identity.
 		//

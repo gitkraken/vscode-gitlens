@@ -201,6 +201,50 @@ test('the graph dims its selection from window focus unless the host sets window
 	assert.deepEqual(errors, []);
 });
 
+test('a selected row shows the inactive selection unless focus is in the rows, and is marked when the row above is selected', async () => {
+	await load();
+	const state = () =>
+		page.evaluate(async () => {
+			await settle(graph);
+			const selected = graph.querySelector('.gl-graph__row.is-selected');
+			const style = getComputedStyle(selected);
+			return {
+				inactive:
+					style.getPropertyValue('--row-selection-bg') ===
+					style.getPropertyValue('--gl-graph-selection-inactive'),
+				continued: [...graph.querySelectorAll('.gl-graph__row.is-selected-continued')].map(r => r.dataset.sha),
+			};
+		});
+	await page.evaluate(async () => {
+		globalThis.graph = await mountGraph(chain('c', 5));
+		graph.windowFocused = true;
+		graph.selectedRows = { c1: true, c2: true, c4: true };
+	});
+	assert.deepEqual(await state(), { inactive: true, continued: ['c2'] });
+
+	await page.evaluate(() => graph.querySelector('.gl-graph__tree').focus());
+	assert.deepEqual(await state(), { inactive: false, continued: ['c2'] });
+
+	assert.equal(
+		await page.evaluate(() => {
+			const outside = [...graph.querySelectorAll('.gl-graph__viewport :is(button, [tabindex])')].find(
+				el => el.closest('.gl-graph__tree') == null,
+			);
+			outside?.focus();
+			return outside != null && document.activeElement === outside;
+		}),
+		true,
+	);
+	assert.deepEqual(await state(), { inactive: true, continued: ['c2'] });
+
+	await page.evaluate(() => (graph.selectedRows = { c2: true, c3: true, c4: true }));
+	assert.deepEqual(await state(), { inactive: true, continued: ['c3', 'c4'] });
+
+	await page.evaluate(() => (graph.selectedRows = { c2: true, c4: true }));
+	assert.deepEqual(await state(), { inactive: true, continued: [] });
+	assert.deepEqual(errors, []);
+});
+
 test('graphs sharing one host keymap keep their own keys, and removing one leaves the other working', async () => {
 	await load();
 	await page.evaluate(() => mountGraphs(2));
