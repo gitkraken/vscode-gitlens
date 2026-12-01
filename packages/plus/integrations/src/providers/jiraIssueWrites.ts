@@ -1,5 +1,5 @@
 import type { ProviderAuthenticationSession } from '../authentication/models.js';
-import type { IssuesSelfManagedHostIntegrationId } from '../constants.js';
+import { IssuesSelfManagedHostIntegrationId } from '../constants.js';
 import type {
 	IssueTrackerCreateOptions,
 	IssueTrackerCreateOptionsResult,
@@ -274,7 +274,7 @@ export class JiraIssueWriter {
 			throw new JiraIssueWriteError('invalid-input');
 		}
 
-		const issue = await this.resolveIssue(options);
+		const issue = await this.resolveMutationIssue(options);
 		await this.ensureDeletable(issue);
 		const receipt = this.toReceipt(issue);
 		return this.dispatch('DELETE', `/issue/${issue.id}?deleteSubtasks=false`, 204, () => receipt);
@@ -310,7 +310,7 @@ export class JiraIssueWriter {
 	): Promise<IssueTrackerWriteResult> {
 		if (!isNumericId(options.expectedIssueId)) throw new JiraIssueWriteError('invalid-input');
 
-		const issue = await this.resolveIssue(options);
+		const issue = await this.resolveMutationIssue(options);
 		const path = `/issue/${issue.id}`;
 		const readReceipt = async () => this.toReceipt(await this.readIssue(issue.id));
 		const permissions = await this.readPermissions(issue.id);
@@ -360,6 +360,27 @@ export class JiraIssueWriter {
 			...(summary !== undefined && { summary: summary }),
 			...(description !== undefined && { description: description }),
 		};
+	}
+
+	private async resolveMutationIssue(
+		options: Exclude<IssueTrackerWriteOptions, { action: 'create' }> | IssueTrackerDeleteOptions,
+	): Promise<JiraIssue> {
+		if (
+			options.providerId === IssuesSelfManagedHostIntegrationId.JiraServer &&
+			!isNumericId(options.expectedProjectId)
+		) {
+			throw new JiraIssueWriteError('invalid-input');
+		}
+
+		const issue = await this.resolveIssue(options);
+		if (
+			options.providerId === IssuesSelfManagedHostIntegrationId.JiraServer &&
+			options.expectedProjectId !== issue.fields.project.id
+		) {
+			throw new JiraIssueWriteError('conflict');
+		}
+
+		return issue;
 	}
 
 	private async resolveIssue(options: IssueTrackerIssueWriteOptions): Promise<JiraIssue> {

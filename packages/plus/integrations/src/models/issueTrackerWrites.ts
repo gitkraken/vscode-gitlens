@@ -10,7 +10,10 @@ export type IssueTrackerWriteConnection = (
 };
 
 type IssueTrackerIssueAddress = IssueTrackerWriteConnection & { issue: string; expectedIssueId?: string };
-type IssueTrackerExistingIssue = IssueTrackerIssueAddress & { expectedIssueId: string };
+type IssueTrackerExistingIssue = IssueTrackerIssueAddress & { expectedIssueId: string } & (
+		| { providerId: IssuesCloudHostIntegrationId.Jira }
+		| { providerId: IssuesSelfManagedHostIntegrationId.JiraServer; expectedProjectId: string }
+	);
 type IssueTrackerEditableFields = {
 	description?: string;
 	fields?: Readonly<Record<string, unknown>>;
