@@ -376,6 +376,45 @@ suite('IntegrationManager Azure DevOps Server pull request writes', () => {
 		});
 	});
 
+	for (const version of ['5.0', '6.0']) {
+		test(`distinguishes queued evaluation after reactivation from a conflict on Server ${version}`, async () => {
+			await withServer(async (server, manager) => {
+				server.fixture.current = { ...pr, status: 'abandoned' };
+				server.fixture.respond = ({ method, body }) => {
+					if (method !== 'PATCH' || body.status !== 'active') return undefined;
+
+					server.fixture.current = { ...pr, mergeStatus: 'queued' };
+					return Response.json(server.fixture.current);
+				};
+				const target = { ...server.scope, number: pr.pullRequestId };
+				const reactivated = await manager.writeAzurePullRequest({
+					...writeScope(server.scope),
+					action: 'reactivate',
+					number: pr.pullRequestId,
+				});
+				assert.ok(reactivated.ok && reactivated.status === 'reactivated');
+				const queued = await manager.resolveAzurePullRequestWriteTarget(target);
+				assert.ok(queued.ok);
+				assert.deepEqual(queued.capabilities.complete, { kind: 'unavailable', reason: 'unknown' });
+				assert.deepEqual(await manager.writeAzurePullRequest(completion(server.scope)), {
+					ok: false,
+					reason: 'unknown',
+				});
+				assert.equal(server.mutations().length, 1);
+
+				server.fixture.current.mergeStatus = 'conflicts';
+				const conflicted = await manager.resolveAzurePullRequestWriteTarget(target);
+				assert.ok(conflicted.ok);
+				assert.deepEqual(conflicted.capabilities.complete, { kind: 'unavailable', reason: 'conflict' });
+				assert.deepEqual(await manager.writeAzurePullRequest(completion(server.scope)), {
+					ok: false,
+					reason: 'conflict',
+				});
+				assert.equal(server.mutations().length, 1);
+			}, version);
+		});
+	}
+
 	for (const changed of [
 		{ baseUrl: 'https://other.test/tfs' },
 		{ collectionUrl: 'https://other.test/tfs/DefaultCollection' },
