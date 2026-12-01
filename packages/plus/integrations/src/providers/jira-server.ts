@@ -10,7 +10,7 @@ import { Logger } from '@gitlens/utils/logger.js';
 import type { IntegrationAuthenticationProviderDescriptor } from '../authentication/integrationAuthenticationProvider.js';
 import type { IntegrationAuthenticationService } from '../authentication/integrationAuthenticationService.js';
 import type { ProviderAuthenticationSession } from '../authentication/models.js';
-import { toTokenWithInfo } from '../authentication/models.js';
+import { sessionExpiry, toTokenWithInfo } from '../authentication/models.js';
 import { isIncompleteCollection, toCollectionScopeFailure } from '../collectionMetadata.js';
 import { IssuesSelfManagedHostIntegrationId } from '../constants.js';
 import type { IntegrationServiceContext } from '../context.js';
@@ -23,8 +23,10 @@ import type {
 	SearchMyIssuesOptions,
 } from '../models/issueReads.js';
 import { groupProjectIssuesSearches, IssuesIntegration, toProjectsCollection } from '../models/issuesIntegration.js';
+import type { IssueTrackerWriteConnection } from '../models/issueTrackerWrites.js';
 import type { IntegrationKey } from '../models/publicIntegration.js';
 import { areDomainsOnSameHost, baseUrlFromDomain } from '../utils/domain.utils.js';
+import type { JiraIssueWriter } from './jiraIssueWrites.js';
 import { providersMetadata } from './metadata.js';
 import type { ProviderApiCollectionResult } from './models.js';
 import { toAccount, toIssueShape, toProviderIssueStates } from './models.js';
@@ -108,6 +110,24 @@ export class JiraServerIntegration extends IssuesIntegration<IssuesSelfManagedHo
 
 	get domain(): string {
 		return this._domain;
+	}
+
+	async getIssueWriter(
+		options: Extract<IssueTrackerWriteConnection, { providerId: IssuesSelfManagedHostIntegrationId.JiraServer }>,
+		session: ProviderAuthenticationSession,
+		isSelectionCurrent: () => boolean,
+	): Promise<{ writer: JiraIssueWriter; isCurrent: () => boolean }> {
+		const isSessionCurrent = this.authenticationService.trackStoredSession(this.id, session, true);
+		const isCurrent = () =>
+			isSelectionCurrent() &&
+			this.isIntegrationAccessEnabled() &&
+			!isSessionCurrent.isRetired() &&
+			sessionExpiry(session.expiresAt) > Date.now();
+		const api = await this.getProvidersApi();
+		const writer = await api.getJiraServerIssueWriter(options, session, isCurrent, isSessionCurrent, () =>
+			this.getIgnoreSSLErrors(),
+		);
+		return { writer: writer, isCurrent: isCurrent };
 	}
 
 	/**
