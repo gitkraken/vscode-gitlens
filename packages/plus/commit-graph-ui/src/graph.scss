@@ -918,9 +918,8 @@ gl-commit-graph {
 		outline-color: var(--gl-graph-focus-outline);
 	}
 
-	// Graph (tree) unfocused within the window → inactive list-selection colors (same token swap as the
-	// window-unfocused override above, but for the graph losing keyboard focus while the window keeps it).
-	.gl-graph__viewport:not(:has(.gl-graph__tree:focus-within)) .gl-graph__row.is-selected {
+	// KEEP: no `:has()` on an ancestor of the rows; Chrome then re-checks it for every row the virtualizer inserts.
+	.gl-graph__viewport .gl-graph__tree:not(:focus-within) .gl-graph__row.is-selected {
 		--row-selection-bg: var(--gl-graph-selection-inactive);
 		--row-selection-fg: var(--gl-graph-selection-inactive-foreground);
 	}

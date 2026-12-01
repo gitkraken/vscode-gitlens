@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds an `is-selected-continued` class to a selected row whose row above is also selected, so a host can style the seam between consecutive selected rows without a sibling selector
+
+### Fixed
+
+- Scrolling after a row has been selected no longer re-styles the graph for every row it adds, which made scrolling slow until a reload
+
 ## [0.2.0] - 2026-12-01
 
 ### Changed
