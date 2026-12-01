@@ -244,6 +244,23 @@ export type {
 	PullRequestWriteTargetOptions,
 } from './manager.js';
 export type {
+	GitLabIssueCreateOptions,
+	GitLabIssueCreateOptionsResult,
+	GitLabIssueDeleteOptions,
+	GitLabIssueReceipt,
+	GitLabIssueWriteAddress,
+	GitLabIssueWriteCapability,
+	GitLabIssueWriteContext,
+	GitLabIssueWriteFailure,
+	GitLabIssueWriteField,
+	GitLabIssueWriteOptions,
+	GitLabIssueWriteOptionsResult,
+	GitLabIssueWriteResult,
+	GitLabIssueWriteScope,
+	GitLabIssueWriteTargetOptions,
+	GitLabIssueWriteTargetResult,
+} from './models/gitlabIssueWrites.js';
+export type {
 	IssueTrackerCreateOptions,
 	IssueTrackerCreateOptionsResult,
 	IssueTrackerDeleteOptions,

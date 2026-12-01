@@ -114,6 +114,20 @@ import type {
 	BitbucketServerPullRequestWriteTargetResult,
 } from './models/bitbucketServerPullRequestWrites.js';
 import type { GitHostIntegration } from './models/gitHostIntegration.js';
+import type {
+	GitLabIssueCreateOptions,
+	GitLabIssueCreateOptionsResult,
+	GitLabIssueDeleteOptions,
+	GitLabIssueWriteAddress,
+	GitLabIssueWriteFailure,
+	GitLabIssueWriteOptions,
+	GitLabIssueWriteOptionsResult,
+	GitLabIssueWriteResult,
+	GitLabIssueWriteScope,
+	GitLabIssueWriteTargetOptions,
+	GitLabIssueWriteTargetResult,
+} from './models/gitlabIssueWrites.js';
+import { gitLabIssueWriteBaseUrl, isGitLabDecimalId } from './models/gitlabIssueWrites.js';
 import type { Integration, IntegrationBase, IntegrationById } from './models/integration.js';
 import type {
 	CaptureRelationshipCurrency,
@@ -178,6 +192,9 @@ import {
 	isBitbucketServerPullRequestWrite,
 } from './providers/bitbucketServerPullRequestWrites.js';
 import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
+import type { GitLabIntegration } from './providers/gitlab.js';
+import { gitLabIssueWriteFailure, toGitLabIssuePreflightFailure } from './providers/gitlab/issueWriteErrors.js';
+import type { GitLabIssueWriter } from './providers/gitlab/issueWrites.js';
 import type { JiraServerIntegration } from './providers/jira-server.js';
 import { toJiraIssueWriteFailure } from './providers/jiraIssueWriteErrors.js';
 import type { JiraIssueWriter } from './providers/jiraIssueWrites.js';
@@ -1988,6 +2005,67 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		return integration?.id === GitSelfManagedHostIntegrationId.AzureDevOpsServer
 			? (integration as AzureDevOpsServerIntegration)
 			: undefined;
+	}
+
+	getGitLabIssueCreateOptions(options: GitLabIssueCreateOptions): Promise<GitLabIssueCreateOptionsResult> {
+		const input = { ...options };
+		return this.withGitLabIssueWriter(input, 'read', writer => writer.getCreateOptions(input));
+	}
+
+	getGitLabIssueWriteOptions(options: GitLabIssueWriteAddress): Promise<GitLabIssueWriteOptionsResult> {
+		const input = { ...options };
+		return this.withGitLabIssueWriter(input, 'read', writer => writer.getIssueOptions(input));
+	}
+
+	resolveGitLabIssueWriteTarget(options: GitLabIssueWriteTargetOptions): Promise<GitLabIssueWriteTargetResult> {
+		const input = { ...options };
+		return this.withGitLabIssueWriter(input, 'read', writer => writer.resolveTarget(input));
+	}
+
+	writeGitLabIssue(options: GitLabIssueWriteOptions): Promise<GitLabIssueWriteResult> {
+		const input = { ...options };
+		return this.withGitLabIssueWriter(input, 'write', writer => writer.write(input));
+	}
+
+	deleteGitLabIssue(options: GitLabIssueDeleteOptions): Promise<GitLabIssueWriteResult> {
+		const input = { ...options };
+		return this.withGitLabIssueWriter(input, 'write', writer => writer.delete(input));
+	}
+
+	private async withGitLabIssueWriter<T>(
+		scope: GitLabIssueWriteScope,
+		access: 'read' | 'write',
+		run: (writer: GitLabIssueWriter) => Promise<T>,
+	): Promise<T | GitLabIssueWriteFailure> {
+		if (scope.providerId !== GitCloudHostIntegrationId.GitLab) return gitLabIssueWriteFailure('unsupported');
+		if (
+			typeof scope.connectionId !== 'string' ||
+			!scope.connectionId ||
+			scope.connectionId.trim() !== scope.connectionId ||
+			scope.baseUrl !== gitLabIssueWriteBaseUrl ||
+			(scope.expectedAccountId !== undefined && !isGitLabDecimalId(scope.expectedAccountId))
+		) {
+			return gitLabIssueWriteFailure('invalid-input');
+		}
+
+		try {
+			const selection = await this.configuredIntegrationService.captureConnectionSelection(
+				scope.providerId,
+				scope.connectionId,
+			);
+			if (!selection?.isCurrent()) return gitLabIssueWriteFailure('no-connection');
+
+			const integration = (await this.get(scope.providerId)) as GitLabIntegration;
+			const selected = await integration.getIssueWriter(scope, selection.connection, selection.isCurrent);
+			if (selected == null) return gitLabIssueWriteFailure('no-connection');
+
+			const result = await run(selected.writer);
+			return access === 'read' && !(await selected.isCurrent())
+				? gitLabIssueWriteFailure('no-connection')
+				: result;
+		} catch (ex) {
+			return toGitLabIssuePreflightFailure(ex);
+		}
 	}
 
 	getIssueTrackerCreateOptions(options: IssueTrackerCreateOptions): Promise<IssueTrackerCreateOptionsResult> {

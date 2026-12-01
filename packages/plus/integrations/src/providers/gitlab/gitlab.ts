@@ -18,7 +18,7 @@ import { mapSettledBounded } from '@gitlens/utils/promise.js';
 import { maybeStopWatch } from '@gitlens/utils/stopwatch.js';
 import { equalsIgnoreCase } from '@gitlens/utils/string.js';
 import { joinUriPath, parseUri } from '@gitlens/utils/uri.js';
-import type { TokenWithInfo } from '../../authentication/models.js';
+import type { ProviderAuthenticationSession, TokenWithInfo } from '../../authentication/models.js';
 import type { IntegrationServiceContext } from '../../context.js';
 import {
 	AuthenticationError,
@@ -31,6 +31,7 @@ import {
 	RequestRateLimitError,
 	toRateLimitError,
 } from '../../errors.js';
+import type { GitLabIssueWriteScope } from '../../models/gitlabIssueWrites.js';
 import type { IssueEtagInclude, PullRequestEtagInclude } from '../../reads/etag.js';
 import { FailureBackoff } from '../../utils/failureBackoff.js';
 import type { ProviderApiConfig } from '../apiConfig.js';
@@ -39,6 +40,7 @@ import { isNotFoundResponse } from '../providerErrors.js';
 import { providerFanOutConcurrency, selectBranchPullRequests } from '../utils/providerPaging.js';
 import type { GitLabUser } from './gitlab.utils.js';
 import { selectGitLabUserForCommit } from './gitlab.utils.js';
+import { GitLabIssueWriter } from './issueWrites.js';
 import type {
 	GitLabCommit,
 	GitLabIssue,
@@ -123,6 +125,15 @@ export class GitLabApi implements Disposable {
 
 	constructor(private readonly config: ProviderApiConfig) {
 		this._disposable = config.onConfigChanged?.(() => this.resetCaches());
+	}
+
+	getIssueWriter(
+		scope: GitLabIssueWriteScope,
+		session: ProviderAuthenticationSession,
+		isCurrent: () => Promise<boolean>,
+		isRetired: () => boolean,
+	): GitLabIssueWriter {
+		return new GitLabIssueWriter(this.config, scope, session, isCurrent, isRetired);
 	}
 
 	dispose(): void {
