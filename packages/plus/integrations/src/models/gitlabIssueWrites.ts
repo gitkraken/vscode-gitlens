@@ -1,0 +1,75 @@
+import type { GitCloudHostIntegrationId } from '../constants.js';
+import type { IssueTrackerWriteFailure } from './issueTrackerWrites.js';
+
+export const gitLabIssueWriteBaseUrl = 'https://gitlab.com';
+
+export function isGitLabDecimalId(value: unknown): boolean {
+	return typeof value === 'string' && /^[1-9]\d*$/.test(value);
+}
+
+export type GitLabIssueWriteScope = {
+	providerId: GitCloudHostIntegrationId.GitLab;
+	connectionId: string;
+	baseUrl: typeof gitLabIssueWriteBaseUrl;
+	expectedAccountId?: string;
+};
+
+export type GitLabIssueCreateOptions = GitLabIssueWriteScope & { project: string };
+export type GitLabIssueWriteAddress = GitLabIssueCreateOptions & { iid: string; expectedIssueId?: string };
+export type GitLabIssueWriteTargetOptions = GitLabIssueWriteAddress & { intent?: 'delete' };
+
+type GitLabIssueMutationScope = GitLabIssueWriteScope & { projectId: string; expectedAccountId: string };
+export type GitLabIssueDeleteOptions = GitLabIssueMutationScope & { iid: string; expectedIssueId: string };
+export type GitLabIssueWriteOptions =
+	| (GitLabIssueMutationScope & { action: 'create'; title: string; description?: string })
+	| (GitLabIssueDeleteOptions & { action: 'edit'; title?: string; description?: string })
+	| (GitLabIssueDeleteOptions & { action: 'close' | 'reopen' });
+
+export type GitLabIssueWriteFailure = Omit<IssueTrackerWriteFailure, 'reason'> & {
+	reason: IssueTrackerWriteFailure['reason'] | 'provider-policy';
+};
+
+export type GitLabIssueWriteCapability =
+	| { allowed: true }
+	| {
+			allowed: false;
+			reason: Extract<
+				GitLabIssueWriteFailure['reason'],
+				'forbidden' | 'insufficient-scope' | 'provider-policy' | 'unsupported' | 'transition-unavailable'
+			>;
+	  };
+
+export type GitLabIssueWriteField = { id: 'title' | 'description'; required: boolean };
+export type GitLabIssueReceipt = {
+	id: string;
+	iid: string;
+	url: string;
+	title: string;
+	description: string;
+	state: 'opened' | 'closed';
+};
+
+export type GitLabIssueWriteContext = Omit<GitLabIssueWriteScope, 'expectedAccountId'> & {
+	accountId: string;
+	project: { id: string; fullPath: string; url: string };
+};
+
+type GitLabIssueWriteSuccess = GitLabIssueWriteContext & { ok: true; issue: GitLabIssueReceipt };
+
+export type GitLabIssueCreateOptionsResult =
+	| GitLabIssueWriteFailure
+	| (GitLabIssueWriteContext & {
+			ok: true;
+			fields: readonly GitLabIssueWriteField[];
+			createCapability: GitLabIssueWriteCapability;
+	  });
+
+export type GitLabIssueWriteOptionsResult =
+	| GitLabIssueWriteFailure
+	| (GitLabIssueWriteSuccess & {
+			fields: readonly GitLabIssueWriteField[];
+			capabilities: Record<'edit' | 'close' | 'reopen' | 'delete', GitLabIssueWriteCapability>;
+	  });
+
+export type GitLabIssueWriteResult = GitLabIssueWriteFailure | GitLabIssueWriteSuccess;
+export type GitLabIssueWriteTargetResult = GitLabIssueWriteResult;

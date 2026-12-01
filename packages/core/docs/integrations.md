@@ -984,6 +984,31 @@ An `ok: false` result contains a typed reason. GitHub can report inaccessible pr
 before the response was lost. For an Enterprise failure with `mutationDispatched: false`, Core stopped
 before sending a mutation.
 
+### GitLab.com issue writes
+
+Use `providerId: GitCloudHostIntegrationId.GitLab`, the selected `connectionId` and
+`baseUrl: 'https://gitlab.com'`. Discovery accepts a decimal project ID or the full,
+unencoded namespace and project path, such as `group/subgroup/project`. The output
+identifies the credential's GitLab account and the canonical project. Issue methods also
+return the issue's project-local `iid` and global `id` as decimal strings. When starting
+from a GraphQL issue read, extract the decimal ID from `gid://gitlab/Issue/<id>`.
+The same IID can identify different issues in two projects.
+
+| Method                          | Additional input and result                                                                                                                                                                                                                                                        |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getGitLabIssueCreateOptions`   | Pass `project`. Returns the canonical project, supported creation fields, and `createCapability`.                                                                                                                                                                                  |
+| `getGitLabIssueWriteOptions`    | Pass `project`, `iid`, and the optional `expectedIssueId`. Returns the issue, editable fields, and capabilities for edit, close, reopen and delete.                                                                                                                                |
+| `resolveGitLabIssueWriteTarget` | Pass the same address. Use `intent: 'delete'` to check permission before showing confirmation.                                                                                                                                                                                     |
+| `writeGitLabIssue`              | Pass the canonical `projectId` and `expectedAccountId`. Use `action: 'create'` with `title` and optional `description`. Edit, close and reopen also take the canonical `iid` and `expectedIssueId`. Editing takes a title, a description, or both. An empty description clears it. |
+| `deleteGitLabIssue`             | After caller confirmation, pass `projectId`, `expectedAccountId`, `iid`, and `expectedIssueId`. Core verifies the selected account, target and delete permission again, then returns the pre-delete snapshot after GitLab acknowledges deletion.                                   |
+
+Core reads token scopes and the project's and issue's effective permissions with the
+selected credential. Project settings and the issue's current state also affect capability.
+Line-start slash commands in descriptions are refused because GitLab can execute them
+as other operations. Failures with `mutationDispatched: false` stopped before sending
+the write. An `applied: 'maybe'` failure requires reconciliation before another attempt.
+A `not-found` response can also mean GitLab hid a resource from the selected account.
+
 ### Jira Cloud and Data Center issue writes
 
 Use the tracker methods on `IntegrationManager` from `@gitkraken/core-gitlens/plus/integrations/index.js`.
