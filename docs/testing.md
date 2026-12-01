@@ -214,8 +214,24 @@ more sign-in per run.
 
 The signed-in Launchpad spec (`launchpadSignedIn.test.ts`) needs only `E2E_GITHUB_PR_URL`: it follows that PR through
 the Launchpad quick pick and view, and checks that the status bar item and the Commit Graph indicator show the loaded
-summary and that the indicator's popover offers Open Launchpad in its connected form. It expects Launchpad to file the PR under Blocked as "Unassigned Reviewers", so keep the PR open, non-draft,
-and without reviewers, failing checks or conflicts — a reviewer added while trying something out by hand fails it.
+summary and that the indicator's popover offers Open Launchpad in its connected form. It expects Launchpad to file the
+PR under Ready to Merge: the test repository has no branch protection or rulesets, so GitHub reports no review decision
+for it. Keep the PR open, non-draft, and without reviewers, failing checks or conflicts, and keep its base branch
+unprotected — a reviewer added while trying something out by hand, or a protection rule on the base branch, moves the
+PR out of Ready to Merge and fails the spec.
+
+The signed-in integration enrichment spec (`integrationEnrichmentSignedIn.test.ts`) needs `E2E_GITHUB_REPO_URL`,
+`E2E_GITHUB_PR_URL` and `E2E_GITHUB_ISSUE_URL` of one repository, and `GK_E2E_GITHUB_TOKEN` even when that repository is
+public; it requires only the GitHub integration to be connected. It checks out the PR's branch in the shared clone,
+adds one local commit whose message references the issue — never pushed — and checks what the integration adds: the
+line hover names the PR that introduced the line, shows the author's GitHub avatar and enriches the issue autolink; the
+Commit Graph branch pill carries the PR badge; commit details show the PR and the issue with their open state; and the
+row hover names the PR, while neither the row hover nor commit details show one for the commit the PR branched from.
+Setup fails on a fixture that breaks its contract, so keep the PR and the issue open, the PR's head on exactly one
+branch of the repository with that branch ending at the head, the head adding at least one line under an author whose
+e-mail is not a GitHub noreply address, and the commit the PR branched from referencing no issue or PR and belonging to
+no PR. It runs GitLens at trace level and prints GitLens log lines on failure, which can show titles from the test
+repository. Like the other signed-in spec files, it costs one more sign-in per run.
 
 Mind what a sign-in costs: every worker sign-in mints a new GitLens token for the test account, and the backend
 neither expires nor revokes those tokens. Sign in only where an account is needed, don't retry signed-in specs
