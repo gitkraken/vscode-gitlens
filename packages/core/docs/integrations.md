@@ -2306,7 +2306,8 @@ Both reads deduplicate results across pages and retain the configured installati
 A link the server returns is kept only when it names that entry on the configured installation; otherwise the web and
 HTTPS links are rebuilt from the configured URL and an SSH link, whose host and port cannot be derived, is omitted.
 
-Jira Data Center inherits Jira Cloud's row, except that it refuses `getCurrentAccount`. Its reads are addressed per host, so `domain` selects the instance and
+Jira Data Center inherits Jira Cloud's row. `getCurrentAccount` reads the immutable user key from the selected
+connection's full installation URL. For reads addressed by host, `domain` selects the instance and
 every read below is scoped to that one connection; a paged read that omits it gets the primary configured host,
 while `getIssuesBatch` refuses instead (see §4). `listOrgs` returns exactly one resource — the
 instance itself, synthesized from the configured host rather than fetched — and its projects carry the project key
