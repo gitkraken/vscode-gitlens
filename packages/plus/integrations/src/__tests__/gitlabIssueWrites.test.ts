@@ -1,0 +1,523 @@
+import * as assert from 'node:assert/strict';
+import { suite, test } from 'mocha';
+import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
+import type { ProviderAuthenticationSession } from '../authentication/models.js';
+import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
+import type { GitLabIssueWriteOptions, GitLabIssueWriteScope } from '../index.js';
+import { createIntegrationManager } from '../index.js';
+import { createFakeRuntime } from './fakeRuntime.js';
+
+const scope = {
+	providerId: GitCloudHostIntegrationId.GitLab,
+	connectionId: 'selected',
+	baseUrl: 'https://gitlab.com',
+	expectedAccountId: '17',
+} as const satisfies GitLabIssueWriteScope;
+const root = { id: 101, path: 'group/repo' };
+const nested = { id: 202, path: 'group/subgroup/repo' };
+const iid = '7';
+const existing = { ...scope, projectId: '202', iid: iid, expectedIssueId: '2007' };
+const address = { ...scope, project: nested.path, iid: iid, expectedIssueId: existing.expectedIssueId };
+const create = { ...scope, action: 'create', projectId: '202', title: 'New issue' } as const;
+const edit = { ...existing, action: 'edit', description: '' } as const;
+
+type Call = { method: string; path: string; body: Record<string, unknown> };
+
+async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) {
+	const runtime = createFakeRuntime();
+	const configured = new ConfiguredIntegrationService(runtime);
+	const session: ProviderAuthenticationSession = {
+		id: scope.connectionId,
+		domain: 'gitlab.com',
+		cloud: true,
+		type: 'oauth',
+		accessToken: 'selected-token',
+		account: { id: 'opaque-backend-account-id', label: 'Selected' },
+		scopes: ['api'],
+		...sessionOverrides,
+	};
+	await configured.storeSession(scope.providerId, session);
+	await configured.storeSession(scope.providerId, { ...session, id: 'primary', accessToken: 'primary-token' });
+	await configured.setPrimaryConnection(scope.providerId, 'primary');
+	runtime.account.fetchGkApi = async (path, init) => {
+		assert.equal(path, 'v1/provider-tokens/tokens/selected');
+		assert.equal(init?.method, 'DELETE');
+		return new Response(null, { status: 204 });
+	};
+	const manager = createIntegrationManager(runtime);
+	const calls: Call[] = [];
+	const fixture = {
+		manager: manager,
+		calls: calls,
+		mutations: () => calls.filter(c => c.method !== 'GET' && c.path !== '/api/graphql'),
+		permissions: { createIssue: true, updateIssue: true, reopenIssue: true, deleteWorkItem: true },
+		scopes: ['api', 'read_user'],
+		accountId: 17,
+		projectSettings: { archived: false, issues_access_level: 'enabled' },
+		state: 'opened',
+		respond: undefined as ((call: Call) => Response | undefined | Promise<Response | undefined>) | undefined,
+	};
+	runtime.http.fetch = async (input, init) => {
+		const url = new URL(String(input));
+		assert.equal(url.origin, scope.baseUrl);
+		assert.equal(init?.redirect, 'error');
+		assert.equal(init?.credentials, 'omit');
+		assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer selected-token');
+		const call = {
+			method: init?.method ?? 'GET',
+			path: url.pathname,
+			body: typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {},
+		};
+		calls.push(call);
+		const overridden = await fixture.respond?.(call);
+		if (overridden != null) return overridden;
+
+		if (url.pathname === '/oauth/token/info') {
+			return Response.json({ resource_owner_id: fixture.accountId, scope: fixture.scopes });
+		}
+		if (url.pathname === '/api/v4/personal_access_tokens/self') {
+			return Response.json({ user_id: fixture.accountId, scopes: fixture.scopes });
+		}
+		if (url.pathname === '/api/graphql') {
+			const variables = call.body.variables as { path: string; iid?: string; id?: string };
+			const project = variables.path === nested.path ? nested : root;
+			assert.equal(variables.path, project.path);
+			assert.match(String(call.body.query), /^query /);
+			assert.match(String(call.body.query), /userPermissions/);
+			const issueId = project === nested ? 2007 : 1007;
+			if (variables.iid != null) {
+				assert.equal(variables.iid, iid);
+				assert.equal(variables.id, `gid://gitlab/WorkItem/${issueId}`);
+			}
+
+			return Response.json({
+				data: {
+					project: {
+						id: `gid://gitlab/Project/${project.id}`,
+						userPermissions: { createIssue: fixture.permissions.createIssue },
+						issue: {
+							id: `gid://gitlab/Issue/${issueId}`,
+							userPermissions: {
+								updateIssue: fixture.permissions.updateIssue,
+								reopenIssue: fixture.permissions.reopenIssue,
+							},
+						},
+					},
+					workItem: {
+						id: `gid://gitlab/WorkItem/${issueId}`,
+						userPermissions: { deleteWorkItem: fixture.permissions.deleteWorkItem },
+					},
+				},
+			});
+		}
+
+		const match = /^\/api\/v4\/projects\/([^/]+)(\/issues(?:\/([0-9]+))?)?$/.exec(url.pathname);
+		assert.ok(match, `Unexpected request to ${url.pathname}`);
+		const ref = decodeURIComponent(match[1]);
+		const project = [root, nested].find(p => String(p.id) === ref || p.path === ref);
+		if (project == null) return new Response(null, { status: 404 });
+
+		const webUrl = `${scope.baseUrl}/${project.path}`;
+		if (match[2] == null) {
+			return Response.json({
+				id: project.id,
+				path_with_namespace: project.path,
+				web_url: webUrl,
+				...fixture.projectSettings,
+				permissions: { project_access: { access_level: 10 } },
+			});
+		}
+		if (call.method === 'DELETE') return new Response(null, { status: 204 });
+
+		if (call.body.state_event === 'close') {
+			fixture.state = 'closed';
+		} else if (call.body.state_event === 'reopen') {
+			fixture.state = 'opened';
+		}
+
+		return Response.json(
+			{
+				id: project === nested ? 2007 : 1007,
+				project_id: project.id,
+				iid: Number(iid),
+				title: call.body.title ?? 'Existing title',
+				description: call.body.description ?? null,
+				state: fixture.state,
+				web_url: `${webUrl}/-/issues/${iid}`,
+				issue_type: 'issue',
+			},
+			{ status: call.method === 'POST' ? 201 : 200 },
+		);
+	};
+
+	return fixture;
+}
+
+suite('GitLab.com issue writes', () => {
+	test('discovers and creates in the project selected by full nested path', async () => {
+		const f = await setup();
+		try {
+			const options = await f.manager.getGitLabIssueCreateOptions({ ...scope, project: nested.path });
+			assert.deepEqual(options, {
+				ok: true,
+				providerId: scope.providerId,
+				connectionId: scope.connectionId,
+				accountId: '17',
+				baseUrl: scope.baseUrl,
+				project: { id: '202', fullPath: nested.path, url: `${scope.baseUrl}/${nested.path}` },
+				fields: [
+					{ id: 'title', required: true },
+					{ id: 'description', required: false },
+				],
+				createCapability: { allowed: true },
+			});
+			assert.ok(f.calls.some(c => c.path === '/api/v4/projects/group%2Fsubgroup%2Frepo'));
+
+			const result = await f.manager.writeGitLabIssue(create);
+			assert.ok(result.ok);
+			assert.equal(result.issue.title, create.title);
+			assert.deepEqual(f.mutations(), [
+				{ method: 'POST', path: '/api/v4/projects/202/issues', body: { title: create.title } },
+			]);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('edits, closes, reopens and deletes by canonical project and issue', async () => {
+		const f = await setup();
+		try {
+			const options = await f.manager.getGitLabIssueWriteOptions(address);
+			assert.ok(options.ok);
+			assert.deepEqual(options.capabilities, {
+				edit: { allowed: true },
+				close: { allowed: true },
+				reopen: { allowed: false, reason: 'transition-unavailable' },
+				delete: { allowed: true },
+			});
+			const updated = await f.manager.writeGitLabIssue(edit);
+			assert.ok(updated.ok);
+			assert.equal(updated.issue.description, '');
+			const closed = await f.manager.writeGitLabIssue({ ...existing, action: 'close' });
+			assert.ok(closed.ok);
+			assert.equal(closed.issue.state, 'closed');
+			const reopened = await f.manager.writeGitLabIssue({ ...existing, action: 'reopen' });
+			assert.ok(reopened.ok);
+			assert.equal(reopened.issue.state, 'opened');
+			const approved = await f.manager.resolveGitLabIssueWriteTarget({ ...address, intent: 'delete' });
+			assert.ok(approved.ok);
+			assert.equal(f.mutations().length, 3);
+
+			const deleted = await f.manager.deleteGitLabIssue(existing);
+			assert.deepEqual(deleted, approved);
+			assert.deepEqual(
+				f.mutations().map(c => [c.method, c.path, c.body]),
+				[
+					['PUT', '/api/v4/projects/202/issues/7', { description: '' }],
+					['PUT', '/api/v4/projects/202/issues/7', { state_event: 'close' }],
+					['PUT', '/api/v4/projects/202/issues/7', { state_event: 'reopen' }],
+					['DELETE', '/api/v4/projects/202/issues/7', {}],
+				],
+			);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('rejects another project with the same IID and validates the root project independently', async () => {
+		const f = await setup();
+		try {
+			const result = await f.manager.getGitLabIssueWriteOptions({ ...scope, project: root.path, iid: iid });
+			assert.ok(result.ok);
+			assert.equal(result.issue.id, '1007');
+			assert.equal(result.project.id, '101');
+			assert.deepEqual(await f.manager.deleteGitLabIssue({ ...existing, projectId: '101' }), {
+				ok: false,
+				reason: 'conflict',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('separates provider permission, state availability, missing token scope and project policy', async () => {
+		const f = await setup();
+		try {
+			f.permissions = { createIssue: false, updateIssue: true, reopenIssue: false, deleteWorkItem: false };
+			f.state = 'closed';
+			const options = await f.manager.getGitLabIssueWriteOptions(address);
+			assert.ok(options.ok);
+			assert.deepEqual(options.capabilities, {
+				edit: { allowed: true },
+				close: { allowed: false, reason: 'transition-unavailable' },
+				reopen: { allowed: false, reason: 'forbidden' },
+				delete: { allowed: false, reason: 'forbidden' },
+			});
+			for (const result of [
+				await f.manager.writeGitLabIssue(create),
+				await f.manager.writeGitLabIssue({ ...existing, action: 'reopen' }),
+				await f.manager.resolveGitLabIssueWriteTarget({ ...address, intent: 'delete' }),
+				await f.manager.deleteGitLabIssue(existing),
+			]) {
+				assert.deepEqual(result, { ok: false, reason: 'forbidden', mutationDispatched: false });
+			}
+			f.scopes = ['read_api'];
+			const readOnly = await f.manager.getGitLabIssueWriteOptions(address);
+			assert.ok(readOnly.ok);
+			assert.deepEqual(readOnly.capabilities.edit, { allowed: false, reason: 'insufficient-scope' });
+			assert.deepEqual(await f.manager.writeGitLabIssue(edit), {
+				ok: false,
+				reason: 'insufficient-scope',
+				mutationDispatched: false,
+			});
+			f.scopes = ['api'];
+			for (const settings of [
+				{ archived: true, issues_access_level: 'enabled' },
+				{ archived: false, issues_access_level: 'disabled' },
+			]) {
+				f.projectSettings = settings;
+				assert.deepEqual(await f.manager.writeGitLabIssue(create), {
+					ok: false,
+					reason: 'provider-policy',
+					mutationDispatched: false,
+				});
+			}
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('refuses the wrong account, connection, installation and provider before writing', async () => {
+		const f = await setup();
+		try {
+			for (const [request, reason] of [
+				[{ ...create, connectionId: 'other' }, 'no-connection'],
+				[{ ...create, expectedAccountId: '18' }, 'no-connection'],
+				[{ ...create, baseUrl: 'https://gitlab.example.com' }, 'invalid-input'],
+				[{ ...create, providerId: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted }, 'unsupported'],
+				[{ ...create, projectId: nested.path }, 'invalid-input'],
+			] as const) {
+				assert.deepEqual(await f.manager.writeGitLabIssue(request as GitLabIssueWriteOptions), {
+					ok: false,
+					reason: reason,
+					mutationDispatched: false,
+				});
+			}
+			assert.deepEqual(
+				f.calls.map(c => c.path),
+				['/oauth/token/info'],
+			);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('rejects a selected session pointing at a different installation', async () => {
+		const f = await setup({ baseUrl: 'https://gitlab.com/other-installation' });
+		try {
+			assert.deepEqual(await f.manager.deleteGitLabIssue(existing), {
+				ok: false,
+				reason: 'no-connection',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(f.calls, []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('does not send a mutation after the selected connection is retired during preflight', async () => {
+		const f = await setup();
+		try {
+			f.respond = async call => {
+				if (call.path === '/api/graphql') {
+					await f.manager.deleteConnection(scope.providerId, scope.connectionId);
+				}
+
+				return undefined;
+			};
+			assert.deepEqual(await f.manager.deleteGitLabIssue(existing), {
+				ok: false,
+				reason: 'no-connection',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('reads actual PAT scope on the selected session', async () => {
+		const f = await setup({ type: 'pat' });
+		try {
+			const options = await f.manager.getGitLabIssueCreateOptions({ ...scope, project: nested.path });
+			assert.ok(options.ok && options.createCapability.allowed);
+			assert.equal(f.calls[0].path, '/api/v4/personal_access_tokens/self');
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('refuses embedded quick actions and empty edit input', async () => {
+		const f = await setup();
+		try {
+			const policy = await f.manager.writeGitLabIssue({ ...create, description: 'Details\r\n/close' });
+			assert.ok(!policy.ok && policy.reason === 'provider-policy' && policy.fieldErrors?.description);
+			assert.equal(policy.mutationDispatched, false);
+			assert.deepEqual(await f.manager.writeGitLabIssue({ ...existing, action: 'edit' }), {
+				ok: false,
+				reason: 'invalid-input',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(f.calls, []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('maps denied and obscured reads without attempting a mutation', async () => {
+		const f = await setup();
+		try {
+			for (const [status, reason] of [
+				[403, 'forbidden'],
+				[404, 'not-found'],
+			] as const) {
+				f.respond = call =>
+					call.path.includes('/issues/') ? new Response(null, { status: status }) : undefined;
+				assert.deepEqual(await f.manager.deleteGitLabIssue(existing), {
+					ok: false,
+					reason: reason,
+					mutationDispatched: false,
+				});
+			}
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('maps definite REST denials and validation without mistaking 403 for disconnection', async () => {
+		const f = await setup();
+		try {
+			for (const [status, body, reason] of [
+				[403, {}, 'forbidden'],
+				[403, { error: 'insufficient_scope' }, 'insufficient-scope'],
+				[
+					409,
+					{ needs_captcha_response: true, spam_log_id: 42, captcha_site_key: 'site-key' },
+					'provider-policy',
+				],
+				[409, {}, 'conflict'],
+				[403, { message: 'Rate limit exceeded' }, 'rate-limit'],
+				[404, {}, 'not-found'],
+				[422, { message: { title: ['is too long'] } }, 'invalid-input'],
+			] as const) {
+				f.respond = call =>
+					call.method === 'POST' && call.path.endsWith('/issues')
+						? Response.json(body, { status: status })
+						: undefined;
+				const result = await f.manager.writeGitLabIssue(create);
+				assert.deepEqual(result, {
+					ok: false,
+					reason: reason,
+					...(status === 422 && { fieldErrors: { title: 'is too long' } }),
+				});
+			}
+
+			f.respond = undefined;
+			assert.ok((await f.manager.writeGitLabIssue(create)).ok);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('preserves non-field REST rejection messages alongside field validation', async () => {
+		const f = await setup();
+		try {
+			const spam = 'Your issue has been recognized as spam. Please, change the content to proceed.';
+			for (const message of [{ base: [spam] }, { error: spam }, { base: [spam], title: ['is too long'] }]) {
+				f.respond = call =>
+					call.method === 'POST' && call.path.endsWith('/issues')
+						? Response.json({ message: message }, { status: 400 })
+						: undefined;
+				assert.deepEqual(await f.manager.writeGitLabIssue(create), {
+					ok: false,
+					reason: 'invalid-input',
+					messages: [spam],
+					...('title' in message && { fieldErrors: { title: 'is too long' } }),
+				});
+			}
+			assert.equal(f.mutations().length, 3);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('reports a contradictory transition receipt as uncertain without dispatching again', async () => {
+		const f = await setup();
+		try {
+			f.respond = call =>
+				call.method === 'PUT'
+					? Response.json({
+							id: 2007,
+							project_id: nested.id,
+							iid: Number(iid),
+							title: 'Existing title',
+							description: null,
+							state: 'opened',
+							web_url: `${scope.baseUrl}/${nested.path}/-/issues/${iid}`,
+							issue_type: 'issue',
+						})
+					: undefined;
+			assert.deepEqual(await f.manager.writeGitLabIssue({ ...existing, action: 'close' }), {
+				ok: false,
+				reason: 'unknown',
+				applied: 'maybe',
+			});
+			assert.equal(f.mutations().length, 1);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('reports uncertain mutations without dispatching again', async () => {
+		const f = await setup();
+		try {
+			const failures = [
+				() => {
+					throw new TypeError('fetch failed');
+				},
+				() => new Response(null, { status: 503 }),
+				() => new Response('unparseable', { status: 201 }),
+				() =>
+					Response.json(
+						{
+							id: 1007,
+							project_id: 101,
+							iid: 7,
+							issue_type: 'issue',
+							state: 'opened',
+							web_url: 'https://gitlab.com/group/repo/-/issues/7',
+							title: 'Issue',
+							description: '',
+						},
+						{ status: 201 },
+					),
+			];
+			for (const [index, fail] of failures.entries()) {
+				f.respond = call => (call.method === 'POST' && call.path.endsWith('/issues') ? fail() : undefined);
+				assert.deepEqual(await f.manager.writeGitLabIssue(create), {
+					ok: false,
+					reason: 'unknown',
+					applied: 'maybe',
+				});
+				assert.equal(f.mutations().length, index + 1);
+			}
+		} finally {
+			f.manager.dispose();
+		}
+	});
+});

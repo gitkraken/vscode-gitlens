@@ -2254,6 +2254,7 @@
 	"GitKraken request timed out.": "GitKraken request timed out.",
 	"GitKraken's MCP server gives this agent access to GitLens tools and repository context": "GitKraken's MCP server gives this agent access to GitLens tools and repository context",
 	"GitLab Issue {repository}#{number}": "GitLab Issue {repository}#{number}",
+	"GitLab quick actions are unavailable in issue descriptions.": "GitLab quick actions are unavailable in issue descriptions.",
 	"GitLens 19 is here — the Commit Graph has been rebuilt from the ground up: dramatically faster, lighter, now the heart of GitLens, with new and enhanced workflows from code to merge.": "GitLens 19 is here — the Commit Graph has been rebuilt from the ground up: dramatically faster, lighter, now the heart of GitLens, with new and enhanced workflows from code to merge.",
 	"GitLens AI Review": "GitLens AI Review",
 	"GitLens AI features have been disabled by your GitKraken admin": "GitLens AI features have been disabled by your GitKraken admin",
