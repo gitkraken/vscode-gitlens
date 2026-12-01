@@ -6,9 +6,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-01
+
 ### Added
 
-- Adds GitLab.com issue write discovery, creation, title and description editing, close, reopen, and permanent deletion to `IntegrationManager`. The API uses the selected account's effective permissions and verifies the canonical project and issue identities before dispatch (plus/integrations) ([#6261](https://github.com/gitkraken/vscode-gitlens/issues/6261), [gitkraken/kepler#5427](https://github.com/gitkraken/kepler/issues/5427))
+- Adds GitLab.com issue write discovery, creation, title and description editing, close, reopen, and permanent deletion to `IntegrationManager`. The API uses the selected account's effective permissions and verifies the canonical project and issue identities before dispatch (plus/integrations) ([#6261](https://github.com/gitkraken/vscode-gitlens/issues/6261), [#6433](https://github.com/gitkraken/vscode-gitlens/pull/6433), [gitkraken/kepler#5427](https://github.com/gitkraken/kepler/issues/5427))
 
 ## [0.59.0] - 2026-12-01
 
@@ -1541,7 +1543,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.59.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.60.0...HEAD
+[0.60.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.59.0..releases/core/v0.60.0
 [0.59.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.58.0..releases/core/v0.59.0
 [0.58.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.57.0...gitkraken:releases/core/v0.58.0
 [0.57.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.56.1...gitkraken:releases/core/v0.57.0
