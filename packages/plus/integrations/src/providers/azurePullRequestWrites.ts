@@ -19,7 +19,11 @@ import {
 	isAzureGuid,
 	verifyAzureServerCollection,
 } from './azure/writeIdentity.js';
-import { AzurePullRequestWriteError, toAzurePullRequestWriteFailure } from './azurePullRequestWriteErrors.js';
+import {
+	AzurePullRequestWriteError,
+	toAzurePullRequestPolicyFailure,
+	toAzurePullRequestWriteFailure,
+} from './azurePullRequestWriteErrors.js';
 import { isWorkItemWriteScope } from './azureWorkItemWriteErrors.js';
 import type { ProviderRequestFunction } from './models.js';
 import { isCommitSha, isPositiveInt32, isWriteIdentifier, sameIdentifier } from './utils/writeInputs.js';
@@ -188,14 +192,17 @@ function getMergePreviewFailure(raw: AzurePullRequest, targetSha: string): Failu
 	return raw.mergeStatus === 'conflicts' ? 'conflict' : 'unknown';
 }
 
-function getReportedMergeFailure(mergeStatus: AzurePullRequest['mergeStatus']): FailureReason | undefined {
-	switch (mergeStatus) {
+function getReportedMergeFailure(
+	raw: AzurePullRequest,
+	sensitiveValues: readonly string[],
+): AzurePullRequestWriteFailure | undefined {
+	switch (raw.mergeStatus) {
 		case 'rejectedByPolicy':
-			return 'policy-blocked';
+			return toAzurePullRequestPolicyFailure({ message: raw.mergeFailureMessage }, sensitiveValues);
 		case 'conflicts':
-			return 'conflict';
+			return { ok: false, reason: 'conflict' };
 		case 'failure':
-			return 'unknown';
+			return { ok: false, reason: 'unknown' };
 		default:
 			return undefined;
 	}
@@ -319,6 +326,7 @@ export class AzurePullRequestWriter {
 
 	private readonly gitApiUrl: string;
 	private readonly repoUrl: string;
+	private readonly errorRedactions: readonly string[];
 
 	private constructor(
 		private readonly request: ProviderRequestFunction,
@@ -329,6 +337,16 @@ export class AzurePullRequestWriter {
 		private readonly baseUrl: string = azureBaseUrl,
 		private readonly apiVersion: string = '7.1',
 	) {
+		const authorization = headers.Authorization;
+		const credential = authorization.startsWith('Basic ')
+			? atob(authorization.slice(6)).split(':').slice(1).join(':')
+			: authorization.replace(/^Bearer /, '');
+		this.errorRedactions = [
+			authorization,
+			authorization.slice(authorization.indexOf(' ') + 1),
+			credential,
+			accountId,
+		];
 		this.gitApiUrl = `${baseUrl}/${encodeAzurePathSegment(repository.organization)}/${repository.projectId}/_apis/git`;
 		this.repoUrl = `${this.gitApiUrl}/repositories/${repository.repositoryId}`;
 	}
@@ -526,7 +544,8 @@ export class AzurePullRequestWriter {
 		const snapshot = this.toPullRequestSnapshot(raw, number);
 		const { state } = snapshot;
 		if (state === undefined) {
-			throw new AzurePullRequestWriteError(getReportedMergeFailure(raw.mergeStatus) ?? 'unknown');
+			const failure = getReportedMergeFailure(raw, this.errorRedactions);
+			throw new AzurePullRequestWriteError(failure?.reason ?? 'unknown', failure?.messages, failure?.policy);
 		}
 		return { raw: raw, pullRequest: { ...snapshot, state: state } };
 	}
@@ -601,7 +620,11 @@ export class AzurePullRequestWriter {
 				redirect: 'error',
 			}));
 		} catch (ex) {
-			return toAzurePullRequestWriteFailure(ex, { complete: options.action === 'complete' });
+			return toAzurePullRequestWriteFailure(
+				ex,
+				{ complete: options.action === 'complete' },
+				this.errorRedactions,
+			);
 		}
 
 		let snapshot: PullRequestSnapshot;
@@ -648,8 +671,8 @@ export class AzurePullRequestWriter {
 			case 'complete': {
 				if (sourceRef !== options.expectedSourceRef || targetRef !== options.expectedTargetRef) break;
 
-				const failure = getReportedMergeFailure(raw.mergeStatus);
-				if (failure != null) return { ok: false, reason: failure };
+				const failure = getReportedMergeFailure(raw, this.errorRedactions);
+				if (failure != null) return failure;
 
 				if (state === 'active' && raw.mergeStatus === 'queued') {
 					status = 'pending';

@@ -182,6 +182,84 @@ function completion(
 }
 
 suite('IntegrationManager Azure DevOps Server pull request writes', () => {
+	for (const version of ['5.0', '6.0']) {
+		for (const action of ['create', 'edit', 'complete'] as const) {
+			test(`preserves validation detail for ${action} on Server ${version}`, async () => {
+				await withServer(async (server, manager) => {
+					const message = 'TF401398: The source branch does not exist.';
+					server.fixture.respond = ({ method }) =>
+						method === 'POST' || method === 'PATCH'
+							? Response.json({ message: message }, { status: 400 })
+							: undefined;
+					const options =
+						action === 'complete'
+							? completion(server.scope)
+							: action === 'edit'
+								? { ...writeScope(server.scope), action: action, number: 42, title: 'Edited' }
+								: {
+										...writeScope(server.scope),
+										action: action,
+										sourceRef: sourceRef,
+										targetRef: targetRef,
+										title: 'Created',
+									};
+					assert.deepEqual(await manager.writeAzurePullRequest(options), {
+						ok: false,
+						reason: 'invalid-input',
+						messages: [message],
+					});
+					assert.equal(server.fixture.mutations().length, 1);
+				}, version);
+			});
+		}
+		test(`reports missing scopes and reviewer policy on Server ${version}`, async () => {
+			await withServer(async (server, manager) => {
+				server.fixture.respond = ({ method }) =>
+					method === 'PATCH'
+						? Response.json(
+								{},
+								{ status: 403, headers: { 'WWW-Authenticate': 'Bearer error="insufficient_scope"' } },
+							)
+						: undefined;
+				assert.deepEqual(await manager.writeAzurePullRequest(completion(server.scope)), {
+					ok: false,
+					reason: 'insufficient-scope',
+				});
+				const message = 'Required reviewers have not been approved';
+				server.fixture.respond = ({ method }) =>
+					method === 'PATCH' ? Response.json({ message: message }, { status: 400 }) : undefined;
+				assert.deepEqual(await manager.writeAzurePullRequest(completion(server.scope)), {
+					ok: false,
+					reason: 'policy-blocked',
+					policy: 'required-reviewers',
+					messages: [message],
+				});
+				assert.equal(server.fixture.mutations().length, 2);
+			}, version);
+		});
+	}
+
+	test('redacts the PAT and collection-local account from Server validation errors', async () => {
+		await withServer(async (server, manager) => {
+			server.fixture.respond = ({ method }) =>
+				method === 'PATCH'
+					? Response.json(
+							{ message: `Invalid title. me-token ${accountId} Basic ${btoa(':me-token')}` },
+							{ status: 400 },
+						)
+					: undefined;
+			assert.deepEqual(
+				await manager.writeAzurePullRequest({
+					...writeScope(server.scope),
+					action: 'edit',
+					number: 42,
+					title: 'Edited',
+				}),
+				{ ok: false, reason: 'invalid-input', messages: ['Invalid title. [redacted] [redacted] [redacted]'] },
+			);
+		});
+	});
+
 	for (const baseUrl of ['https://server.test', 'https://server.test/tfs']) {
 		test(`pins collection identity and canonical repository at ${baseUrl}`, async () => {
 			await withServer(
@@ -363,6 +441,7 @@ suite('IntegrationManager Azure DevOps Server pull request writes', () => {
 				assert.deepEqual(await manager.writeAzurePullRequest(completion(server.scope)), {
 					ok: false,
 					reason: reason,
+					...(status === 400 && { messages: ['Rejected'] }),
 				});
 				assert.equal(server.mutations().length, 1);
 			});
