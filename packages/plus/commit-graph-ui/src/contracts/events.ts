@@ -113,9 +113,13 @@ export interface GraphWipRowOpenDetail {
 	readonly altKey: boolean;
 }
 
-/** Also fires for a single click on a pill's PR/issue chip, with `metadata` naming the chip. */
+/** Also fires for a single click on a pill's PR, issue or associated-item chip, with `metadata` naming the chip. */
 export interface GraphRefDoubleClickDetail extends GraphContextMenuRef {
 	readonly metadata?: GraphRefMetadataItem;
+	readonly altKey: boolean;
+	readonly ctrlKey: boolean;
+	readonly metaKey: boolean;
+	readonly shiftKey: boolean;
 }
 
 /** `sha: null` clears the selection. */

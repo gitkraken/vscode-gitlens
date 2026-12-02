@@ -269,6 +269,7 @@ function baseHooks(overrides?: Partial<RefPillHooks>): RefPillHooks {
 		onJumpToRef: () => {},
 		getPullRequests: () => undefined,
 		getIssues: () => undefined,
+		getAssociatedItems: () => undefined,
 		getUpstreamMetadataId: () => undefined,
 		getShowRemoteNames: () => false,
 		...overrides,

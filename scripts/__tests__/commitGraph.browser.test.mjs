@@ -25,6 +25,7 @@ before(async () => {
 import { colorForColumn } from '@gitkraken/commit-graph/lanes/colors.js';
 import { KeymapDispatcher } from '@gitlens/utils/keys/keymapDispatcher.js';
 import { laneCollapseExtension } from './packages/plus/commit-graph-ui/src/extensions/laneCollapse.ts';
+import { refsExtension } from './packages/plus/commit-graph-ui/src/extensions/refs.ts';
 import { setGraphLanePalette } from './packages/plus/commit-graph-ui/src/localization.ts';
 import { minimalCommitGraphProfile } from './packages/plus/commit-graph-ui/src/profile.ts';
 import { registerCommitGraphElements } from './packages/plus/commit-graph-ui/src/register.ts';
@@ -65,11 +66,17 @@ globalThis.mountGraph = async (rows, options = {}) => {
  registerCommitGraphElements();
  const graph = document.createElement('gl-commit-graph');
  graph.style.height = '200px';
- graph.profile = options.lanes
-  ? Object.freeze({ ...minimalCommitGraphProfile, laneCollapse: laneCollapseExtension })
-  : minimalCommitGraphProfile;
+ graph.profile =
+  options.lanes || options.refs
+   ? Object.freeze({
+     ...minimalCommitGraphProfile,
+     ...(options.lanes ? { laneCollapse: laneCollapseExtension } : {}),
+     ...(options.refs ? { refs: refsExtension } : {}),
+    })
+   : minimalCommitGraphProfile;
  if (options.config != null) graph.config = options.config;
  if (options.columns != null) graph.columns = options.columns;
+ if (options.refsMetadata != null) graph.refsMetadata = options.refsMetadata;
  graph.hasMore = options.hasMore ?? false;
  graph.rows = rows;
  graph.seen = { selections: [], moreRows: 0, laneToggles: 0 };
@@ -893,5 +900,281 @@ test('retrying a failed load from the keyboard leaves focus on the tree', async 
 		};
 	});
 	assert.deepEqual(actual, { focusedTree: true, busy: 'true' });
+	assert.deepEqual(errors, []);
+});
+
+async function mountRefGraph(entry) {
+	await page.evaluate(async entry => {
+		globalThis.graph = await mountGraph(
+			[
+				{ ...row('a', ['b']), heads: [{ id: 'feature-id', name: 'feature', isCurrentHead: false }] },
+				row('b', []),
+			],
+			{ refs: true, refsMetadata: entry != null ? { 'feature-id': entry } : {} },
+		);
+		globalThis.pill = () => graph.querySelector('.gl-graph__row[data-sha="a"] .gl-graph__ref-pill');
+	}, entry);
+}
+
+const taskIcon = {
+	viewBox: '0 0 16 16',
+	attrs: { fill: 'currentColor', onload: 'globalThis.iconScriptRan = true', style: 'color: red' },
+	nodes: [
+		{ tag: 'circle', attrs: { cx: 8, cy: 8, r: 6, onclick: 'globalThis.iconScriptRan = true' } },
+		{ tag: 'script', attrs: {} },
+		{ tag: 'a', attrs: { href: 'javascript:globalThis.iconScriptRan = true' } },
+	],
+};
+const chipEntry = associated => ({
+	pullRequest: [{ hostingServiceType: 'github', id: 7, title: 'Fix the thing' }],
+	issue: [{ id: 'i3', displayId: '#3', issueTrackerType: 'github', title: 'The thing is broken' }],
+	associated: [associated],
+});
+
+test('a branch pill draws its pull request, issue and associated item chips in that order, named by label or title', async () => {
+	await load();
+	await mountRefGraph(chipEntry({ id: 't1', title: 'Write the docs', label: 'Task Write the docs', icon: taskIcon }));
+	const read = () =>
+		page.evaluate(async () => {
+			await settle(graph);
+			const types = selector => [...pill().querySelectorAll(selector)].map(el => el.dataset.refMetadataType);
+			const chip = pill().querySelector(':scope > .gl-graph__ref-pill-associated');
+			const twin = pill().querySelector('.gl-graph__ref-pill-expand > .gl-graph__ref-pill-associated');
+			return {
+				inFlow: types(':scope > [data-ref-metadata-type]'),
+				expanded: types(':scope > .gl-graph__ref-pill-expand > [data-ref-metadata-type]'),
+				name: chip.getAttribute('aria-label'),
+				icon: chip.querySelector('svg')?.getAttribute('aria-hidden'),
+				svg: [...chip.querySelectorAll('svg, svg *')].map(el => [
+					el.localName,
+					...el
+						.getAttributeNames()
+						.filter(name => name !== 'class')
+						.sort(),
+				]),
+				scriptRan: globalThis.iconScriptRan === true,
+				restingTitle: chip.querySelector('.gl-graph__ref-pill-chip-title'),
+				expandedTitle: twin.querySelector('.gl-graph__ref-pill-chip-title')?.textContent,
+			};
+		});
+	const labelled = await read();
+	await page.evaluate(
+		entry => {
+			graph.refsMetadata = { 'feature-id': entry };
+		},
+		chipEntry({ id: 't1', title: 'Write the docs', icon: taskIcon }),
+	);
+	const untitled = await read();
+	const order = ['pullRequest', 'issue', 'associated'];
+	assert.deepEqual(labelled, {
+		inFlow: order,
+		expanded: order,
+		name: 'Task Write the docs',
+		icon: 'true',
+		svg: [
+			['svg', 'aria-hidden', 'fill', 'focusable', 'viewBox'],
+			['circle', 'cx', 'cy', 'r'],
+		],
+		scriptRan: false,
+		restingTitle: null,
+		expandedTitle: 'Write the docs',
+	});
+	assert.equal(untitled.name, 'Write the docs');
+	assert.deepEqual(errors, []);
+});
+
+test('the associated chip fires gl-graph-refdoubleclick with its modifiers on a click, Ctrl+click and Ctrl+Enter, leaving the selection alone', async () => {
+	await load();
+	await mountRefGraph(chipEntry({ id: 't1', title: 'Write the docs', icon: taskIcon }));
+	await page.evaluate(() => {
+		globalThis.refClicks = [];
+		graph.addEventListener('gl-graph-refdoubleclick', e => refClicks.push(e.detail));
+	});
+	const center = selector =>
+		page.evaluate(async selector => {
+			await settle(graph);
+			const box = pill().querySelector(selector).getBoundingClientRect();
+			return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+		}, selector);
+	const main = await center(':scope > .gl-graph__ref-pill-main');
+	await page.mouse.move(main.x, main.y);
+	const twin = await center('.gl-graph__ref-pill-expand > .gl-graph__ref-pill-associated');
+	await page.mouse.click(twin.x, twin.y);
+	await page.keyboard.down('Control');
+	await page.mouse.click(twin.x, twin.y, { delay: 0 });
+	await page.keyboard.up('Control');
+	await page.mouse.move(0, 0);
+	await page.evaluate(async () => {
+		await settle(graph);
+		pill().querySelector(':scope > .gl-graph__ref-pill-associated').focus();
+	});
+	await page.keyboard.press('Control+Enter');
+	const actual = await page.evaluate(async () => {
+		await settle(graph);
+		return {
+			clicks: refClicks.map(d => ({
+				type: d.metadata?.type,
+				name: d.name,
+				altKey: d.altKey,
+				ctrlKey: d.ctrlKey,
+				metaKey: d.metaKey,
+				shiftKey: d.shiftKey,
+			})),
+			selections: graph.seen.selections,
+		};
+	});
+	const click = ctrlKey => ({
+		type: 'associated',
+		name: 'feature',
+		altKey: false,
+		ctrlKey: ctrlKey,
+		metaKey: false,
+		shiftKey: false,
+	});
+	assert.deepEqual(actual, { clicks: [click(false), click(true), click(true)], selections: [] });
+	assert.deepEqual(errors, []);
+});
+
+test('a chip double-click fires once and keeps the pinned ref, and a chip whose item was just cleared ignores a click, Enter, Ctrl+Enter and double-click', async () => {
+	await load();
+	await mountRefGraph(chipEntry({ id: 't1', title: 'Write the docs' }));
+	await page.evaluate(() => {
+		globalThis.refClicks = [];
+		globalThis.branchOpens = 0;
+		graph.addEventListener('gl-graph-refdoubleclick', e => refClicks.push(e.detail.metadata?.type));
+		graph.addEventListener('gl-graph-openbranch', () => branchOpens++);
+	});
+	const pinOpens = await page.evaluate(async () => {
+		await settle(graph);
+		pill()
+			.querySelector(':scope > .gl-graph__ref-pill-main')
+			.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 0 }));
+		await settle(graph);
+		const opens = branchOpens;
+		branchOpens = 0;
+		graph.seen.selections.length = 0;
+		return opens;
+	});
+	const center = selector =>
+		page.evaluate(async selector => {
+			await settle(graph);
+			const box = pill().querySelector(selector).getBoundingClientRect();
+			return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+		}, selector);
+	const main = await center(':scope > .gl-graph__ref-pill-main');
+	await page.mouse.move(main.x, main.y);
+	const twin = await center('.gl-graph__ref-pill-expand > .gl-graph__ref-pill-associated');
+	await page.mouse.dblclick(twin.x, twin.y);
+	await page.mouse.move(0, 0);
+	const actual = await page.evaluate(async () => {
+		await settle(graph);
+		const doubleClick = [...refClicks];
+		const pinnedAfterDoubleClick = pill().classList.contains('is-pinned');
+		refClicks.length = 0;
+		const el = pill().querySelector(':scope > .gl-graph__ref-pill-associated');
+		el.focus();
+		graph.addRefsMetadata({ 'feature-id': { associated: null } });
+		for (const ctrlKey of [true, false]) {
+			el.dispatchEvent(
+				new KeyboardEvent('keydown', {
+					key: 'Enter',
+					code: 'Enter',
+					ctrlKey: ctrlKey,
+					bubbles: true,
+					composed: true,
+				}),
+			);
+		}
+		el.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1 }));
+		el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, composed: true, detail: 2 }));
+		await new Promise(resolve => setTimeout(resolve, 300));
+		await settle(graph);
+		return {
+			doubleClick,
+			pinnedAfterDoubleClick,
+			stale: refClicks,
+			branchOpens,
+			selections: graph.seen.selections,
+		};
+	});
+	assert.equal(pinOpens, 1);
+	assert.deepEqual(actual, {
+		doubleClick: ['associated'],
+		pinnedAfterDoubleClick: true,
+		stale: [],
+		branchOpens: 0,
+		selections: [],
+	});
+	assert.deepEqual(errors, []);
+});
+
+test('an associated item answered after the pill is drawn adds its chip, and clearing it removes the chip', async () => {
+	await load();
+	await mountRefGraph(undefined);
+	const actual = await page.evaluate(async () => {
+		const chip = async () => {
+			await settle(graph);
+			return pill().querySelector(':scope > .gl-graph__ref-pill-associated')?.getAttribute('aria-label') ?? null;
+		};
+		const before = await chip();
+		graph.addRefsMetadata({ 'feature-id': { associated: [{ id: 't1', title: 'Task one' }] } });
+		const added = await chip();
+		graph.addRefsMetadata({ 'feature-id': { associated: null } });
+		return { before, added, removed: await chip() };
+	});
+	assert.deepEqual(actual, { before: null, added: 'Task one', removed: null });
+	assert.deepEqual(errors, []);
+});
+
+test('an overview bar icon is drawn hidden before the label without moving the dirty dot or unpushed arrow', async () => {
+	await load();
+	const actual = await page.evaluate(async icon => {
+		registerOverviewBarElement();
+		const bar = document.createElement('gl-graph-overview-bar');
+		const base = { branchName: 'main', hasWorkingChanges: true, hasUnpushed: true };
+		bar.items = [
+			{ id: 'plain', ...base },
+			{ id: 'codicon', ...base, icon: 'tasklist' },
+			{ id: 'svg', ...base, icon: icon },
+		];
+		document.body.append(bar);
+		await bar.updateComplete;
+		await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		const measure = id => {
+			const pill = bar.shadowRoot.querySelector(`.pill[data-id="${id}"]`);
+			const main = pill.querySelector('.pill__main');
+			const left = main.getBoundingClientRect().left;
+			const drawn = main.querySelector('.pill__icon');
+			return {
+				dot: main.querySelector('.pill__dot').getBoundingClientRect().left - left,
+				arrow: main.querySelector('.pill__unpushed-icon').getBoundingClientRect().left - left,
+				icon:
+					drawn != null
+						? {
+								tag: drawn.localName,
+								hidden: drawn.getAttribute('aria-hidden'),
+								lastElement: main.lastElementChild === drawn,
+								sized: drawn.getBoundingClientRect().width > 0,
+							}
+						: null,
+				label: main.textContent.trim(),
+			};
+		};
+		return { plain: measure('plain'), codicon: measure('codicon'), svg: measure('svg') };
+	}, taskIcon);
+	const { dot, arrow } = actual.plain;
+	assert.equal(actual.plain.icon, null);
+	assert.deepEqual(actual.codicon, {
+		dot,
+		arrow,
+		icon: { tag: 'code-icon', hidden: 'true', lastElement: true, sized: true },
+		label: 'main',
+	});
+	assert.deepEqual(actual.svg, {
+		dot,
+		arrow,
+		icon: { tag: 'svg', hidden: 'true', lastElement: true, sized: true },
+		label: 'main',
+	});
 	assert.deepEqual(errors, []);
 });

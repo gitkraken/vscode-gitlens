@@ -14,6 +14,8 @@ import { formatPlural } from '@gitlens/utils/plural.js';
 import { normalizeWheelDelta } from '@gitlens/utils/wheel.js';
 import { connectedGraphs } from './connectedGraphs.js';
 import type { WorktreeRefs } from './contracts/rows.js';
+import type { GraphHostIcon } from './contracts/state.js';
+import { renderHostIcon } from './hostIcon.js';
 import { overviewBarStyles } from './overviewBar.css.js';
 import { shortRefName } from './rows/markers.js';
 import '@gitlens/components/components/codeIcon.js';
@@ -30,6 +32,8 @@ export interface OverviewBarItem extends WorktreeRefs {
 	branchName: string;
 	/** Visible pill text in place of `branchName`; display only. */
 	label?: string;
+	/** Drawn before the label at the pill's text size; decorative. */
+	icon?: GraphHostIcon;
 	/** Never read by the bar; passed back in the select, focus and contextmenu details. */
 	repoPath?: string;
 	/** Drives the `●` dot whether or not the breakdown has been fetched yet. */
@@ -654,7 +658,9 @@ export class GlGraphOverviewBar extends LitElement {
 				isUnpushed
 					? html`<code-icon class="pill__unpushed-icon" icon="arrow-up" aria-hidden="true"></code-icon>`
 					: nothing
-			}${hasAgent ? this.renderAgent(item, agentCount) : nothing}${item.label ?? item.branchName}
+			}${hasAgent ? this.renderAgent(item, agentCount) : nothing}${
+				item.icon ? renderHostIcon(item.icon, 'pill__icon') : nothing
+			}${item.label ?? item.branchName}
 		</button>`;
 
 		return html`

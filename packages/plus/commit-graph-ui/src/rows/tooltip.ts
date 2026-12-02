@@ -8,7 +8,10 @@ import type { GlPopover } from '@gitlens/components/components/overlays/popover.
  *  `<gl-commit-graph>` as closures over itself; none of these run on a hot path. */
 export type DelegatedTooltipHost = {
 	isDraggingColumn(): boolean;
-	renderRefMetadataTooltip(type: 'pullRequest' | 'issue', refId: string | undefined): TemplateResult | undefined;
+	renderRefMetadataTooltip(
+		type: 'pullRequest' | 'issue' | 'associated',
+		refId: string | undefined,
+	): TemplateResult | undefined;
 	/** Closes the scroll-marker rail's own popover — it is a SEPARATE element, so showing this tooltip
 	 *  doesn't replace it the way one shared popover used to. */
 	hideScrollMarkerTooltip(): void;
@@ -19,6 +22,7 @@ const pillTooltipSegmentClasses = [
 	'gl-graph__ref-pill-upstream',
 	'gl-graph__ref-pill-pr',
 	'gl-graph__ref-pill-issue',
+	'gl-graph__ref-pill-associated',
 ] as const;
 
 /**
@@ -81,16 +85,8 @@ export class DelegatedTooltipController implements ReactiveController {
 			return;
 		}
 
-		// PR/issue chips: the card is rendered from the ref's live metadata rather than duplicated into the
-		// DOM per chip, so it resolves here instead of coming in as a `data-tooltip` string.
-		//
-		// Matched on the two metadata types that HAVE a card — `data-ref-metadata-type` is older than this
-		// path and also marks the upstream and merge-target segments (for double-click routing), which carry
-		// ordinary `data-tooltip` strings. Claiming every element with the attribute swallowed their
-		// tooltips. A chip whose metadata has since been invalidated falls through too, and the generic
-		// path below hides it.
 		const metadataType = target.dataset.refMetadataType;
-		if (metadataType === 'pullRequest' || metadataType === 'issue') {
+		if (metadataType === 'pullRequest' || metadataType === 'issue' || metadataType === 'associated') {
 			const content = this._resolveRefMetadataTooltip(metadataType, target.dataset.refId);
 			if (content != null) {
 				this.showContent(target, content, 'top', 280);
@@ -152,8 +148,6 @@ export class DelegatedTooltipController implements ReactiveController {
 		const expand = pill.querySelector<HTMLElement>('.gl-graph__ref-pill-expand');
 		if (expand == null || getComputedStyle(expand).display === 'none') return target;
 
-		// The pill's tooltip-bearing segments: the upstream half (jump / status, a `data-tooltip` string) and
-		// the PR / issue chips (a card resolved from `refsMetadata`). Each has a twin inside -expand.
 		const segment = pillTooltipSegmentClasses.find(c => target.classList.contains(c));
 		const twin = segment != null ? expand.querySelector<HTMLElement>(`.${segment}`) : null;
 
@@ -171,10 +165,7 @@ export class DelegatedTooltipController implements ReactiveController {
 	closestTarget(node: EventTarget | null): HTMLElement | undefined {
 		if (!(node instanceof Element)) return undefined;
 
-		// Match scalar tooltips and metadata cards. `data-ref-metadata-type` joins them: the PR/issue chips
-		// carry no tooltip STRING — their card is
-		// built from the ref's metadata at hover time — so without this they'd resolve to null and the row
-		// hover card would fire over the chip instead.
+		// KEEP: chips carry no `data-tooltip`; without `[data-ref-metadata-type]` the row hover card fires over them.
 		const el = node.closest<HTMLElement>('[data-tooltip], [data-ref-metadata-type]');
 		// KEEP: a tooltip target under the pointer cancels the row's hover card, so a WIP title that isn't cut off
 		// must not count as one.
@@ -185,10 +176,10 @@ export class DelegatedTooltipController implements ReactiveController {
 		return el ?? undefined;
 	}
 
-	/** The hover card for a PR/issue chip, resolved from the same `refsMetadata` the chip was rendered from.
-	 *  Undefined when the metadata has since been invalidated — the chip outlives a refresh by a frame. */
 	private _resolveRefMetadataTooltip(type: string, refId: string | undefined): TemplateResult | undefined {
-		return type === 'pullRequest' || type === 'issue' ? this.deps.renderRefMetadataTooltip(type, refId) : undefined;
+		return type === 'pullRequest' || type === 'issue' || type === 'associated'
+			? this.deps.renderRefMetadataTooltip(type, refId)
+			: undefined;
 	}
 
 	// Scalar tooltip (one icon + one text string) — used by row cells, lane-fold chips, WIP stats.

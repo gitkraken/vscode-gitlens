@@ -620,8 +620,16 @@ const elWithRefName = (el: HTMLElement): boolean => el.dataset.refName != null;
 const elWithRefMetadataType = (el: HTMLElement): boolean =>
 	el.dataset.refMetadataType === 'upstream' ||
 	el.dataset.refMetadataType === 'pullRequest' ||
-	el.dataset.refMetadataType === 'issue';
+	el.dataset.refMetadataType === 'issue' ||
+	el.dataset.refMetadataType === 'associated';
 const elIsRefPill = (el: HTMLElement): boolean => el.classList.contains('gl-graph__ref-pill');
+const isChipMetadataType = (type: string | undefined): boolean =>
+	type === 'pullRequest' || type === 'issue' || type === 'associated';
+const elIsMetadataChip = (el: HTMLElement): boolean => isChipMetadataType(el.dataset.refMetadataType);
+
+function mouseModifiers(event: MouseEvent): { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean } {
+	return { altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey };
+}
 
 // Shared scaffold for the pointer-driven drags (column-boundary resize, graph-column resize, h-scroll
 // thumb): captures the pointer (best-effort — capture can throw for a non-active pointer, and only the
@@ -1590,6 +1598,8 @@ export class GlCommitGraph extends LitElement {
 		onJumpToRef: sha => this.jumpToRefRow(sha),
 		getPullRequests: ref => (ref.id != null ? (this.refsMetadata?.[ref.id]?.pullRequest ?? undefined) : undefined),
 		getIssues: ref => (ref.id != null ? (this.refsMetadata?.[ref.id]?.issue ?? undefined) : undefined),
+		getAssociatedItems: ref =>
+			ref.id != null ? (this.refsMetadata?.[ref.id]?.associated ?? undefined) : undefined,
 		getUpstreamMetadataId: ref => this.getUpstreamMetadataId(ref),
 		getShowRemoteNames: () => this.config?.showRemoteNamesOnRefs === true,
 		// Returns caps `updateRenderState` already resolved this pass, not live getters — re-running
@@ -3927,6 +3937,10 @@ export class GlCommitGraph extends LitElement {
 				const pullRequest = metadata.pullRequest?.[0];
 				return pullRequest != null ? extension.renderPullRequestTooltip(pullRequest) : undefined;
 			}
+			if (type === 'associated') {
+				const item = metadata.associated?.[0];
+				return item != null ? extension.renderAssociatedItemTooltip?.(item) : undefined;
+			}
 
 			const issue = metadata.issue?.[0];
 			return issue != null ? extension.renderIssueTooltip(issue) : undefined;
@@ -5878,16 +5892,16 @@ export class GlCommitGraph extends LitElement {
 		return sha != null ? { key: ref.key, sha: sha } : undefined;
 	}
 
-	// Resolve a PR/issue chip or upstream segment double-click into its full metadata object (walking
-	// the SAME composedPath as resolveRef, but for the nearer `data-ref-metadata-type` surface). Returns
-	// undefined when the click didn't land on a metadata surface, or its data isn't loaded/resolved yet
-	// (falls through to a plain ref double-click in that case).
 	private resolveRefMetadata(event: Event): GraphRefMetadataItem | undefined {
 		const el = composedPathElement(event, elWithRefMetadataType);
-		if (el == null) return undefined;
+		return el != null ? this.refMetadataForElement(el) : undefined;
+	}
 
+	private refMetadataForElement(el: HTMLElement): GraphRefMetadataItem | undefined {
 		const type = el.dataset.refMetadataType;
-		if (type !== 'upstream' && type !== 'pullRequest' && type !== 'issue') return undefined;
+		if (type !== 'upstream' && type !== 'pullRequest' && type !== 'issue' && type !== 'associated') {
+			return undefined;
+		}
 
 		const id = el.dataset.refId;
 		if (id == null) return undefined;
@@ -5899,6 +5913,10 @@ export class GlCommitGraph extends LitElement {
 		if (type === 'pullRequest') {
 			const pr = entry?.pullRequest?.[0];
 			return pr != null ? { refId: id, type: 'pullRequest', data: pr } : undefined;
+		}
+		if (type === 'associated') {
+			const item = entry?.associated?.[0];
+			return item != null ? { refId: id, type: 'associated', data: item } : undefined;
 		}
 
 		const issue = entry?.issue?.[0];
@@ -6107,14 +6125,20 @@ export class GlCommitGraph extends LitElement {
 			}
 		}
 
-		// A PR/issue chip opens its PR/issue on a SINGLE click (its own action) — resolve the metadata surface
-		// first and route it to the host's open (the same detail the dblclick path builds), then stop before
-		// the ref-pill branch handling below. (A double-click on the chip is inert — see `onDblClick`.)
-		const clickedMetadata = this.resolveRefMetadata(event);
-		if (clickedMetadata != null && (clickedMetadata.type === 'pullRequest' || clickedMetadata.type === 'issue')) {
+		const chip = composedPathElement(event, elIsMetadataChip);
+		if (chip != null) {
 			const metaRef = this.resolveRef(event);
 			if (metaRef != null) {
-				this.dispatchEvent(graphEvent('gl-graph-refdoubleclick', { ...metaRef, metadata: clickedMetadata }));
+				const clickedMetadata = this.refMetadataForElement(chip);
+				if (clickedMetadata != null && event.detail < 2) {
+					this.dispatchEvent(
+						graphEvent('gl-graph-refdoubleclick', {
+							...metaRef,
+							metadata: clickedMetadata,
+							...mouseModifiers(event),
+						}),
+					);
+				}
 				event.stopPropagation();
 				return;
 			}
@@ -6200,19 +6224,11 @@ export class GlCommitGraph extends LitElement {
 	private onDblClick = (event: MouseEvent): void => {
 		if (event.composedPath().some(el => el instanceof Element && el.hasAttribute('data-row-control'))) return;
 
-		// A ref-pill double-click is a ref interaction (e.g. checkout), not a row open — resolve
-		// it first and route to the ref event, matching the React shell's delegated handler. A
-		// PR/issue chip or the upstream segment ALSO resolves a ref (they nest inside the pill/row
-		// that carries `data-ref-name`), plus — when the click landed on one of those metadata
-		// surfaces — the full metadata object, so the host can route pull/push/open-PR/open-issue.
 		const ref = this.resolveRef(event);
 		if (ref != null) {
 			event.stopPropagation();
-			// A pill double-click is a ref action (checkout), not a "focus" select. Cancel this gesture's
-			// still-pending deferred activation (a fast double-click — the second click's `onClick` usually
-			// beat us to it), and drop any ref that IS pinned + close its sheet — whether pinned by an earlier
-			// click or by this gesture's own timer having already fired (a slower double-click). Idempotent
-			// when nothing is pinned, and it deliberately leaves the details panel's visibility untouched.
+			if (composedPathElement(event, elIsMetadataChip) != null) return;
+
 			if (ref.kind === 'head' || ref.kind === 'tag' || ref.kind === 'remote') {
 				this.cancelPendingPillActivation();
 				if (this._pinnedRefKey != null) {
@@ -6220,12 +6236,13 @@ export class GlCommitGraph extends LitElement {
 					this.dispatchEvent(graphEvent('gl-graph-openbranch', { open: false }));
 				}
 			}
-			const metadata = this.resolveRefMetadata(event);
-			// PR/issue chips open on a SINGLE click (see `onClick`); don't also fire the open on double-click. A
-			// plain ref double-click (metadata == null) still routes here — the checkout / pull-push path.
-			if (metadata?.type !== 'pullRequest' && metadata?.type !== 'issue') {
-				this.dispatchEvent(graphEvent('gl-graph-refdoubleclick', { ...ref, metadata: metadata }));
-			}
+			this.dispatchEvent(
+				graphEvent('gl-graph-refdoubleclick', {
+					...ref,
+					metadata: this.resolveRefMetadata(event),
+					...mouseModifiers(event),
+				}),
+			);
 			return;
 		}
 
@@ -6521,13 +6538,6 @@ export class GlCommitGraph extends LitElement {
 		return this.querySelector<HTMLElement>(`#${CSS.escape(`${this.rowIdPrefix}${sha}`)}`);
 	}
 
-	/** A row's visible, interactive controls for a group, in visual (left→right = DOM) order. Refs = each
-	 *  pill PLUS its inline sub-chips (upstream-jump / PR / issue, which all carry `data-ref-metadata-type`),
-	 *  so Left/Right roves the whole refs row: pill → jump → PR → issue → next pill. Actions = the row-action
-	 *  buttons. Excluded: controls hidden at rest (display:none / visibility:hidden); those in an aria-hidden
-	 *  subtree (the hover-expand overlay's duplicate chips, ghost anchor pills); and a grouped pill's open
-	 *  popover CONTENT rows (`.gl-graph__ref-popover-list`) — those are the Up/Down menu, not Left/Right
-	 *  stops — while keeping the anchor pill + its inline sub-chips. */
 	private rowGroupControls(rowEl: Element, group: RowControlGroup): HTMLElement[] {
 		const selector =
 			group === 'refs'
@@ -6537,9 +6547,7 @@ export class GlCommitGraph extends LitElement {
 					: '.gl-graph__row-action';
 		return [...rowEl.querySelectorAll<HTMLElement>(selector)].filter(
 			el =>
-				// Focusable only: `[data-ref-metadata-type]` also matches the NON-jump upstream status span
-				// (no tabindex), which would wedge the rove — `.focus()` no-ops on it, so Left/Right can't
-				// step past it to the PR/issue chips that follow.
+				// KEEP: focusable only; the non-jump upstream span also matches and would wedge the rove.
 				el.matches('button, [tabindex]') &&
 				el.offsetParent != null &&
 				getComputedStyle(el).visibility !== 'hidden' &&
@@ -7234,6 +7242,31 @@ export class GlCommitGraph extends LitElement {
 
 					this.clearPillCursorFor(control);
 					control.click();
+					return true;
+				},
+			},
+			{
+				id: 'graph.activateChipModified',
+				keys: ['mod+Enter'],
+				scope: 'rowControl',
+				sheet: 'hidden',
+				run: e => {
+					const control = this.rowControlFor(e);
+					if (control == null || !isChipMetadataType(this.refMetadataForElement(control)?.type)) {
+						return false;
+					}
+
+					this.suppressModifierChainUntilRelease();
+					control.dispatchEvent(
+						new MouseEvent('click', {
+							bubbles: true,
+							composed: true,
+							cancelable: true,
+							detail: 0,
+							ctrlKey: e.ctrlKey || (!e.metaKey && !isMac),
+							metaKey: e.metaKey || (!e.ctrlKey && isMac),
+						}),
+					);
 					return true;
 				},
 			},
