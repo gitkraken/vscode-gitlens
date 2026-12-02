@@ -174,6 +174,46 @@ test('Escape on the rows clears a selection and is consumed, and with none it re
 	assert.deepEqual(errors, []);
 });
 
+test('a mount writes its scrollbar width once, and its rows do not inherit the measured header and viewport heights', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const writes = [];
+		const setProperty = CSSStyleDeclaration.prototype.setProperty;
+		CSSStyleDeclaration.prototype.setProperty = function (name, value, priority) {
+			if (name === '--gl-graph-scrollbar-width') {
+				writes.push(value);
+			}
+
+			return setProperty.call(this, name, value, priority);
+		};
+		try {
+			const graph = await mountGraph(chain('c', 40));
+			const scroller = graph.querySelector('lit-virtualizer');
+			const row = graph.querySelector('.gl-graph__row');
+			const header = graph.querySelector('.gl-graph__header');
+			const names = ['--gl-graph-header-height', '--gl-graph-viewport-height'];
+			return {
+				writes,
+				measured: `${scroller.offsetWidth - scroller.clientWidth}px`,
+				published: [
+					getComputedStyle(graph).getPropertyValue(names[0]) !== '',
+					getComputedStyle(header).getPropertyValue(names[1]) !== '',
+				],
+				onRow: names.map(name => getComputedStyle(row).getPropertyValue(name)),
+			};
+		} finally {
+			CSSStyleDeclaration.prototype.setProperty = setProperty;
+		}
+	});
+	assert.deepEqual(actual, {
+		writes: [actual.measured],
+		measured: actual.measured,
+		published: [true, true],
+		onRow: ['', ''],
+	});
+	assert.deepEqual(errors, []);
+});
+
 test('the graph dims its selection from window focus unless the host sets windowFocused', async () => {
 	await load();
 	const dimmed = () =>

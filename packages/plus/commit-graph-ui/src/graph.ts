@@ -1648,6 +1648,7 @@ export class GlCommitGraph extends LitElement {
 	// Cached scroller clientHeight (the viewport height). Only changes on resize, so it's read in the
 	// ResizeObserver + firstUpdated rather than per scroll frame (reading clientHeight forces layout).
 	private scrollerClientHeight = 0;
+	private viewportHeightPx = 0;
 	private headerHeight?: number;
 	private nowMs = Date.now();
 	// Teardown for an in-flight column-resize drag (window listeners + RAF live outside the
@@ -2881,16 +2882,8 @@ export class GlCommitGraph extends LitElement {
 		// Pass-through raster layer's h-scroll translate + edge-fade mask gates — set on the render path too so
 		// freshly rendered / recycled rows position + fade their raster before the first clamp overlay pass paints.
 		this.updateGutterScrollVars();
-		// Full GRAPH height (header + scroller) so the column resize-line dividers, anchored at the header
-		// cells' top (the graph's top), span all the way to the bottom edge (VS Code sash look) instead of
-		// stopping a header's-height short. `scrollerClientHeight` excludes the header, so add it back.
-		// Use the ResizeObserver-maintained cache — reading the live `clientHeight` here would force a
-		// synchronous layout on every render (`updateRenderState` runs each willUpdate); it only changes
-		// on resize, which the observer already tracks.
-		this.style.setProperty(
-			'--gl-graph-viewport-height',
-			`${this.scrollerClientHeight + (this.headerHeight ?? headerHeightPx)}px`,
-		);
+		// KEEP: the observer's cached height; reading `clientHeight` here forces a layout on every render.
+		this.viewportHeightPx = this.scrollerClientHeight + (this.headerHeight ?? headerHeightPx);
 		// The CSS pin's two bounds, one owner each for every row's `--gutter-node-x`:
 		// LEFT pins to the FIRST-LANE position (where a lane-0 dot sits at rest) — pinned dots then land
 		// exactly ON the lane grid, so the at-offset lane river threads through the pinned-dot column the
@@ -10266,6 +10259,7 @@ export class GlCommitGraph extends LitElement {
 			class="gl-graph__header"
 			role="toolbar"
 			aria-label=${l10n.t('Graph columns')}
+			style=${cspStyleMap({ '--gl-graph-viewport-height': `${this.viewportHeightPx}px` })}
 			@keydown=${this.headerRoving.onKeydown}
 			@focusin=${this.headerRoving.onFocusin}
 			@contextmenu=${this.onHeaderContextMenu}
@@ -10860,6 +10854,7 @@ export class GlCommitGraph extends LitElement {
 			class="gl-graph__header gl-graph__header--list"
 			role="toolbar"
 			aria-label=${l10n.t('Graph columns')}
+			style=${cspStyleMap({ '--gl-graph-viewport-height': `${this.viewportHeightPx}px` })}
 			@keydown=${this.headerRoving.onKeydown}
 			@focusin=${this.headerRoving.onFocusin}
 			@contextmenu=${this.onHeaderContextMenu}

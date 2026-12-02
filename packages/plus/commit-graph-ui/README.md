@@ -274,7 +274,8 @@ A right-click in the header raises the same `gl-graph-headermenu`, with `anchor`
 Cancel it to open the host's own menu there. Left alone, the native `contextmenu` goes ahead.
 
 The header's rendered height is published on the element as `--gl-graph-header-height` (25px at a 10px rem: 24px
-plus its 1px bottom border), and the column resize lines and the scroll-marker rail hang from it.
+plus its 1px bottom border), and the column resize lines and the scroll-marker rail hang from it. It doesn't reach the
+rows, so row content, `rowAdornments` included, can't read it.
 
 ## Overview bar
 

@@ -34,11 +34,10 @@ gl-commit-graph {
 		// list model. A viewport ring here + the row ring produced two nested rectangles.
 	}
 
-	// The role=tree / tabindex=0 keyboard-nav focus host, wrapping ONLY the rows (`<lit-virtualizer>`).
-	// A flex child that fills the space below the header (a preceding sibling in the viewport, so it tabs
-	// first). Its `[tabindex]` bump suppresses the shared `[tabindex]:focus-visible` outline; keyboard
-	// focus is shown by the active ROW's ring instead (see the viewport comment above).
 	.gl-graph__tree {
+		// KEEP: rows must not inherit it, or its measured change restyles every row.
+		--gl-graph-header-height: initial;
+
 		display: flex;
 		flex: 1 1 auto;
 		flex-direction: column;
@@ -567,31 +566,26 @@ gl-commit-graph {
 		background-color: var(--gl-graph-sash-hover-border, var(--gl-graph-focus));
 	}
 
-	// lit-virtualizer owns the scrollbar (scroller attr); kill its estimated min-height so
-	// scroll stays inside it instead of spilling to the wrapper (mirrors tree-view.ts).
-	// `width: 100%` is required because the flow layout positions items absolutely and does
-	// not force their width — without it rows shrink to content and the columns collapse.
-	// `flex: 1 1 auto`, not `height: 100%`, which ignored the header's height and overflowed by it.
 	.gl-graph__virtualizer {
 		display: block;
+
+		// KEEP: not `height: 100%`, which ignores the header's height and overflows by it.
 		flex: 1 1 auto;
+
+		// KEEP: rows are positioned absolutely, so without it they shrink to their content.
 		width: 100%;
+
+		// KEEP: overrides the virtualizer's inline 150px estimate so scrolling stays inside it.
 		min-height: 0 !important;
 		contain: layout;
 
-		// Always reserve the scrollbar lane, even when the rows don't overflow — the scroll-marker rail
-		// and the "Scroll to HEAD" pill are positioned against `--gl-graph-scrollbar-width` (measured as
-		// `offsetWidth - clientWidth`), so without this a short list gives the lane back to the rows and
-		// the rail draws over them. It also pins that measurement to a constant, so a list that crosses
-		// the overflow threshold without a resize (scoping, filtering, paging in) can't leave a stale
-		// width behind and misalign the header from the rows.
+		// KEEP: must scroll from the first layout, or the first scrollbar-width measure reads 0.
+		overflow: auto;
+
+		// KEEP: the lane must exist without overflow, or the measured scrollbar width goes stale.
 		scrollbar-gutter: stable;
 
-		// Never ring the scroller: it's tabindex=-1 purely as a scroll container, but a row-BODY
-		// mousedown natively focuses it (nearest click-focusable ancestor) and a MODIFIER-held click
-		// (shift/ctrl+click selection) defeats Chromium's pointer heuristic for :focus-visible — the
-		// shared `[tabindex]:focus-visible` outline then boxes the whole graph until the click handler
-		// re-homes focus onto the tree. The `[tabindex]` bump outranks the shared rule.
+		// KEEP: a modifier-click focuses this scroller and Chromium then rings it as :focus-visible.
 		&[tabindex] {
 			outline: none;
 		}
