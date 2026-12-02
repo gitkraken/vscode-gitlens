@@ -1,6 +1,7 @@
 import type { CommitGraphRefsExtension } from '../profile.js';
 import {
 	createRefAdornmentProvider,
+	renderAssociatedItemTooltipCard,
 	renderIssueTooltipCard,
 	renderPullRequestTooltipCard,
 	renderRefPill,
@@ -15,4 +16,5 @@ export const refsExtension: CommitGraphRefsExtension = Object.freeze({
 	renderPill: renderRefPill,
 	renderPullRequestTooltip: renderPullRequestTooltipCard,
 	renderIssueTooltip: renderIssueTooltipCard,
+	renderAssociatedItemTooltip: renderAssociatedItemTooltipCard,
 });

@@ -37,7 +37,7 @@ Toggles must work with the caret in a text entry (search box, filters, AI box) �
 
 Consequences that keep the layer coherent:
 
-- Alt engages the lane dim (again), so every modifier-carrying binding whose action _isn't_ lane navigation — the Alt chrome toggles (`Alt+M`/`S`/`D`/`K`/`V`, `Alt+1`–`8`, `Alt+Shift+D`) and the Ctrl-carrying shortcuts (`Ctrl+F`, `Ctrl/Cmd+I`, `Ctrl/Cmd+C`) — calls `suppressModifierChainUntilRelease()` first. The bare Ctrl/Alt-hold lane dim has a ~500ms **engage delay** (`holdEngageDelayMs`) — chording never flashes the dim; holding still highlights.
+- Alt engages the lane dim (again), so every modifier-carrying binding whose action _isn't_ lane navigation — the Alt chrome toggles (`Alt+M`/`S`/`D`/`K`/`V`, `Alt+1`–`8`, `Alt+Shift+D`) and the Ctrl-carrying shortcuts (`Ctrl+F`, `Ctrl/Cmd+I`, `Ctrl/Cmd+C`, and `Ctrl/Cmd+Enter` on a focused PR, issue or associated-item chip, which activates it as a Ctrl/Cmd+click and is customizable as `graph.activateChipModified`) — calls `suppressModifierChainUntilRelease()` first. The bare Ctrl/Alt-hold lane dim has a ~500ms **engage delay** (`holdEngageDelayMs`) — chording never flashes the dim; holding still highlights.
 - Keyboard toggles **focus what they open** (rail-click parity — the sidebar toggle and `Alt+digit` land in the panel filter) and **return focus to the graph rows** when closing a surface that contains focus (`isFocusInside`, a shadow-root-walking containment check — plain `contains()` never crosses shadow boundaries).
 - `Alt+digit` shadows VS Code's `openEditorAtIndex`; the webview's `preventDefault` suppresses it (verified live).
 
@@ -47,9 +47,9 @@ Only shortcuts that can collide with a user's own VS Code keybindings, or that a
 
 Two settings, both `window`-scoped: `gitlens.graph.shortcuts.enabled` (boolean, default `true`) turns every customizable shortcut on or off; `gitlens.graph.shortcuts.overrides` rebinds or disables individual ones, keyed by binding id. The HOST folds the master switch into the overrides before it ever reaches the webview: `getComponentConfig()` in `graphWebview.ts` pushes a fresh `GraphShortcutOverrides` map (`Record<string, readonly string[] | false>`) as `shortcuts` on every change, sending `{ '*': false }` when `enabled` is off. The webview applies it to the `KeymapDispatcher` via `setOverrides()` from `graph-app.ts`'s `applyShortcutsConfig()` (called from `willUpdate`, and once from `connectedCallback` right after re-registering the keymap so a reconnect re-applies immediately) — there's no `enabled` branch on the webview side, just the one map.
 
-Exactly 16 bindings carry an id, grouped by namespace:
+Exactly 17 bindings carry an id, grouped by namespace:
 
-- `graph.*` (rows scope): `graph.lineagePrevious`, `graph.lineageNext`, `graph.forkPrevious`, `graph.forkNext`, `graph.switchBranchLeft`, `graph.switchBranchRight`, `graph.peek`
+- `graph.*` (rows scope): `graph.lineagePrevious`, `graph.lineageNext`, `graph.forkPrevious`, `graph.forkNext`, `graph.switchBranchLeft`, `graph.switchBranchRight`, `graph.peek`; `graph.activateChipModified` (rowControl scope, hidden from the sheet)
 - `search.*`: `search.commits`, `search.treeFilter`
 - `panels.*`: `panels.toggleMinimap`, `panels.toggleSidebar`, `panels.toggleDetails`, `panels.dockDetails`, `panels.sidebarPanel`
 - `modes.*`: `modes.toggleKanban`, `modes.toggleVisualizations`

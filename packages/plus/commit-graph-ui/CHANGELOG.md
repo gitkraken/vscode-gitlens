@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Adds a cancelable `gl-graph-announce` event, with a `GraphAnnounceDetail` of `message` and `priority`, so a host can speak the graph's screen-reader announcements itself
 - Adds a `label` property that sets the commit tree's accessible name
+- Adds associated items to ref pills (`GraphRefMetadata.associated`, `AssociatedItemMetadata`) &mdash; a host's own item, such as a task, drawn and activated like the pull request and issue chips, with a codicon or SVG `GraphHostIcon`
+- Adds `altKey`, `ctrlKey`, `metaKey` and `shiftKey` to `gl-graph-refdoubleclick`'s detail, so a host can tell a modified click (or Ctrl/Cmd+Enter on a chip) from a plain one
+- Adds an `icon` to `OverviewBarItem`, drawn before the pill's label
 
 ### Changed
 
@@ -23,6 +26,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Mounting a graph no longer restyles every row three extra times while it measures its scrollbar, header and viewport, and a later change to its header or viewport height no longer restyles the rows
 - Scrolling the graph column sideways restyles only the lanes, dots and scrollbar instead of the whole graph, so a scroll frame takes about a fifth as long and fits in a 60 fps frame
 - A graph no longer asks for one extra page of rows when a page lands within a quarter second of its last ask, which happened on most opens whose first rows didn't fill the view
+- Double-clicking a pull request or issue chip now opens it once instead of twice, and no longer unpins the branch you pinned
+- A ref pill's accessible name now includes the pull request and issue its chips show when they come from the paired upstream branch
 
 ## [0.2.1] - 2026-12-01
 
