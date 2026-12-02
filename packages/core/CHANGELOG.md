@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Lets filesystem watcher providers manage Git ignore pruning per checkout. Core supplies the effective rules and the directories that need tracked-file coverage, then reconciles the working tree when the provider finishes refreshing. Unsupported inputs use Core-managed pruning ([#6454](https://github.com/gitkraken/vscode-gitlens/issues/6454)).
+
 ## [0.60.1] - 2026-12-02
 
 ### Fixed
