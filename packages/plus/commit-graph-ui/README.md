@@ -205,10 +205,11 @@ graph.addEventListener('gl-graph-changeselection', e => select(e.detail));
 
 The detail types live in `contracts/events.js`, except `GraphContextMenuDetail`, `GraphCopyRequestDetail` and
 `GraphHeaderMenuDetail` (`contracts/contributions.js`) and `GraphMissingRefsMetadata` (`contracts/state.js`).
-Four events are cancelable; the table says what cancelling one stops the surface from doing.
+Five events are cancelable; the table says what cancelling one stops the surface from doing.
 
 | Event                              | Fires when                                                                                                                                                                                                                                                                                                                                                                    | Detail                               | Cancelling it                                                                                                                                                                                                                                                                                                    |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gl-graph-announce`                | The graph has a message for a screen reader: lane changes, paging, a failed load, and the like. `priority` is `polite` or `assertive`.                                                                                                                                                                                                                                        | `GraphAnnounceDetail`                | Cancelling means the host speaks `message` itself, and the graph's own live regions stay silent                                                                                                                                                                                                                  |
 | `gl-graph-avatarloaderror`         | Avatar images failed to load, batched over ~150ms.                                                                                                                                                                                                                                                                                                                            | `GraphAvatarLoadErrorDetail`         | Not cancelable                                                                                                                                                                                                                                                                                                   |
 | `gl-graph-changecolumnmode`        | A mode is picked in the Changes column's mode menu. The surface shows it at once; the host persists it.                                                                                                                                                                                                                                                                       | `GraphChangeColumnModeDetail`        | Not cancelable                                                                                                                                                                                                                                                                                                   |
 | `gl-graph-changeselection`         | The selection changes from a click, keyboard navigation, or Escape (`sha: null`).                                                                                                                                                                                                                                                                                             | `GraphChangeSelectionDetail`         | Not cancelable                                                                                                                                                                                                                                                                                                   |
@@ -403,6 +404,20 @@ when the localizer changes (see "Localization"), so their sheet labels follow th
 the first update moves the graph onto it and drops the private default.
 
 Rebinding individual keys is not supported yet: the bindings are fixed, and a host can't change or disable one.
+
+## Accessibility
+
+Set `label` to give the tree (`role="tree"`) an accessible name; unset, empty or blank, it is named "Commit graph".
+
+The graph speaks through two visually hidden live regions of its own, one polite and one assertive. A host that has
+its own announcer, or that mounts the graph where a second live region would double up, listens for
+`gl-graph-announce` and calls `preventDefault()` after speaking `detail.message` at `detail.priority`. The graph then
+writes nothing itself.
+
+While the graph has no rows to show, its loading, empty, no-match and error states are the tree's description
+(`aria-describedby`), so focusing the tree reads why it is empty, and the tree is `aria-busy` while loading. Two
+states are also announced when they begin: a failed load, assertively, and a search filter that matches nothing,
+politely. The graph's alert region is cleared when the failure ends.
 
 ## Localization
 

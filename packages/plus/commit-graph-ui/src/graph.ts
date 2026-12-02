@@ -77,6 +77,7 @@ import type {
 } from './contracts/contributions.js';
 import type {
 	CommitGraphEventMap,
+	GraphAnnounceDetail,
 	GraphRowHoverDetail,
 	GraphRowHoverZone,
 	GraphRowPeekRequest,
@@ -580,6 +581,8 @@ const changesModeGlyphs: Record<ChangesColumnMode, TemplateResult> = {
 // the pill containing them, so each is its own stop.
 const rowControlSelector = '.gl-graph__row-action, [data-ref-metadata-type], .gl-graph__ref-pill, [data-row-control]';
 
+type GraphStatusState = 'error' | 'loading' | 'empty' | 'no-match';
+
 type RowControlGroup = 'refs' | 'adornments' | 'actions';
 const rowControlGroups: readonly RowControlGroup[] = ['refs', 'adornments', 'actions'];
 
@@ -740,6 +743,7 @@ export class GlCommitGraph extends LitElement {
 	// the conflated flag it would hide the button in precisely the case the user needs it.
 	@property({ type: Boolean }) pagingHasMore?: boolean;
 	@property({ type: Boolean }) windowFocused?: boolean;
+	@property() label?: string;
 	private trackedWindowFocused = true;
 
 	private get isWindowFocused(): boolean {
@@ -1058,6 +1062,7 @@ export class GlCommitGraph extends LitElement {
 	private readonly instanceIdPrefix = `gl-graph-${++nextGraphInstanceId}-`;
 	private readonly rowIdPrefix = `${this.instanceIdPrefix}row-`;
 	private readonly lanesId = `${this.instanceIdPrefix}lanes`;
+	private readonly statusId = `${this.instanceIdPrefix}status`;
 
 	private renderRowItem(row: ProcessedGraphRow, index: number): TemplateResult {
 		const c = this._renderCtx;
@@ -1609,6 +1614,7 @@ export class GlCommitGraph extends LitElement {
 	private refsProvider?: RowAdornmentProvider<TemplateResult, ParsedRef[]>;
 	private wipStatsProvider?: RowAdornmentProvider<TemplateResult, WipStats>;
 	private lastProfile?: CommitGraphProfile;
+	private lastStatusState?: GraphStatusState;
 	private providerDisposers: (() => void)[] = [];
 	private invalidateUnsubs: (() => void)[] = [];
 	// sha → resolved adornments (null = row has none) for rows that have RENDERED since the last
@@ -1814,6 +1820,9 @@ export class GlCommitGraph extends LitElement {
 		this.refsMetadataRetryDelayMs = refsMetadataRetryBaseDelayMs;
 		this.emitMoreRows.cancel();
 		this.announceLoadingMore.cancel();
+		if (this.alertRef.value != null) {
+			this.alertRef.value.textContent = '';
+		}
 		// Settles (not just clears) so a persisting toast host hears the cancel — the graph element can be
 		// torn down (engine swap) while the app shell lives on.
 		this.settleEdgeNavigation('cancelled');
@@ -3898,12 +3907,15 @@ export class GlCommitGraph extends LitElement {
 	 *  the viewport correction's rebind branch for why the two can't be checked together. */
 	private _retrackViewportOnRebind = false;
 
-	// Visually-hidden polite live region for screen-reader announcements (lane collapse, paging).
-	// Written via the cached element ref (CSSOM textContent — no host re-render).
 	private liveRef = createRef<HTMLElement>();
+	private alertRef = createRef<HTMLElement>();
 	/** @internal */
-	announce(message: string): void {
-		const el = this.liveRef.value;
+	announce(message: string, priority: GraphAnnounceDetail['priority'] = 'polite'): void {
+		const request = graphEvent('gl-graph-announce', { message: message, priority: priority }, true);
+		this.dispatchEvent(request);
+		if (request.defaultPrevented) return;
+
+		const el = priority === 'assertive' ? this.alertRef.value : this.liveRef.value;
 		if (el != null) {
 			el.textContent = message;
 		}
@@ -5302,34 +5314,36 @@ export class GlCommitGraph extends LitElement {
 		this.onRelativeTimeTick();
 	};
 
-	// Loading / error / empty overlay shown over the (empty) lane area. State discrimination is deliberate
-	// to avoid the sticky "No commits" cold-load trap: while `loading` OR before the host's first row push
-	// (`rows === undefined`) we show a spinner, NEVER "No commits". "No commits" appears only when the
-	// host has authoritatively shipped an empty array; a non-empty `rows` that filters/searches down to
-	// nothing reads as "No matching commits". `rowsError` outranks the spinner: it's the one state where
-	// no push is ever coming, so the overlay has to offer a retry rather than spin.
-	private renderStatusOverlay(): unknown {
-		if (this.displayRows.length > 0) return nothing;
+	// KEEP: never 'empty' before the host's first rows push; `rowsError` outranks loading, as no push is coming.
+	private get statusState(): GraphStatusState | undefined {
+		if (this.displayRows.length > 0) return undefined;
 
-		// A walk that died before shipping anything leaves `rows` undefined forever, so the spinner branch
-		// below would spin with no recovery — offer the failure and a way out instead.
-		if (this.rowsError && this.rows == null) {
-			return html`<div class="gl-graph__status gl-graph__status--error" role="status">
-				<span>${l10n.t('Unable to load commits')}</span>
+		if (this.rowsError && this.rows == null) return 'error';
+		if (this.loading || this.rows == null) return 'loading';
+		return this.rows.length === 0 ? 'empty' : 'no-match';
+	}
+
+	private renderStatusOverlay(state: GraphStatusState | undefined): unknown {
+		if (state === 'error') {
+			return html`<div class="gl-graph__status gl-graph__status--error">
+				<span id=${this.statusId}>${l10n.t('Unable to load commits')}</span>
 				<button type="button" class="gl-graph__status-action" @click=${this.onRetryLoadClick}>
 					${l10n.t('Retry')}
 				</button>
 			</div>`;
 		}
 
-		if (this.loading || this.rows == null) {
-			return html`<div class="gl-graph__status" role="status">
-				<code-icon icon="loading" modifier="spin"></code-icon><span>${l10n.t('Loading commits…')}</span>
+		if (state === 'loading') {
+			return html`<div class="gl-graph__status">
+				<code-icon icon="loading" modifier="spin"></code-icon
+				><span id=${this.statusId}>${l10n.t('Loading commits…')}</span>
 			</div>`;
 		}
 
-		const message = this.rows.length === 0 ? l10n.t('No commits') : l10n.t('No matching commits');
-		return html`<div class="gl-graph__status" role="status"><span>${message}</span></div>`;
+		if (state == null) return nothing;
+
+		const message = state === 'empty' ? l10n.t('No commits') : l10n.t('No matching commits');
+		return html`<div class="gl-graph__status"><span id=${this.statusId}>${message}</span></div>`;
 	}
 
 	// One-time opt-in overlay for the dormant Changes column — covers ONLY its rows area (top offset =
@@ -5399,8 +5413,10 @@ export class GlCommitGraph extends LitElement {
 		</div>`;
 	}
 
-	/** Retry a failed rows walk — the app owns the refresh; this only asks for it. */
-	private onRetryLoadClick = (): void => {
+	private onRetryLoadClick = (e: MouseEvent): void => {
+		if (e.currentTarget instanceof HTMLElement && e.currentTarget.matches(':focus')) {
+			this.treeRef.value?.focus();
+		}
 		this.dispatchEvent(graphEvent('gl-graph-retryload', undefined));
 	};
 
@@ -5597,6 +5613,7 @@ export class GlCommitGraph extends LitElement {
 				: this.renderListHeader();
 		// Rendered once, then tested below: its presence also decides the row tree's height cap.
 		const resultsBar = this.renderResultsBar();
+		const status = this.statusState;
 
 		return html`
 			${renderWavyFilterDefs()}
@@ -5636,7 +5653,9 @@ export class GlCommitGraph extends LitElement {
 						maxHeight: resultsBar === nothing ? 'none' : `${this.rowsContentHeight}px`,
 					})}
 					role="tree"
-					aria-label=${l10n.t('Commit graph')}
+					aria-label=${this.label != null && this.label.trim() !== '' ? this.label : l10n.t('Commit graph')}
+					aria-busy=${status === 'loading' ? 'true' : nothing}
+					aria-describedby=${status != null ? this.statusId : nothing}
 					aria-multiselectable="true"
 					aria-activedescendant=${this._activeRowId ?? nothing}
 					tabindex="0"
@@ -5672,7 +5691,7 @@ export class GlCommitGraph extends LitElement {
 						}
 					></lit-virtualizer>
 				</div>
-				${resultsBar}${this.renderStatusOverlay()}${this.renderChangesOptInOverlay()}${this._scrollMarkers?.render()}${this.renderWaypoints()}${this._stickyTimeline?.render()}${this.renderHScrollbar()}${this.renderChangesModePopover()}${this.renderRefFind()}
+				${resultsBar}${this.renderStatusOverlay(status)}${this.renderChangesOptInOverlay()}${this._scrollMarkers?.render()}${this.renderWaypoints()}${this._stickyTimeline?.render()}${this.renderHScrollbar()}${this.renderChangesModePopover()}${this.renderRefFind()}
 			</div>
 			<span
 				${ref(this.liveRef)}
@@ -5681,6 +5700,7 @@ export class GlCommitGraph extends LitElement {
 				aria-live="polite"
 				aria-atomic="true"
 			></span>
+			<span ${ref(this.alertRef)} class="gl-graph__sr-live" role="alert"></span>
 			${this._tooltip.render()}
 		`;
 	}
@@ -8600,6 +8620,21 @@ export class GlCommitGraph extends LitElement {
 
 	protected override updated(changed: PropertyValues): void {
 		super.updated(changed);
+		const status = this.statusState;
+		if (status !== this.lastStatusState) {
+			const previous = this.lastStatusState;
+			this.lastStatusState = status;
+			if (status === 'error') {
+				this.announce(l10n.t('Unable to load commits'), 'assertive');
+			} else {
+				if (previous === 'error' && this.alertRef.value != null) {
+					this.alertRef.value.textContent = '';
+				}
+				if (status === 'no-match') {
+					this.announce(l10n.t('No matching commits'));
+				}
+			}
+		}
 		this.retargetTravellingReveal();
 		// KEEP: scroll corrections run before the reveal flush, so an armed reveal wins over them.
 		this.applyPendingScrollAnchor();
