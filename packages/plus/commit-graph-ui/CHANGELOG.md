@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds a cancelable `gl-graph-announce` event, with a `GraphAnnounceDetail` of `message` and `priority`, so a host can speak the graph's screen-reader announcements itself
+- Adds a `label` property that sets the commit tree's accessible name
+
+### Fixed
+
+- A screen reader now reads why the graph is empty (still loading, no commits, no matching commits, or a failed load) when you land on it, and a failed load or a search filter that matches nothing is announced
+- Retrying a failed load now moves focus to the commit tree instead of dropping it out of the graph
+
 ## [0.2.1] - 2026-12-01
 
 ### Added

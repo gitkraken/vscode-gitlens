@@ -29,7 +29,7 @@ import { setGraphLanePalette } from './packages/plus/commit-graph-ui/src/localiz
 import { minimalCommitGraphProfile } from './packages/plus/commit-graph-ui/src/profile.ts';
 import { registerCommitGraphElements } from './packages/plus/commit-graph-ui/src/register.ts';
 import { registerOverviewBarElement } from './packages/plus/commit-graph-ui/src/overviewBar.ts';
-Object.assign(globalThis, { colorForColumn, setGraphLanePalette, registerCommitGraphElements, registerOverviewBarElement });
+Object.assign(globalThis, { colorForColumn, setGraphLanePalette, registerCommitGraphElements, registerOverviewBarElement, minimalCommitGraphProfile });
 const row = (sha, parents) => ({ sha, parents, author: 'A', email: 'a@x', date: 0, message: sha, kind: 'commit' });
 globalThis.mountGraphs = async count => {
  registerCommitGraphElements();
@@ -606,5 +606,143 @@ test('rows appended while the focused row is still near the end ask for more onc
 		return { whileMore: await askedAfter(303, true), afterLast: await askedAfter(306, false) };
 	});
 	assert.deepEqual(actual, { whileMore: 1, afterLast: 0 });
+	assert.deepEqual(errors, []);
+});
+
+test('an announcement goes to the polite or alert region unless the host cancels gl-graph-announce and speaks it', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const graph = await mountGraph([row('a', ['b']), row('b', [])]);
+		const regions = () => ({
+			polite: graph.querySelector('[role="status"]').textContent,
+			alert: graph.querySelector('[role="alert"]').textContent,
+		});
+		graph.announce('Polite one');
+		graph.announce('Assertive one', 'assertive');
+		const spoken = regions();
+
+		graph.querySelector('[role="status"]').textContent = '';
+		graph.querySelector('[role="alert"]').textContent = '';
+		const details = [];
+		graph.addEventListener('gl-graph-announce', e => {
+			details.push(e.detail);
+			e.preventDefault();
+		});
+		graph.announce('Host one');
+		graph.announce('Host two', 'assertive');
+		return { spoken, details, hosted: regions() };
+	});
+	assert.deepEqual(actual, {
+		spoken: { polite: 'Polite one', alert: 'Assertive one' },
+		details: [
+			{ message: 'Host one', priority: 'polite' },
+			{ message: 'Host two', priority: 'assertive' },
+		],
+		hosted: { polite: '', alert: '' },
+	});
+	assert.deepEqual(errors, []);
+});
+
+test('the tree is named by the host-set label, and by the default again once it is cleared', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const graph = await mountGraph([row('a', ['b']), row('b', [])]);
+		const name = async label => {
+			graph.label = label;
+			await settle(graph);
+			return graph.querySelector('[role="tree"]').getAttribute('aria-label');
+		};
+		return {
+			initial: await name(undefined),
+			set: await name('Repo history'),
+			empty: await name(''),
+			blank: await name('   '),
+		};
+	});
+	assert.deepEqual(actual, {
+		initial: 'Commit graph',
+		set: 'Repo history',
+		empty: 'Commit graph',
+		blank: 'Commit graph',
+	});
+	assert.deepEqual(errors, []);
+});
+
+test('the empty graph describes its state on the tree, is busy only while loading, and announces a failure and a filter that matches nothing', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		registerCommitGraphElements();
+		const graph = document.createElement('gl-commit-graph');
+		graph.style.height = '200px';
+		graph.profile = minimalCommitGraphProfile;
+		graph.hasMore = false;
+		const announced = [];
+		graph.addEventListener('gl-graph-announce', e => announced.push(e.detail));
+		document.body.append(graph);
+
+		const state = async () => {
+			await settle(graph);
+			const tree = graph.querySelector('[role="tree"]');
+			const describedBy = tree.getAttribute('aria-describedby');
+			return {
+				busy: tree.getAttribute('aria-busy'),
+				description: describedBy != null ? document.getElementById(describedBy)?.textContent.trim() : null,
+				alert: graph.querySelector('[role="alert"]').textContent,
+			};
+		};
+		const loading = await state();
+		graph.rowsError = true;
+		const error = await state();
+		graph.rowsError = false;
+		graph.rows = [];
+		const empty = await state();
+		graph.rows = [row('a', ['b']), row('b', [])];
+		const populated = await state();
+		graph.searchMode = 'filter';
+		graph.searchResults = { count: 0, ids: {}, hasMore: false };
+		const noMatch = await state();
+		return { loading, error, empty, populated, noMatch, announced };
+	});
+	assert.deepEqual(actual, {
+		loading: { busy: 'true', description: 'Loading commits…', alert: '' },
+		error: { busy: null, description: 'Unable to load commits', alert: 'Unable to load commits' },
+		empty: { busy: null, description: 'No commits', alert: '' },
+		populated: { busy: null, description: null, alert: '' },
+		noMatch: { busy: null, description: 'No matching commits', alert: '' },
+		announced: [
+			{ message: 'Unable to load commits', priority: 'assertive' },
+			{ message: 'No matching commits', priority: 'polite' },
+		],
+	});
+	assert.deepEqual(errors, []);
+});
+
+test('retrying a failed load from the keyboard leaves focus on the tree', async () => {
+	await load();
+	await page.evaluate(async () => {
+		registerCommitGraphElements();
+		const graph = document.createElement('gl-commit-graph');
+		graph.style.height = '200px';
+		graph.profile = minimalCommitGraphProfile;
+		graph.hasMore = false;
+		graph.rowsError = true;
+		graph.addEventListener('gl-graph-retryload', () => {
+			graph.rowsError = false;
+			graph.loading = true;
+		});
+		document.body.append(graph);
+		await settle(graph);
+		graph.querySelector('.gl-graph__status-action').focus();
+	});
+	await page.keyboard.press('Enter');
+	const actual = await page.evaluate(async () => {
+		const graph = document.querySelector('gl-commit-graph');
+		await settle(graph);
+		return {
+			focusedTree: document.activeElement === graph.querySelector('[role="tree"]'),
+			busy: graph.querySelector('[role="tree"]').getAttribute('aria-busy'),
+		};
+	});
+	assert.deepEqual(actual, { focusedTree: true, busy: 'true' });
 	assert.deepEqual(errors, []);
 });
