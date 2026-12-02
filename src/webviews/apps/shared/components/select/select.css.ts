@@ -94,13 +94,26 @@ export const selectStyles = css`
 			--gl-elevation: var(--gl-shadow-popover);
 			--gl-elevation-border-color: var(--vscode-dropdown-border);
 
+			max-block-size: none;
 			padding: var(--gl-space-4) 0;
+			/* KEEP: opens below whenever the whole list fits; the UA's most-block-size flips at mid-view (#6451) */
+			position-try-order: normal;
+			position-try-fallbacks:
+				flip-block,
+				--gl-select-scroll,
+				--gl-select-scroll flip-block;
 			color: var(--vscode-dropdown-foreground);
 			scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
 			background-color: var(--vscode-dropdown-background);
 			border-radius: var(--gl-radius-sm);
 
 			${elevatedSurface}
+		}
+
+		@position-try --gl-select-scroll {
+			/* KEEP: rejects the smaller side, so a list that fits neither side scrolls on the larger one */
+			min-block-size: calc(50vh - anchor-size(self-block) / 2);
+			max-block-size: 100%;
 		}
 
 		option {
