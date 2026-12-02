@@ -162,6 +162,9 @@ export class GitService implements UnifiedDisposable {
 				},
 				getIgnoredDirectories: repoPath =>
 					this.getProvider(repoPath)?.provider.getIgnoredDirectories?.(repoPath) ?? Promise.resolve([]),
+				getGitIgnoreWatchInputs: (repoPath, gitDir, options) =>
+					this.getProvider(repoPath)?.provider.getGitIgnoreWatchInputs?.(repoPath, gitDir, options) ??
+					Promise.resolve(undefined),
 				getIgnoredWorktreeRoots: repoPath =>
 					this.getProvider(repoPath)?.provider.getIgnoredWorktreeRoots?.(repoPath) ?? Promise.resolve([]),
 				getIgnoredWorktreeFolders: repoPath =>

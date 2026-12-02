@@ -1,9 +1,10 @@
 import type { Event } from '@gitlens/utils/event.js';
 import type { Uri } from '@gitlens/utils/uri.js';
 import type { CachedGitTypes, MergeTargetsChangeEvent } from '../cache.js';
-import type { RepositoryChange } from '../models/repository.js';
+import type { GitDir, RepositoryChange } from '../models/repository.js';
 import type { GitCommandPriority } from '../run.types.js';
 import type { GitIgnoreFilter } from '../watching/gitIgnoreFilter.js';
+import type { GitIgnoreWatchInputs } from '../watching/provider.js';
 import type { GitBlameSubProvider } from './blame.js';
 import type { GitBranchesSubProvider } from './branches.js';
 import type { GitCommitsSubProvider } from './commits.js';
@@ -71,6 +72,11 @@ export interface GitProvider {
 	): Promise<string | undefined>;
 	excludeIgnoredUris?(repoPath: string, uris: Uri[]): Promise<Uri[]>;
 	getIgnoreFilter?(repoPath: string, gitDirPath: string): GitIgnoreFilter;
+	getGitIgnoreWatchInputs?(
+		repoPath: string,
+		gitDir: GitDir,
+		options?: { refreshConfig?: boolean },
+	): Promise<GitIgnoreWatchInputs | undefined>;
 	/**
 	 * The directories in the working tree that an ignore rule matches, as repo-relative `/`-separated paths — each
 	 * to be pruned from a file watcher along with its subtree. Nested entries are collapsed into their outermost
