@@ -28,9 +28,8 @@ import { widenSideBarForGraph } from '../graphHelpers.js';
 
 let git: GitFixture;
 
-/** A header action button by its accessible label (light DOM of the graph app). */
-function headerButton(webview: FrameLocator, label: string): Locator {
-	return webview.locator(`button.action-button[aria-label="${label}"]`).first();
+function launchpadButton(webview: FrameLocator): Locator {
+	return webview.locator('gl-graph-launchpad-indicator button.action-button[aria-label^="Launchpad"]').first();
 }
 
 /** The always-present Fetch affordance. */
@@ -38,7 +37,6 @@ function fetchLink(webview: FrameLocator): Locator {
 	return webview.locator('gl-fetch-button a.action-button[aria-label="Fetch"]').first();
 }
 
-/** Open the Commit Graph and wait until the header (Start New action) has rendered. */
 async function openGraph(vscode: VSCodeInstance): Promise<FrameLocator> {
 	await vscode.gitlens.showCommitGraphView();
 	// Give the header room so its action buttons aren't at the mercy
@@ -46,9 +44,7 @@ async function openGraph(vscode: VSCodeInstance): Promise<FrameLocator> {
 	await widenSideBarForGraph(vscode);
 	const webview = await vscode.gitlens.commitGraphViewWebview;
 	expect(webview).not.toBeNull();
-	// The Start New action only renders once the graph is allowed + a repo is selected — good
-	// readiness signal that the header (and the git-action buttons beside it) is up.
-	await expect.poll(() => headerButton(webview!, 'Start New').count(), { timeout: 30000 }).toBeGreaterThan(0);
+	await expect.poll(() => launchpadButton(webview!).count(), { timeout: 30000 }).toBeGreaterThan(0);
 	return webview!;
 }
 

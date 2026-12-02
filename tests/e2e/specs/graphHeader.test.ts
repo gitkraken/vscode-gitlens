@@ -2,13 +2,13 @@
  * GitLens Graph — Header menus E2E Tests
  *
  * Covers the deterministic surfaces of the Commit Graph header (toolbar):
- *  - Start New menu: Start Work / Start Review / Create Branch / Create Worktree / Apply-Pop Stash,
- *    wired to their commands.
- *  - Launchpad indicator: the rocket button, its not-connected state, and the "Open Launchpad"
- *    action.
+ *  - Launchpad popover's Start rows: Start Work / Start Review / Create Branch / Create Worktree /
+ *    Apply-Pop Stash, wired to their commands.
+ *  - Launchpad indicator: the rocket button, its not-connected state, the "Open Launchpad"
+ *    action, and how the popover opens (click and hover, not focus) and closes (Esc).
  *  - Commit-signing indicator in the WIP details (gated on repo commit.gpgsign).
- *  - Pro feature badge absence — the badge was removed from the header (the Start New menu
- *    occupies that area), so it must never render regardless of subscription state.
+ *  - Pro feature badge absence — the badge was removed from the header, so it must never render
+ *    regardless of subscription state.
  *
  * These assert on the header→command WIRING (the command: links the menu items carry) rather than
  * invoking the commands, which would open quick-pick wizards — those flows are covered separately
@@ -23,17 +23,18 @@ import { ensureGraphDetailsPanelOpen, graphDetailsRegion, widenSideBarForGraph }
 
 let git: GitFixture;
 
-/** A header action button by its accessible label (light DOM of the graph app). */
-function headerButton(webview: FrameLocator, label: string) {
-	return webview.locator(`button.action-button[aria-label="${label}"]`).first();
+function launchpadButton(webview: FrameLocator) {
+	return webview.locator('gl-graph-launchpad-indicator button.action-button[aria-label^="Launchpad"]').first();
 }
 
-/** An element carrying a `command:<id>` link (menu items / action links; shadow DOM pierced). */
-function commandLink(webview: FrameLocator, commandId: string) {
-	return webview.locator(`[href*="command:${commandId}"]`).first();
+function openLaunchpadPopover(webview: FrameLocator) {
+	return webview.locator('gl-graph-launchpad-indicator gl-popover[open]');
 }
 
-/** Open the Commit Graph and wait until the header (Start New action) has rendered. */
+function popoverCommandLink(webview: FrameLocator, commandId: string) {
+	return webview.locator(`gl-graph-launchpad-indicator [slot="content"] [href*="command:${commandId}"]`).first();
+}
+
 async function openGraph(vscode: VSCodeInstance): Promise<FrameLocator> {
 	await vscode.gitlens.showCommitGraphView();
 	// At the side bar's default ~300px the persistent row-actions overlay covers the WIP row's
@@ -41,33 +42,31 @@ async function openGraph(vscode: VSCodeInstance): Promise<FrameLocator> {
 	await widenSideBarForGraph(vscode);
 	const webview = await vscode.gitlens.commitGraphViewWebview;
 	expect(webview).not.toBeNull();
-	// The Start New action only renders once the graph is allowed + a repo is selected — good
-	// readiness signal that the header is up.
-	await expect.poll(() => headerButton(webview!, 'Start New').count(), { timeout: 30000 }).toBeGreaterThan(0);
+	await expect.poll(() => launchpadButton(webview!).count(), { timeout: 30000 }).toBeGreaterThan(0);
 	// Start every test with the Launchpad popover closed. The tests share one editor, the Launchpad test ends
 	// with the pointer on the rocket, and `widenSideBarForGraph` leaves it there once the side bar is wide —
 	// so the rocket's hover popover stays open over the details toggle and swallows clicks on it. The pointer
 	// has to leave INSIDE the webview: moved out of it, the popover never sees a mouseout (measured). The
 	// header's top-left corner is the unhover point `dismissCommitHover` uses.
-	await webview!
-		.locator('gl-graph-header')
-		.first()
-		.hover({ force: true, position: { x: 4, y: 4 } });
-	await expect(webview!.locator('gl-graph-launchpad-indicator gl-popover[open]')).toHaveCount(0, {
+	await unhoverLaunchpad(webview!);
+	await expect(openLaunchpadPopover(webview!)).toHaveCount(0, {
 		timeout: MaxTimeout,
 	});
 	return webview!;
 }
 
-/**
- * Open a header dropdown (a `click focus`-triggered gl-popover) and keep it open. Re-issues the
- * click only while the popover is still closed, so an initial click swallowed during a layout
- * reflow retries without toggling an already-open menu shut. Bounded by the existing MaxTimeout.
- */
-async function openHeaderMenu(webview: FrameLocator, label: string, commandInside: string): Promise<void> {
-	const button = headerButton(webview, label);
-	const popover = webview.locator(`gl-popover:has([href*="command:${commandInside}"])`);
-	const item = commandLink(webview, commandInside);
+async function unhoverLaunchpad(webview: FrameLocator): Promise<void> {
+	await webview
+		.locator('gl-graph-header')
+		.first()
+		.hover({ force: true, position: { x: 4, y: 4 } });
+}
+
+// KEEP: click only while closed, so a retry never toggles an already-open popover shut
+async function openLaunchpadMenu(webview: FrameLocator, commandInside: string): Promise<void> {
+	const button = launchpadButton(webview);
+	const popover = webview.locator('gl-graph-launchpad-indicator gl-popover');
+	const item = popoverCommandLink(webview, commandInside);
 	await expect(async () => {
 		if ((await popover.getAttribute('open')) == null) {
 			await button.click();
@@ -138,9 +137,7 @@ test.describe('Graph — Header menus', () => {
 		await vscode.gitlens.resetUI();
 	});
 
-	test('Start New menu wires branch / worktree / stash commands', async ({ vscode }) => {
-		// The old standalone Create menu was folded into Start New (df7472130) — same three
-		// command links, different host button
+	test('Launchpad popover Start rows wire branch / worktree / stash commands', async ({ vscode }) => {
 		await using _ = await vscode.gitlens.startSubscriptionSimulation({
 			state: 6 /* Paid */,
 			planId: 'pro',
@@ -148,15 +145,14 @@ test.describe('Graph — Header menus', () => {
 
 		const webview = await openGraph(vscode);
 
-		const startButton = headerButton(webview, 'Start New');
-		await expect(startButton).toHaveAttribute('aria-haspopup', 'true');
-		await openHeaderMenu(webview, 'Start New', 'gitlens.git.branch');
+		await expect(launchpadButton(webview)).toHaveAttribute('aria-haspopup', 'dialog');
+		await openLaunchpadMenu(webview, 'gitlens.git.branch');
 
-		await expect(commandLink(webview, 'gitlens.views.createWorktree')).toBeVisible();
-		await expect(commandLink(webview, 'gitlens.stashesApply')).toBeVisible();
+		await expect(popoverCommandLink(webview, 'gitlens.views.createWorktree')).toBeVisible();
+		await expect(popoverCommandLink(webview, 'gitlens.stashesApply')).toBeVisible();
 	});
 
-	test('Start New menu wires start-work / start-review commands', async ({ vscode }) => {
+	test('Launchpad popover Start rows wire start-work / start-review commands', async ({ vscode }) => {
 		await using _ = await vscode.gitlens.startSubscriptionSimulation({
 			state: 6,
 			planId: 'pro',
@@ -164,11 +160,10 @@ test.describe('Graph — Header menus', () => {
 
 		const webview = await openGraph(vscode);
 
-		const startButton = headerButton(webview, 'Start New');
-		await expect(startButton).toHaveAttribute('aria-haspopup', 'true');
-		await openHeaderMenu(webview, 'Start New', 'gitlens.startWork');
+		await expect(launchpadButton(webview)).toHaveAttribute('aria-haspopup', 'dialog');
+		await openLaunchpadMenu(webview, 'gitlens.startWork');
 
-		await expect(commandLink(webview, 'gitlens.startReview')).toBeVisible();
+		await expect(popoverCommandLink(webview, 'gitlens.startReview')).toBeVisible();
 	});
 
 	test('Launchpad indicator shows the not-connected state and Open Launchpad action', async ({ vscode }) => {
@@ -180,23 +175,75 @@ test.describe('Graph — Header menus', () => {
 		const webview = await openGraph(vscode);
 
 		// No integration is connected in the test environment, so the indicator advertises that.
-		// The indicator's anchor is an <a href> (click opens Launchpad directly), not a <button>.
-		const launchpadButton = webview.locator('.action-button[aria-label^="Launchpad"]').first();
-		await expect(launchpadButton).toBeVisible({ timeout: MaxTimeout });
-		await expect(launchpadButton).toHaveAttribute('aria-label', /connect an integration/i);
+		const button = launchpadButton(webview);
+		await expect(button).toBeVisible({ timeout: MaxTimeout });
+		await expect(button).toHaveAttribute('aria-label', /connect an integration/i);
 
-		// Hover opens the popover (trigger is hover/focus) exposing the Open Launchpad action. Look for the
-		// action inside the popover's content: the rocket anchor carries the same `command:` link and comes
-		// first, so an unscoped `commandLink` resolves to the rocket and passes whether the popover opened or not.
-		await launchpadButton.hover();
-		await expect(webview.locator('gl-graph-launchpad-indicator gl-popover[open]')).toHaveCount(1, {
+		await button.hover();
+		await expect(openLaunchpadPopover(webview)).toHaveCount(1, {
 			timeout: MaxTimeout,
 		});
+		await expect(popoverCommandLink(webview, 'gitlens.showLaunchpad')).toBeVisible({ timeout: MaxTimeout });
+	});
+
+	test('Launchpad popover opens on click, not on focus, and Esc returns focus to the rocket', async ({ vscode }) => {
+		await using _ = await vscode.gitlens.startSubscriptionSimulation({
+			state: 6,
+			planId: 'pro',
+		});
+
+		const webview = await openGraph(vscode);
+		const button = launchpadButton(webview);
+		await expect(button).toBeVisible({ timeout: MaxTimeout });
+
+		await button.focus();
+		await expect(button).toBeFocused();
+		// KEEP: wait past the popover's 500ms show delay, or the closed assertion passes vacuously
+		await vscode.page.waitForTimeout(1000);
+		await expect(openLaunchpadPopover(webview)).toHaveCount(0);
+		await expect(button).toHaveAttribute('aria-expanded', 'false');
+
+		// KEEP: assert it stays open after the pointer leaves; a hover-only open would close
+		await openLaunchpadMenu(webview, 'gitlens.showLaunchpad');
+		await unhoverLaunchpad(webview);
+		await vscode.page.waitForTimeout(1000);
+		await expect(openLaunchpadPopover(webview)).toHaveCount(1);
+		await expect(button).toHaveAttribute('aria-expanded', 'true');
+
+		await webview.locator('gl-graph-launchpad-indicator .popover__footer gl-button').first().press('Escape');
+		await expect(openLaunchpadPopover(webview)).toHaveCount(0, { timeout: MaxTimeout });
+		await expect(button).toBeFocused();
+	});
+
+	test('Launchpad popover Start row runs its command from the keyboard', async ({ vscode }) => {
+		await using _ = await vscode.gitlens.startSubscriptionSimulation({
+			state: 6,
+			planId: 'pro',
+		});
+
+		const webview = await openGraph(vscode);
+		const button = launchpadButton(webview);
+		await expect(button).toBeVisible({ timeout: MaxTimeout });
+
+		await button.press('ArrowDown');
+		await expect(openLaunchpadPopover(webview)).toHaveCount(1, { timeout: MaxTimeout });
+
+		await vscode.page.keyboard.press('End');
+		await vscode.page.keyboard.press('ArrowUp');
+		await vscode.page.keyboard.press('ArrowUp');
 		await expect(
-			webview
-				.locator('gl-graph-launchpad-indicator [slot="content"] [href*="command:gitlens.showLaunchpad"]')
-				.first(),
-		).toBeVisible({ timeout: MaxTimeout });
+			webview.locator('gl-graph-launchpad-indicator menu-item a[href*="command:gitlens.git.branch"]'),
+		).toBeFocused({ timeout: MaxTimeout });
+
+		await vscode.page.keyboard.press('Enter');
+		const quickPick = vscode.gitlens.quickPick;
+		await quickPick.waitForVisible();
+		await quickPick.waitForTitle(/Create Branch/);
+		await vscode.page.keyboard.press('Escape');
+		await quickPick.waitForHidden();
+
+		await expect(webview.locator('gl-graph-header').first()).toBeVisible({ timeout: MaxTimeout });
+		await expect(button).toBeVisible({ timeout: MaxTimeout });
 	});
 
 	test('Pro feature badge is not shown in the header, even for a non-paid (trial) subscription', async ({
@@ -208,8 +255,7 @@ test.describe('Graph — Header menus', () => {
 
 		const webview = await openGraph(vscode);
 
-		// The Start New menu takes the badge's place in the header
-		await expect(webview.locator('button[aria-label="Start New"]').first()).toBeVisible({
+		await expect(launchpadButton(webview)).toBeVisible({
 			timeout: MaxTimeout,
 		});
 		await expect(webview.locator('.titlebar gl-feature-badge')).toHaveCount(0);

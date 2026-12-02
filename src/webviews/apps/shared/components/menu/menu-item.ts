@@ -93,6 +93,8 @@ export class MenuItem extends LitElement {
 		if (this.disabled) return;
 		if (e.target !== this) return;
 		if (e.key !== 'Enter' && e.key !== ' ') return;
+		// KEEP: let the inner link activate natively; a synthetic anchor click inside shadow DOM navigates the webview frame
+		if (this.href && e.composedPath()[0] instanceof HTMLAnchorElement) return;
 
 		e.preventDefault();
 		this.click();

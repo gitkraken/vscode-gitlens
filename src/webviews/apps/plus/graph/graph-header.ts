@@ -21,9 +21,7 @@ import { debounce } from '@gitlens/utils/decorators/debounce.js';
 import { hasTruthyKeys } from '@gitlens/utils/object.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import { wait } from '@gitlens/utils/promise.js';
-import type { BranchGitCommandArgs } from '../../../../commands/git/branch.js';
 import type { RepositoryShape } from '../../../../git/models/repositoryShape.js';
-import { createCommandLink } from '../../../../system/commands.js';
 import type {
 	GraphColumnName,
 	GraphExcludedRef,
@@ -163,14 +161,6 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 
 			.minimap-toggle-icon {
 				transform: rotate(180deg);
-			}
-
-			/* Create/Start menu rows: icon + label as an inline-flex pair. Color is inherited so the
-  icon follows the menu-item's hover/selection foreground (no override). */
-			.action-menu__item {
-				display: inline-flex;
-				gap: var(--gl-space-6);
-				align-items: center;
 			}
 		`,
 	];
@@ -1419,74 +1409,11 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 				)}
 			</div>
 			<div class="titlebar__group">
-				${this.renderStartMenu()}
-				<gl-graph-launchpad-indicator></gl-graph-launchpad-indicator>
+				<gl-graph-launchpad-indicator .branch=${branch} .repoPath=${repo?.path}></gl-graph-launchpad-indicator>
 				<gl-graph-notifications-indicator></gl-graph-notifications-indicator>
 				<gl-graph-account-indicator></gl-graph-account-indicator>
 			</div>
 		</div>`;
-	}
-
-	private renderStartMenu() {
-		// Source shapes mirror the WIP details actions (detailsActions.ts): startWork takes a bare
-		// `source`, startReview takes a nested `{ source }`.
-		// `bottom-end` (vs Create's `bottom-start`) because Start lives in the right-side group near
-		// the viewport edge — right-aligning the dropdown keeps it on-screen.
-		// `reference: branch` preserves the prior single-button behavior — create from the branch
-		// currently shown in the graph, not a generic picker default.
-		const branch = this.graphState.branch;
-		return html`<gl-popover
-			appearance="menu"
-			placement="bottom-end"
-			trigger="click focus"
-			?arrow=${false}
-			.distance=${0}
-		>
-			<gl-tooltip slot="anchor" placement="bottom">
-				<button type="button" class="action-button" aria-haspopup="true" aria-label=${l10n.t('Start New')}>
-					<code-icon icon="gl-start-new"></code-icon>
-					<code-icon class="action-button__more" icon="chevron-down" aria-hidden="true"></code-icon>
-				</button>
-				<span slot="content">${l10n.t('Start New')}</span>
-			</gl-tooltip>
-			<div slot="content">
-				<menu-item href=${createCommandLink('gitlens.startWork', { source: 'graph-header' })}>
-					<span class="action-menu__item"
-						><code-icon icon="issues"></code-icon>${l10n.t('Start Work on an Issue…')}</span
-					>
-				</menu-item>
-				<menu-item href=${createCommandLink('gitlens.startReview', { source: { source: 'graph-header' } })}>
-					<span class="action-menu__item"
-						><code-icon icon="git-pull-request"></code-icon>${l10n.t('Start Review on a PR…')}</span
-					>
-				</menu-item>
-				<menu-divider></menu-divider>
-				<menu-item
-					href=${createCommandLink<BranchGitCommandArgs>('gitlens.git.branch', {
-						command: 'branch',
-						confirm: true,
-						state: { subcommand: 'create', reference: branch },
-					})}
-				>
-					<span class="action-menu__item"
-						><code-icon icon="git-branch"></code-icon>${l10n.t('Create Branch…')}</span
-					>
-				</menu-item>
-				<menu-item href=${createCommandLink('gitlens.views.createWorktree')}>
-					<span class="action-menu__item"
-						><code-icon icon="gl-worktree"></code-icon>${l10n.t('Create Worktree…')}</span
-					>
-				</menu-item>
-				<menu-divider></menu-divider>
-				<menu-item
-					href=${createCommandLink('gitlens.stashesApply', { repoPath: this.graphState.selectedRepository })}
-				>
-					<span class="action-menu__item"
-						><code-icon icon="gl-stash-pop"></code-icon>${l10n.t('Apply / Pop Stash…')}</span
-					>
-				</menu-item>
-			</div>
-		</gl-popover>`;
 	}
 
 	private renderHiddenRefs(excludeRefs: GraphExcludeRefs | undefined) {

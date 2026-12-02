@@ -2,16 +2,22 @@ import { SignalWatcher } from '@lit-labs/signals';
 import { consume } from '@lit/context';
 import * as l10n from '@vscode/l10n';
 import { css, html, LitElement, nothing } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
+import { customElement, property, query, state } from 'lit/decorators.js';
+import type { GlPopover } from '@gitlens/components/components/overlays/popover.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
+import type { BranchGitCommandArgs } from '../../../../../commands/git/branch.js';
 import type { LaunchpadCommandArgs } from '../../../../../plus/launchpad/launchpad.js';
 import type { LaunchpadSummaryResult } from '../../../../../plus/launchpad/launchpadIndicator.js';
+import { createCommandLink } from '../../../../../system/commands.js';
+import type { State } from '../../../../plus/graph/protocol.js';
 import { ruleStyles } from '../../shared/components/vscode.css.js';
 import type { GraphLaunchpadState } from '../graphLaunchpadState.js';
 import { graphLaunchpadContext } from '../graphLaunchpadState.js';
 import { actionButton } from '../styles/graph.css.js';
 import './gl-launchpad-summary.js';
 import '../../../shared/components/button.js';
+import '../../../shared/components/menu/menu-divider.js';
+import '../../../shared/components/menu/menu-item.js';
 import '@gitlens/components/components/codeIcon.js';
 import '@gitlens/components/components/overlays/popover.js';
 
@@ -25,16 +31,6 @@ type CountGroup = { total: number; label: string };
 /** Mutually-exclusive rocket overlay: a centered spinner, or a corner-badge codicon name. */
 type RocketOverlay = 'spinner' | 'plug' | 'circle-slash';
 
-/**
- * Graph header Launchpad presence — replaces the old rocket + Home buttons. The rocket is the only glyph;
- * shared-store state rides on it as a bottom-right corner badge sharing one grid cell, so the pill is the
- * same width in every state: a spinning loader (resolving), a `plug` (not connected), a `circle-slash`
- * (error), or a severity dot (connected, actionable PRs). Clicking opens a popover with the full summary
- * (`gl-launchpad-summary`) and an "Open Launchpad" action.
- *
- * Data comes from the shared {@link graphLaunchpadContext} store owned by `gl-graph-app` — this
- * component never fetches.
- */
 @customElement('gl-graph-launchpad-indicator')
 export class GlGraphLaunchpadIndicator extends SignalWatcher(LitElement) {
 	static override styles = [
@@ -137,6 +133,26 @@ the rocket's own em box (1em = 1.6rem): the 1.2rem badge centers 0.69em in from 
 				padding: var(--gl-space-4) var(--gl-space-8) var(--gl-space-8);
 			}
 
+			.start-menu {
+				padding-inline: var(--gl-space-2);
+			}
+
+			.start-menu menu-item:hover,
+			.start-menu menu-item:focus-within {
+				color: var(--vscode-menu-selectionForeground);
+				background-color: color-mix(
+					in oklch,
+					var(--vscode-menu-selectionBackground) 50%,
+					var(--vscode-menu-background)
+				);
+			}
+
+			.start-menu__item {
+				display: inline-flex;
+				gap: var(--gl-space-6);
+				align-items: center;
+			}
+
 			@media (prefers-reduced-motion: reduce) {
 				/* Outer-tree rule wins over code-icon's own :host([modifier='spin']) animation. */
 				.rocket code-icon[modifier='spin'] {
@@ -146,18 +162,99 @@ the rocket's own em box (1em = 1.6rem): the 1.2rem badge centers 0.69em in from 
 		`,
 	];
 
+	@property({ attribute: false })
+	branch?: State['branch'];
+
+	@property({ attribute: false })
+	repoPath?: string;
+
 	@consume({ context: graphLaunchpadContext, subscribe: true })
 	private _state?: GraphLaunchpadState;
+
+	@query('gl-popover')
+	private _popover?: GlPopover;
+
+	@query('.launchpad-anchor')
+	private _anchor?: HTMLButtonElement;
+
+	@query('.popover__content')
+	private _content?: HTMLElement;
 
 	@state()
 	private _open = false;
 
-	private readonly onPopoverShow = (): void => {
+	private readonly onPopoverShow = (e: Event): void => {
+		if (e.target !== e.currentTarget) return;
+
 		this._open = true;
 	};
 
-	private readonly onPopoverHide = (): void => {
+	private readonly onPopoverHide = (e: Event): void => {
+		if (e.target !== e.currentTarget) return;
+
 		this._open = false;
+		if (this._content?.matches(':focus-within')) {
+			this._anchor?.focus();
+		}
+	};
+
+	private readonly onAnchorClick = (e: MouseEvent): void => {
+		const keyboardActivated = e.detail === 0;
+		if (!keyboardActivated) return;
+
+		requestAnimationFrame(() => {
+			if (this._popover?.open) {
+				this.getNavigableItems()[0]?.focus();
+			}
+		});
+	};
+
+	private readonly onAnchorKeydown = (e: KeyboardEvent): void => {
+		if (e.key !== 'ArrowDown') return;
+
+		e.preventDefault();
+		void this._popover?.show('click').then(() => requestAnimationFrame(() => this.getNavigableItems()[0]?.focus()));
+	};
+
+	private readonly onContentKeydown = (e: KeyboardEvent): void => {
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			e.stopPropagation();
+			void this._popover?.hide();
+			return;
+		}
+
+		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+
+		const items = this.getNavigableItems();
+		if (items.length === 0) return;
+
+		const path = e.composedPath();
+		const current = items.findIndex(item => path.includes(item));
+
+		let next: number;
+		if (e.key === 'Home') {
+			next = 0;
+		} else if (e.key === 'End') {
+			next = items.length - 1;
+		} else if (e.key === 'ArrowDown') {
+			next = current < 0 ? 0 : (current + 1) % items.length;
+		} else {
+			next = current <= 0 ? items.length - 1 : current - 1;
+		}
+
+		e.preventDefault();
+		e.stopPropagation();
+		items[next].focus();
+	};
+
+	private readonly onContentClick = (e: MouseEvent): void => {
+		const activated = e.composedPath().some(target => target instanceof HTMLElement && target.hasAttribute('href'));
+		if (!activated) return;
+
+		// KEEP: hide only after this click finishes dispatching, and never stop its propagation:
+		// the command link needs the click to bubble.
+		setTimeout(() => void this._popover?.hide(), 0);
 	};
 
 	private get summary(): LaunchpadSummaryResult | { error: Error } | undefined {
@@ -169,23 +266,26 @@ the rocket's own em box (1em = 1.6rem): the 1.2rem badge centers 0.69em in from 
 		const overlay = this.overlay;
 
 		return html`<gl-popover
-			placement="bottom"
-			trigger="hover focus"
+			appearance="menu"
+			placement="bottom-end"
+			trigger="hover click"
 			interactive
-			label=${l10n.t('Launchpad')}
+			label=${l10n.t('Launchpad and Start New')}
 			?arrow=${false}
 			.distance=${0}
 			@gl-popover-show=${this.onPopoverShow}
 			@gl-popover-hide=${this.onPopoverHide}
 		>
-			<a
-				class="action-button"
+			<button
+				type="button"
+				class="action-button launchpad-anchor"
 				slot="anchor"
-				href=${this.openLaunchpadLink}
 				aria-haspopup="dialog"
 				aria-expanded=${this._open}
 				aria-label=${this.buttonLabel}
 				aria-busy=${this._state?.loading.get() ?? false}
+				@click=${this.onAnchorClick}
+				@keydown=${this.onAnchorKeydown}
 			>
 				<span class="rocket">
 					<code-icon
@@ -194,10 +294,16 @@ the rocket's own em box (1em = 1.6rem): the 1.2rem badge centers 0.69em in from 
 					></code-icon>
 					${this.renderOverlay(overlay)}${this.renderDot(connected)}
 				</span>
-			</a>
-			<div slot="content">
+				<code-icon class="action-button__more" icon="chevron-down" aria-hidden="true"></code-icon>
+			</button>
+			<div
+				slot="content"
+				class="popover__content"
+				@keydown=${this.onContentKeydown}
+				@click=${this.onContentClick}
+			>
 				<div class="popover__header">
-					<h3 class="popover__heading">${l10n.t('Launchpad')}</h3>
+					<h3 class="popover__heading">${l10n.t('Needs you')}</h3>
 					<gl-button
 						appearance="toolbar"
 						density="compact"
@@ -230,8 +336,71 @@ the rocket's own em box (1em = 1.6rem): the 1.2rem badge centers 0.69em in from 
 						>${l10n.t('Open Launchpad')}</gl-button
 					>
 				</div>
+				<hr />
+				<div class="popover__header">
+					<h3 class="popover__heading">${l10n.t('Start')}</h3>
+				</div>
+				${this.renderStartMenu()}
 			</div>
 		</gl-popover>`;
+	}
+
+	private renderStartMenu(): unknown {
+		return html`<div class="start-menu">
+			<menu-item role="none" href=${createCommandLink('gitlens.startWork', { source: 'graph-header' })}>
+				<span class="start-menu__item"
+					><code-icon icon="issues"></code-icon>${l10n.t('Start Work on an Issue…')}</span
+				>
+			</menu-item>
+			<menu-item
+				role="none"
+				href=${createCommandLink('gitlens.startReview', { source: { source: 'graph-header' } })}
+			>
+				<span class="start-menu__item"
+					><code-icon icon="git-pull-request"></code-icon>${l10n.t('Start Review on a PR…')}</span
+				>
+			</menu-item>
+			<menu-divider></menu-divider>
+			<menu-item
+				role="none"
+				href=${createCommandLink<BranchGitCommandArgs>('gitlens.git.branch', {
+					command: 'branch',
+					confirm: true,
+					state: { subcommand: 'create', reference: this.branch },
+				})}
+			>
+				<span class="start-menu__item"
+					><code-icon icon="git-branch"></code-icon>${l10n.t('Create Branch…')}</span
+				>
+			</menu-item>
+			<menu-item role="none" href=${createCommandLink('gitlens.views.createWorktree')}>
+				<span class="start-menu__item"
+					><code-icon icon="gl-worktree"></code-icon>${l10n.t('Create Worktree…')}</span
+				>
+			</menu-item>
+			<menu-divider></menu-divider>
+			<menu-item role="none" href=${createCommandLink('gitlens.stashesApply', { repoPath: this.repoPath })}>
+				<span class="start-menu__item"
+					><code-icon icon="gl-stash-pop"></code-icon>${l10n.t('Apply / Pop Stash…')}</span
+				>
+			</menu-item>
+		</div>`;
+	}
+
+	private getNavigableItems(): HTMLElement[] {
+		const content = this._content;
+		if (content == null) return [];
+
+		const summaryLinks = [
+			...(content.querySelector('gl-launchpad-summary')?.shadowRoot?.querySelectorAll<HTMLElement>('a[href]') ??
+				[]),
+		];
+		const openLaunchpad = [...content.querySelectorAll<HTMLElement>('.popover__footer gl-button')];
+		const startRows = [...content.querySelectorAll('.start-menu menu-item')].flatMap(item => {
+			const link = item.shadowRoot?.querySelector<HTMLElement>('a[href]');
+			return link != null ? [link] : [];
+		});
+		return [...summaryLinks, ...openLaunchpad, ...startRows];
 	}
 
 	/**
