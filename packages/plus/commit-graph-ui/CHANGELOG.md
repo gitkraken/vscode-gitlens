@@ -11,10 +11,15 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Adds a cancelable `gl-graph-announce` event, with a `GraphAnnounceDetail` of `message` and `priority`, so a host can speak the graph's screen-reader announcements itself
 - Adds a `label` property that sets the commit tree's accessible name
 
+### Changed
+
+- `--gl-graph-header-height` no longer reaches the rows, so row content, `rowAdornments` included, can't read it
+
 ### Fixed
 
 - A screen reader now reads why the graph is empty (still loading, no commits, no matching commits, or a failed load) when you land on it, and a failed load or a search filter that matches nothing is announced
 - Retrying a failed load now moves focus to the commit tree instead of dropping it out of the graph
+- Mounting a graph no longer restyles every row three extra times while it measures its scrollbar, header and viewport, and a later change to its header or viewport height no longer restyles the rows
 
 ## [0.2.1] - 2026-12-01
 
