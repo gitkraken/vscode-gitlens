@@ -165,10 +165,64 @@ export interface IssueMetadata {
 	title: string;
 }
 
+export type GraphSvgAttrValue = string | number;
+/** Allow-listed SVG attributes; anything else is ignored at render time. */
+export interface GraphSvgAttrs {
+	readonly d?: string;
+	readonly cx?: GraphSvgAttrValue;
+	readonly cy?: GraphSvgAttrValue;
+	readonly r?: GraphSvgAttrValue;
+	readonly rx?: GraphSvgAttrValue;
+	readonly ry?: GraphSvgAttrValue;
+	readonly x?: GraphSvgAttrValue;
+	readonly y?: GraphSvgAttrValue;
+	readonly x1?: GraphSvgAttrValue;
+	readonly y1?: GraphSvgAttrValue;
+	readonly x2?: GraphSvgAttrValue;
+	readonly y2?: GraphSvgAttrValue;
+	readonly width?: GraphSvgAttrValue;
+	readonly height?: GraphSvgAttrValue;
+	readonly points?: string;
+	readonly fill?: string;
+	readonly stroke?: string;
+	readonly 'stroke-width'?: GraphSvgAttrValue;
+	readonly 'stroke-linecap'?: string;
+	readonly 'stroke-linejoin'?: string;
+	readonly 'fill-rule'?: string;
+	readonly 'clip-rule'?: string;
+	readonly opacity?: GraphSvgAttrValue;
+	readonly transform?: string;
+}
+
+export interface GraphSvgNode {
+	readonly tag: 'path' | 'circle' | 'ellipse' | 'rect' | 'line' | 'polyline' | 'polygon';
+	readonly attrs: GraphSvgAttrs;
+}
+
+/** Plain data, so it survives serialization; set `fill`/`stroke` to `currentColor` on `attrs` to follow the theme. */
+export interface GraphSvgIcon {
+	readonly viewBox: string;
+	readonly attrs?: GraphSvgAttrs;
+	readonly nodes: readonly GraphSvgNode[];
+}
+
+/** A codicon name, or SVG node data. */
+export type GraphHostIcon = string | GraphSvgIcon;
+
+export interface AssociatedItemMetadata {
+	context?: string | object;
+	id: string;
+	title: string;
+	/** Accessible name; falls back to `title`. */
+	label?: string;
+	icon?: GraphHostIcon;
+}
+
 export interface GraphRefMetadata {
 	pullRequest?: PullRequestMetadata[] | null;
 	upstream?: UpstreamMetadata | null;
 	issue?: IssueMetadata[] | null;
+	associated?: AssociatedItemMetadata[] | null;
 }
 
 export type GraphRefMetadataType = keyof GraphRefMetadata;
@@ -176,7 +230,8 @@ export type GraphRefsMetadata = Record<string, GraphRefMetadata | null>;
 export type GraphRefMetadataItem =
 	| { refId: string; type: 'pullRequest'; data: PullRequestMetadata }
 	| { refId: string; type: 'upstream'; data: UpstreamMetadata }
-	| { refId: string; type: 'issue'; data: IssueMetadata };
+	| { refId: string; type: 'issue'; data: IssueMetadata }
+	| { refId: string; type: 'associated'; data: AssociatedItemMetadata };
 export type GraphMissingRefsMetadata = Record<string, GraphRefMetadataType[]>;
 
 export interface GraphSearchResultData {

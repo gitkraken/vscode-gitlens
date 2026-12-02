@@ -3394,14 +3394,12 @@ gl-commit-graph {
 			color: var(--gl-graph-background);
 		}
 
-		// The split-segment divider (`border-left` = `--ref-border` = the lane color) vanishes into the inverted
-		// pill's solid fill — knock it out in the editor background so the separator between name and the
-		// merge-target / upstream / PR / issue / +N segment reads. Every segment that draws a divider has to
-		// be listed — a missing one reads as a divider that only exists on hover.
+		// KEEP: list every segment that draws a divider; a missing one shows its divider only on hover.
 		.gl-graph__ref-pill-upstream,
 		.gl-graph__ref-pill-more-group,
 		.gl-graph__ref-pill-pr,
-		.gl-graph__ref-pill-issue {
+		.gl-graph__ref-pill-issue,
+		.gl-graph__ref-pill-associated {
 			border-left-color: color-mix(in srgb, var(--gl-graph-background) 50%, transparent);
 		}
 	}
@@ -3962,17 +3960,12 @@ gl-commit-graph {
 		transform: translateY(-0.1rem) rotateX(180deg);
 	}
 
-	// PR / issue chips: same divider treatment as the upstream segment — a compact, same-height
-	// addendum to the pill (icon + short label; the graph's shared delegated tooltip renders the
-	// details card on hover). Rendered ONLY on the inline primary pill, never in the +N popover rows.
 	.gl-graph__ref-pill-pr,
-	.gl-graph__ref-pill-issue {
+	.gl-graph__ref-pill-issue,
+	.gl-graph__ref-pill-associated {
 		position: relative;
 		display: inline-flex;
 		flex-shrink: 0;
-
-		// Spaces the chip's own icon / id / count — it used to sit on the popover's anchor span, which the
-		// chip no longer has now that its card is rendered by the graph's shared delegated tooltip.
 		gap: 0.4rem;
 		align-items: center;
 		padding: 0 0 0 0.5rem;
@@ -3981,26 +3974,21 @@ gl-commit-graph {
 		cursor: pointer;
 		border-left: 1px solid var(--ref-border, currentColor);
 
-		// Contain the band's `z-index: -1` (below the icon/label, above the pill fill) — matches the jump.
+		// KEEP: isolates the band's `z-index: -1` so it paints above the pill fill, not behind it.
 		isolation: isolate;
 		opacity: 0.85;
 		--code-icon-size: 1.1rem;
 	}
 
-	// Full-pill-height band (parity with the upstream jump/status): the focus rect AND the hover highlight
-	// both ride it, bleeding into the pill's vertical padding so they hug the pill's top/bottom edges rather
-	// than a tight inner box on the icon. `z-index: -1` keeps it behind the icon/label, above the pill fill.
 	.gl-graph__ref-pill-pr::before,
-	.gl-graph__ref-pill-issue::before {
+	.gl-graph__ref-pill-issue::before,
+	.gl-graph__ref-pill-associated::before {
 		position: absolute;
 
-		// Reach the pill's top/bottom FILL edges (not just the chip's short content box) so the hover highlight
-		// + focus rect span the full pill height like the jump — the chip's icon is shorter than the fill, so
-		// -0.5rem clears the 0.4rem pill padding with 1px to spare each side.
+		// KEEP: clears the pill's 0.4rem vertical padding, so the band spans the full pill height.
 		inset-block: -0.5rem;
 
-		// The chip has no padding-right, so the band always extends past its own box: by default onto the next
-		// section's divider (0.6rem flex gap + that section's 0.1rem margin), same run the jump segments cross.
+		// KEEP: reaches the next section's divider (its 0.6rem flex gap plus 0.1rem margin).
 		inset-inline: 0 -0.7rem;
 		z-index: -1;
 		pointer-events: none;
@@ -4008,20 +3996,22 @@ gl-commit-graph {
 		border-radius: 0.3rem;
 	}
 
-	// Last section in the pill: there's no divider to meet, so reach the pill's 0.9rem padding instead and stop
-	// 0.1rem inside the ring — the same landing the trailing jump segment takes.
-	.gl-graph__ref-pill :is(.gl-graph__ref-pill-pr, .gl-graph__ref-pill-issue):last-child::before,
 	.gl-graph__ref-pill
-		:is(.gl-graph__ref-pill-pr, .gl-graph__ref-pill-issue):has(+ .gl-graph__ref-pill-expand)::before {
+		:is(.gl-graph__ref-pill-pr, .gl-graph__ref-pill-issue, .gl-graph__ref-pill-associated):last-child::before,
+	.gl-graph__ref-pill
+		:is(.gl-graph__ref-pill-pr, .gl-graph__ref-pill-issue, .gl-graph__ref-pill-associated):has(
+			+ .gl-graph__ref-pill-expand
+		)::before {
+		// KEEP: the last section reaches into the pill's 0.9rem padding and stops 0.1rem inside its ring.
 		inset-inline-end: -0.8rem;
 	}
 
-	// Hover highlight — parity with the upstream jump (a contrast tint marking the interactive sub-zone).
 	.gl-graph__ref-pill-main--jump:hover::before,
 	.gl-graph__ref-pill-icon--pin:hover::before,
 	.gl-graph__ref-pill-upstream--jump:hover::before,
 	.gl-graph__ref-pill-pr:hover::before,
-	.gl-graph__ref-pill-issue:hover::before {
+	.gl-graph__ref-pill-issue:hover::before,
+	.gl-graph__ref-pill-associated:hover::before {
 		background: color-mix(in srgb, var(--ref-on-color, #fff) 16%, transparent);
 	}
 
@@ -4037,6 +4027,23 @@ gl-commit-graph {
 	.gl-graph__ref-pill-chip-id {
 		display: inline-flex;
 		align-items: center;
+	}
+
+	.gl-graph__ref-pill-chip-title {
+		display: block;
+		min-width: 0;
+		max-width: 32rem;
+		padding-block: 0.3rem;
+		margin-block: -0.3rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	svg:is(.gl-graph__ref-pill-associated-icon, .gl-graph__ref-metadata-card-icon) {
+		flex-shrink: 0;
+		inline-size: var(--code-icon-size, 1.6rem);
+		block-size: var(--code-icon-size, 1.6rem);
 	}
 
 	.gl-graph__ref-pill-stack {
@@ -4064,29 +4071,22 @@ gl-commit-graph {
 		background: color-mix(in srgb, var(--ref-on-color, #fff) 24%, transparent);
 	}
 
-	// On the FILLED pill (hover, the expand overlay, and popover-row hover) the lane-color border-left
-	// blends into the lane fill → the split divider vanishes. Switch it to the contrast color so it stays
-	// visible against the fill.
-	// NOT `--pill-on-fill` here, deliberately: this selector also matches a HOVERED role pill's segments (the
-	// role divider rule above it in the file is lower-specificity and loses to this one on hover), where
-	// `--pill-on-fill` resolves to the role knockout (`--gl-graph-background`) rather than the LANE's own
-	// contrast color — a different value than `--ref-on-color` gives today. Converting would change the
-	// divider color on a hovered/expanded role pill's segments; kept literal to preserve that.
+	// KEEP: `--ref-on-color`, not `--pill-on-fill`; this rule also matches a hovered role pill's segments.
 	.gl-graph__ref-pill:is(:hover, :focus-within) .gl-graph__ref-pill-upstream,
 	.gl-graph__ref-pill:is(:hover, :focus-within) .gl-graph__ref-pill-more-group,
 	.gl-graph__ref-pill:is(:hover, :focus-within) .gl-graph__ref-pill-pr,
 	.gl-graph__ref-pill:is(:hover, :focus-within) .gl-graph__ref-pill-issue,
+	.gl-graph__ref-pill:is(:hover, :focus-within) .gl-graph__ref-pill-associated,
 	.gl-graph__ref-pill-expand .gl-graph__ref-pill-upstream,
 	.gl-graph__ref-pill-expand .gl-graph__ref-pill-more-group,
 	.gl-graph__ref-pill-expand .gl-graph__ref-pill-pr,
 	.gl-graph__ref-pill-expand .gl-graph__ref-pill-issue,
+	.gl-graph__ref-pill-expand .gl-graph__ref-pill-associated,
 	.gl-graph__ref-popover-row:is(:hover, .is-active, .gl-graph__ref-popover-row--find-hit)
 		.gl-graph__ref-pill-upstream {
 		border-left-color: color-mix(in srgb, var(--ref-on-color, #fff) 35%, transparent);
 	}
 
-	// Hover-card body for the PR/issue chips — a plain gl-popover card (no override, unlike the +N ref
-	// popover's transparent list style); just enough layout for the title to wrap.
 	.gl-graph__ref-metadata-card {
 		display: flex;
 		flex-direction: column;
@@ -4250,15 +4250,11 @@ gl-commit-graph {
 			inset 0 0 0 2px var(--gl-graph-focus);
 	}
 
-	// A focused sub-chip is covered by the fill overlay, so mirror its focus ring onto the matching expanded
-	// twin inside the overlay — the copy actually visible on the fill. (The in-flow copy still holds real
-	// focus; drop its UA outline since it sits hidden behind the fill.)
-	// The PR / issue chips ARE the focusable element now (they were the popover's anchor span before), so
-	// these match the chip itself — a descendant selector matches nothing and left the in-flow copy showing
-	// a UA outline from behind the fill with no ring on the visible twin.
+	// KEEP: match the focused chip itself, not a descendant; its ring is drawn on the expanded twin below.
 	.gl-graph__ref-pill-upstream--jump:focus-visible,
 	.gl-graph__ref-pill-pr:focus-visible,
-	.gl-graph__ref-pill-issue:focus-visible {
+	.gl-graph__ref-pill-issue:focus-visible,
+	.gl-graph__ref-pill-associated:focus-visible {
 		outline: none;
 	}
 
@@ -4274,7 +4270,10 @@ gl-commit-graph {
 		.gl-graph__ref-pill-pr::before,
 	.gl-graph__ref-pill:has(.gl-graph__ref-pill-issue:focus-visible)
 		.gl-graph__ref-pill-expand
-		.gl-graph__ref-pill-issue::before {
+		.gl-graph__ref-pill-issue::before,
+	.gl-graph__ref-pill:has(.gl-graph__ref-pill-associated:focus-visible)
+		.gl-graph__ref-pill-expand
+		.gl-graph__ref-pill-associated::before {
 		box-shadow: inset 0 0 0 1px var(--gl-graph-focus);
 	}
 

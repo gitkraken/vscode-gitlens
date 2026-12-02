@@ -7,6 +7,7 @@ import type { CommitGraphRowAdapter, CommitGraphSourceRow } from './contracts/ro
 import { defaultCommitGraphRowAdapter } from './contracts/rows.js';
 import type { CommitGraphScrollMarkersControllerFactory } from './contracts/scrollMarkers.js';
 import type {
+	AssociatedItemMetadata,
 	GraphDownstreams,
 	GraphExcludeRefs,
 	GraphExcludeTypes,
@@ -48,6 +49,7 @@ export interface CommitGraphRefsExtension {
 	): TemplateResult;
 	renderPullRequestTooltip(pullRequest: PullRequestMetadata): TemplateResult;
 	renderIssueTooltip(issue: IssueMetadata): TemplateResult;
+	renderAssociatedItemTooltip?(item: AssociatedItemMetadata): TemplateResult;
 }
 
 export interface CommitGraphWipStatsExtension {
