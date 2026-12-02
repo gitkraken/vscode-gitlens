@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-01
+
 ### Added
 
 - Adds an `is-selected-continued` class to a selected row whose row above is also selected, so a host can style the seam between consecutive selected rows without a sibling selector
@@ -34,6 +36,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release of the host-neutral commit graph engine (`@gitkraken/commit-graph`) and its Lit renderer (`@gitkraken/commit-graph-ui`)
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.2.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.2.1...HEAD
+[0.2.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.2.0...gitkraken:releases/commit-graph/v0.2.1
 [0.2.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.1.0...gitkraken:releases/commit-graph/v0.2.0
 [0.1.0]: https://github.com/gitkraken/vscode-gitlens/releases/tag/releases/commit-graph/v0.1.0
