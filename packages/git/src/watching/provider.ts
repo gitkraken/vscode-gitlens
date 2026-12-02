@@ -19,6 +19,30 @@ export interface FileWatchEvent {
 /** Opaque token representing a filesystem watcher */
 export interface FileWatcher extends UnifiedDisposable {}
 
+/** An initial eligibility check or an observed reason the watch's Git ignore inputs may have changed. */
+export type GitIgnoreRefreshReason = 'initial' | 'worktree' | 'metadata' | 'recovery';
+
+/** Effective rule sources and directory coverage for this checkout, resolved in Core's Git execution context. */
+export interface GitIgnoreWatchInputs {
+	readonly infoExcludePath: string;
+	readonly excludesFilePath: string | null;
+	readonly ignoreCase: boolean;
+	/** Checkout-relative directories, with `/` separators and no trailing slash. Fixed exclusions take precedence. */
+	readonly protectedDirectories: readonly string[];
+}
+
+/** A working-tree watch with provider-managed Git ignore pruning. */
+export interface GitIgnoringFileWatcher extends FileWatcher {
+	/**
+	 * Resolves once the watch reflects the current effective rules and tracked paths, including newly visible
+	 * subtrees. Core calls this first with `initial` to establish coverage, then with `recovery` to apply sources
+	 * read under that coverage before confirming readiness. Later calls follow observed changes or possible loss
+	 * of events. A metadata or recovery request can include changes to working-tree rules.
+	 * Reject to give up delegation. Initial readiness still uses `onDidStart`.
+	 */
+	refreshGitIgnores(reason: GitIgnoreRefreshReason, inputs: GitIgnoreWatchInputs): Promise<void>;
+}
+
 /**
  * How much of what changes under a watcher's `basePath` it reports:
  * - `reliable`: everything (the state of a watcher that never reports one);
@@ -61,8 +85,8 @@ export interface FileWatcherOptions {
  * `workspace.createFileSystemWatcher`, or a native watcher such as `@parcel/watcher`).
  *
  * This is the only pluggable concern in the watching system.
- * Everything else (interpretation, gitignore, debouncing, which directories
- * to exclude, etc.) is fully library-owned.
+ * Core owns event interpretation, fixed exclusions and debouncing, and can
+ * delegate working-tree Git ignore pruning to a provider.
  */
 export interface FileWatchingProvider {
 	createWatcher(
@@ -71,6 +95,19 @@ export interface FileWatchingProvider {
 		onEvent: (event: FileWatchEvent) => void,
 		options?: FileWatcherOptions,
 	): FileWatcher;
+	/**
+	 * Accept Git ignore pruning for this checkout, or return undefined to use `createWatcher` with Core-managed
+	 * pruning. Called only for a recursive working-tree watch. Honor the same fixed excludes, startup and
+	 * reliability callbacks, and deliver changes to effective `.gitignore` files even when their own rules match them.
+	 * Start the native watch on the initial refresh, once Core supplies its effective sources. Keep directory
+	 * and rename reports for protected directories. Decline or reject the refresh if backend rule or entry-kind
+	 * semantics would hide paths Core would report. Report overflow if changes may have been lost during operation.
+	 */
+	createGitIgnoringWatcher?(
+		basePath: string,
+		onEvent: (event: FileWatchEvent) => void,
+		options: FileWatcherOptions,
+	): GitIgnoringFileWatcher | undefined;
 	/**
 	 * True when `createWatcher` prunes `options.excludes` natively. Core only spends git reads on the git-ignored
 	 * set for a provider that can use it.
