@@ -5887,6 +5887,7 @@
 							"suppressGitVersionWarning": false,
 							"suppressLineUncommittedWarning": false,
 							"suppressNoRepositoryWarning": false,
+							"suppressPullRequestMergedCleanupPrompt": false,
 							"suppressRebaseSwitchToTextWarning": false,
 							"suppressIntegrationDisconnectedTooManyFailedRequestsWarning": false,
 							"suppressIntegrationRequestFailed500Warning": false,
@@ -5944,6 +5945,11 @@
 								"type": "boolean",
 								"default": false,
 								"description": "No Repository Warning"
+							},
+							"suppressPullRequestMergedCleanupPrompt": {
+								"type": "boolean",
+								"default": false,
+								"description": "Pull Request Merged Cleanup Prompt"
 							},
 							"suppressRebaseSwitchToTextWarning": {
 								"type": "boolean",
@@ -6127,6 +6133,19 @@
 						"markdownDescription": "%config.advanced.maxSearchItems.markdownDescription%",
 						"scope": "window",
 						"order": 81
+					},
+					"gitlens.hiddenRefPatterns": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "boolean"
+						},
+						"default": {
+							"refs/agents/*": true,
+							"refs/prefetch/*": true
+						},
+						"markdownDescription": "%config.hiddenRefPatterns.markdownDescription%",
+						"scope": "window",
+						"order": 82
 					},
 					"gitlens.advanced.caching.gitPath": {
 						"type": "boolean",
@@ -11139,6 +11158,18 @@
 				"enablement": "!operationInProgress"
 			},
 			{
+				"command": "gitlens.views.deleteLandedBranch",
+				"title": "%command.gitlens.views.deleteLandedBranch.title%",
+				"icon": "$(trash)",
+				"enablement": "!operationInProgress"
+			},
+			{
+				"command": "gitlens.views.deleteLandedWorktree",
+				"title": "%command.gitlens.views.deleteLandedWorktree.title%",
+				"icon": "$(trash)",
+				"enablement": "!operationInProgress"
+			},
+			{
 				"command": "gitlens.views.deleteTag",
 				"title": "%command.gitlens.views.deleteTag.title%",
 				"icon": "$(trash)",
@@ -11408,6 +11439,11 @@
 			{
 				"command": "gitlens.views.launchpad.setShowAvatarsOn",
 				"title": "%command.gitlens.views.launchpad.setShowAvatarsOn.title%"
+			},
+			{
+				"command": "gitlens.views.launchpad.startWork",
+				"title": "%command.gitlens.views.launchpad.startWork.title%",
+				"icon": "$(issues)"
 			},
 			{
 				"command": "gitlens.views.launchpad.viewOptionsTitle",
@@ -16884,6 +16920,14 @@
 					"when": "false"
 				},
 				{
+					"command": "gitlens.views.deleteLandedBranch",
+					"when": "false"
+				},
+				{
+					"command": "gitlens.views.deleteLandedWorktree",
+					"when": "false"
+				},
+				{
 					"command": "gitlens.views.deleteTag",
 					"when": "false"
 				},
@@ -17105,6 +17149,10 @@
 				},
 				{
 					"command": "gitlens.views.launchpad.setShowAvatarsOn",
+					"when": "false"
+				},
+				{
+					"command": "gitlens.views.launchpad.startWork",
 					"when": "false"
 				},
 				{
@@ -22006,7 +22054,7 @@
 				},
 				{
 					"command": "gitlens.publishBranch:views",
-					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+remotes\\b)(?!.*?\\b\\+(closed|remote|tracking)\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+remotes\\b)(?!.*?\\b\\+(closed|remote|tracking)\\b)(?!.*?\\b\\+(landed|upstreamGone)\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
 					"group": "inline@8"
 				},
 				{
@@ -22016,18 +22064,18 @@
 				},
 				{
 					"command": "gitlens.views.pull",
-					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+behind\\b)(?!.*?\\b\\+closed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+behind\\b)(?!.*?\\b\\+closed\\b)(?!(?=.*?\\b\\+ahead\\b).*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@8",
 					"alt": "gitlens.fetch:views"
 				},
 				{
 					"command": "gitlens.views.push",
-					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+ahead\\b)(?!.*?\\b\\+(behind|closed)\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+ahead\\b)(?!.*?\\b\\+(behind|closed)\\b)(?!.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@8"
 				},
 				{
 					"command": "gitlens.createPullRequest:views",
-					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+(tracking|remote)\\b)(?!.*?\\b\\+closed\\b)/ && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:branch\\b(?=.*?\\b\\+(tracking|remote)\\b)(?!.*?\\b\\+closed\\b)(?!.*?\\b\\+landed\\b)/ && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
 					"group": "inline@9"
 				},
 				{
@@ -23176,9 +23224,29 @@
 					"group": "inline@1"
 				},
 				{
+					"command": "gitlens.views.deleteLandedBranch",
+					"when": "viewItem =~ /gitlens:pullrequest\\b(?=.*?\\b\\+landed\\b)(?!.*?\\b\\+(worktree|current)\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "inline@90"
+				},
+				{
+					"command": "gitlens.views.deleteLandedWorktree",
+					"when": "viewItem =~ /gitlens:pullrequest\\b(?=.*?\\b\\+landed\\b)(?=.*?\\b\\+worktree\\b)(?!.*?\\b\\+current\\b)/ && !gitlens:readonly",
+					"group": "inline@90"
+				},
+				{
 					"command": "gitlens.openPullRequest:views",
 					"when": "viewItem =~ /gitlens:pullrequest\\b/ && !listMultiSelection && gitlens:action:openPullRequest > 1",
 					"group": "1_gitlens_actions@1"
+				},
+				{
+					"command": "gitlens.views.deleteLandedBranch",
+					"when": "viewItem =~ /gitlens:pullrequest\\b(?=.*?\\b\\+landed\\b)(?!.*?\\b\\+(worktree|current)\\b)/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "1_gitlens_actions_2@3"
+				},
+				{
+					"command": "gitlens.views.deleteLandedWorktree",
+					"when": "viewItem =~ /gitlens:pullrequest\\b(?=.*?\\b\\+landed\\b)(?=.*?\\b\\+worktree\\b)(?!.*?\\b\\+current\\b)/ && !listMultiSelection && !gitlens:readonly",
+					"group": "1_gitlens_actions_2@3"
 				},
 				{
 					"command": "gitlens.showInCommitGraph",
@@ -23691,7 +23759,7 @@
 				},
 				{
 					"command": "gitlens.views.push",
-					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:ahead/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:ahead(?!.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@99",
 					"alt": "gitlens.views.pushWithForce"
 				},
@@ -23702,18 +23770,48 @@
 				},
 				{
 					"command": "gitlens.views.pull",
-					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:behind/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:behind(?!(?=.*?\\b\\+ahead\\b).*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@99"
 				},
 				{
+					"command": "gitlens.views.deleteLandedBranch",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)(?!.*?\\b\\+worktree\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "inline@1"
+				},
+				{
+					"command": "gitlens.views.deleteLandedWorktree",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)(?=.*?\\b\\+worktree\\b)/ && !gitlens:readonly",
+					"group": "inline@1"
+				},
+				{
+					"command": "gitlens.switchToAnotherBranch:views",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "inline@2"
+				},
+				{
 					"command": "gitlens.publishBranch:views",
-					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:(missing|none)(?=.*?\\b\\+remotes\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:(missing|none)(?=.*?\\b\\+remotes\\b)(?!.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
 					"group": "inline@99"
 				},
 				{
 					"command": "gitlens.publishRepository:views",
 					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:(missing|none)(?!.*?\\b\\+remotes\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
 					"group": "inline@99"
+				},
+				{
+					"command": "gitlens.switchToAnotherBranch:views",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "1_gitlens_actions@1"
+				},
+				{
+					"command": "gitlens.views.deleteLandedBranch",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)(?!.*?\\b\\+worktree\\b)/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "1_gitlens_actions_2@3"
+				},
+				{
+					"command": "gitlens.views.deleteLandedWorktree",
+					"when": "viewItem =~ /gitlens:status(\\-branch)?:upstream:missing(?=.*?\\b\\+landed\\b)(?=.*?\\b\\+worktree\\b)/ && !listMultiSelection && !gitlens:readonly",
+					"group": "1_gitlens_actions_2@3"
 				},
 				{
 					"command": "gitlens.views.addRemote",
@@ -23767,22 +23865,22 @@
 				},
 				{
 					"command": "gitlens.views.push",
-					"when": "viewItem == gitlens:status:upstream:ahead && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status:upstream:ahead\\b/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "1_gitlens_actions@1"
 				},
 				{
 					"command": "gitlens.views.pushWithForce",
-					"when": "viewItem == gitlens:status:upstream:ahead && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status:upstream:ahead\\b/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "1_gitlens_actions@2"
 				},
 				{
 					"command": "gitlens.views.pull",
-					"when": "viewItem == gitlens:status:upstream:behind && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status:upstream:behind\\b/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "1_gitlens_actions@1"
 				},
 				{
 					"command": "gitlens.createPullRequest:views",
-					"when": "viewItem =~ /gitlens:status:upstream:same/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:status:upstream:same(?!.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
 					"group": "inline@1"
 				},
 				{
@@ -26036,7 +26134,7 @@
 				},
 				{
 					"command": "gitlens.publishBranch:views",
-					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+branch\\b)(?=.*?\\b\\+remotes\\b)(?!.*?\\b\\+tracking\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+branch\\b)(?=.*?\\b\\+remotes\\b)(?!.*?\\b\\+tracking\\b)(?!.*?\\b\\+(landed|upstreamGone)\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
 					"group": "inline@8"
 				},
 				{
@@ -26046,18 +26144,18 @@
 				},
 				{
 					"command": "gitlens.views.pull",
-					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+behind\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+behind\\b)(?!(?=.*?\\b\\+ahead\\b).*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@8",
 					"alt": "gitlens.fetch:views"
 				},
 				{
 					"command": "gitlens.views.push",
-					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+ahead\\b)(?!.*?\\b\\+behind\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+ahead\\b)(?!.*?\\b\\+behind\\b)(?!.*?\\b\\+landed\\b)/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && gitlens:repos:withRemotes",
 					"group": "inline@8"
 				},
 				{
 					"command": "gitlens.createPullRequest:views",
-					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+tracking\\b)/ && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
+					"when": "viewItem =~ /gitlens:worktree\\b(?=.*?\\b\\+tracking\\b)(?!.*?\\b\\+landed\\b)/ && gitlens:action:createPullRequest && gitlens:repos:withRemotes",
 					"group": "inline@9"
 				},
 				{
@@ -26950,6 +27048,11 @@
 					"command": "gitlens.helpCenter",
 					"when": "view == gitlens.views.graph",
 					"group": "9_gitlens@1"
+				},
+				{
+					"command": "gitlens.views.launchpad.startWork",
+					"when": "view == gitlens.views.launchpad",
+					"group": "navigation@1"
 				},
 				{
 					"command": "gitlens.views.launchpad.setFilesLayoutToAuto",
@@ -31431,7 +31534,7 @@
 		"icons:svgo": "svgo -q -f ./images/icons/ --config svgo.config.js",
 		"lint:ci": "pnpm run clean:lint && pnpm run check:deps && oxlint --type-aware --type-check -c .oxlintrc.ci.json && pnpm run lint:css && pnpm run lint:css:graph-packages",
 		"lint:css": "pnpm run check:colors && stylelint \"src/webviews/apps/**/*.{scss,ts}\" --cache",
-		"lint:css:graph-packages": "pnpm --filter @gitkraken/commit-graph --filter @gitlens/components --filter @gitkraken/commit-graph-ui run lint:css",
+		"lint:css:graph-packages": "pnpm --filter @gitlens/components --filter @gitkraken/commit-graph-ui run lint:css",
 		"lint:css:fix": "stylelint \"src/webviews/apps/**/*.{scss,ts}\" --cache --fix",
 		"pack:core": "pnpm --filter @gitkraken/core-gitlens pack",
 		"package": "vsce package --no-dependencies",
@@ -31441,6 +31544,7 @@
 		"patch-pre": "node ./scripts/applyPreReleasePatch.mjs",
 		"prep-release": "node ./scripts/prep-release.mjs",
 		"prep-core-release": "node ./scripts/prep-core-release.mjs",
+		"prep-commit-graph-release": "node ./scripts/prep-commit-graph-release.mjs",
 		"pub": "vsce publish --no-dependencies",
 		"pub-pre": "vsce publish --no-dependencies --pre-release",
 		"rebuild": "pnpm run reset && pnpm run build",
@@ -31468,10 +31572,11 @@
 		"generate:l10n:pseudo": "node ./scripts/localization.mjs pseudo",
 		"test:localization": "node --test scripts/__tests__/localization.test.mjs scripts/__tests__/require-format-plural.test.mjs",
 		"test:localization:browser": "node --test scripts/__tests__/localization.browser.test.mjs",
-		"test:scripts": "node --experimental-strip-types --test scripts/__tests__/*.test.mts"
+		"test:scripts": "node --experimental-strip-types --test scripts/__tests__/*.test.mts",
+		"test:commit-graph:browser": "node --test scripts/__tests__/commitGraph.browser.test.mjs",
+		"test:overview-bar:browser": "node --test scripts/__tests__/overviewBar.browser.test.mjs"
 	},
 	"dependencies": {
-		"@awesome.me/webawesome": "catalog:",
 		"@configcat/sdk": "1.1.0",
 		"@eamodio/supertalk": "0.1.4",
 		"@eamodio/supertalk-core": "0.1.4",
@@ -31564,7 +31669,7 @@
 		"oxlint": "1.83.0",
 		"oxlint-tsgolint": "7.0.2001",
 		"playwright": "1.63.0",
-		"postcss": "8.5.28",
+		"postcss": "catalog:",
 		"postcss-lit": "1.4.1",
 		"postcss-scss": "4.0.9",
 		"regex-to-strings": "2.1.0",

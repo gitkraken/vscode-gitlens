@@ -58,7 +58,9 @@ import { getPrimaryGitCommand, GitQueue, inferGitCommandPriority } from './gitQu
 import type { HeadState } from './headState.js';
 import { getMovedHead } from './headState.js';
 import {
+	extendedIndexLockRetryDelays,
 	gitFatalExitCode,
+	indexLockRetryDelays,
 	isConfigCommand,
 	isIndexWriteCommand,
 	KeyedSequencer,
@@ -67,6 +69,7 @@ import {
 	toExitCode,
 } from './indexLock.js';
 import type { GitLocation } from './locator.js';
+import { InvalidGitConfigError, UnableToFindGitError } from './locator.js';
 
 export const slowCallWarningThreshold = 2000;
 export type GitFeatureUnsupportedMessage = (requiredVersion: string, installedVersion: string) => string;
@@ -303,7 +306,12 @@ export function isGitAnswer(ex: unknown): boolean {
 
 /** Whether a `rev-parse` failed without an answer from git (see {@link isGitAnswer}), so says nothing about its path */
 export function isGitUnanswered(ex: unknown): boolean {
-	return isCancellationError(ex) || (ex instanceof GitError && !isGitAnswer(ex));
+	return (
+		isCancellationError(ex) ||
+		ex instanceof UnableToFindGitError ||
+		ex instanceof InvalidGitConfigError ||
+		(ex instanceof GitError && !isGitAnswer(ex))
+	);
 }
 
 /** Rejects an `errors: 'ignore'` `rev-parse` that gave no answer (see {@link isGitAnswer}), whose empty output would read as one */
@@ -1497,6 +1505,7 @@ export class Git {
 			errors: errorHandling,
 			encoding,
 			expectedExitCodes,
+			indexLockWait,
 			runLocally: _,
 			selfMaintenance,
 			slownessCategory,
@@ -1526,7 +1535,9 @@ export class Git {
 			encoding === 'buffer';
 		const cacheKey = `${correlationKey !== undefined ? `${correlationKey}:` : ''}${
 			unshared ? `${unsharedRunCounter.next()}:` : ''
-		}${encoding != null && encoding !== 'utf8' ? `${encoding}:` : ''}${cancellation != null ? `${getAbortSignalId(cancellation)}:` : ''}${gitCommand}`;
+		}${encoding != null && encoding !== 'utf8' ? `${encoding}:` : ''}${cancellation != null ? `${getAbortSignalId(cancellation)}:` : ''}${
+			indexLockWait != null ? `indexLockWait=${indexLockWait}:` : ''
+		}${gitCommand}`;
 
 		// When the subprocess actually started — `start` includes GitQueue wait, which is congestion rather
 		// than anything the repository did. Stays undefined for a dedup rider or a command aborted while queued.
@@ -1616,7 +1627,13 @@ export class Git {
 						}
 					: undefined;
 			const spawnWithRetry = writesIndex
-				? () => retryWhileIndexLocked(spawnQueued, cancellation, beforeRetry)
+				? () =>
+						retryWhileIndexLocked(
+							spawnQueued,
+							cancellation,
+							beforeRetry,
+							indexLockWait === 'extended' ? extendedIndexLockRetryDelays : indexLockRetryDelays,
+						)
 				: isConfigCommand(args)
 					? () => retryWhileConfigLocked(spawnQueued, cancellation)
 					: spawnQueued;

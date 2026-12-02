@@ -6,26 +6,26 @@ import type {
 	PullRequestMergeQueueEntry,
 	PullRequestRefs,
 	PullRequestRepositoryIdentityDescriptor,
+	PullRequestSearchCriteria,
 	PullRequestShape,
 	PullRequestSortField,
 	PullRequestSorting,
 	PullRequestStackInfo,
 } from '../models/pullRequest.js';
-import { PullRequestMergeQueueState } from '../models/pullRequest.js';
+import { defaultPullRequestSort, PullRequestMergeQueueState } from '../models/pullRequest.js';
 import { serializeMilestone } from './issueOrPullRequest.utils.js';
 import { shortenRevision } from './revision.utils.js';
 
-/** How many pull requests a merge action affects — unstacked is always 1; a stacked merge lands either
- *  just this layer and everything below it (`position`), or the whole stack (`wholeStack`). The one
- *  source every merge-confirmation and merge-action label counts from, so they can't drift apart.
- *  Takes only the two fields it needs (not the full {@link PullRequestStackInfo}) since callers on the
- *  webview side carry narrower serialized stack shapes. */
+/** How many pull requests a merge lands: 1 when unstacked; when stacked, this layer and every layer below it
+ *  (every layer with `wholeStack`), less `mergedLayers`. Never less than 1. */
 export function getStackedMergeCount(
-	stack: Pick<PullRequestStackInfo, 'position' | 'size'> | undefined,
+	stack: Pick<PullRequestStackInfo, 'position' | 'size' | 'mergedLayers'> | undefined,
 	options?: { wholeStack?: boolean },
 ): number {
 	if (stack == null) return 1;
-	return options?.wholeStack ? stack.size : stack.position;
+
+	const count = options?.wholeStack ? stack.size : stack.position;
+	return Math.max(1, count - (stack.mergedLayers ?? 0));
 }
 
 /** Whether an open pull request is waiting in a merge queue. `false` also when the read didn't fetch the queue —
@@ -206,6 +206,17 @@ export function getPullRequestComparator(
 	};
 }
 
+export function effectivePullRequestSearchSort(criteria: PullRequestSearchCriteria | undefined): PullRequestSorting {
+	return criteria?.sort ?? (criteria?.changedSince != null ? 'updated:asc' : defaultPullRequestSort);
+}
+
+export function isValidPullRequestChangedSince(value: string): boolean {
+	if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)) return false;
+
+	const time = Date.parse(value);
+	return !Number.isNaN(time) && new Date(time).toISOString() === `${value.slice(0, -1)}.000Z`;
+}
+
 function toComparable(value: number | Date | string | undefined): number | string | undefined {
 	return value instanceof Date ? value.getTime() : value;
 }
@@ -384,6 +395,7 @@ export function serializePullRequest(value: PullRequest): PullRequestShape {
 					size: value.stack.size,
 					position: value.stack.position,
 					baseRef: value.stack.baseRef,
+					mergedLayers: value.stack.mergedLayers,
 				}
 			: undefined,
 		mergeQueue: value.mergeQueue

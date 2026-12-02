@@ -50,6 +50,9 @@ export const gitFatalExitCode = 128;
 /** How long to wait before each retry of a run that found `index.lock` held; its length is the retry count. */
 export const indexLockRetryDelays: readonly number[] = [100, 200, 400];
 
+/** The longer {@link indexLockRetryDelays} of a run that asks for `indexLockWait: 'extended'`. */
+export const extendedIndexLockRetryDelays: readonly number[] = [100, 200, 400, 800, 1600];
+
 /**
  * Whether the argv is a command that writes the index (`apply` only does with `--index`, `--cached` or `--3way`,
  * which implies `--index`, and never with `--check`).
@@ -110,14 +113,11 @@ export function isConfigLockHeldError(ex: unknown): boolean {
 	return /: File exists\s*$/i.test(rest) || !rest.includes(': ');
 }
 
-/**
- * Runs `attempt`, and runs it again after each of {@link indexLockRetryDelays} while it fails with an error
- * `isHeldError` accepts. Any other failure, or the last lock failure, is rethrown as is.
- */
 async function retryWhileHeld<T>(
 	attempt: () => Promise<T>,
 	signal: AbortSignal | undefined,
 	isHeldError: (ex: unknown) => boolean,
+	delays: readonly number[],
 	beforeRetry?: (lockError: Error) => void | Promise<void>,
 ): Promise<T> {
 	for (let retry = 0; ; retry++) {
@@ -125,35 +125,36 @@ async function retryWhileHeld<T>(
 		try {
 			return await attempt();
 		} catch (ex) {
-			if (retry >= indexLockRetryDelays.length || !isHeldError(ex)) throw ex;
+			if (retry >= delays.length || !isHeldError(ex)) throw ex;
 
 			lockError = ex as Error;
 		}
 
-		await delay(indexLockRetryDelays[retry], signal);
+		await delay(delays[retry], signal);
 		await beforeRetry?.(lockError);
 	}
 }
 
 /**
- * Runs `attempt`, and runs it again after each of {@link indexLockRetryDelays} while it fails on a held
- * `index.lock`. Any other failure, or the last lock failure, is rethrown as is. `beforeRetry` runs after each
- * wait, right before the next attempt; whatever it throws ends the retrying and is rethrown.
+ * Runs `attempt`, and runs it again after each of `delays` (by default {@link indexLockRetryDelays}) while it fails
+ * on a held `index.lock`. Any other failure, or the last lock failure, is rethrown as is. `beforeRetry` runs after
+ * each wait, right before the next attempt; whatever it throws ends the retrying and is rethrown.
  */
 export function retryWhileIndexLocked<T>(
 	attempt: () => Promise<T>,
 	signal: AbortSignal | undefined,
 	beforeRetry?: (lockError: Error) => void | Promise<void>,
+	delays: readonly number[] = indexLockRetryDelays,
 ): Promise<T> {
-	return retryWhileHeld(attempt, signal, isIndexLockHeldError, beforeRetry);
+	return retryWhileHeld(attempt, signal, isIndexLockHeldError, delays, beforeRetry);
 }
 
 /**
  * Like {@link retryWhileIndexLocked}, for a config write that loses the race for the file's `.lock` to another
- * process — git fails at once rather than waiting.
+ * process — git fails at once rather than waiting. Always waits {@link indexLockRetryDelays}.
  */
 export function retryWhileConfigLocked<T>(attempt: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-	return retryWhileHeld(attempt, signal, isConfigLockHeldError);
+	return retryWhileHeld(attempt, signal, isConfigLockHeldError, indexLockRetryDelays);
 }
 
 /**

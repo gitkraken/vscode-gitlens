@@ -1,14 +1,17 @@
-import type WaPopup from '@awesome.me/webawesome/dist/components/popup/popup.js';
 import * as l10n from '@vscode/l10n';
-import type { CSSResultGroup } from 'lit';
+import type { CSSResultGroup, PropertyValues } from 'lit';
 import { css, html, LitElement } from 'lit';
-import { customElement, property, query, state } from 'lit/decorators.js';
+import { property, query, state } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
+import { createRef, ref } from 'lit/directives/ref.js';
 import { parseDuration, waitForEvent } from '@gitlens/utils/dom.js';
+import { customElementIfFree } from '../../customElementIfFree.js';
 import { GlElement, observe } from '../element.js';
 import { scrollableBase } from '../styles/lit/base.css.js';
 import { elevatedSurface } from '../styles/lit/elevation.css.js';
-import '@awesome.me/webawesome/dist/components/popup/popup.js';
+import { popupStyles } from './popup.css.js';
+import type { Placement, PopupAnchor, PopupVirtualAnchor } from './popup.js';
+import { PopupController } from './popup.js';
 
 declare const CloseWatcher: CloseWatcher;
 interface CloseWatcher extends EventTarget {
@@ -146,15 +149,31 @@ function parseResizeHandles(value: string | undefined): ResizeHandle[] {
 	return [...result];
 }
 
+function parseFlipFallbackPlacements(value: string | undefined): Placement[] | undefined {
+	const placements = value?.split(/\s+/).filter(p => p !== '');
+	return placements?.length ? (placements as Placement[]) : undefined;
+}
+
+function isVirtualAnchor(value: unknown): value is PopupVirtualAnchor {
+	if (value == null || typeof value !== 'object') return false;
+
+	const candidate = value as Partial<PopupVirtualAnchor>;
+	return (
+		typeof candidate.getBoundingClientRect === 'function' &&
+		(candidate.contextElement == null || candidate.contextElement instanceof Element)
+	);
+}
+
 /**
  * @tag gl-popover
  *
  * @slot anchor - The element that triggers the popover
  * @slot content - The content of the popover
  *
- * @csspart base - Styles the wa-popup element itself
- * @csspart arrow - Styles the arrow's container
- * @csspart popup - Styles the popup's container
+ * @csspart base - The popup's positioning wrapper (`display: contents`)
+ * @csspart base__popup - The positioned popup container
+ * @csspart base__arrow - The popup's arrow
+ * @csspart base__hover-bridge - The hover bridge between the anchor and the popup
  * @csspart body - Styles the element that wraps the content slot
  *
  * @fires gl-popover-show - Fired when the popover is shown
@@ -163,7 +182,7 @@ function parseResizeHandles(value: string | undefined): ResizeHandle[] {
  * @fires gl-popover-after-hide - Fired after the popover is hidden
  */
 
-@customElement('gl-popover')
+@customElementIfFree('gl-popover')
 export class GlPopover extends GlElement {
 	static override shadowRootOptions: ShadowRootInit = {
 		...LitElement.shadowRootOptions,
@@ -191,6 +210,7 @@ export class GlPopover extends GlElement {
 
 	static override styles: CSSResultGroup[] = [
 		scrollableBase,
+		popupStyles,
 		css`
 			:host {
 				--hide-delay: 100ms;
@@ -200,53 +220,58 @@ export class GlPopover extends GlElement {
 			}
 
 			.popover {
-				--arrow-size: var(--wa-tooltip-arrow-size);
-				--arrow-color: var(--wa-tooltip-background-color);
-
-				/* tells wa-popup to overlap the arrow with the inside edge of our 1px body
-   border, so the arrow base aligns with the body's content area instead of
-   sitting on top of the border line */
+				--arrow-size: var(--gl-tooltip-arrow-size, 6px);
+				--arrow-color: var(
+					--gl-tooltip-background-color,
+					var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background))
+				);
 				--popup-border-width: 1px;
 			}
 
-			.popover[placement^='top']::part(popup) {
+			.popover[placement^='top'] .popup {
 				transform-origin: bottom;
 			}
 
-			.popover[placement^='bottom']::part(popup) {
+			.popover[placement^='bottom'] .popup {
 				transform-origin: top;
 			}
 
-			.popover[placement^='left']::part(popup) {
+			.popover[placement^='left'] .popup {
 				transform-origin: right;
 			}
 
-			.popover[placement^='right']::part(popup) {
+			.popover[placement^='right'] .popup {
 				transform-origin: left;
 			}
 
 			.popover__body {
 				--gl-elevation: var(--gl-shadow-popover);
-				--gl-elevation-border-color: var(--gl-tooltip-border-color);
+				--gl-elevation-border-color: var(
+					--gl-tooltip-border-color,
+					var(--vscode-editorHoverWidget-border, var(--color-contrast-border))
+				);
 
 				display: block;
 				width: fit-content;
 				min-width: 0;
 				max-width: min(var(--auto-size-available-width), var(--max-width, 70vw));
-				padding: var(--wa-tooltip-padding);
+				padding: var(--gl-tooltip-padding, 0.4rem 0.8rem);
 				overflow: hidden;
-				font-family: var(--wa-tooltip-font-family);
-				font-size: var(--wa-tooltip-font-size);
-				font-weight: var(--wa-tooltip-font-weight);
-				line-height: var(--wa-tooltip-line-height);
-				color: var(--wa-tooltip-color);
+				font-family: var(--gl-tooltip-font-family, var(--vscode-font-family, system-ui, sans-serif));
+				font-size: var(--gl-tooltip-font-size, 12px);
+				font-weight: var(--gl-tooltip-font-weight, 400);
+				line-height: var(--gl-tooltip-line-height, 1.4);
+				color: var(--gl-tooltip-color, var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)));
 				text-align: start;
 				white-space: normal;
 				pointer-events: all;
 				-webkit-user-select: none;
 				user-select: none;
-				background-color: var(--wa-tooltip-background-color);
-				border-radius: var(--wa-tooltip-border-radius);
+				background-color: var(
+					--gl-tooltip-background-color,
+					var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background))
+				);
+				border-radius: var(--gl-tooltip-border-radius, 0.3rem);
 
 				${elevatedSurface}
 			}
@@ -403,21 +428,19 @@ export class GlPopover extends GlElement {
 	   custom-property inheritance into a tooltip slotted as the anchor (which
 	   would wrongly paint that tooltip with the menu background). */
 			:host([appearance='menu']) .popover__body {
-				--wa-tooltip-padding: var(--wa-spacing-2x-small);
-				--wa-tooltip-font-size: var(--font-size, 12px);
-				--wa-tooltip-background-color: var(--color-menu-background, var(--color-elevated-background));
+				--gl-tooltip-padding: var(--gl-space-4);
+				--gl-tooltip-font-size: var(--font-size, 12px);
+				--gl-tooltip-background-color: var(--color-menu-background, var(--color-elevated-background));
 			}
 
 			:host([appearance='menu']) .popover {
 				--arrow-color: var(--color-menu-background, var(--color-elevated-background));
 			}
 
-			[slot='anchor'] {
+			.popover__anchor {
 				width: var(--gl-popover-anchor-width, fit-content);
 				max-width: 100%;
-				/* Default clips the anchor to its width; consumers whose anchor has an absolutely-
-		   positioned overflow affordance (e.g. the graph ref pill's hover-expand overlay) set
-		   --gl-popover-anchor-overflow: visible so it can escape this shadow-DOM wrapper. */
+				/* KEEP: consumers with an overflowing anchor (graph ref pill) set --gl-popover-anchor-overflow: visible */
 				overflow: var(--gl-popover-anchor-overflow, hidden);
 			}
 		`,
@@ -430,11 +453,27 @@ export class GlPopover extends GlElement {
 	@query('#popover')
 	private body!: HTMLElement;
 
-	@query('wa-popup')
-	private popup!: WaPopup;
+	private readonly anchorRef = createRef<HTMLElement>();
+	private readonly popup = new PopupController(
+		this,
+		() => ({
+			placement: this.placement,
+			distance: this.distance,
+			skidding: this.skidding,
+			arrow: this.arrow,
+			flipFallbackPlacements: parseFlipFallbackPlacements(this.flipFallbackPlacements),
+			shiftPadding: 0,
+			autoSize: this.autoSizeVertical ? 'both' : 'horizontal',
+		}),
+		placement => {
+			if (placement !== this._resolvedPlacement) {
+				this._resolvedPlacement = placement;
+			}
+		},
+	);
 
 	@property({ reflect: true })
-	placement: WaPopup['placement'] = 'bottom';
+	placement: Placement = 'bottom';
 
 	/**
 	 * Space-separated placements to try when the preferred placement doesn't fit (e.g. 'bottom-start'),
@@ -444,7 +483,7 @@ export class GlPopover extends GlElement {
 	flipFallbackPlacements?: string;
 
 	@property({ type: Object })
-	anchor?: string | HTMLElement | { getBoundingClientRect: () => Omit<DOMRect, 'toJSON'> };
+	anchor?: string | HTMLElement | PopupVirtualAnchor;
 
 	@property({ reflect: true, type: Boolean })
 	disabled: boolean = false;
@@ -501,10 +540,14 @@ export class GlPopover extends GlElement {
 
 	@state() private suppressed: boolean = false;
 
-	@state() private _resolvedPlacement?: WaPopup['placement'];
+	@state() private _resolvedPlacement?: Placement;
 
-	get currentPlacement(): WaPopup['placement'] {
-		return (this.popup?.getAttribute('data-current-placement') as WaPopup['placement'] | null) ?? this.placement;
+	get currentPlacement(): Placement {
+		return this.popup.currentPlacement ?? this.placement;
+	}
+
+	reposition(): void {
+		this.popup.reposition();
 	}
 
 	override connectedCallback(): void {
@@ -562,11 +605,27 @@ export class GlPopover extends GlElement {
 		this.updateResizeObserver();
 	}
 
+	override updated(changedProperties: PropertyValues): void {
+		super.updated(changedProperties);
+		this.popup.setAnchor(this.resolveAnchor());
+	}
+
+	private resolveAnchor(): PopupAnchor | undefined {
+		const anchor = this.anchor;
+		if (typeof anchor === 'string') {
+			return (this.getRootNode() as Document | ShadowRoot).getElementById?.(anchor) ?? undefined;
+		}
+		if (anchor instanceof Element) return anchor;
+		if (isVirtualAnchor(anchor)) return anchor;
+
+		return this.anchorRef.value;
+	}
+
 	private updateResizeObserver(): void {
 		if (this.resize != null) {
 			if (this.resizeObserver == null && this.body != null) {
 				this.resizeObserver = new ResizeObserver(() => {
-					this.popup?.reposition();
+					this.popup.reposition();
 				});
 				this.resizeObserver.observe(this.body);
 			}
@@ -579,34 +638,10 @@ export class GlPopover extends GlElement {
 	override render(): unknown {
 		const resolvedPlacement = this._resolvedPlacement ?? this.placement;
 		const handles = parseResizeHandles(this.resize).filter(h => !isHandleAnchored(h, resolvedPlacement));
-		return html`<wa-popup
-			part="base"
-			exportparts="
-				popup:base__popup,
-				arrow:base__arrow,
-				hover-bridge:base__hover-bridge
-			"
-			class="popover"
-			.anchor=${this.anchor}
-			placement=${this.placement}
-			.distance=${this.distance}
-			.skidding=${this.skidding}
-			auto-size=${this.autoSizeVertical ? 'both' : 'horizontal'}
-			auto-size-padding="3"
-			flip-padding="3"
-			flip-fallback-placements=${ifDefined(this.flipFallbackPlacements)}
-			flip-fallback-strategy="best-fit"
-			flip
-			shift
-			?arrow=${this.arrow}
-			hover-bridge
-			@wa-reposition=${this.handleReposition}
-		>
-			<div slot="anchor">
-				<slot name="anchor"></slot>
-			</div>
-
-			<div
+		return this.popup.render({
+			class: 'popover',
+			anchor: html`<div ${ref(this.anchorRef)} class="popover__anchor"><slot name="anchor"></slot></div>`,
+			body: html`<div
 				part="body"
 				id="popover"
 				class="popover__body scrollable ${this.appearance === 'menu' ? 'is-menu' : ''}"
@@ -626,16 +661,9 @@ export class GlPopover extends GlElement {
 							@pointerdown=${this.handleResizePointerDown}
 						></div>`,
 				)}
-			</div>
-		</wa-popup>`;
+			</div>`,
+		});
 	}
-
-	private handleReposition = (): void => {
-		const p = this.popup?.getAttribute('data-current-placement') as WaPopup['placement'] | null;
-		if (p != null && p !== this._resolvedPlacement) {
-			this._resolvedPlacement = p;
-		}
-	};
 
 	private handleResizePointerDown = (e: PointerEvent): void => {
 		if (e.button !== 0) return;
@@ -675,7 +703,7 @@ export class GlPopover extends GlElement {
 			} else if (growsUp) {
 				body.style.height = `${Math.max(0, startHeight - dy)}px`;
 			}
-			this.popup?.reposition();
+			this.popup.reposition();
 		};
 
 		const cleanup = () => {
@@ -914,14 +942,6 @@ export class GlPopover extends GlElement {
 			this.body.hidden = true;
 
 			this.emit('gl-popover-after-hide');
-		}
-	}
-
-	@observe(['distance', 'placement', 'skidding'])
-	async handleOptionsChange(): Promise<void> {
-		if (this.hasUpdated) {
-			await this.updateComplete;
-			this.popup.reposition();
 		}
 	}
 

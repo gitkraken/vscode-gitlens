@@ -66,8 +66,15 @@ export interface GitGraphSession {
 	 */
 	rebind(repoPath: string, cancellation?: AbortSignal): Promise<GitGraphSessionRefreshResult>;
 
+	getCommitVisibility?(sha: string, cancellation?: AbortSignal): Promise<GitGraphCommitVisibility>;
+	getUnreachableCommits?(shas: readonly string[], cancellation?: AbortSignal): Promise<Set<string>>;
+
 	dispose(): void;
 }
+
+export type GitGraphCommitVisibility =
+	| { readonly status: 'visible' | 'outside' | 'missing' }
+	| { readonly status: 'hidden'; readonly pattern?: string };
 
 export interface GitGraphSessionRefreshOptions {
 	/** Rebuild anchor / find target — the loaded window's bottom sha (pins the walk's bottom boundary),

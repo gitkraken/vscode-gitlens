@@ -191,6 +191,10 @@ export async function verifyPackedPackage({
 	verify,
 	successMessage,
 }) {
+	// KEEP: nothing run for the consumer may inherit NODE_PATH — pnpm points it at the repo's node_modules
+	// for scripts, and esbuild and Node would resolve a dependency the consumer was never given through it.
+	delete process.env.NODE_PATH;
+
 	const tempRoot = await mkdtemp(join(tmpdir(), tempPrefix));
 	try {
 		const packDir = join(tempRoot, 'pack');

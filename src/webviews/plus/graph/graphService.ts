@@ -29,6 +29,7 @@ import type { SharedWebviewServices } from '../../rpc/services/common.js';
 import type { NotificationsRpcService } from '../../rpc/services/notifications.js';
 import type { RpcEventSubscription } from '../../rpc/services/types.js';
 import type { WalkthroughProgressPayload } from '../../rpc/walkthroughService.js';
+import type { DeleteBranchOrWorktreeRefs } from '../../shared/branchRefs.js';
 import type { GetOverviewEnrichmentResponse, GetOverviewWipResponse } from '../../shared/overviewBranches.js';
 import type {
 	ChoosePathParams,
@@ -1101,6 +1102,7 @@ export interface GraphSidebarService {
 		target: { number: string; url?: string } | { stackNumber: number },
 		options?: { fresh?: boolean },
 	): Promise<GraphPullRequestSheetData | undefined>;
+	getPullRequestCleanup(number: string, signal?: AbortSignal): Promise<DeleteBranchOrWorktreeRefs | undefined>;
 	toggleLayout(panel: GraphSidebarPanel): void;
 	toggleShowRemoteBranches(): void;
 	refresh(panel: GraphSidebarPanel): void;
@@ -1327,6 +1329,8 @@ export interface GraphConfigurationService {
 	 */
 	update(changes: Partial<GraphComponentConfig>): Promise<void>;
 	setDisplayMode(mode: GraphDisplayMode): Promise<void>;
+	showHiddenCommits(repoPath: string, sha: string, pattern: string): Promise<boolean>;
+	openHiddenRefPatternsSettings(): Promise<void>;
 	/** Fires with the complete component config snapshot whenever it changes — a settings write
 	 *  (including one made through {@link update}, once its watcher echo lands) or a relevant
 	 *  workspace/window setting changing out from under the webview. `save-last`: the payload is

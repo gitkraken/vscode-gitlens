@@ -724,7 +724,7 @@ function getWebviewConfig(webviews, overrides, mode, env) {
 					default: false,
 					vendors: false,
 					// Every app statically ships the same runtime floor (lit, supertalk RPC + signals,
-					// fflate IPC inflate, floating-ui, webawesome baseline, shared components/appBase).
+					// fflate IPC inflate, floating-ui, shared components/appBase).
 					// Extract whatever ≥2 apps share into one sibling chunk so it exists (and is cached)
 					// once instead of 9 copies. HtmlPlugin injects it as a plain <script> tag per surface,
 					// so this stays build-time-only code splitting — no runtime import() (unsupported for

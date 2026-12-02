@@ -159,6 +159,32 @@ suite('fromGitHubPullRequestLite stack mapping', () => {
 		assert.deepEqual(pr.stack, { id: 'stack-7', number: 7, size: 3, position: 2, baseRef: 'main' });
 	});
 
+	test('counts the merged layers when the entries were selected', () => {
+		const pr = fromGitHubPullRequestLite(
+			createPullRequestLite({
+				stack: {
+					id: 'stack-7',
+					number: 7,
+					size: 3,
+					baseRefName: 'main',
+					entries: {
+						nodes: [
+							{ pullRequest: { merged: true } },
+							{ pullRequest: { merged: true } },
+							{ pullRequest: { merged: false } },
+							{ pullRequest: null },
+							null,
+						],
+					},
+				},
+				stackEntry: { position: 3 },
+			}),
+			provider,
+		);
+
+		assert.equal(pr.stack?.mergedLayers, 2);
+	});
+
 	test('keeps the stack base distinct from the pull request base', () => {
 		const pr = fromGitHubPullRequestLite(
 			createPullRequestLite({

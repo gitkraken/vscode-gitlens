@@ -1,6 +1,6 @@
 import type { Handler } from '@eamodio/supertalk';
 import { SequencedChannel } from '@eamodio/supertalk-core/handlers/channel.js';
-import type { emptySetMarker } from '@gitkraken/commit-graph-ui/scope/filtering.js';
+import type { includeNoRefsKey } from '@gitkraken/commit-graph-ui/contracts/state.js';
 import { changesModeOrDefault, isChangesColumnMode } from '@gitkraken/commit-graph/stats.js';
 import { createWipRowId, getWipRowWorktreePath, isWipRowId } from '@gitkraken/commit-graph/wip/identity.js';
 import type { ColumnMode } from '@gitkraken/commit-graph/zones.js';
@@ -20,7 +20,7 @@ import { isWeb } from '@env/platform.js';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import { GitCommit } from '@gitlens/git/models/commit.js';
 import type { GitGraph, GitGraphRow, GitGraphRowKind } from '@gitlens/git/models/graph.js';
-import type { GitGraphSessionChangedChannels } from '@gitlens/git/models/graphSession.js';
+import type { GitGraphCommitVisibility, GitGraphSessionChangedChannels } from '@gitlens/git/models/graphSession.js';
 import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
 import { PullRequestMergeMethod } from '@gitlens/git/models/pullRequest.js';
 import type { GitReference, GitRevisionReference, GitStashReference } from '@gitlens/git/models/reference.js';
@@ -30,6 +30,7 @@ import type { SearchQuery } from '@gitlens/git/models/search.js';
 import { getLocalBranchByUpstream } from '@gitlens/git/utils/branch.utils.js';
 import { getLastFetchedUpdateInterval } from '@gitlens/git/utils/fetch.utils.js';
 import { isConflictStatus } from '@gitlens/git/utils/fileStatus.utils.js';
+import { normalizeHiddenRefPatterns } from '@gitlens/git/utils/hiddenRefs.utils.js';
 import { isPullRequestInMergeQueue, serializePullRequest } from '@gitlens/git/utils/pullRequest.utils.js';
 import { createReference } from '@gitlens/git/utils/reference.utils.js';
 import { isSha, isUncommitted } from '@gitlens/git/utils/revision.utils.js';
@@ -55,7 +56,9 @@ import { getLoggableName, Logger } from '@gitlens/utils/logger.js';
 import { maybeStartScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { filterMap as filterMapObject, flatten, hasKeys, updateRecordValue } from '@gitlens/utils/object.js';
 import { normalizePath } from '@gitlens/utils/path.js';
+import type { Deferred } from '@gitlens/utils/promise.js';
 import {
+	defer,
 	getSettledValue,
 	pauseOnCancelOrTimeout,
 	pauseOnCancelOrTimeoutMapTuplePromise,
@@ -110,6 +113,7 @@ import {
 	getBranchMergeTarget,
 	getBranchMergeTargetInfo,
 	getBranchRemote,
+	getPullRequestHeadLocalBranch,
 } from '../../../git/utils/-webview/branch.utils.js';
 import {
 	getCommitAssociatedPullRequest,
@@ -117,7 +121,12 @@ import {
 	isCommitSigned,
 } from '../../../git/utils/-webview/commit.utils.js';
 import { stageConflictResolution } from '../../../git/utils/-webview/conflictResolution.utils.js';
-import { getRemoteProviderUrl, remoteSupportsIntegration } from '../../../git/utils/-webview/remote.utils.js';
+import {
+	getBestRemoteWithIntegration,
+	getRemoteIntegration,
+	getRemoteProviderUrl,
+	remoteSupportsIntegration,
+} from '../../../git/utils/-webview/remote.utils.js';
 import { sortRepositories } from '../../../git/utils/-webview/sorting.js';
 import { getSiblingWorktreeBranches, getWorktreesByBranch } from '../../../git/utils/-webview/worktree.utils.js';
 import { getFeedbackIssueUrl } from '../../../plus/gk/feedbackService.js';
@@ -176,6 +185,7 @@ import { WalkthroughService } from '../../rpc/walkthroughService.js';
 import type { WebviewHost, WebviewProvider, WebviewShowingArgs } from '../../webviewProvider.js';
 import type { WebviewPanelShowCommandArgs, WebviewShowOptions } from '../../webviewsController.js';
 import { isSerializedState } from '../../webviewsController.js';
+import { offerMergedPullRequestCleanup, offerMergedStackCleanup } from '../shared/branchRefCommands.js';
 import type { TimelineCommandArgs } from '../timeline/registration.js';
 import { checkForAbandonedComposeStashes } from './compose/utils.js';
 import type { DetailsItemContext, DetailsItemTypedContext, Wip } from './detailsProtocol.js';
@@ -183,6 +193,7 @@ import type { GraphCommandsContext } from './graphCommands.js';
 import { getGraphCommands, GraphCommands } from './graphCommands.js';
 import type { GraphDataControllerContext } from './graphDataController.js';
 import { GraphDataController } from './graphDataController.js';
+import { showHiddenCommits } from './graphHiddenRefPatterns.js';
 import type { GraphInspectServicesContext } from './graphInspectServices.js';
 import { GraphInspectServices } from './graphInspectServices.js';
 import type { GraphMergeTargetServiceContext } from './graphMergeTargetService.js';
@@ -505,9 +516,9 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	private _includedRefTipShas: string[] | undefined;
 	// The graph session/window, loading promise, and restart-persistence store now live on `_data`
 	// (GraphDataController); the provider reaches them via `this._data.session` / `.loading` / `.store`.
-	// The load shape (ordering + stats inclusion) the session was built with — getState reuses the
-	// loaded graph (reads `session.current` without a refresh) only when this AND the repo etag are unchanged.
 	private _lastGraphLoadKey?: string;
+	private _builtHiddenRefsKey?: string;
+	private _graphBuildWaiter?: { hiddenRefsKey: string; deferred: Deferred<boolean> };
 	/**
 	 * One-shot latch: the next getState must FULLY rebuild rows (skip both the graph-reuse gate and the
 	 * incremental fast path) because a host-known input baked into row contexts changed without any repo
@@ -963,6 +974,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			getLastWorktreeChange: path => this._wip.getLastWorktreeChange(path),
 			fireSidebarInvalidated: () => this._sidebarInvalidatedEvent.fire(undefined),
 			didReadFreshPullRequest: pr => this.updateBranchStatePullRequest(pr),
+			getSharedMergeTargetStatus: branch => this._mergeTarget.getStatus(branch),
 		};
 	}
 
@@ -1114,6 +1126,8 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 
 	dispose(): void {
 		this._disposed = true;
+		this._graphBuildWaiter?.deferred.fulfill(false);
+		this._graphBuildWaiter = undefined;
 		this.clearAutoFetchTimer();
 		this._data.clearStateFreshnessRetryTimer();
 		// Cancel + dispose every in-flight cancellation source, else the awaitee resolves and its
@@ -1303,6 +1317,10 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			configuration: {
 				update: changes => this.updateGraphConfig(changes),
 				setDisplayMode: mode => this.setDisplayMode(mode),
+				showHiddenCommits: (repoPath, sha, pattern) => this.showHiddenCommits(repoPath, sha, pattern),
+				openHiddenRefPatternsSettings: async () => {
+					await executeCommand<[undefined, string]>('gitlens.showSettingsPage', undefined, 'hidden-refs');
+				},
 				onDidChange: this._configurationChangedEvent.subscribe(buffer, tracker),
 			},
 			filters: {
@@ -1328,6 +1346,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 					(await this._wip.getStatusFromCache(normalizePath(path), signal))?.diffStatus ?? null,
 				findPullRequest: number => this._panels.onFindPullRequest({ number: number }),
 				resolvePullRequestSheet: (target, options) => this._panels.onResolvePullRequestSheet(target, options),
+				getPullRequestCleanup: (number, signal) => this._panels.onGetPullRequestCleanup(number, signal),
 				toggleLayout: panel => this.onSidebarToggleLayout({ panel: panel }),
 				toggleShowRemoteBranches: () => this.onSidebarToggleShowRemoteBranches(),
 				refresh: panel => this.onSidebarRefresh({ panel: panel }),
@@ -2763,6 +2782,11 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			this._data.updateState(true);
 		}
 
+		if (configuration.changed(e, 'hiddenRefPatterns')) {
+			this._searchService.invalidateWalk();
+			this._data.updateState();
+		}
+
 		if (configuration.changed(e, 'graph.commitOrdering')) {
 			this._data.updateState();
 
@@ -3383,7 +3407,38 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		this.container.launchpad.refresh();
 		this.refreshAfterPullRequestMerge();
 
+		if (outcome === 'merged') {
+			void this.offerCleanupForMergedPullRequest(number, pr).catch((ex: unknown) =>
+				Logger.error(ex, 'GraphWebviewProvider', 'offerCleanupForMergedPullRequest'),
+			);
+		}
+
 		return { merged: outcome === 'merged' };
+	}
+
+	private async offerCleanupForMergedPullRequest(number: string, pr: PullRequest): Promise<void> {
+		const repoPath = this.repository?.path;
+		if (!repoPath) return;
+
+		const remote = await getBestRemoteWithIntegration(repoPath);
+		if (remote == null) return;
+
+		const integration = await getRemoteIntegration(remote);
+		if (
+			integration != null &&
+			(await offerMergedStackCleanup(this.container, repoPath, remote.name, integration, pr))
+		) {
+			return;
+		}
+
+		const branch = await getPullRequestHeadLocalBranch(this.container, repoPath, remote.name, pr);
+		if (branch == null || branch.current) return;
+
+		await offerMergedPullRequestCleanup(
+			this.container,
+			branch,
+			async () => (await this._panels.resolvePullRequestForMerge(number))?.pr,
+		);
 	}
 
 	private async dequeuePullRequest(number: string, options?: { confirmed?: boolean }): Promise<void> {
@@ -3448,6 +3503,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		this._producers.fireRefsMetadataChanged();
 		this._panels.notifySidebarInvalidated();
 		this._panels.notifyDidChangeOverview();
+		this._mergeTarget.onPullRequestChanged();
 		this._data.updateState(true);
 	}
 
@@ -3718,20 +3774,70 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		return proxied;
 	}
 
-	/** Pages rows in until a host-initiated reveal/select target `id` is loaded, then ships the selection.
-	 *  Uses `limit: 0` for an UNCAPPED targeted walk: the default page size caps the walk at
-	 *  `pageItemLimit*10` (~2000) and would never reach a commit deeper than that (e.g. "Open in Commit
-	 *  Graph" on an old commit). The scroll/scope-anchor paging keeps the cap — see `onGetMoreRows`. */
+	private showHiddenCommits(repoPath: string, sha: string, pattern: string): Promise<boolean> {
+		return showHiddenCommits(sha, pattern, {
+			waitForRebuild: hiddenRefsKey => this.waitForGraphBuild(hiddenRefsKey),
+			reveal: id => this.revealHiddenCommit(repoPath, id),
+		});
+	}
+
+	private waitForGraphBuild(hiddenRefsKey: string): Promise<boolean> {
+		if (this._builtHiddenRefsKey === hiddenRefsKey) return Promise.resolve(true);
+
+		this._graphBuildWaiter?.deferred.fulfill(false);
+		const deferred = defer<boolean>();
+		this._graphBuildWaiter = { hiddenRefsKey: hiddenRefsKey, deferred: deferred };
+		return deferred.promise;
+	}
+
+	private settleGraphBuildWaiter(hiddenRefsKey: string): void {
+		this._builtHiddenRefsKey = hiddenRefsKey;
+		if (this._graphBuildWaiter?.hiddenRefsKey !== hiddenRefsKey) return;
+
+		this._graphBuildWaiter.deferred.fulfill(true);
+		this._graphBuildWaiter = undefined;
+	}
+
+	private async revealHiddenCommit(repoPath: string, sha: string): Promise<void> {
+		const repository = this.container.git.getRepository(repoPath);
+		const session = this._data.session;
+		if (repository == null || this.repository == null || session == null) return;
+		if (!isSameRepoFamily(repository, this.repository)) return;
+
+		this.setSelectedRows(sha);
+		if (session.current.ids.has(sha)) {
+			await this._graphSync.flush();
+			this.notifyDidChangeSelection();
+			return;
+		}
+
+		await this.revealRow(sha);
+	}
+
 	private async revealRow(id: string): Promise<void> {
+		// KEEP: limit 0; a capped page re-walks from the frontier and never reaches a deep target
 		await this._data.onGetMoreRows(id, 0, true);
 
-		// The rows push above only ever projects a HIGHLIGHT; the selection push is what drives
-		// `ensureRowVisible` → `navigateToCommit`, so the row also scrolls and adopts the anchor. Re-check
-		// `_selectedId`: this walk is uncapped and nothing cancels it, so a click mid-walk would otherwise
-		// make us ship that newer selection and scroll the user back to it.
-		if (this._selectedId === id && this._data.session?.current.ids.has(id)) {
+		// KEEP: re-check the selection; a click during the uncapped walk must win
+		if (this._selectedId !== id) return;
+
+		if (this._data.session?.current.ids.has(id)) {
 			this.notifyDidChangeSelection();
+			return;
 		}
+
+		let visibility: GitGraphCommitVisibility;
+		try {
+			visibility = await this._data.getTargetVisibility(id);
+		} catch (ex) {
+			if (!isCancellationError(ex)) {
+				Logger.error(ex, 'GraphWebviewProvider', 'revealRow');
+			}
+			return;
+		}
+		if (visibility.status !== 'hidden' || this._selectedId !== id) return;
+
+		this._revealFailedEvent.fire({ id: id, reason: 'hiddenRefPattern', pattern: visibility.pattern });
 	}
 
 	private async executeRowAction(params: RowActionParams): Promise<void> {
@@ -4180,9 +4286,6 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			this._wip.resetSendState();
 			this.invalidateScopeAnchors();
 
-			// Sticky for the whole walk regardless of what `getState` does concurrently — the load key can't
-			// carry this, since `getState` reassigns `_lastGraphLoadKey` on EVERY call, so a racing getState
-			// would un-poison it for the next. See its field doc for the one thing it gates.
 			this._rebindInFlight = true;
 			try {
 				const result = await session.rebind(target.path, toAbortSignal(cancellation.token));
@@ -4389,9 +4492,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		// branch up to date with its remote), where base == tip re-roots to a one-commit spine plus the
 		// older-history fold. Bailing there would leave the scope bare, and a bare scope dims everything off
 		// the focal first-parent line instead of scoping — for the default branch that line is the whole
-		// trunk, so almost nothing dims. Note `getBranchMergeTargetStatusInfo` (overviewEnrichment.utils.ts)
-		// still skips self-target status for the sidebars (its lookup omits `keepSelfAtTip`); that's safe
-		// because `reconcileScopeMergeTarget` only backfills anchors from enrichment, never strips them.
+		// trunk, so almost nothing dims.
 		if (mergeTargetTipSha == null) return { focalBranchTipSha: focalBranchTipSha };
 
 		const mergeBaseSha = await svc.refs.getMergeBase(branch.ref, targetName);
@@ -5067,7 +5168,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 					return {
 						// Create an empty set to say we want to include nothing
 						refs: {
-							['gk.empty-set-marker' satisfies typeof emptySetMarker]: {} as unknown as GraphRefOptData,
+							['gk.empty-set-marker' satisfies typeof includeNoRefsKey]: {} as unknown as GraphRefOptData,
 						},
 						continuation: continuation,
 					};
@@ -5081,7 +5182,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 					return {
 						// Create an empty set to say we want to include nothing
 						refs: {
-							['gk.empty-set-marker' satisfies typeof emptySetMarker]: {} as unknown as GraphRefOptData,
+							['gk.empty-set-marker' satisfies typeof includeNoRefsKey]: {} as unknown as GraphRefOptData,
 						},
 						continuation: continuation,
 					};
@@ -5361,6 +5462,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		const rawShortcutOverrides = configuration.get('graph.shortcuts.overrides') ?? {};
 		warnInvalidShortcutOverrides(rawShortcutOverrides);
 		const shortcutOverrides = normalizeShortcutOverrides(rawShortcutOverrides);
+		const minimapMarkerTypes = this.getMinimapMarkerTypes();
 
 		const config: GraphComponentConfig = {
 			aiEnabled: this.container.ai.enabled,
@@ -5397,10 +5499,11 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			maxInlineRefs: configuration.get('graph.refs.maxInline'),
 			maxStackedRefs: configuration.get('graph.refs.maxStacked'),
 			refsLayout: configuration.get('graph.refs.layout'),
+			refsMetadataRange: minimapMarkerTypes.includes('pullRequests') ? 'loaded' : 'rendered',
 			minimap: configuration.get('graph.minimap.enabled'),
 			minimapDefaultVisibility: configuration.get('graph.minimap.defaultVisibility'),
 			minimapDataType: configuration.get('graph.minimap.dataType'),
-			minimapMarkerTypes: this.getMinimapMarkerTypes(),
+			minimapMarkerTypes: minimapMarkerTypes,
 			minimapReversed: configuration.get('graph.minimap.reversed'),
 			multiSelectionMode: configuration.get('graph.multiselect'),
 			onlyFollowFirstParent: configuration.get('graph.onlyFollowFirstParent'),
@@ -5730,13 +5833,10 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			(this.isChangesColumnStatsEnabled() && !columnSettings.changes.isHidden) ||
 			this._displayMode === 'visualizations';
 
-		// Reuse the loaded graph when NOTHING that feeds it changed — the repo etag is untouched and
-		// the load shape (ordering + stats inclusion) matches. A webview re-resolve (sidebar
-		// hide/show, tab restore) re-runs getState; re-walking + re-processing identical history
-		// costs seconds on large/multi-worktree repos for byte-identical output.
 		const ordering =
 			configuration.get('graph.commitOrdering') ?? configuration.get('advanced.commitOrdering') ?? 'date';
-		const graphLoadKey = `${ordering}|${includeStats}`;
+		const hiddenRefsKey = normalizeHiddenRefPatterns(configuration.get('hiddenRefPatterns')).key;
+		const graphLoadKey = `${ordering}|${includeStats}|${configuration.get('graph.onlyFollowFirstParent')}|${hiddenRefsKey}`;
 		// `startingCursor == null` restricts reuse to a WHOLE-window graph (a fresh walk): after
 		// paging, `session.current` is the last `more()` result whose `rows` hold ONLY that page — a
 		// reuse-path state push would ship those page rows as a cursor-less REPLACE and truncate the
@@ -5762,7 +5862,6 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			// so every other condition above reads "nothing changed, reuse it". Refusing reuse routes this
 			// getState down the refresh branch, whose walk is the repair.
 			!this._data.session.tainted;
-		this._lastGraphLoadKey = graphLoadKey;
 
 		// The (re)walk anchor (bottom-commit `rev` + `limit`) from the current window — see computeRebuildAnchor.
 		// Computed post-WIP-seed so `rev`'s `_selectedId` fallback matches. The refresh branch recomputes after
@@ -5826,9 +5925,9 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 					}
 					throw ex;
 				}
-				// A repo swap/clear disposed+replaced the session mid-refresh — abort rather than committing a
-				// stale graph over the new repo's session (mirrors Core's `_graphSession !== session` guard).
 				if (this._data.session !== session) throw new CancellationError();
+
+				this._lastGraphLoadKey = graphLoadKey;
 
 				refreshChanged = result.changed;
 				// One INFO line per SEEDED rebuild (persisted logs filter debug): the fast head-walk (with
@@ -5869,6 +5968,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 				// and return its graph WITHOUT clobbering the current session.
 				if (this._data.loading === ref.promise && this.repository?.path === repository.path) {
 					this._data.session = session;
+					this._lastGraphLoadKey = graphLoadKey;
 				} else {
 					session.dispose();
 				}
@@ -5937,6 +6037,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 					// by this rebuild's invalidation.
 					this._firedSidebarEventSeq = this._sidebarEventCounter.current;
 					this._panels.notifySidebarInvalidated();
+					this.settleGraphBuildWaiter(hiddenRefsKey);
 				} catch (ex) {
 					// Cancellation/session-swap aborts are routine; anything else means the deferred bootstrap
 					// died BEFORE setGraph — nothing ships, so tell the webview to swap its spinner for a
@@ -5969,6 +6070,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			// `ensureSelectedTargetLoaded` advances the session's `current` via `more()`, leaving `data` stale.
 			await this._data.ensureSelectedTargetLoaded();
 			data = this._data.session?.current ?? data;
+			this.settleGraphBuildWaiter(hiddenRefsKey);
 		}
 
 		const [accessResult, workingStatsResult, branchResult, lastFetchedResult, wipRowsResult, worktreesResult] =
@@ -6009,6 +6111,9 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 
 		if (branch != null) {
 			branchState = { ...(branch.upstream?.state ?? { ahead: 0, behind: 0 }) };
+			if (!branch.detached && branch.sha) {
+				branchState.branch = { repoPath: branch.repoPath, name: branch.name, sha: branch.sha };
+			}
 
 			// A failed worktree read only loses the branch's worktree flag rather than fail the build (#4363);
 			// cancellation still throws

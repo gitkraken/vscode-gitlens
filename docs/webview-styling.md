@@ -20,12 +20,11 @@ The 62.5% base is set in `shared/base.scss`, `shared/styles/normalize.scss`, and
 
 The prefix signals ownership and intent. Four namespaces, kept separate **by design**:
 
-| Prefix       | Owner        | Use                                                                                                                                                                                                                                                                       |
-| ------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--gl-*`     | GitLens      | The standard prefix and the namespace to grow — shared GitLens primitives plus component-scoped props (e.g. `--button-padding`).                                                                                                                                          |
-| `--vscode-*` | VS Code      | Theme variables; the basis for theme-reactive color and font. **Use directly — don't wrap or alias them.**                                                                                                                                                                |
-| `--wa-*`     | WebAwesome   | Theme WebAwesome components only (defined in `shared/styles/shoelace/vscode-theme.scss`; the folder is legacy-named after Shoelace). **Off-limits for general GitLens styling** — intentionally isolated to WebAwesome components, _not_ an unadopted scale to reach for. |
-| `--gk-*`     | _deprecated_ | Left over from a removed library; not for new code. A few (`--gk-action-radius` in `properties.scss`) still linger as legacy debt.                                                                                                                                        |
+| Prefix       | Owner        | Use                                                                                                                                |
+| ------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `--gl-*`     | GitLens      | The standard prefix and the namespace to grow — shared GitLens primitives plus component-scoped props (e.g. `--button-padding`).   |
+| `--vscode-*` | VS Code      | Theme variables; the basis for theme-reactive color and font. **Use directly — don't wrap or alias them.**                         |
+| `--gk-*`     | _deprecated_ | Left over from a removed library; not for new code. A few (`--gk-action-radius` in `properties.scss`) still linger as legacy debt. |
 
 When you need a token VS Code doesn't provide, **derive it from `--vscode-*`** via `color-mix()` or relative color syntax — never hardcode a hex. This keeps the extension responsive to theme changes.
 
@@ -100,7 +99,6 @@ Bridges to `--vscode-strokeThickness` (1.110+), with a `rem` fallback.
 Radius and spacing now have scales (above) — use them instead of raw values. **Motion** (duration/easing) is the one that still has none, so it stays hardcoded. When adding these values:
 
 - **Match the surrounding component's existing values.** Don't invent a new step. (Spacing clusters around a ~2px step: 0.2 / 0.4 / 0.6 / 0.8 / 1.0 / 1.2rem.)
-- **Don't reach into `--wa-*`** for a length scale — those are WebAwesome-isolated, not a GitLens scale.
 
 ## Elevation
 
@@ -126,7 +124,7 @@ Rules:
 
 - **Shadow-isolated internals need no token.** Keep small raw ordinals (`1` / `2` / `3`) and trap them with the shadow root or `isolation: isolate`.
 - **Modals/dialogs are not a tier.** Use the top layer (`<dialog>.showModal()` / `[popover]`), which stacks above the whole scale by insertion order.
-- **The `--wa-z-index-*` band (700…1000) sits deliberately above this scale** — it's WebAwesome's floating-surface band (hoisted popovers/tooltips, toasts). Keep the bands disjoint; never interleave.
+- **Floating surfaces (tooltips, popovers) render in the top layer** and need no tier; never raise a `--gl-z-*` tier to compete with them.
 - **Guard:** a raw z-index climbing past ~100 is the signal to reach for a tier token, `isolation: isolate`, or the top layer — not a bigger number.
 
 ### Shadows — `--gl-shadow-*`
@@ -178,8 +176,8 @@ A surface that also wants a border in _normal_ themes (e.g. a dialog or dropdown
 
 ## Quick guardrails
 
-- **Radius/spacing:** use the `--gl-radius-*` / `--gl-space-*` scales; for values with no scale (e.g. motion), match neighboring values — don't invent steps, and don't reach into `--wa-*`.
+- **Radius/spacing:** use the `--gl-radius-*` / `--gl-space-*` scales; for values with no scale (e.g. motion), match neighboring values — don't invent steps.
 - **Custom colors:** derive from `--vscode-*` (`color-mix()` / relative color) — don't hardcode hex.
 - **z-index past ~100:** tier token, `isolation: isolate`, or top layer — not a bigger number.
 - **Shadows:** never apply `--gl-shadow-*` raw — use the `elevated-surface` helper so the high-contrast border comes with it.
-- **Prefixes:** `--vscode-*` used directly; `--wa-*` is WebAwesome-only; `--gk-*` is deprecated.
+- **Prefixes:** `--vscode-*` used directly; `--gk-*` is deprecated.

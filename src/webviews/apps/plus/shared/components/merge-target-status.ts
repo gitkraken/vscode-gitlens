@@ -361,7 +361,10 @@ export class GlMergeTargetStatus extends LitElement {
 		const landed = this.landed;
 		if (landed != null) {
 			if (landed.via === 'pr' && landed.pullRequest != null) {
-				return l10n.t('Merged via Pull Request #{id}', { id: landed.pullRequest.id });
+				return l10n.t('Branch Merged into {target} via Pull Request #{id}', {
+					target: target,
+					id: landed.pullRequest.id,
+				});
 			}
 
 			// Same verdicts as the popover's header, so "likely" and "locally" aren't dropped here

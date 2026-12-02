@@ -83,6 +83,9 @@ suite('GitHubApi.searchPullRequestsPage', () => {
 						nodes: (category.nodes ?? []).map(asSelected),
 					};
 				}
+				if ('openCountQuery' in variables) {
+					data.openCount = { issueCount: response.openCount?.issueCount ?? 0 };
+				}
 				return new Response(JSON.stringify({ data: data }), {
 					status: 200,
 					headers: { 'content-type': 'application/json' },
@@ -451,6 +454,83 @@ suite('GitHubApi.searchPullRequestsPage', () => {
 		assert.equal(second?.truncated, true, 'the first-page ceiling cannot disappear on a later page');
 	});
 
+	test('a changedSince walk reads the open count on every page beside a resumable facet', async () => {
+		const { config, getCalls } = capture([
+			{
+				authorAll: {
+					issueCount: 40,
+					endCursor: 'c1',
+					hasNextPage: true,
+					nodes: [prNode(2, '2026-11-22T00:00:00Z'), prNode(1, '2026-11-21T00:00:00Z')],
+				},
+				openCount: { issueCount: 7 },
+			},
+			{ authorAll: { issueCount: 40 }, openCount: { issueCount: 8 } },
+		]);
+		const api = new GitHubApi(config);
+		const criteria = {
+			relationships: [PullRequestFilter.Author],
+			updatedAfter: '2026-11-01',
+			changedSince: '2026-11-20T10:00:00Z',
+		};
+
+		const first = await api.searchPullRequestsPage(provider, token, { repos: ['o/a'], criteria: criteria });
+		const second = await api.searchPullRequestsPage(provider, token, {
+			repos: ['o/a'],
+			criteria: criteria,
+			cursor: first?.cursor,
+		});
+
+		const [firstCall, secondCall] = getCalls();
+		assert.match(firstCall.query, /openCount: search\(type: ISSUE, query: \$openCountQuery, first: 0\)/);
+		const openCountQuery = String(firstCall.variables.openCountQuery);
+		assert.match(openCountQuery, /repo:o\/a/);
+		assert.match(openCountQuery, /author:@me/);
+		assert.match(openCountQuery, /is:open/);
+		assert.match(openCountQuery, /updated:>=2026-11-01/);
+		assert.doesNotMatch(openCountQuery, /2026-11-20T10:00:00Z/);
+		assert.doesNotMatch(openCountQuery, /sort:/);
+		assert.equal(first?.openCount, 7);
+		assert.deepEqual(
+			first?.values.map(pr => pr.title),
+			['PR 1', 'PR 2'],
+			'oldest update first when sort is omitted',
+		);
+
+		assert.equal(secondCall.variables.authorAllCursor, 'c1');
+		assert.equal(secondCall.variables.openCountQuery, openCountQuery);
+		assert.equal(second?.openCount, 8);
+	});
+
+	test('a failed open count drops only the count, while a failed facet still fails the page', async () => {
+		const failing = (alias: string): GitHubApiConfig => {
+			const { config } = capture([{ authorAll: { issueCount: 1, nodes: [prNode(1, '2026-11-21T00:00:00Z')] } }]);
+			return {
+				...config,
+				fetch: async (url: string, init?: unknown) => {
+					const body = (await (await config.fetch(url, init)).json()) as { data: Record<string, unknown> };
+					return new Response(
+						JSON.stringify({
+							data: { ...body.data, [alias]: null },
+							errors: [{ type: 'SERVICE_UNAVAILABLE', path: [alias], message: 'Timeout' }],
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } },
+					);
+				},
+			};
+		};
+		const options = {
+			repos: ['o/a'],
+			criteria: { relationships: [PullRequestFilter.Author], changedSince: '2026-11-20T10:00:00Z' },
+		};
+
+		const result = await new GitHubApi(failing('openCount')).searchPullRequestsPage(provider, token, options);
+		assert.equal(result?.values.length, 1);
+		assert.equal(result?.openCount, undefined);
+
+		await assert.rejects(new GitHubApi(failing('authorAll')).searchPullRequestsPage(provider, token, options));
+	});
+
 	test('reports an unusable facet continuation as terminal but truncated', async () => {
 		const { config } = capture([{ scopeOpen: { issueCount: 12, hasNextPage: true, endCursor: null } }]);
 		const result = await new GitHubApi(config).searchPullRequestsPage(provider, token, { repos: ['o/a'] });
@@ -555,6 +635,31 @@ suite('GitHubApi.searchPullRequestsPage', () => {
 		});
 
 		assert.doesNotMatch(getCalls()[0].query, /stack \{/);
+	});
+
+	test('selects the merged stack layers on every facet only when the host opts in, and never off github.com', async () => {
+		const search = async (options?: { optIn?: boolean; baseUrl?: string }): Promise<string> => {
+			const { config, getCalls } = capture();
+			const api = new GitHubApi(
+				options?.optIn ? { ...config, getPullRequestReadOptions: () => ({ stackMergedLayers: true }) } : config,
+			);
+			await api.searchPullRequestsPage(provider, token, {
+				repos: ['o/a'],
+				baseUrl: options?.baseUrl,
+				criteria: {
+					relationships: [PullRequestFilter.Author, PullRequestFilter.Assignee],
+					states: ['open', 'closed'],
+				},
+			});
+			return getCalls()[0].query;
+		};
+		assert.doesNotMatch(await search(), /entries\(first: 100\)/);
+		assert.equal(
+			(await search({ optIn: true })).match(/entries\(first: 100\)/g)?.length,
+			4,
+			'two relationships x two states',
+		);
+		assert.doesNotMatch(await search({ optIn: true, baseUrl: 'https://github.acme.com/api/v3' }), /stack \{/);
 	});
 
 	// Same shape of risk as the stack selection: `mergeQueueEntry` is optional on the node type, so a facet that
@@ -1182,6 +1287,26 @@ suite('toGitHubPullRequestSearchFacets ordering', () => {
 			() => toGitHubPullRequestSearchFacets({ sort: 'relevance:desc' as PullRequestSorting }),
 			/cannot order a pull request search by 'relevance:desc'/,
 		);
+	});
+});
+
+suite('toGitHubPullRequestSearchFacets changedSince', () => {
+	test('searches every state oldest-update first under one updated bound, the later of the two', () => {
+		const updatedBounds = (updatedAfter: string): string[] => {
+			const facets = toGitHubPullRequestSearchFacets({
+				updatedAfter: updatedAfter,
+				changedSince: '2026-11-20T10:00:00Z',
+			});
+			assert.equal(facets.length, 1);
+			const qualifiers = facets[0].qualifiers;
+			assert.ok(!qualifiers.some(q => /^is:(open|closed|unmerged|merged)$/.test(q)), 'no state qualifier');
+			assert.equal(qualifiers.at(-1), 'sort:updated-asc');
+			return qualifiers.filter(q => q.startsWith('updated:'));
+		};
+
+		assert.deepEqual(updatedBounds('2026-11-01'), ['updated:>=2026-11-20T10:00:00Z']);
+		assert.deepEqual(updatedBounds('2026-11-25'), ['updated:>=2026-11-25']);
+		assert.deepEqual(updatedBounds('2026-11-20T12:00:00Z'), ['updated:>=2026-11-20T12:00:00Z']);
 	});
 });
 

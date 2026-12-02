@@ -399,6 +399,30 @@ suite('pullRequestEtag', () => {
 		);
 	});
 
+	test("a stacked row's merged layers are part of its etag, whatever the includes; a row without them keeps its etag", () => {
+		const stack = { id: 'S_1', number: 7, size: 3, position: 3, baseRef: 'main' };
+		const etagOf = (mergedLayers: number | undefined, includes: readonly PullRequestEtagInclude[]) =>
+			pullRequestEtag(
+				pullRequestEtagFieldsFromShape(
+					gitHubPullRequestShape({ stack: { ...stack, mergedLayers: mergedLayers } }),
+				),
+				includes,
+			);
+
+		for (const includes of includeSets) {
+			assert.notEqual(etagOf(1, includes), etagOf(0, includes), `a lower layer merged (${includes.join(', ')})`);
+			assert.notEqual(etagOf(2, includes), etagOf(1, includes), `another merged (${includes.join(', ')})`);
+		}
+		assert.equal(etagOf(1, []), 'pr1:["opened",false,1767225600000,"abc",["stack-merged-layers",1]]');
+
+		assert.equal(etagOf(undefined, []), 'pr1:["opened",false,1767225600000,"abc"]', 'a stack read without them');
+		assert.equal(
+			pullRequestEtag(pullRequestEtagFieldsFromShape(gitHubPullRequestShape()), ['reviewDecision']),
+			'pr1+reviewDecision:["opened",false,1767225600000,"abc","Approved"]',
+			'an unstacked row',
+		);
+	});
+
 	test('an Azure DevOps or Azure DevOps Server row carries the revision of its own fields; no other host does', () => {
 		for (const providerId of [
 			GitCloudHostIntegrationId.AzureDevOps,
@@ -719,7 +743,9 @@ suite('issueEtag', () => {
 });
 
 function gitHubPullRequestShape(
-	overrides?: Partial<Pick<PullRequestShape, 'provider' | 'mergeQueue' | 'mergeQueueRequired' | 'mergeQueueRemoval'>>,
+	overrides?: Partial<
+		Pick<PullRequestShape, 'provider' | 'mergeQueue' | 'mergeQueueRequired' | 'mergeQueueRemoval' | 'stack'>
+	>,
 ): PullRequestShape {
 	const pr = new PullRequest(
 		{ id: 'github', name: 'GitHub', domain: 'github.com', icon: 'github' },

@@ -11,6 +11,7 @@
  * (array contains). There is no OR, no parentheses, no escaping.
  */
 import type { GlExtensionCommands } from '../../../constants.commands.js';
+import type { OnboardingKeys } from '../../../constants.onboarding.js';
 import type { ConfigPath } from '../../../system/-webview/configuration.js';
 import type { CustomConfigPath } from '../../protocol.js';
 import type { GenerateFormatPreviewParams } from '../../settings/settingsService.js';
@@ -179,6 +180,10 @@ export interface RemotesDescriptor extends DescriptorBase {
  * `.hiddenViews` (per-row checkboxes, via the existing `applyCheck type:'object'`
  * write) and `views.scm.grouped.default` (via `applyValue`); no new apply family.
  */
+export interface HiddenRefsDescriptor extends DescriptorBase {
+	kind: 'hiddenRefs';
+}
+
 export interface ScmViewsDescriptor extends DescriptorBase {
 	kind: 'scm-views';
 }
@@ -243,6 +248,7 @@ export interface NotificationsPanelDescriptor extends DescriptorBase {
 export interface InfoDescriptor {
 	kind: 'info';
 	text: string;
+	dismissKey?: OnboardingKeys;
 	visibleWhen?: string;
 }
 
@@ -256,6 +262,7 @@ export type SettingDescriptor =
 	| CheckGroupDescriptor
 	| AutolinksDescriptor
 	| RemotesDescriptor
+	| HiddenRefsDescriptor
 	| ScmViewsDescriptor
 	| IntegrationsPanelDescriptor
 	| AIPanelDescriptor
@@ -396,6 +403,8 @@ export function descriptorKeys(d: SettingDescriptor): string[] {
 			return ['autolinks'];
 		case 'remotes':
 			return ['remotes'];
+		case 'hiddenRefs':
+			return ['hiddenRefPatterns'];
 		case 'scm-views':
 			return ['views.scm.grouped.views', 'views.scm.grouped.hiddenViews', 'views.scm.grouped.default'];
 		// The AI panel reflects these settings (read-only or via commands), so a

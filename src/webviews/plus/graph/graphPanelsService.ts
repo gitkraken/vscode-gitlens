@@ -48,6 +48,13 @@ import * as TagActions from '../../../git/actions/tag.js';
 import * as WorktreeActions from '../../../git/actions/worktree.js';
 import type { GlRepository } from '../../../git/models/repository.js';
 import {
+	getBranchLandedDeleteContext,
+	getBranchLandedStatus,
+	getBranchMergeTargetStatusInfo,
+	getPullRequestBranchLandedStatus,
+} from '../../../git/utils/-webview/branch.landed.utils.js';
+import { getBranchWorktree, getPullRequestHeadLocalBranch } from '../../../git/utils/-webview/branch.utils.js';
+import {
 	getBestRemoteWithIntegration,
 	getRemoteIntegration,
 	remoteSupportsIntegration,
@@ -76,6 +83,8 @@ import type { ConfigPath } from '../../../system/-webview/configuration.js';
 import { configuration } from '../../../system/-webview/configuration.js';
 import type { EventVisibilityBuffer, SubscriptionTracker } from '../../rpc/eventVisibilityBuffer.js';
 import { createRpcEvent } from '../../rpc/eventVisibilityBuffer.js';
+import type { SharedMergeTargetStatusSource } from '../../rpc/services/branches.js';
+import type { DeleteBranchOrWorktreeRefs } from '../../shared/branchRefs.js';
 import type {
 	GetOverviewEnrichmentResponse,
 	GetOverviewWipResponse,
@@ -138,6 +147,7 @@ export type GraphPanelsServiceContext = {
 	/** Hands over a pull request just read past the cache, so surfaces outside the panels (the header's PR pill)
 	 *  can catch up with it. */
 	didReadFreshPullRequest: (pr: PullRequest) => void;
+	getSharedMergeTargetStatus: SharedMergeTargetStatusSource;
 };
 
 /** Page size for the Overview panel's "Load More" older-branches paging — how many additional
@@ -1369,6 +1379,65 @@ export class GraphPanelsService {
 		return { pr: requested, layers: members.length >= 2 ? members : undefined };
 	}
 
+	async onGetPullRequestCleanup(
+		number: string,
+		signal?: AbortSignal,
+	): Promise<DeleteBranchOrWorktreeRefs | undefined> {
+		signal?.throwIfAborted();
+
+		const graph = this._graphSession?.current ?? (await this.context.getLoading()?.catch(() => undefined));
+		signal?.throwIfAborted();
+		if (graph == null) return undefined;
+
+		const remote = await getBestRemoteWithIntegration(graph.repoPath, undefined, signal);
+		if (remote == null) return undefined;
+
+		const integration = await getRemoteIntegration(remote);
+		if (integration == null) return undefined;
+
+		const pr = await integration.getPullRequest(remote.provider.repoDesc, number);
+		signal?.throwIfAborted();
+		if (pr?.state !== 'merged') return undefined;
+
+		const branch = await getPullRequestHeadLocalBranch(this.container, graph.repoPath, remote.name, pr, signal);
+		signal?.throwIfAborted();
+		if (branch == null) return undefined;
+
+		const status = await ((branch.current ? this.context.getSharedMergeTargetStatus(branch) : undefined) ??
+			getPullRequestBranchLandedStatus(
+				branch,
+				pr,
+				() =>
+					getBranchMergeTargetStatusInfo(this.container, branch, signal, Promise.resolve(pr), {
+						landedOnly: true,
+					}),
+				() => getBranchLandedStatus(this.container, branch, { cancellation: signal }),
+			));
+		signal?.throwIfAborted();
+		if (status?.landed == null) return undefined;
+
+		const [context, worktree] = await Promise.all([
+			getBranchLandedDeleteContext(this.container, branch, status),
+			getBranchWorktree(this.container, branch, signal),
+		]);
+		signal?.throwIfAborted();
+		if (context == null) return undefined;
+
+		const localTarget = status.mergedStatus?.merged ? status.mergedStatus.localBranchOnly : undefined;
+		return {
+			repoPath: branch.repoPath,
+			branchId: branch.id,
+			branchName: branch.name,
+			worktree: worktree != null ? { name: worktree.name, isDefault: worktree.isDefault } : undefined,
+			mergeTarget: {
+				repoPath: status.repoPath,
+				branchId: localTarget?.id ?? status.id,
+				branchName: context.mergeTargetName,
+			},
+			...context.evidence,
+		};
+	}
+
 	/**
 	 * For each distinct stack, how many commits its trunk has that its bottom layer doesn't — computed
 	 * once per stack rather than per pull request, since every layer shares the value. Measured against
@@ -1611,6 +1680,7 @@ export class GraphPanelsService {
 							position: stack.position,
 							size: stack.size,
 							baseRef: stack.baseRef,
+							mergedLayers: stack.mergedLayers,
 							behind: behindByStack?.get(stack.number),
 						}
 					: undefined,

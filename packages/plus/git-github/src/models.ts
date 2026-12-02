@@ -240,6 +240,8 @@ export interface GitHubPullRequestStack {
 	size: number;
 	/** The branch the bottom of the stack targets — the stack's trunk. */
 	baseRefName: string;
+	/** Present only when the read selected the stack's merged layers. */
+	entries?: { nodes: ({ pullRequest: { merged: boolean } | null } | null)[] | null };
 }
 
 export interface GitHubIssue extends Omit<GitHubIssueOrPullRequest, '__typename'> {
@@ -361,6 +363,8 @@ export interface GitHubPullRequestEtagNode extends Pick<
 	 * never an etag input: only a change to the base branch's rules moves it.
 	 */
 	isMergeQueueEnabled?: boolean;
+	/** Present only when the read selected the stack's merged layers; `null` when unstacked. */
+	stack?: Pick<GitHubPullRequestStack, 'entries'> | null;
 }
 
 export type GitHubCheckStatusState = 'REQUESTED' | 'QUEUED' | 'IN_PROGRESS' | 'COMPLETED' | 'WAITING' | 'PENDING';
@@ -552,17 +556,25 @@ function fromGitHubMilestone(milestone: GitHubMilestone | null | undefined): Iss
 	};
 }
 
-/** Both fields are absent on GitHub Enterprise Server (never selected) and `null` when unstacked. */
 function fromGitHubPullRequestStack(pr: GitHubPullRequestLite): PullRequestStackInfo | undefined {
 	if (pr.stack == null || pr.stackEntry == null) return undefined;
 
+	const mergedLayers = countGitHubStackMergedLayers(pr.stack);
 	return {
 		id: pr.stack.id,
 		number: pr.stack.number,
 		size: pr.stack.size,
 		position: pr.stackEntry.position,
 		baseRef: pr.stack.baseRefName,
+		...(mergedLayers != null ? { mergedLayers: mergedLayers } : {}),
 	};
+}
+
+/** How many of a stack's selected entries have merged; `undefined` when the entries weren't selected. */
+export function countGitHubStackMergedLayers(
+	stack: Pick<GitHubPullRequestStack, 'entries'> | null | undefined,
+): number | undefined {
+	return stack?.entries?.nodes?.filter(e => e?.pullRequest?.merged === true).length;
 }
 
 /** Absent where never selected (GitHub Enterprise Server, or a host that didn't opt in) and `null` when the pull

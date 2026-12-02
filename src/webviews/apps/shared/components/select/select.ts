@@ -1,13 +1,8 @@
-import type WaSelect from '@awesome.me/webawesome/dist/components/select/select.js';
+import type { PropertyValues } from 'lit';
 import { html, LitElement } from 'lit';
 import { customElement, property, query } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { selectStyles } from './select.css.js';
-import '@awesome.me/webawesome/dist/components/select/select.js';
-import '@awesome.me/webawesome/dist/components/option/option.js';
-import '@awesome.me/webawesome/dist/components/popup/popup.js';
-import '@gitlens/components/components/codeIcon.js';
-import '../shoelace-stub.js';
 
 export interface SelectOption {
 	value: string;
@@ -21,6 +16,8 @@ declare global {
 	}
 }
 
+const supportsOpenPseudoClass = CSS.supports('selector(:open)');
+
 @customElement('gl-select')
 export class GlSelect extends LitElement {
 	static override shadowRootOptions: ShadowRootInit = {
@@ -30,8 +27,8 @@ export class GlSelect extends LitElement {
 
 	static override styles = selectStyles;
 
-	@query('wa-select')
-	private selectElement!: WaSelect;
+	@query('select')
+	private selectElement!: HTMLSelectElement;
 
 	@property({ type: String })
 	value: string = '';
@@ -39,92 +36,69 @@ export class GlSelect extends LitElement {
 	@property({ type: Boolean, reflect: true })
 	disabled: boolean = false;
 
-	/**
-	 * Accessible name for the select. Forwarded to `wa-select`, whose internal
-	 * combobox is `aria-labelledby` its label element; rendered visually hidden
-	 * (compose any visible label outside the control).
-	 */
 	@property({ type: String })
 	label?: string;
-
-	@property({ type: String })
-	placeholder?: string;
 
 	@property({ type: Array })
 	options: SelectOption[] = [];
 
-	/**
-	 * @deprecated No longer needed — `wa-popup` (used internally by `wa-select`) renders in the browser's
-	 * top layer via the HTML Popover API, which escapes all clipping, stacking contexts, and transform
-	 * containing blocks. Kept as a no-op for source compatibility; will be removed in a follow-up.
-	 */
-	@property({ type: Boolean })
-	hoist: boolean = false;
+	protected override updated(changedProperties: PropertyValues<this>): void {
+		super.updated(changedProperties);
 
-	@property({ type: String })
-	size: 'small' | 'medium' | 'large' = 'medium';
+		if (
+			(changedProperties.has('value') || changedProperties.has('options')) &&
+			this.selectElement.value !== this.value
+		) {
+			this.selectElement.value = this.value;
+		}
+	}
 
 	private handleChange(e: Event) {
-		const select = e.target as WaSelect;
-		// Stop the inner change from bubbling out — we'll re-emit on this host below
-		e.stopPropagation();
-		this.value = select.value as string;
+		this.value = (e.target as HTMLSelectElement).value;
 
-		// Emit custom event for consistency with other gl-* components
-		const changeEvent = new CustomEvent('gl-change-value', {
-			detail: { value: this.value },
-			bubbles: true,
-			composed: true,
-		});
-		this.dispatchEvent(changeEvent);
-
-		// Also emit native change event for compatibility
-		const nativeChangeEvent = new Event('change', {
-			bubbles: true,
-			composed: true,
-		});
-		this.dispatchEvent(nativeChangeEvent);
+		this.dispatchEvent(
+			new CustomEvent('gl-change-value', {
+				detail: { value: this.value },
+				bubbles: true,
+				composed: true,
+			}),
+		);
+		this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
 	}
 
-	override render() {
-		return html`
-			<wa-select
-				exportparts="combobox, display-input, expand-icon, listbox"
-				value=${this.value}
+	private handleKeydown(e: KeyboardEvent) {
+		// KEEP: an open picker owns Escape; ancestors that treat Escape as "leave the control" must not see it
+		if (e.key === 'Escape' && supportsOpenPseudoClass && this.selectElement.matches(':open')) {
+			e.stopPropagation();
+		}
+	}
+
+	override render(): unknown {
+		return html`<select
+				part="combobox"
+				aria-label=${ifDefined(this.label || undefined)}
 				?disabled=${this.disabled}
-				label=${ifDefined(this.label)}
-				placeholder=${ifDefined(this.placeholder)}
-				size=${this.size}
 				@change=${this.handleChange}
+				@keydown=${this.handleKeydown}
 			>
-				<code-icon icon="chevron-down" slot="expand-icon"></code-icon>
 				${this.options.map(
-					option => html`
-						<wa-option value=${option.value} ?disabled=${option.disabled ?? false}>
-							${option.label}
-						</wa-option>
-					`,
-				)}
-				<slot></slot>
-			</wa-select>
-		`;
+					o =>
+						html`<option
+							value=${o.value}
+							?disabled=${o.disabled ?? false}
+							?selected=${o.value === this.value}
+						>
+							${o.label}
+						</option>`,
+				)}</select
+			><span part="expand-icon" aria-hidden="true"></span>`;
 	}
 
-	override focus(options?: FocusOptions) {
+	override focus(options?: FocusOptions): void {
 		this.selectElement?.focus(options);
 	}
 
-	override blur() {
+	override blur(): void {
 		this.selectElement?.blur();
-	}
-
-	/** Opens the listbox. */
-	async show(): Promise<void> {
-		await this.selectElement?.show();
-	}
-
-	/** Closes the listbox. */
-	async hide(): Promise<void> {
-		await this.selectElement?.hide();
 	}
 }

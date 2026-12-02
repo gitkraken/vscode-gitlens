@@ -2,7 +2,8 @@ import { chmod, mkdir, readFile, writeFile } from 'fs/promises';
 import { dirname, resolve, sep } from 'path';
 import { Uri } from 'vscode';
 import { run } from '@gitlens/utils/env/node/exec.js';
-import { maybeStartScopedLogger } from '@gitlens/utils/logger.scoped.js';
+import { Logger } from '@gitlens/utils/logger.js';
+import { formatLoggableScopeBlock, maybeStartScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { PromiseCache } from '@gitlens/utils/promiseCache.js';
 import { joinUriPath } from '@gitlens/utils/uri.js';
 import { Container } from '../../../../container.js';
@@ -141,18 +142,48 @@ export async function runCLICommand(args: string[], options?: { cwd?: string; ti
 }
 
 const CLIVersionOutputs = {
-	core: /CLI Core: (\d+\.\d+\.\d+(?:-\S+)?)/,
-	installer: /CLI Installer: (\d+\.\d+\.\d+(?:-\S+)?)/,
+	// SEE: gitkraken/gkcli#1153 — proxies < 3.1.69 print "CLI Core: <core JSON>" for `version --json`
+	core: /CLI Core: (?:\{.*?"version"\s*:\s*")?(\d+\.\d+\.\d+(?:-[^\s"]+)?)(?![\w.-])/,
+	installer: /CLI Installer: (\d+\.\d+\.\d+(?:-\S+)?)(?![\w.-])/,
+	leadingSemver: /^\s*(\d+\.\d+\.\d+(?:-[^\s"]+)?)(?![\w.-])/,
 } as const;
+
+export function parseCLIVersions(output: string): { core: string; proxy: string } | undefined {
+	let coreMatch: string | undefined;
+	let installerMatch: string | undefined;
+
+	let json: unknown;
+	try {
+		json = JSON.parse(output.trim());
+	} catch {
+		json = undefined;
+	}
+
+	if (json != null && typeof json === 'object' && !Array.isArray(json)) {
+		const { version, installer } = json as { version?: unknown; installer?: unknown };
+		coreMatch = typeof version === 'string' ? version.match(CLIVersionOutputs.leadingSemver)?.[1] : undefined;
+		installerMatch =
+			typeof installer === 'string' ? installer.match(CLIVersionOutputs.leadingSemver)?.[1] : undefined;
+	} else {
+		coreMatch = output.match(CLIVersionOutputs.core)?.[1];
+		installerMatch = output.match(CLIVersionOutputs.installer)?.[1];
+	}
+
+	// KEEP: only a lone core version stands in for both (single binary); an installer-only report says nothing about the core
+	if (coreMatch == null) return undefined;
+
+	return { core: coreMatch, proxy: installerMatch ?? coreMatch };
+}
 
 export async function getCLIVersions(cliPath?: string): Promise<{ proxy: string; core: string } | undefined> {
 	try {
-		const output = await runCLICommand(['version'], cliPath ? { cwd: cliPath } : undefined);
-		const coreMatch = output.match(CLIVersionOutputs.core)?.[1];
-		const installerMatch = output.match(CLIVersionOutputs.installer)?.[1];
-		if (!coreMatch || !installerMatch) throw new Error(`Unexpected CLI version output: ${output}`);
+		const output = await runCLICommand(['version', '--json'], cliPath ? { cwd: cliPath } : undefined);
+		const versions = parseCLIVersions(output);
+		if (versions == null) {
+			Logger.warn(`${formatLoggableScopeBlock('CLI')} Unexpected CLI version output: ${output}`);
+		}
 
-		return { core: coreMatch, proxy: installerMatch };
+		return versions;
 	} catch (ex) {
 		if (ex instanceof Error && ex.message.includes('CLI is not installed')) {
 			return undefined;

@@ -2,11 +2,30 @@ import { l10n } from 'vscode';
 import type { QuickInputButton, ThemeIcon } from 'vscode';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import type { GitBranchReference } from '@gitlens/git/models/reference.js';
+import type { GitWorktree } from '@gitlens/git/models/worktree.js';
 import type { BranchSortOptions } from '@gitlens/git/utils/sorting.js';
+import { mapSettledBounded } from '@gitlens/utils/promise.js';
+import { pad } from '@gitlens/utils/string.js';
+import { GlyphChars } from '../../../constants.js';
 import { revealBranch } from '../../../git/actions/branch.js';
 import type { GlRepository } from '../../../git/models/repository.js';
+import {
+	getBranchLandedStatus,
+	getMergedByGitReason,
+	getMergedPullRequestReason,
+} from '../../../git/utils/-webview/branch.landed.utils.js';
+import { createQuickPickSeparator } from '../../../quickpicks/items/common.js';
+import type { DirectiveQuickPickItem } from '../../../quickpicks/items/directive.js';
 import { createDirectiveQuickPickItem, Directive } from '../../../quickpicks/items/directive.js';
 import type { BranchQuickPickItem } from '../../../quickpicks/items/gitWizard.js';
+import { createBranchQuickPickItem } from '../../../quickpicks/items/gitWizard.js';
+import type { PruneEvidence, PruneEvidencePhase } from '../../git/branch/prune.utils.js';
+import {
+	getPruneCandidateKind,
+	isLandedPruneEvidence,
+	pendingPruneEvidence,
+	reducePruneEvidence,
+} from '../../git/branch/prune.utils.js';
 import type {
 	AsyncStepResultGenerator,
 	PartialStepState,
@@ -15,7 +34,8 @@ import type {
 	StepSelection,
 } from '../models/steps.js';
 import { StepResultBreak } from '../models/steps.js';
-import { RevealInSideBarQuickInputButton } from '../quickButtons.js';
+import type { QuickPickStep } from '../models/steps.quickpick.js';
+import { RevealInSideBarQuickInputButton, SelectMergedBranchesQuickInputButton } from '../quickButtons.js';
 import {
 	appendReposToTitle,
 	canInputStepContinue,
@@ -180,6 +200,279 @@ export function* pickBranchesStep<
 	});
 
 	const selection: StepSelection<typeof step> = yield step;
+	return canPickStepContinue(step, state, selection) ? selection.map(i => i.item) : StepResultBreak;
+}
+
+export function getPruneEvidenceText(evidence: PruneEvidence): string {
+	switch (evidence.description) {
+		case 'checking':
+			return l10n.t('Checking whether it was merged…');
+		case 'notKnownMerged':
+			return l10n.t('Not known to be merged');
+		case 'pullRequestMerged':
+			return getMergedPullRequestReason(evidence.pullRequestId);
+		case 'commitsInTarget':
+			return getMergedByGitReason('commits', evidence.targetName);
+		case 'changesInTarget':
+			return getMergedByGitReason('changes', evidence.targetName);
+	}
+}
+
+interface PruneRow {
+	readonly branch: GitBranch;
+	readonly item: BranchQuickPickItem;
+	readonly baseDescription: string | undefined;
+}
+
+export function* pickPruneBranchesStep<
+	State extends PartialStepState & { repo: GlRepository },
+	Context extends StepsContext<any> & { repos: GlRepository[]; showTags?: boolean },
+>(
+	state: State,
+	context: Context,
+	options: {
+		evidence: Map<string, PruneEvidence>;
+		worktreesByBranch: Map<string, GitWorktree>;
+		picked?: string[];
+		placeholder: string;
+		emptyPlaceholder: string;
+		title?: string;
+	},
+): StepResultGenerator<GitBranchReference[]> {
+	const { evidence, worktreesByBranch } = options;
+	const container = context.container;
+	const cancellation = new AbortController();
+	const signal = cancellation.signal;
+
+	const goneBranches: GitBranch[] = [];
+	const keptBranches: GitBranch[] = [];
+	const goneRows: PruneRow[] = [];
+	const keptRows: PruneRow[] = [];
+	let searching = false;
+	let started = false;
+	let renderScheduled = false;
+	let step: QuickPickStep<BranchQuickPickItem>;
+
+	const goneSeparator = createQuickPickSeparator<BranchQuickPickItem>(l10n.t('Branches'));
+	const keptSeparator = createQuickPickSeparator<BranchQuickPickItem>(l10n.t('Merged — remote branch kept'));
+	const lookingItem = createDirectiveQuickPickItem(Directive.Noop, false, {
+		label: `$(loading~spin) \u00a0${l10n.t('Looking for merged branches…')}`,
+	});
+
+	const describe = (row: PruneRow): void => {
+		const text = getPruneEvidenceText(evidence.get(row.branch.id) ?? pendingPruneEvidence);
+		row.item.description = row.baseDescription ? `${text}${pad(GlyphChars.Dot, 2, 2)}${row.baseDescription}` : text;
+	};
+
+	const createRow = async (branch: GitBranch): Promise<PruneRow> => {
+		const item = await createBranchQuickPickItem(branch, options.picked?.includes(branch.ref) ?? false, {
+			buttons: [RevealInSideBarQuickInputButton],
+			current: 'checkmark',
+			ref: true,
+			status: true,
+			type: 'remote',
+			worktree: worktreesByBranch.has(branch.id),
+		});
+		const row: PruneRow = { branch: branch, item: item, baseDescription: item.description };
+		describe(row);
+		return row;
+	};
+
+	const hasRows = (): boolean => goneRows.length !== 0 || keptRows.length !== 0;
+
+	const compose = (): (DirectiveQuickPickItem | BranchQuickPickItem)[] => {
+		const items: (DirectiveQuickPickItem | BranchQuickPickItem)[] = [];
+		if (goneRows.length) {
+			items.push(goneSeparator, ...goneRows.map(r => r.item));
+		}
+		if (keptRows.length) {
+			items.push(keptSeparator, ...keptRows.map(r => r.item));
+		}
+		if (items.length) return items;
+
+		return searching
+			? [lookingItem]
+			: [createDirectiveQuickPickItem(Directive.Back, true), createDirectiveQuickPickItem(Directive.Cancel)];
+	};
+
+	const getPlaceholder = (): string => (hasRows() || searching ? options.placeholder : options.emptyPlaceholder);
+
+	const render = (selected?: readonly (DirectiveQuickPickItem | BranchQuickPickItem)[]): void => {
+		const quickpick = step.quickpick;
+		if (quickpick == null || signal.aborted) return;
+
+		const items = compose();
+		const active = quickpick.activeItems;
+		selected ??= quickpick.canSelectMany ? quickpick.selectedItems : [];
+
+		// KEEP: before `items` — the list reads the checkbox mode when its rows are rebuilt, in the same update
+		const multiselect = hasRows();
+		if (quickpick.canSelectMany !== multiselect) {
+			quickpick.canSelectMany = multiselect;
+		}
+		quickpick.placeholder = getPlaceholder();
+
+		step.items = items;
+		quickpick.items = items;
+
+		// KEEP: reassigning `items` rebuilds the list, which drops its focus and checks
+		if (multiselect) {
+			quickpick.activeItems = active.filter(i => items.includes(i));
+			quickpick.selectedItems = selected.filter(i => items.includes(i));
+		} else {
+			quickpick.activeItems = items.filter(i => i.picked);
+		}
+	};
+
+	const scheduleRender = (): void => {
+		if (renderScheduled) return;
+
+		renderScheduled = true;
+		setTimeout(() => {
+			renderScheduled = false;
+			render();
+		}, 0);
+	};
+
+	const check = async (branch: GitBranch, phase: PruneEvidencePhase): Promise<void> => {
+		if (signal.aborted) return;
+
+		let status;
+		try {
+			status = await getBranchLandedStatus(container, branch, {
+				cachedOnly: phase === 'cachedOnly',
+				cancellation: signal,
+			});
+		} catch {
+			status = undefined;
+		}
+		if (signal.aborted) return;
+
+		const previous = evidence.get(branch.id);
+		const next = reducePruneEvidence(previous, status, branch.sha, phase);
+		evidence.set(branch.id, next);
+		if (next === previous) return;
+
+		const goneRow = goneRows.find(r => r.branch === branch);
+		if (goneRow != null) {
+			describe(goneRow);
+			scheduleRender();
+			return;
+		}
+
+		if (!isLandedPruneEvidence(next)) return;
+
+		const row = await createRow(branch);
+		if (signal.aborted) return;
+
+		keptRows.push(row);
+		scheduleRender();
+	};
+
+	const run = async (): Promise<void> => {
+		const pending = (branches: GitBranch[]): GitBranch[] =>
+			branches.filter(b => evidence.get(b.id)?.state === 'pending');
+
+		await mapSettledBounded(pending([...goneBranches, ...keptBranches]), 8, b => check(b, 'cachedOnly'));
+		await mapSettledBounded(pending(goneBranches), 2, b => check(b, 'default'));
+		await mapSettledBounded(pending(keptBranches), 4, b => check(b, 'default'));
+		if (signal.aborted) return;
+
+		searching = false;
+		if (step.quickpick != null) {
+			step.quickpick.busy = false;
+		}
+		render();
+	};
+
+	const items = (async () => {
+		const result = await state.repo.git.branches.getBranches({
+			filter: b => getPruneCandidateKind(b, worktreesByBranch.get(b.id)) != null,
+			sort: { current: false, missingUpstream: true },
+		});
+
+		for (const branch of result.values) {
+			const previous = evidence.get(branch.id);
+			// KEEP: evidence only vouches for the tip it was checked against
+			if (previous == null || (isLandedPruneEvidence(previous) && previous.sha !== branch.sha)) {
+				evidence.set(branch.id, pendingPruneEvidence);
+			}
+
+			if (getPruneCandidateKind(branch, worktreesByBranch.get(branch.id)) === 'gone') {
+				goneBranches.push(branch);
+			} else {
+				keptBranches.push(branch);
+			}
+		}
+
+		searching = result.values.some(b => evidence.get(b.id)?.state === 'pending');
+
+		goneRows.push(...(await Promise.all(goneBranches.map(createRow))));
+		keptRows.push(
+			...(await Promise.all(keptBranches.filter(b => isLandedPruneEvidence(evidence.get(b.id))).map(createRow))),
+		);
+
+		return compose();
+	})();
+
+	step = createPickStep<BranchQuickPickItem>({
+		multiselect: true,
+		title: appendReposToTitle(options.title ?? context.title, state, context),
+		placeholder: getPlaceholder,
+		matchOnDetail: true,
+		items: items,
+		canGoBack: context.steps?.canGoBack,
+		additionalButtons: [SelectMergedBranchesQuickInputButton],
+		onDidActivate: quickpick => {
+			if (started) return;
+
+			started = true;
+
+			quickpick.keepScrollPosition = true;
+			quickpick.onDidHide(() => {
+				if (!step.frozen) {
+					cancellation.abort();
+				}
+			});
+
+			// KEEP: the base turns multi-select on only for more than one row at open, but rows can be appended later
+			if (hasRows() && !quickpick.canSelectMany) {
+				render(quickpick.items.filter(i => i.picked));
+			}
+
+			if (searching) {
+				quickpick.busy = true;
+				void run();
+			}
+		},
+		onDidClickButton: (quickpick, button) => {
+			if (button !== SelectMergedBranchesQuickInputButton || !quickpick.canSelectMany) return;
+
+			const landed = [...goneRows, ...keptRows]
+				.filter(r => isLandedPruneEvidence(evidence.get(r.branch.id)))
+				.map(r => r.item);
+			if (!landed.length) return;
+
+			quickpick.selectedItems = [...new Set([...quickpick.selectedItems, ...landed])];
+		},
+		onDidClickItemButton: (_quickpick, button, { item }) => {
+			if (button === RevealInSideBarQuickInputButton) {
+				void revealBranch(item, { select: true, focus: false, expand: true });
+			}
+		},
+		keys: ['right', 'alt+right', 'ctrl+right'],
+		onDidPressKey: async (_quickpick, _key, { item }) => {
+			await revealBranch(item, { select: true, focus: false, expand: true });
+		},
+	});
+
+	let selection: StepSelection<typeof step>;
+	try {
+		selection = yield step;
+	} finally {
+		cancellation.abort();
+	}
+
 	return canPickStepContinue(step, state, selection) ? selection.map(i => i.item) : StepResultBreak;
 }
 

@@ -27,7 +27,7 @@ import type {
 import { StepResultBreak } from '../../quick-wizard/models/steps.js';
 import type { QuickPickStep } from '../../quick-wizard/models/steps.quickpick.js';
 import { QuickCommand } from '../../quick-wizard/quickCommand.js';
-import { pickBranchesStep } from '../../quick-wizard/steps/branches.js';
+import { getPruneEvidenceText, pickBranchesStep, pickPruneBranchesStep } from '../../quick-wizard/steps/branches.js';
 import { canSkipRepositoryPick, pickRepositoryStep } from '../../quick-wizard/steps/repositories.js';
 import { StepsController } from '../../quick-wizard/stepsController.js';
 import { getSteps } from '../../quick-wizard/utils/quickWizard.utils.js';
@@ -40,6 +40,8 @@ import {
 	refreshConfirmStepItems,
 } from '../../quick-wizard/utils/steps.utils.js';
 import type { BranchContext } from '../branch.js';
+import type { PruneEvidence } from './prune.utils.js';
+import { isLandedPruneEvidence, shouldPreselectForce } from './prune.utils.js';
 
 const Steps = {
 	PickRepo: 'branch-delete-pick-repo',
@@ -87,7 +89,7 @@ export class BranchDeleteGitCommand extends QuickCommand<State> {
 			prune ? l10n.t('Prune Branches') : l10n.t('Delete Branches'),
 			{
 				description: prune
-					? l10n.t('deletes local branches with missing upstreams')
+					? l10n.t('deletes local branches that were merged or have missing upstreams')
 					: l10n.t('deletes the specified branches'),
 			},
 		);
@@ -117,6 +119,7 @@ export class BranchDeleteGitCommand extends QuickCommand<State> {
 
 		state.flags ??= [];
 		const { prune } = this;
+		const pruneEvidence = new Map<string, PruneEvidence>();
 
 		while (!steps.isComplete) {
 			context.title = this.title;
@@ -149,19 +152,23 @@ export class BranchDeleteGitCommand extends QuickCommand<State> {
 
 				context.title = this.title;
 
-				const result = yield* pickBranchesStep(state, context, {
-					filter: prune
-						? b => !b.current && Boolean(b.upstream?.missing) && !worktreesByBranch.get(b.id)?.isDefault
-						: b => !b.current && !worktreesByBranch.get(b.id)?.isDefault,
-					picked: state.references?.map(r => r.ref),
-					placeholder: prune
-						? l10n.t('Choose branches with missing upstreams to delete')
-						: l10n.t('Choose branches to delete'),
-					emptyPlaceholder: prune
-						? l10n.t('No branches with missing upstreams in {0}', state.repo.name)
-						: undefined,
-					sort: { current: false, missingUpstream: true },
-				});
+				const result = prune
+					? yield* pickPruneBranchesStep(state, context, {
+							evidence: pruneEvidence,
+							worktreesByBranch: worktreesByBranch,
+							picked: state.references?.map(r => r.ref),
+							placeholder: l10n.t('Choose branches that were merged or have missing upstreams to delete'),
+							emptyPlaceholder: l10n.t(
+								'No merged branches or branches with missing upstreams in {0}',
+								state.repo.name,
+							),
+						})
+					: yield* pickBranchesStep(state, context, {
+							filter: b => !b.current && !worktreesByBranch.get(b.id)?.isDefault,
+							picked: state.references?.map(r => r.ref),
+							placeholder: l10n.t('Choose branches to delete'),
+							sort: { current: false, missingUpstream: true },
+						});
 				if (result === StepResultBreak) {
 					state.references = undefined!;
 					if (step.goBack() == null) break;
@@ -189,6 +196,7 @@ export class BranchDeleteGitCommand extends QuickCommand<State> {
 							repo: state.repo,
 							uris: worktrees.map(wt => wt.uri),
 							fromBranchDelete: prune ? 'prune' : 'delete',
+							reason: state.references.length === 1 ? state.reason : undefined,
 						},
 					},
 					context,
@@ -222,6 +230,15 @@ export class BranchDeleteGitCommand extends QuickCommand<State> {
 
 			{
 				using step = steps.enterStep(Steps.Confirm);
+
+				if (prune) {
+					const preselectForce = shouldPreselectForce(
+						state.references.map(r => r.id!),
+						pruneEvidence,
+						new Map(state.references.map(r => [r.id!, r.sha])),
+					);
+					state.flags = preselectForce ? ['--force'] : [];
+				}
 
 				const result = yield* this.confirmStep(state, context);
 				if (result === StepResultBreak) {
@@ -257,8 +274,11 @@ export class BranchDeleteGitCommand extends QuickCommand<State> {
 								"Unable to delete branch '{0}' as it is not fully merged. Do you want to delete it anyway?",
 								name,
 							),
-							// Why it was suggested — e.g. a squash or rebase merge, whose commits git doesn't count as merged
-							{ modal: true, detail: state.reason },
+							{
+								modal: true,
+								detail:
+									(prune ? this.getPruneReason(pruneEvidence, ref.id) : undefined) ?? state.reason,
+							},
 							confirm,
 							cancel,
 						);
@@ -285,6 +305,11 @@ export class BranchDeleteGitCommand extends QuickCommand<State> {
 		}
 
 		return steps.isComplete ? undefined : StepResultBreak;
+	}
+
+	private getPruneReason(evidence: Map<string, PruneEvidence>, id: string | undefined): string | undefined {
+		const branchEvidence = id != null ? evidence.get(id) : undefined;
+		return isLandedPruneEvidence(branchEvidence) ? getPruneEvidenceText(branchEvidence) : undefined;
 	}
 
 	private getSelectedWorktrees(

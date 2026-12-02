@@ -8,7 +8,11 @@ import type {
 } from '@gitlens/git/models/pullRequest.js';
 import { CancellationError, isCancellationError } from '@gitlens/utils/cancellation.js';
 import type { ProviderAuthenticationSession } from '../authentication/models.js';
-import { GitCloudHostIntegrationId, IssuesCloudHostIntegrationId } from '../constants.js';
+import {
+	GitCloudHostIntegrationId,
+	GitSelfManagedHostIntegrationId,
+	IssuesCloudHostIntegrationId,
+} from '../constants.js';
 import { createIntegrationService as createIntegrationManager } from '../integrationService.js';
 import { PullRequestFilter } from '../providerFilters.js';
 import { providersMetadata } from '../providers/metadata.js';
@@ -36,6 +40,7 @@ type SearchPageResponse = {
 	page: number;
 	cursor?: string;
 	totalCount?: number;
+	openCount?: number;
 };
 
 async function stubGitHubSearch(
@@ -854,6 +859,70 @@ suite('resolvePullRequestSearchCriteria sort', () => {
 		assert.deepEqual(
 			resolvePullRequestSearchCriteria(GitCloudHostIntegrationId.GitHub, { sort: 'created:asc' }),
 			{},
+		);
+	});
+});
+
+suite('searchPullRequestsPage changedSince', () => {
+	const changedSince = '2026-11-20T10:00:00Z';
+
+	test('returns the open count the provider read beside the page', async () => {
+		const manager = createIntegrationManager(createFakeRuntime());
+		try {
+			const calls = await stubGitHubSearch(manager, () => emptyPage({ openCount: 12 }));
+			const result = await manager.searchPullRequestsPage({
+				providerId: GitCloudHostIntegrationId.GitHub,
+				repos: [{ namespace: 'o', name: 'a' }],
+				criteria: { changedSince: changedSince },
+			});
+
+			assert.equal(result.fetchFailed, undefined);
+			assert.equal(result.openCount, 12);
+			assert.equal((calls[0].criteria as PullRequestSearchCriteria).changedSince, changedSince);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('refuses a state, order, relationship union or timestamp an open count cannot follow', async () => {
+		const manager = createIntegrationManager(createFakeRuntime());
+		try {
+			const calls = await stubGitHubSearch(manager, () => emptyPage());
+			const cases: [criteria: PullRequestSearchCriteria, expected: RegExp][] = [
+				[{ changedSince: changedSince, states: ['open'] }, /changedSince with states:open/],
+				[{ changedSince: changedSince, sort: 'updated:desc' }, /changedSince with sort:updated:desc/],
+				[
+					{
+						changedSince: changedSince,
+						relationships: [PullRequestFilter.Author, PullRequestFilter.Assignee],
+					},
+					/changedSince with several relationships/,
+				],
+				[{ changedSince: '2026-11-20' }, /changedSince:"2026-11-20"/],
+				[{ changedSince: '2026-02-30T00:00:00Z' }, /changedSince:"2026-02-30T00:00:00Z"/],
+			];
+
+			for (const [criteria, expected] of cases) {
+				const result = await manager.searchPullRequestsPage({
+					providerId: GitCloudHostIntegrationId.GitHub,
+					repos: [{ namespace: 'o', name: 'a' }],
+					criteria: criteria,
+				});
+				assert.equal(result.fetchFailed, true);
+				assert.match(result.warnings[0].message, expected);
+			}
+			assert.equal(calls.length, 0);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('is refused on a host whose search has no open count', () => {
+		assert.deepEqual(
+			resolvePullRequestSearchCriteria(GitSelfManagedHostIntegrationId.BitbucketServer, {
+				changedSince: changedSince,
+			}),
+			{ rejection: { reason: 'unsupported-criteria', criteria: ['changedSince'] } },
 		);
 	});
 });

@@ -17,13 +17,19 @@ export async function getAccessGateErrorMessage(
 	container: Container,
 	feature: PlusFeatures,
 	repoPath: string | undefined,
-	action: 'start a review' | 'start work',
+	action: 'start a review' | 'start work' | 'use Launchpad',
+	deniedAccess?: FeatureAccess | RepoFeatureAccess,
 ): Promise<string> {
-	const access = await container.git.access(feature, repoPath);
+	const access = deniedAccess ?? (await container.git.access(feature, repoPath));
 	if (access.subscription.current.account?.verified === false) {
-		return action === 'start work'
-			? l10n.t('Verify your email address to start work.')
-			: l10n.t('Verify your email address to start a review.');
+		switch (action) {
+			case 'start work':
+				return l10n.t('Verify your email address to start work.');
+			case 'use Launchpad':
+				return l10n.t('Verify your email address to use Launchpad.');
+			case 'start a review':
+				return l10n.t('Verify your email address to start a review.');
+		}
 	}
 
 	if (
@@ -31,14 +37,24 @@ export async function getAccessGateErrorMessage(
 		isSubscriptionPaidPlan(access.subscription.required) &&
 		access.subscription.current.account != null
 	) {
-		return action === 'start work'
-			? l10n.t('GitLens Pro is required to start work.')
-			: l10n.t('GitLens Pro is required to start a review.');
+		switch (action) {
+			case 'start work':
+				return l10n.t('GitLens Pro is required to start work.');
+			case 'use Launchpad':
+				return l10n.t('GitLens Pro is required to use Launchpad.');
+			case 'start a review':
+				return l10n.t('GitLens Pro is required to start a review.');
+		}
 	}
 
-	return action === 'start work'
-		? l10n.t('Sign in to GitLens or start a Pro trial to start work.')
-		: l10n.t('Sign in to GitLens or start a Pro trial to start a review.');
+	switch (action) {
+		case 'start work':
+			return l10n.t('Sign in to GitLens or start a Pro trial to start work.');
+		case 'use Launchpad':
+			return l10n.t('Sign in to GitLens or start a Pro trial to use Launchpad.');
+		case 'start a review':
+			return l10n.t('Sign in to GitLens or start a Pro trial to start a review.');
+	}
 }
 
 export async function* ensureAccessStep<

@@ -10,6 +10,7 @@ import { missingRepositoryId } from '@gitlens/git/models/repositoryIdentities.js
 import { parseGitRemoteUrl } from '@gitlens/git/utils/remote.utils.js';
 import { debug } from '@gitlens/utils/decorators/log.js';
 import { getScopedLogger } from '@gitlens/utils/logger.scoped.js';
+import { arePathsEqual } from '@gitlens/utils/path.js';
 import { getSettledValue } from '@gitlens/utils/promise.js';
 import type { Container } from '../../container.js';
 import type {
@@ -18,6 +19,7 @@ import type {
 } from '../../git/location/repositorylocationProvider.js';
 import type { GlRepository } from '../../git/models/repository.js';
 import { getRemoteProviderUrl } from '../../git/utils/-webview/remote.utils.js';
+import { exists } from '../../system/-webview/vscode/uris.js';
 
 export class RepositoryIdentityService implements Disposable {
 	constructor(
@@ -68,7 +70,7 @@ export class RepositoryIdentityService implements Disposable {
 			return undefined;
 		}
 
-		const matches =
+		const locations =
 			hasRemoteUrl || hasProviderInfo
 				? await this.locator?.getLocation(
 						identity.remote?.url,
@@ -81,26 +83,52 @@ export class RepositoryIdentityService implements Disposable {
 							: undefined,
 					)
 				: [];
+		const matches = locations?.length ? [...new Set(locations)] : [];
+
+		const [, remoteDomain, remotePath] = identity.remote?.url != null ? parseGitRemoteUrl(identity.remote.url) : [];
 
 		let foundRepo: GlRepository | undefined;
-		if (matches?.length) {
-			for (const match of matches) {
+		// KEEP: only the first recorded path keeps blind trust; clones using an SSH host alias never match the remote
+		const isAcceptableCandidate = async (
+			repo: GlRepository,
+			index: number,
+			trustOpened: boolean,
+		): Promise<boolean> => {
+			if (index === 0 || (trustOpened && repo.opened)) return true;
+			if (!remoteDomain || !remotePath) return false;
+
+			const matchingRemotes = await repo.git.remotes.getRemotes({
+				filter: r => r.matches(remoteDomain, remotePath),
+			});
+			return matchingRemotes.length > 0;
+		};
+
+		if (matches.length) {
+			for (const [index, match] of matches.entries()) {
 				const repo = this.container.git.getRepository(Uri.file(match));
-				if (repo != null) {
+				if (isRepositoryAtPath(repo, match) && (await isAcceptableCandidate(repo, index, true))) {
 					foundRepo = repo;
 					break;
 				}
 			}
 
 			if (foundRepo == null && options?.openIfNeeded) {
-				foundRepo = await this.container.git.getOrAddRepository(Uri.file(matches[0]), {
-					opened: options?.keepOpen ?? false,
-				});
-			}
-		} else {
-			const [, remoteDomain, remotePath] =
-				identity.remote?.url != null ? parseGitRemoteUrl(identity.remote.url) : [];
+				for (const [index, match] of matches.entries()) {
+					const uri = Uri.file(match);
+					if (!(await exists(uri))) continue;
 
+					const repo = await this.container.git.getOrAddRepository(uri, { opened: false });
+					if (isRepositoryAtPath(repo, match) && (await isAcceptableCandidate(repo, index, false))) {
+						foundRepo = options?.keepOpen
+							? ((await this.container.git.getOrAddRepository(uri, { opened: true })) ?? repo)
+							: repo;
+						break;
+					}
+				}
+			}
+		}
+
+		if (foundRepo == null) {
 			// Try to match a repo using the remote URL first, since that saves us some steps.
 			// As a fallback, try to match using the repo id.
 			for (const repo of this.container.git.repositories) {
@@ -298,4 +326,8 @@ export class RepositoryIdentityService implements Disposable {
 			}
 		}
 	}
+}
+
+function isRepositoryAtPath(repo: GlRepository | undefined, path: string): repo is GlRepository {
+	return repo != null && arePathsEqual(repo.uri.fsPath, Uri.file(path).fsPath);
 }

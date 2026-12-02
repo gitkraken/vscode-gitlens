@@ -276,8 +276,12 @@ export interface ConfigProvider {
 	 * `searchPullRequestsPage`, `getPullRequestsBatch`, `getPullRequestsForBranches`, `getPullRequestsForCommits` and
 	 * sweeps take their own `mergeQueue`, which overrides this for that read. Read on every query build, so a change
 	 * applies from the next read.
+	 *
+	 * `stackMergedLayers: true` makes GitHub.com pull request reads, and the etag cheap check, select a stack's merged
+	 * layers (`stack.mergedLayers`). Off (omitted) by default: it costs a GitHub rate-limit point per 100 pull requests
+	 * read.
 	 */
-	getPullRequestReadOptions?(): { readonly mergeQueue?: boolean };
+	getPullRequestReadOptions?(): { readonly mergeQueue?: boolean; readonly stackMergedLayers?: boolean };
 	/** Per-remote-host configurations from `remotes`. */
 	getRemoteConfigs(): readonly IntegrationsRemoteConfig[];
 	/** Fires when any integration-relevant config changes. */

@@ -1335,11 +1335,7 @@ export class GlGraphDetailsPanel extends SignalWatcher(LitElement) {
 		this._actions?.refreshWipPullRequest(number);
 	}
 
-	/** Reflects a completed merge on every open pull request sheet the merge affects — the sheet stays
-	 *  up, it just stops claiming the pull request is open. Optimistic by design: the host's pull request
-	 *  cache still holds the pre-merge object, so a refetch would read back the stale state; a merge of
-	 *  layer N lands every layer at or below N, so every open sheet of that stack reflects it, not just
-	 *  the merged number's own sheet. */
+	// KEEP: update optimistically, never refetch — a refetch right after the merge reads the pre-merge state.
 	markPullRequestMerged(number: string, stack?: { number: number; position: number }): void {
 		let changed = false;
 
@@ -1353,16 +1349,19 @@ export class GlGraphDetailsPanel extends SignalWatcher(LitElement) {
 
 			changed = true;
 			const position = stack?.position ?? pr.stack?.position;
-			const layers = d.layers?.map((l): GraphSidebarPullRequest =>
-				position != null && l.stack != null && l.stack.position <= position ? { ...l, state: 'merged' } : l,
-			);
+			const withMergedLayers = (s: GraphSidebarPullRequest['stack']): GraphSidebarPullRequest['stack'] =>
+				s != null && position != null ? { ...s, mergedLayers: Math.max(s.mergedLayers ?? 0, position) } : s;
+			const layers = d.layers?.map((l): GraphSidebarPullRequest => {
+				const merged = position != null && l.stack != null && l.stack.position <= position;
+				return { ...l, state: merged ? 'merged' : l.state, stack: withMergedLayers(l.stack) };
+			});
 			const prMerged =
 				pr.number === number || (stack != null && pr.stack != null && pr.stack.position <= stack.position);
 
 			return {
 				kind: 'pullRequest',
 				target: d.target,
-				pr: prMerged ? { ...pr, state: 'merged' } : pr,
+				pr: { ...pr, state: prMerged ? 'merged' : pr.state, stack: withMergedLayers(pr.stack) },
 				layers: layers,
 				stackRoot: d.stackRoot,
 			};
@@ -1514,6 +1513,7 @@ export class GlGraphDetailsPanel extends SignalWatcher(LitElement) {
 					.layers=${d.layers}
 					.dateFormat=${this._state.preferences.get()?.dateFormat}
 					.stackRoot=${d.stackRoot ?? false}
+					.changeStamp=${this._branchSheetChangeStamp}
 					?ai-enabled=${this._state.preferences.get()?.aiEnabled ?? false}
 					@gl-detail-sheet-close=${this.handleClosePrSheet}
 				></gl-graph-pr-sheet>`;

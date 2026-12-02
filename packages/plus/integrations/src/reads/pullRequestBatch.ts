@@ -12,10 +12,14 @@ import {
 	normalizePullRequestEtagIncludes,
 	pullRequestEtag,
 	pullRequestEtagFieldsFromShape,
-	pullRequestEtagIncludes,
 } from './etag.js';
 import { findDuplicateKey, trimCoordinateFields, unresolvedIntegration } from './issueBatch.js';
-import { gitHostOnlySurfaceWarning, otherWarning, unsupportedWarning } from './warnings.js';
+import {
+	gitHostOnlySurfaceWarning,
+	otherWarning,
+	unknownPullRequestEtagIncludeWarning,
+	unsupportedWarning,
+} from './warnings.js';
 
 /**
  * The BATCH pull request read: resolve N pull requests, in any state, BY COORDINATE — the pull-request twin of
@@ -93,12 +97,7 @@ export async function getPullRequestsBatch(
 	const invalidInclude = findInvalidPullRequestEtagInclude(options.etagIncludes ?? []);
 	if (invalidInclude != null) {
 		return refused(
-			otherWarning(
-				options.providerId,
-				undefined,
-				options.connectionId,
-				`Unknown pull request etag include '${invalidInclude}'; expected one of ${pullRequestEtagIncludes.map(i => `'${i}'`).join(', ')}.`,
-			),
+			unknownPullRequestEtagIncludeWarning(options.providerId, undefined, options.connectionId, invalidInclude),
 		);
 	}
 

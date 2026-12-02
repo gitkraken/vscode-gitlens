@@ -27,6 +27,8 @@ export type ProviderPullRequestSearchPage = {
 	metadata?: CollectionMetadata;
 	/** See `ProviderIssueSearchPage.limitReached`. */
 	limitReached?: boolean;
+	/** See {@link ProviderPullRequestSearchResult.openCount}. */
+	openCount?: number;
 };
 
 /**

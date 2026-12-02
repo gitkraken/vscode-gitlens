@@ -45,6 +45,7 @@ import {
 import { QuickCommand } from '../../commands/quick-wizard/quickCommand.js';
 import { ensureAccessStep } from '../../commands/quick-wizard/steps/access.js';
 import { StepsController } from '../../commands/quick-wizard/stepsController.js';
+import { getSteps } from '../../commands/quick-wizard/utils/quickWizard.utils.js';
 import { canPickStepContinue, createPickStep } from '../../commands/quick-wizard/utils/steps.utils.js';
 import { proBadge, urls } from '../../constants.js';
 import type { LaunchpadTelemetryContext, Source, Sources, TelemetryEvents } from '../../constants.telemetry.js';
@@ -113,10 +114,19 @@ interface ToggleSearchModeQuickPickItem extends QuickPickItem {
 	searchMode: boolean;
 }
 
+interface StartWorkQuickPickItem extends QuickPickItem {
+	readonly type: 'startWork';
+	readonly item?: never;
+	readonly group?: never;
+
+	searchModeEnabled?: never;
+}
+
 type LaunchpadQuickPickItem =
 	| LaunchpadItemQuickPickItem
 	| ConnectMoreIntegrationsQuickPickItem
 	| ToggleSearchModeQuickPickItem
+	| StartWorkQuickPickItem
 	| DirectiveQuickPickItem;
 
 function isConnectMoreIntegrationsItem(item: LaunchpadQuickPickItem): item is ConnectMoreIntegrationsQuickPickItem {
@@ -129,6 +139,10 @@ function isConnectMoreIntegrationsItem(item: LaunchpadQuickPickItem): item is Co
 
 function isToggleSearchModeItem(item: LaunchpadQuickPickItem): item is ToggleSearchModeQuickPickItem {
 	return !isDirectiveQuickPickItem(item) && item?.type === 'searchMode';
+}
+
+function isStartWorkItem(item: LaunchpadQuickPickItem): item is StartWorkQuickPickItem {
+	return !isDirectiveQuickPickItem(item) && item?.type === 'startWork';
 }
 
 const connectMoreIntegrationsItem: ConnectMoreIntegrationsQuickPickItem = {
@@ -186,6 +200,7 @@ const Steps = {
 	ConnectIntegrations: 'connect-integrations',
 	EnsureAccess: 'ensure-access',
 	PickItem: 'pick-item',
+	StartWork: 'start-work',
 	ConfirmAction: 'confirm-action',
 } as const;
 type StepNames = (typeof Steps)[keyof typeof Steps];
@@ -423,6 +438,24 @@ export class LaunchpadCommand extends QuickCommand<State> {
 					continue;
 				}
 
+				if (isStartWorkItem(pickResult)) {
+					using startWorkStep = steps.enterStep(Steps.StartWork);
+
+					const startWorkResult = yield* getSteps(
+						this.container,
+						{ command: 'startWork', source: 'launchpad' },
+						context,
+						this.startedFrom,
+					);
+					if (startWorkResult === StepResultBreak) {
+						if (startWorkStep.goBack() == null) break;
+						continue;
+					}
+
+					steps.markStepsComplete();
+					continue;
+				}
+
 				state.item = { ...pickResult.item, group: pickResult.group };
 			}
 
@@ -539,7 +572,10 @@ export class LaunchpadCommand extends QuickCommand<State> {
 		context: Context,
 		{ picked, selectTopItem }: { picked?: string; selectTopItem?: boolean },
 	): StepResultGenerator<
-		LaunchpadItemQuickPickItem | ConnectMoreIntegrationsQuickPickItem | ToggleSearchModeQuickPickItem
+		| LaunchpadItemQuickPickItem
+		| ConnectMoreIntegrationsQuickPickItem
+		| ToggleSearchModeQuickPickItem
+		| StartWorkQuickPickItem
 	> {
 		const hasDisconnectedIntegrations = [...context.connectedIntegrations.values()].some(c => !c);
 
@@ -700,12 +736,20 @@ export class LaunchpadCommand extends QuickCommand<State> {
 		};
 
 		function getItemsAndQuickpickProps(isFiltering?: boolean) {
+			const startWorkItem: StartWorkQuickPickItem = {
+				type: 'startWork',
+				label: l10n.t('Start Work on an Issue…'),
+				description: l10n.t('Create a branch or worktree from one of your issues'),
+				alwaysShow: true,
+				picked: false,
+			};
+
 			const result = context.inSearch ? context.searchResult : context.result;
 
 			if (result?.error == null && !result?.items?.length) {
 				if (context.inSearch === 'mode') {
 					return {
-						title: l10n.t('Search For Pull Request  •  {title}', { title: context.title }),
+						title: l10n.t('Search For Pull Request \u00a0•\u00a0 {title}', { title: context.title }),
 						placeholder: l10n.t('Enter a term to search for a pull request to act on'),
 						items: [
 							{
@@ -729,8 +773,9 @@ export class LaunchpadCommand extends QuickCommand<State> {
 							searchMode: true,
 							label: l10n.t('Search for Pull Request...'),
 							alwaysShow: true,
-							picked: true,
+							picked: false,
 						} satisfies ToggleSearchModeQuickPickItem,
+						{ ...startWorkItem, picked: true },
 					],
 				};
 			}
@@ -753,7 +798,7 @@ export class LaunchpadCommand extends QuickCommand<State> {
 				};
 
 				return {
-					title: l10n.t('Search For Pull Request  •  {title}', { title: context.title }),
+					title: l10n.t('Search For Pull Request \u00a0•\u00a0 {title}', { title: context.title }),
 					placeholder: l10n.t('Enter a term to search for a pull request to act on'),
 					items: isFiltering
 						? [...(errorItem != null ? [errorItem] : []), ...items, offItem]
@@ -773,8 +818,8 @@ export class LaunchpadCommand extends QuickCommand<State> {
 				title: context.title,
 				placeholder: l10n.t('Choose a pull request or paste a pull request URL to act on'),
 				items: isFiltering
-					? [...(errorItem != null ? [errorItem] : []), ...items, onItem]
-					: [onItem, ...(errorItem != null ? [errorItem] : []), ...items],
+					? [...(errorItem != null ? [errorItem] : []), ...items, onItem, startWorkItem]
+					: [onItem, startWorkItem, ...(errorItem != null ? [errorItem] : []), ...items],
 			};
 		}
 
@@ -1299,7 +1344,7 @@ export class LaunchpadCommand extends QuickCommand<State> {
 		}
 
 		const step = this.createConfirmStep(
-			l10n.t('Launchpad  •  Pull Request {pullRequest}', {
+			l10n.t('Launchpad \u00a0•\u00a0 Pull Request {pullRequest}', {
 				pullRequest: `${state.item.repository.owner.login}/${state.item.repository.name}#${state.item.id}`,
 			}),
 			getConfirmations(),
@@ -1374,8 +1419,8 @@ export class LaunchpadCommand extends QuickCommand<State> {
 		const hasConnectedIntegration = some(context.connectedIntegrations.values(), c => c);
 		const step = this.createConfirmStep(
 			hasConnectedIntegration
-				? l10n.t('{title}  •  Connect an Additional Integration', { title: this.title })
-				: l10n.t('{title}  •  Connect an Integration', { title: this.title }),
+				? l10n.t('{title} \u00a0•\u00a0 Connect an Additional Integration', { title: this.title })
+				: l10n.t('{title} \u00a0•\u00a0 Connect an Integration', { title: this.title }),
 			[
 				...(hasConnectedIntegration
 					? []

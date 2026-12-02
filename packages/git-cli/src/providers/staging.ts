@@ -3,6 +3,7 @@ import { tmpdir } from 'os';
 import * as l10n from '@vscode/l10n';
 import type { Cache } from '@gitlens/git/cache.js';
 import type { GitServiceContext } from '@gitlens/git/context.js';
+import { StageError } from '@gitlens/git/errors.js';
 import type { GitOperationRunOptions } from '@gitlens/git/providers/operations.js';
 import type { DisposableTemporaryGitIndex, GitStagingSubProvider } from '@gitlens/git/providers/staging.js';
 import { countStringLength } from '@gitlens/utils/array.js';
@@ -15,7 +16,8 @@ import type { Uri } from '@gitlens/utils/uri.js';
 import { toFsPath } from '@gitlens/utils/uri.js';
 import type { CliGitProviderInternal } from '../cliGitProvider.js';
 import type { Git } from '../exec/git.js';
-import { maxGitCliLength } from '../exec/git.js';
+import { GitError, maxGitCliLength } from '../exec/git.js';
+import { isIndexLockHeldError } from '../exec/indexLock.js';
 
 export class StagingGitSubProvider implements GitStagingSubProvider {
 	constructor(
@@ -107,10 +109,12 @@ export class StagingGitSubProvider implements GitStagingSubProvider {
 	}
 
 	@debug()
-	async stageFile(repoPath: string, pathOrUri: string | Uri): Promise<void> {
-		const path = toFsPath(pathOrUri);
+	async stageFile(repoPath: string, pathOrUri: string | Uri, runOptions?: GitOperationRunOptions): Promise<void> {
+		const args = ['add', '-A', '--', toFsPath(pathOrUri)];
 		try {
-			await this.git.run({ cwd: repoPath }, 'add', '-A', '--', path);
+			await this.git.run({ cwd: repoPath, ...runOptions }, ...args);
+		} catch (ex) {
+			throw toStageError(ex, 'stage', repoPath, args);
 		} finally {
 			this.announceIndexChanged(repoPath);
 		}
@@ -121,31 +125,26 @@ export class StagingGitSubProvider implements GitStagingSubProvider {
 		repoPath: string,
 		pathsOrUris: (string | Uri)[],
 		options?: { intentToAdd?: boolean; index?: DisposableTemporaryGitIndex },
+		runOptions?: GitOperationRunOptions,
 	): Promise<void> {
 		const paths = pathsOrUris.map(toFsPath);
 		if (!paths.length) return;
 
-		// Calculate a safe batch size based on average path length
 		const avgPathLength = countStringLength(paths) / paths.length;
 		const batchSize = Math.max(1, Math.floor(maxGitCliLength / avgPathLength));
 
-		// Process files in batches (will be a single batch if under the limit)
+		const env = options?.index != null ? { ...runOptions?.env, ...options.index.env } : runOptions?.env;
 		const batches = chunk(paths, batchSize);
+		let args: string[] = [];
 		try {
 			for (const batch of batches) {
-				await this.git.run(
-					{ cwd: repoPath, env: options?.index?.env },
-					'add',
-					options?.intentToAdd ? '-N' : '-A',
-					'--',
-					...batch,
-				);
+				args = ['add', options?.intentToAdd ? '-N' : '-A', '--', ...batch];
+				await this.git.run({ cwd: repoPath, ...runOptions, env: env }, ...args);
 			}
+		} catch (ex) {
+			throw toStageError(ex, 'stage', repoPath, args);
 		} finally {
-			// Announced even when a later batch fails, since the earlier ones already changed the index. A
-			// temporary index (used for partial-stage previews / diff building) is not the repository's real
-			// index — firing repo-change hooks for it would invalidate status caches for a mutation nothing
-			// else can observe.
+			// KEEP: announce even if a later batch fails (earlier ones staged), never for a temporary index
 			if (options?.index == null) {
 				this.announceIndexChanged(repoPath);
 			}
@@ -153,51 +152,71 @@ export class StagingGitSubProvider implements GitStagingSubProvider {
 	}
 
 	@debug()
-	async stageDirectory(repoPath: string, directoryOrUri: string | Uri): Promise<void> {
-		const path = toFsPath(directoryOrUri);
+	async stageDirectory(
+		repoPath: string,
+		directoryOrUri: string | Uri,
+		runOptions?: GitOperationRunOptions,
+	): Promise<void> {
+		const args = ['add', '-A', '--', toFsPath(directoryOrUri)];
 		try {
-			await this.git.run({ cwd: repoPath }, 'add', '-A', '--', path);
+			await this.git.run({ cwd: repoPath, ...runOptions }, ...args);
+		} catch (ex) {
+			throw toStageError(ex, 'stage', repoPath, args);
 		} finally {
 			this.announceIndexChanged(repoPath);
 		}
 	}
 
 	@debug()
-	async unstageFile(repoPath: string, pathOrUri: string | Uri): Promise<void> {
-		const path = toFsPath(pathOrUri);
+	async unstageFile(repoPath: string, pathOrUri: string | Uri, runOptions?: GitOperationRunOptions): Promise<void> {
+		const args = ['reset', '-q', '--', toFsPath(pathOrUri)];
 		try {
-			await this.git.run({ cwd: repoPath }, 'reset', '-q', '--', path);
+			await this.git.run({ cwd: repoPath, ...runOptions }, ...args);
+		} catch (ex) {
+			throw toStageError(ex, 'unstage', repoPath, args);
 		} finally {
 			this.announceIndexChanged(repoPath);
 		}
 	}
 
 	@debug()
-	async unstageFiles(repoPath: string, pathsOrUris: (string | Uri)[]): Promise<void> {
+	async unstageFiles(
+		repoPath: string,
+		pathsOrUris: (string | Uri)[],
+		runOptions?: GitOperationRunOptions,
+	): Promise<void> {
 		const paths = pathsOrUris.map(toFsPath);
 		if (!paths.length) return;
 
-		// Calculate a safe batch size based on average path length
 		const avgPathLength = countStringLength(paths) / paths.length;
 		const batchSize = Math.max(1, Math.floor(maxGitCliLength / avgPathLength));
 
-		// Process files in batches (will be a single batch if under the limit)
 		const batches = chunk(paths, batchSize);
+		let args: string[] = [];
 		try {
 			for (const batch of batches) {
-				await this.git.run({ cwd: repoPath }, 'reset', '-q', '--', ...batch);
+				args = ['reset', '-q', '--', ...batch];
+				await this.git.run({ cwd: repoPath, ...runOptions }, ...args);
 			}
+		} catch (ex) {
+			throw toStageError(ex, 'unstage', repoPath, args);
 		} finally {
-			// Even when a later batch fails, the earlier ones already changed the index
+			// KEEP: announce even when a later batch fails — the earlier ones already changed the index
 			this.announceIndexChanged(repoPath);
 		}
 	}
 
 	@debug()
-	async unstageDirectory(repoPath: string, directoryOrUri: string | Uri): Promise<void> {
-		const path = toFsPath(directoryOrUri);
+	async unstageDirectory(
+		repoPath: string,
+		directoryOrUri: string | Uri,
+		runOptions?: GitOperationRunOptions,
+	): Promise<void> {
+		const args = ['reset', '-q', '--', toFsPath(directoryOrUri)];
 		try {
-			await this.git.run({ cwd: repoPath }, 'reset', '-q', '--', path);
+			await this.git.run({ cwd: repoPath, ...runOptions }, ...args);
+		} catch (ex) {
+			throw toStageError(ex, 'unstage', repoPath, args);
 		} finally {
 			this.announceIndexChanged(repoPath);
 		}
@@ -245,18 +264,24 @@ export class StagingGitSubProvider implements GitStagingSubProvider {
 	}
 
 	@debug()
-	async stageAll(repoPath: string): Promise<void> {
+	async stageAll(repoPath: string, runOptions?: GitOperationRunOptions): Promise<void> {
+		const args = ['add', '-A'];
 		try {
-			await this.git.run({ cwd: repoPath }, 'add', '-A');
+			await this.git.run({ cwd: repoPath, ...runOptions }, ...args);
+		} catch (ex) {
+			throw toStageError(ex, 'stage', repoPath, args);
 		} finally {
 			this.announceIndexChanged(repoPath);
 		}
 	}
 
 	@debug()
-	async unstageAll(repoPath: string): Promise<void> {
+	async unstageAll(repoPath: string, runOptions?: GitOperationRunOptions): Promise<void> {
+		const args = ['reset', '-q'];
 		try {
-			await this.git.run({ cwd: repoPath }, 'reset', '-q');
+			await this.git.run({ cwd: repoPath, ...runOptions }, ...args);
+		} catch (ex) {
+			throw toStageError(ex, 'unstage', repoPath, args);
 		} finally {
 			this.announceIndexChanged(repoPath);
 		}
@@ -320,4 +345,13 @@ export class StagingGitSubProvider implements GitStagingSubProvider {
 		this.context.hooks?.cache?.onReset?.(repoPath, 'status', 'diff', 'tracking');
 		this.context.hooks?.repository?.onChanged?.(repoPath, ['index']);
 	}
+}
+
+function toStageError(ex: unknown, action: 'stage' | 'unstage', repoPath: string, args: readonly string[]): unknown {
+	if (!(ex instanceof GitError) || !isIndexLockHeldError(ex.original)) return ex;
+
+	return new StageError(
+		{ reason: 'indexLocked', action: action, gitCommand: { repoPath: repoPath, args: args } },
+		ex,
+	);
 }

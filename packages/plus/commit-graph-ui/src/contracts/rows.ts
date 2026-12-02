@@ -33,6 +33,8 @@ export interface CommitGraphSourceHead {
 	isDefault?: boolean;
 }
 
+export { pickRowUndoTarget } from '../rows/rows.js';
+
 export interface CommitGraphSourceRemote {
 	id?: string;
 	name: string;
@@ -146,3 +148,29 @@ export const defaultCommitGraphRowAdapter: CommitGraphRowAdapter = (row, idLengt
 	isUnpublished: false,
 	isUnpulled: false,
 });
+
+/** The refs that identify a worktree, shared by the working-changes row ({@link WipRowInfo}) and the overview bar's
+ *  pill. */
+export interface WorktreeRefs {
+	/** Tip branch name, or a host-synthesized detached-HEAD label when the worktree is detached. */
+	branchName?: string;
+	/** Tracked upstream name, when already available to the host. */
+	upstreamName?: string;
+	tipSha?: string;
+}
+
+/**
+ * Per-working-tree-row identity supplied by the host. The renderer uses this separately from the row's
+ * generic commit payload so the inline branch pill, scroll marker, tooltip, and accessible label can name
+ * a working tree without encoding product-specific identity into the row message.
+ */
+export interface WipRowInfo extends WorktreeRefs {
+	/** Whether the working tree is on a detached HEAD, making its identity pill non-interactive. */
+	detached?: boolean;
+	/** Already-resolved merge target; the renderer never fetches it. */
+	target?: { sha: string; name?: string };
+	/** Display name for a secondary working tree. */
+	worktreeName?: string;
+	/** Whether this row represents the host's primary working tree. */
+	isPrimary: boolean;
+}

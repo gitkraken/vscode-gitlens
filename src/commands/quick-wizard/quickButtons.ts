@@ -316,6 +316,11 @@ export const RevealInSideBarQuickInputButton: QuickInputButton = {
 	tooltip: l10n.t('Reveal in Side Bar'),
 };
 
+export const SelectMergedBranchesQuickInputButton: QuickInputButton = {
+	iconPath: new ThemeIcon('check-all'),
+	tooltip: l10n.t('Select Merged Branches'),
+};
+
 export const SetRemoteAsDefaultQuickInputButton: QuickInputButton = {
 	iconPath: new ThemeIcon('settings-gear'),
 	tooltip: l10n.t('Set as Default Remote'),

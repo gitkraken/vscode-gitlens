@@ -17,6 +17,18 @@ import type { OpenAIProvider } from '@gitkraken/core-gitlens/plus/ai/providers/o
 import type { GitHubGitProviderInternal } from '@gitkraken/core-gitlens/plus/git-github/providers/githubProvider.js';
 import {
 	createIntegrationManager,
+	type AzurePullRequestCreateCapabilityOptions,
+	type AzurePullRequestWriteOptions,
+	type AzureServerPullRequestWriteScope,
+	type BitbucketPullRequestCreateCapabilityOptions,
+	type BitbucketPullRequestMergeStatusOptions,
+	type BitbucketPullRequestWriteOptions,
+	type BitbucketPullRequestWriteReleaseOptions,
+	type BitbucketPullRequestWriteReleaseResult,
+	type BitbucketPullRequestWriteResult,
+	type BitbucketServerPullRequestWriteOptions,
+	type BitbucketServerPullRequestWriteResult,
+	type BitbucketServerPullRequestWriteScope,
 	type ConfigChangeEvent,
 	type GetAutolinkReferencesOptions,
 	GitCloudHostIntegrationId,
@@ -183,6 +195,189 @@ async function main(): Promise<void> {
 			void manager.listProjects({ domain: 'ghe.example.com' });
 		}
 		manager.dispose();
+	});
+
+	await check('consumer can use additive Azure Server PR scopes through the published API', async () => {
+		const manager = createIntegrationManager(buildRuntime());
+		const scope: AzureServerPullRequestWriteScope = {
+			providerId: GitSelfManagedHostIntegrationId.AzureDevOpsServer,
+			connectionId: 'missing',
+			baseUrl: 'https://server.test/tfs',
+			collectionUrl: 'https://server.test/tfs/DefaultCollection',
+			organizationId: 'fd62411b-0000-4000-8000-000000000001',
+			organizationName: 'DefaultCollection',
+			projectId: '12ba3e78-27d9-4ad4-82a2-4142734e75f0',
+			repository: 'repo',
+		};
+		const services: AzurePullRequestCreateCapabilityOptions = {
+			connectionId: 'missing',
+			organization: 'org',
+			project: 'project',
+			repository: 'repo',
+		};
+		const servicesWrite: AzurePullRequestWriteOptions = {
+			connectionId: services.connectionId,
+			organization: services.organization,
+			projectId: scope.projectId,
+			repositoryId: '58650c76-e42c-4377-9ddd-8c2fdecabaa5',
+			expectedAccountId: 'account',
+			action: 'abandon',
+			number: 42,
+		};
+		const organizationOf = (options: AzurePullRequestCreateCapabilityOptions | AzurePullRequestWriteOptions) =>
+			options.organization;
+		assert.equal(organizationOf(servicesWrite), organizationOf(services));
+		try {
+			assert.deepEqual(await manager.getAzurePullRequestCreateCapability(scope), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await manager.resolveAzurePullRequestWriteTarget({ ...scope, number: 42 }), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(
+				await manager.writeAzurePullRequest({
+					...scope,
+					repositoryId: '58650c76-e42c-4377-9ddd-8c2fdecabaa5',
+					expectedAccountId: 'collection-user',
+					action: 'edit',
+					number: 42,
+					title: 'Updated',
+				}),
+				{ ok: false, reason: 'no-connection' },
+			);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	await check('consumer can use Bitbucket Cloud PR writes through the published API', async () => {
+		const manager = createIntegrationManager(buildRuntime());
+		const scope: BitbucketPullRequestCreateCapabilityOptions = {
+			providerId: GitCloudHostIntegrationId.Bitbucket,
+			connectionId: 'missing',
+			workspace: 'acme',
+			repository: 'web',
+		};
+		const write: BitbucketPullRequestWriteOptions = {
+			connectionId: scope.connectionId,
+			expectedAccountId: '{5c3b62a1-8120-4f0c-a7bc-87800b9d6f70}',
+			workspaceId: '{02b941e3-cfaa-40f9-9a58-cec53e20bdc3}',
+			repositoryId: '{585074de-7b60-4fd1-81ed-e0bc7fafbda5}',
+			action: 'merge',
+			number: 42,
+			strategy: 'squash',
+			expectedSourceBranch: 'feature/123',
+			expectedTargetBranch: 'main',
+			expectedSourceSha: 'a'.repeat(40),
+			expectedTargetSha: 'b'.repeat(40),
+		};
+		try {
+			assert.deepEqual(await manager.getBitbucketPullRequestCreateCapability(scope), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await manager.resolveBitbucketPullRequestWriteTarget({ ...scope, number: 42 }), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await manager.writeBitbucketPullRequest(write), { ok: false, reason: 'no-connection' });
+			const status: BitbucketPullRequestMergeStatusOptions = {
+				connectionId: write.connectionId,
+				expectedAccountId: write.expectedAccountId,
+				workspaceId: write.workspaceId,
+				repositoryId: write.repositoryId,
+				number: 42,
+				mergeTaskId: 'task',
+				expectedSourceBranch: 'feature/123',
+				expectedTargetBranch: 'main',
+				expectedSourceSha: 'a'.repeat(40),
+			};
+			assert.deepEqual(await manager.getBitbucketPullRequestMergeStatus(status), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			const release: BitbucketPullRequestWriteReleaseOptions = {
+				connectionId: write.connectionId,
+				expectedAccountId: write.expectedAccountId,
+				workspaceId: write.workspaceId,
+				repositoryId: write.repositoryId,
+				action: 'merge',
+				number: 42,
+				attemptId: 'attempt',
+			};
+			assert.deepEqual(await manager.releaseBitbucketPullRequestWrite(release), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			const heldAttemptOf = (result: BitbucketPullRequestWriteResult): string | undefined => {
+				if (!result.ok) return result.unsettled?.attemptId;
+				if (result.status !== 'pending') return undefined;
+
+				// @ts-expect-error A held write is a read-only snapshot.
+				result.unsettled.attemptId = 'forged';
+				return result.unsettled.attemptId;
+			};
+			assert.equal(heldAttemptOf(await manager.writeBitbucketPullRequest(write)), undefined);
+			const releasedNumberOf = (result: BitbucketPullRequestWriteReleaseResult): number | undefined => {
+				if (!result.ok) return result.reason === 'conflict' ? result.pullRequest?.number : undefined;
+				if (result.observed === 'no-open-pull-request') {
+					// @ts-expect-error A release that saw no open pull request names none.
+					return result.pullRequest?.number;
+				}
+
+				return result.pullRequest?.number;
+			};
+			assert.equal(releasedNumberOf(await manager.releaseBitbucketPullRequestWrite(release)), undefined);
+			const heldAttemptOfRelease = (result: BitbucketPullRequestWriteReleaseResult): string | undefined =>
+				result.ok ? undefined : result.unsettled?.attemptId;
+			assert.equal(heldAttemptOfRelease(await manager.releaseBitbucketPullRequestWrite(release)), undefined);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	await check('consumer can use Bitbucket Data Center PR writes through the published API', async () => {
+		const manager = createIntegrationManager(buildRuntime());
+		const scope: BitbucketServerPullRequestWriteScope = {
+			providerId: GitSelfManagedHostIntegrationId.BitbucketServer,
+			connectionId: 'missing',
+			baseUrl: 'https://bitbucket.example.com/context',
+			projectKey: 'PRJ',
+			repositorySlug: 'web',
+		};
+		const write: BitbucketServerPullRequestWriteOptions = {
+			...scope,
+			expectedAccountId: '42',
+			repositoryId: 7,
+			action: 'merge',
+			number: 1,
+			expectedVersion: 3,
+			strategy: 'squash',
+			expectedSourceBranch: 'feature/123',
+			expectedTargetBranch: 'main',
+			expectedSourceSha: 'a'.repeat(40),
+			expectedTargetSha: 'b'.repeat(40),
+		};
+		try {
+			assert.deepEqual(await manager.getBitbucketServerPullRequestCreateCapability(scope), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await manager.resolveBitbucketServerPullRequestWriteTarget({ ...scope, number: 1 }), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			const vetoesOf = (result: BitbucketServerPullRequestWriteResult): number | undefined => {
+				if (result.ok) return result.status === 'deleted' ? result.number : result.pullRequest.version;
+
+				return result.vetoes?.length;
+			};
+			assert.equal(vetoesOf(await manager.writeBitbucketServerPullRequest(write)), undefined);
+		} finally {
+			manager.dispose();
+		}
 	});
 
 	await check('manager exposes only neutral connection descriptors', () => {

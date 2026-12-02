@@ -52,7 +52,7 @@ export function getPullRequestMergeRoute(
 		readonly state?: string;
 		readonly mergeQueue?: unknown;
 		readonly mergeQueueRequired?: boolean;
-		readonly stack?: Pick<PullRequestStackInfo, 'position' | 'size'>;
+		readonly stack?: Pick<PullRequestStackInfo, 'position' | 'size' | 'mergedLayers'>;
 	},
 	options?: { wholeStack?: boolean },
 ): PullRequestMergeRoute {

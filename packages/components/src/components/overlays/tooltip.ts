@@ -1,10 +1,12 @@
-import type WaPopup from '@awesome.me/webawesome/dist/components/popup/popup.js';
-import type { CSSResult } from 'lit';
+import type { CSSResultGroup } from 'lit';
 import { css, html, LitElement } from 'lit';
-import { customElement, property, query, state } from 'lit/decorators.js';
+import { property, state } from 'lit/decorators.js';
+import { customElementIfFree } from '../../customElementIfFree.js';
 import { elevatedSurface } from '../styles/lit/elevation.css.js';
 import { renderOverlayContent } from './overlays.utils.js';
-import '@awesome.me/webawesome/dist/components/popup/popup.js';
+import { popupStyles } from './popup.css.js';
+import type { Placement } from './popup.js';
+import { PopupController } from './popup.js';
 
 let _tooltipIdCounter = 0;
 
@@ -13,81 +15,75 @@ function isTopDismissible(tooltip: GlTooltip): boolean {
 	return dismissibleStack.at(-1) === tooltip;
 }
 
-@customElement('gl-tooltip')
+@customElementIfFree('gl-tooltip')
 export class GlTooltip extends LitElement {
-	static override styles: CSSResult = css`
-		:host {
-			--max-width: var(--gl-tooltip-max-width, 320px);
+	static override styles: CSSResultGroup = [
+		popupStyles,
+		css`
+			:host {
+				--max-width: var(--gl-tooltip-max-width, 320px);
 
-			display: contents;
-			max-width: inherit;
-			overflow: inherit;
-			text-transform: var(--gl-tooltip-text-transform, none);
-		}
+				display: contents;
+				max-width: inherit;
+				overflow: inherit;
+				text-transform: var(--gl-tooltip-text-transform, none);
+			}
 
-		.tooltip {
-			--arrow-size: var(--wa-tooltip-arrow-size);
-			--arrow-color: var(--wa-tooltip-background-color);
+			.tooltip {
+				--arrow-size: var(--gl-tooltip-arrow-size, 6px);
+				--arrow-color: var(
+					--gl-tooltip-background-color,
+					var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background))
+				);
+				--popup-border-width: 1px;
+			}
 
-			/* tells wa-popup to overlap the arrow with the inside edge of our 1px body
-	   border, so the arrow base aligns with the body's content area instead of
-	   sitting on top of the border line */
-			--popup-border-width: 1px;
-		}
+			.tooltip .popup {
+				pointer-events: none;
+			}
 
-		.tooltip::part(popup) {
-			pointer-events: none;
-		}
+			.tooltip__body {
+				--gl-elevation: var(--gl-shadow-tooltip);
+				--gl-elevation-border-color: var(
+					--gl-tooltip-border-color,
+					var(--vscode-editorHoverWidget-border, var(--color-contrast-border))
+				);
 
-		/* Suppress the corner-flash that happens on first open: wa-popup adds the popup
-   to the DOM with active=true a microtask BEFORE floating-ui computes its position,
-   so the popup briefly renders at top:0/left:0 (page corner) for one paint frame.
-   wa-popup sets data-current-placement once positioned — gate visibility on that
-   so the user never sees the unpositioned frame. Verified live: the unpositioned
-   frame lands at (0,0) ~1ms before the positioned frame lands at the anchor. */
-		.tooltip:not([data-current-placement]) .tooltip__body {
-			visibility: hidden;
-		}
+				max-width: min(var(--auto-size-available-width, 100vw), var(--max-width));
+				padding: var(--gl-tooltip-padding, 0.4rem 0.8rem);
+				font-family: var(--gl-tooltip-font-family, var(--vscode-font-family, system-ui, sans-serif));
+				font-size: var(--gl-tooltip-font-size, 12px);
+				font-weight: var(--gl-tooltip-font-weight, 400);
+				line-height: var(--gl-tooltip-line-height, 1.4);
+				color: var(--gl-tooltip-color, var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)));
+				text-align: start;
+				text-transform: var(--gl-tooltip-text-transform, none);
+				white-space: normal;
+				-webkit-user-select: none;
+				user-select: none;
+				background-color: var(
+					--gl-tooltip-background-color,
+					var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background))
+				);
+				border-radius: var(--gl-tooltip-border-radius, 0.3rem);
 
-		.tooltip__body {
-			--gl-elevation: var(--gl-shadow-tooltip);
-			--gl-elevation-border-color: var(--gl-tooltip-border-color);
+				${elevatedSurface}
+			}
 
-			max-width: min(var(--auto-size-available-width, 100vw), var(--max-width));
-			padding: var(--wa-tooltip-padding);
-			font-family: var(--wa-tooltip-font-family);
-			font-size: var(--wa-tooltip-font-size);
-			font-weight: var(--wa-tooltip-font-weight);
-			line-height: var(--wa-tooltip-line-height);
-			color: var(--wa-tooltip-color);
-			text-align: start;
-			text-transform: var(--gl-tooltip-text-transform, none);
-			white-space: normal;
-			-webkit-user-select: none;
-			user-select: none;
-			background-color: var(--wa-tooltip-background-color);
-			border-radius: var(--wa-tooltip-border-radius);
-
-			${elevatedSurface}
-		}
-
-		/* Style hr inside the tooltip body. The slot[name=content] selector matches
-   fallback content, which is where renderOverlayContent puts the hr it
-   generates from "\\n\\n" in a .content string (e.g. gl-copy-container's tooltip).
-   Slotted content from consumers lives in their light DOM and isn't reachable
-   from here — those consumers need their own [slot=content] hr rule. */
-		slot[name='content'] hr {
-			margin: var(--gl-space-4) 0;
-			border: none;
-			border-top: var(--gl-border-width) solid var(--color-foreground--25);
-		}
-	`;
+			/* KEEP: reaches only renderOverlayContent's fallback hr; slotted consumer content needs its own rule */
+			slot[name='content'] hr {
+				margin: var(--gl-space-4) 0;
+				border: none;
+				border-top: var(--gl-border-width) solid var(--color-foreground--25);
+			}
+		`,
+	];
 
 	@property()
 	content?: string;
 
 	@property({ reflect: true })
-	placement: WaPopup['placement'] = 'bottom';
+	placement: Placement = 'bottom';
 
 	@property({ type: Boolean })
 	disabled: boolean = false;
@@ -104,8 +100,15 @@ export class GlTooltip extends LitElement {
 	@property({ type: Boolean, attribute: 'hide-on-click' })
 	hideOnClick?: boolean;
 
-	@query('wa-popup')
-	private popup!: WaPopup;
+	private readonly popup = new PopupController(this, () => ({
+		placement: this.placement,
+		distance: this.distance,
+		skidding: 0,
+		arrow: true,
+		flipFallbackPlacements: undefined,
+		shiftPadding: 3,
+		autoSize: 'horizontal',
+	}));
 
 	@state() private suppressed: boolean = false;
 	@state() private open: boolean = false;
@@ -154,11 +157,13 @@ export class GlTooltip extends LitElement {
 		if (changedProperties.has('disabled') && this.disabled && this.open) {
 			this.open = false;
 		}
+		this.popup.active = this.open && !this.disabled && !this.suppressed;
 	}
 
 	private readonly onAnchorSlotChange = (e: Event): void => {
 		const slot = e.target as HTMLSlotElement;
 		const next = slot.assignedElements({ flatten: true })[0];
+		this.popup.setAnchor(next);
 		if (next === this.anchorEl) return;
 
 		this.detachAnchor();
@@ -293,27 +298,10 @@ export class GlTooltip extends LitElement {
 	}
 
 	override render(): unknown {
-		return html`<wa-popup
-			part="base"
-			exportparts="
-				popup:base__popup,
-				arrow:base__arrow
-			"
-			class="tooltip"
-			placement=${this.placement}
-			.distance=${this.distance}
-			?active=${this.open && !this.disabled && !this.suppressed}
-			flip
-			flip-padding="3"
-			shift
-			shift-padding="3"
-			auto-size="horizontal"
-			auto-size-padding="3"
-			arrow
-			hover-bridge
-		>
-			<slot slot="anchor" @slotchange=${this.onAnchorSlotChange}></slot>
-			<div
+		return this.popup.render({
+			class: 'tooltip',
+			anchor: html`<slot @slotchange=${this.onAnchorSlotChange}></slot>`,
+			body: html`<div
 				part="body"
 				id=${this.bodyId}
 				class="tooltip__body"
@@ -321,7 +309,7 @@ export class GlTooltip extends LitElement {
 				aria-live=${this.open ? 'polite' : 'off'}
 			>
 				<slot name="content">${renderOverlayContent(this.content)}</slot>
-			</div>
-		</wa-popup>`;
+			</div>`,
+		});
 	}
 }

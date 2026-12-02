@@ -3,7 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CachedGitTypes } from '@gitlens/git/cache.js';
+import { StageError } from '@gitlens/git/errors.js';
 import type { RepositoryChange } from '@gitlens/git/models/repository.js';
+import { GitError } from '../../../exec/git.js';
 import type { TestRepo } from './helpers.js';
 import { createTestRepo } from './helpers.js';
 
@@ -143,5 +145,37 @@ suite('StagingSubProvider', () => {
 		}
 
 		assert.ok(stagedNames().includes('locked.txt'), 'the file should be staged once the lock is released');
+	});
+
+	test("stageFile rejects with 'indexLocked' while another process holds index.lock", async () => {
+		writeUntracked('held.txt');
+		const lockPath = join(repo.path, '.git', 'index.lock');
+		writeFileSync(lockPath, '');
+
+		try {
+			await assert.rejects(repo.provider.staging.stageFile(repo.path, 'held.txt'), (ex: unknown) => {
+				assert.ok(StageError.is(ex, 'indexLocked'));
+				assert.strictEqual(ex.details.action, 'stage');
+				return true;
+			});
+			await assert.rejects(repo.provider.staging.unstageAll(repo.path), (ex: unknown) => {
+				assert.ok(StageError.is(ex, 'indexLocked'));
+				assert.strictEqual(ex.details.action, 'unstage');
+				return true;
+			});
+		} finally {
+			rmSync(lockPath, { force: true });
+		}
+
+		assert.ok(!stagedNames().includes('held.txt'), 'nothing should be staged');
+	});
+
+	test('stageFile rejects as git reported it for an unrelated failure', async () => {
+		await assert.rejects(repo.provider.staging.stageFile(repo.path, 'does-not-exist.txt'), (ex: unknown) => {
+			assert.ok(!StageError.is(ex));
+			assert.ok(ex instanceof GitError);
+			assert.match(ex.stderr ?? '', /did not match any files/);
+			return true;
+		});
 	});
 });

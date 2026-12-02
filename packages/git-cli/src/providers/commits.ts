@@ -29,6 +29,7 @@ import type {
 import type { DiffRange } from '@gitlens/git/providers/types.js';
 import type { GitCommandPriority } from '@gitlens/git/run.types.js';
 import { createUncommittedChangesCommit } from '@gitlens/git/utils/commit.utils.js';
+import { getHiddenRefExcludeArgs, normalizeHiddenRefPatterns } from '@gitlens/git/utils/hiddenRefs.utils.js';
 import { isRevisionRange, isSha, isUncommitted, isUncommittedStaged } from '@gitlens/git/utils/revision.utils.js';
 import { parseSearchQueryGitCommand } from '@gitlens/git/utils/search.utils.js';
 import { compareReachableRefs } from '@gitlens/git/utils/sorting.js';
@@ -1978,7 +1979,14 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 				'--use-mailmap',
 			];
 
-			const { args: searchArgs, files, shas, filters } = parseSearchQueryGitCommand(search, currentUser);
+			const {
+				args: searchArgs,
+				files,
+				shas,
+				filters,
+			} = parseSearchQueryGitCommand(search, currentUser, {
+				hiddenRefExcludes: getHiddenRefExcludeArgs(normalizeHiddenRefPatterns(cfg?.hiddenRefPatterns).patterns),
+			});
 			// Stash commits have 2-3 parents, so `--merges` matches them; excluded in parseCommits.
 			// Derived from the args git actually runs rather than `filters.type`, since a multi-value
 			// `type:` query (e.g. `type:merge type:tip`) leaves `--merges` in the args while

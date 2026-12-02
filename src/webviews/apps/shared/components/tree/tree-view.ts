@@ -11,6 +11,7 @@ import type { AgentSessionPhase } from '@gitlens/agents/types.js';
 import { GlElement } from '@gitlens/components/components/element.js';
 import type { AutolinkIconStatus } from '@gitlens/components/components/icons/providerIcons.js';
 import { getAutolinkIcon } from '@gitlens/components/components/icons/providerIcons.js';
+import type { GlPopover } from '@gitlens/components/components/overlays/popover.js';
 import { scrollableBase } from '@gitlens/components/components/styles/lit/base.css.js';
 import { agentPhaseToCategory, agentProviderIcon } from '../../agentUtils.js';
 import type { CollectionIndexController } from '../../controllers/collection-index.js';
@@ -879,19 +880,12 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 		if (changedProperties.has('treeItems')) {
 			const prev = changedProperties.get('treeItems') as TreeModelFlat[] | undefined;
 			if (!prev?.length && (this.treeItems?.length ?? 0) > 0) {
-				void this.kickVirtualizerAfterFirstLayout();
+				void this._scroll.kickAfterFirstLayout(() => {
+					if (this.treeItems?.length) {
+						this.treeItems = this.treeItems.slice();
+					}
+				});
 			}
-		}
-	}
-
-	private async kickVirtualizerAfterFirstLayout(): Promise<void> {
-		const virtualizer = this.virtualizerRef.value;
-		if (!virtualizer) return;
-
-		await virtualizer.layoutComplete;
-		// Re-check after await — the model could have been swapped to empty mid-wait.
-		if (this.treeItems?.length) {
-			this.treeItems = this.treeItems.slice();
 		}
 	}
 
@@ -1601,12 +1595,7 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 		});
 	}
 
-	// A single, persistent virtual element used as the popover anchor. We mutate its rect
-	// in place on every hover instead of allocating a fresh object — that way the popover's
-	// `.anchor` property keeps the same identity, wa-popup never runs its handleAnchorChange
-	// (which does hidePopover → rAF → showPopover and produces a visible disappear/reappear
-	// jump when the cursor hops between rows), and we just ask wa-popup to recompute the
-	// position against the updated rect via reposition().
+	// KEEP: mutate this rect in place so the popover's `.anchor` keeps its identity; moves go through reposition()
 	private readonly _virtualAnchorRect = { x: 0, y: 0, top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 };
 	private readonly _virtualAnchor = {
 		getBoundingClientRect: (): Omit<DOMRect, 'toJSON'> => this._virtualAnchorRect,
@@ -1637,9 +1626,7 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 		clearTimeout(this._unhoverTimer);
 
 		const itemRect = element.getBoundingClientRect();
-		// Default tooltips open below the row with their body roughly 8px right of the cursor; the
-		// 24px anchor offset accounts for wa-popup's start-aligned arrow inset. Externally anchored
-		// trees keep the host's right edge so their tooltip stays outside the tree.
+		// KEEP: +24 offsets the popover's start-aligned arrow inset (10px padding); body lands ~8px right of the cursor
 		const x = this.tooltipAnchorRight ? this.getBoundingClientRect().right : event.clientX + 24;
 		const rect = this._virtualAnchorRect;
 		rect.x = rect.left = rect.right = x;
@@ -1652,9 +1639,6 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 		this._hoveredTooltipWrap = model.tooltipWrap;
 
 		if (this._hoverOpen) {
-			// Already showing — anchor identity is unchanged so Lit/wa-popup won't trigger a
-			// stop/start cycle on the popover. Ask wa-popup to recompute its position against
-			// the freshly-mutated rect so the tooltip follows the new row without disappearing.
 			void this._repositionHoverPopover();
 			return;
 		}
@@ -1682,14 +1666,10 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 	}
 
 	private async _repositionHoverPopover(): Promise<void> {
-		// Wait for Lit to flush any pending property updates (e.g. `_hoveredTooltip` →
-		// `gl-markdown`), then ask wa-popup to recompute its position.
+		// KEEP: await pending renders (e.g. `_hoveredTooltip`) before repositioning
 		await this.updateComplete;
-		const popover = this.renderRoot?.querySelector('gl-popover.hover-popover');
-		const waPopup = popover?.shadowRoot?.querySelector('wa-popup') as
-			| (HTMLElement & { reposition?: () => void })
-			| null;
-		waPopup?.reposition?.();
+		const popover = this.renderRoot?.querySelector<GlPopover>('gl-popover.hover-popover');
+		popover?.reposition();
 	}
 
 	private onTreeItemUnhover() {

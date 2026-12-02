@@ -50,7 +50,7 @@ export class GlPopoverConfirm extends LitElement {
 		css`
 			:host {
 				display: contents;
-				--wa-tooltip-border-radius: 0.8rem;
+				--gl-tooltip-border-radius: 0.8rem;
 			}
 
 			.confirm-popover {

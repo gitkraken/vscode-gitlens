@@ -96,6 +96,11 @@ export interface PullRequestEtagFields {
 	 * when the head has none), so it also marks such a read, as {@link mergeQueueRead} does.
 	 */
 	checkRuns?: PullRequestCheckRunsEtag;
+	/**
+	 * How many of the pull request's stack layers have merged, set only when the read selected them on a stacked pull
+	 * request. Part of the etag whenever it is set, not an include.
+	 */
+	stackMergedLayers?: number;
 }
 
 /** A head's checks, as a pull request's etag reads them. */
@@ -270,6 +275,9 @@ export function pullRequestEtagFieldsFromShape(pr: PullRequestShape): PullReques
 	if (pr.checkRuns != null) {
 		fields.checkRuns = pullRequestCheckRunsEtag(pr.checkRuns, pr.checkRunsTruncated === true);
 	}
+	if (pr.stack?.mergedLayers != null) {
+		fields.stackMergedLayers = pr.stack.mergedLayers;
+	}
 	return fields;
 }
 
@@ -348,6 +356,9 @@ export function pullRequestEtag(fields: PullRequestEtagFields, includes: readonl
 	if (fields.checkRuns != null) {
 		const { hash, count, truncated } = fields.checkRuns;
 		state.push(truncated ? ['check-runs', hash, count, 'truncated'] : ['check-runs', hash, count]);
+	}
+	if (fields.stackMergedLayers != null) {
+		state.push(['stack-merged-layers', fields.stackMergedLayers]);
 	}
 
 	if (covered.length === 0) return `pr1:${JSON.stringify(state)}`;

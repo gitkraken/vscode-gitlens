@@ -1,10 +1,11 @@
-import { AzureDevOps, GitIssueState, makeProviderAPIs } from '@gitkraken/provider-apis';
+import { AzureDevOps, BitbucketServer, GitIssueState, makeProviderAPIs } from '@gitkraken/provider-apis';
 import type {
 	AzureDevOpsRestResource,
 	AzureDevOpsRestResourceInfo,
 	AzureWorkItemHtmlField,
 	AzureWorkItemTypeStates,
 	CollectionMetadata,
+	GitHub,
 	GitPullRequestState,
 	GraphQLError,
 	GraphQLErrors,
@@ -19,7 +20,10 @@ import type { Disposable } from '@gitlens/utils/disposable.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import type { PagedResult } from '@gitlens/utils/paging.js';
 import { mapSettledBounded } from '@gitlens/utils/promise.js';
-import type { IntegrationAuthenticationService } from '../authentication/integrationAuthenticationService.js';
+import type {
+	IntegrationAuthenticationService,
+	TrackedSession,
+} from '../authentication/integrationAuthenticationService.js';
 import type { ProviderAuthenticationSession, TokenOptInfo, TokenWithInfo } from '../authentication/models.js';
 import { toTokenWithInfo } from '../authentication/models.js';
 import { isIncompleteCollection, toCollectionScopeFailure, withValidSkippedItems } from '../collectionMetadata.js';
@@ -31,8 +35,15 @@ import {
 	IssuesSelfManagedHostIntegrationId,
 } from '../constants.js';
 import { RequestNotFoundError, toError } from '../errors.js';
+import type {
+	AzurePullRequestCreateCapabilityOptions,
+	AzureServerPullRequestWriteScope,
+} from '../models/azurePullRequestWrites.js';
+import type { BitbucketPullRequestCreateCapabilityOptions } from '../models/bitbucketPullRequestWrites.js';
+import type { BitbucketServerPullRequestWriteScope } from '../models/bitbucketServerPullRequestWrites.js';
 import type { IssueTrackerWriteConnection } from '../models/issueTrackerWrites.js';
 import type { ProviderPullRequestCount, ProviderPullRequestSearchPage } from '../models/pullRequestReads.js';
+import type { AzureServerWorkItemWriteScope, AzureServicesWorkItemWriteScope } from '../models/workItemWrites.js';
 import type { AzurePullRequest, AzureWorkItemEtagRead, AzureWorkItemResponse } from './azure/models.js';
 import {
 	azureIssueStateCategory,
@@ -50,11 +61,20 @@ import {
 	requireAzureWorkItemStateCategories,
 	resolveAzureWorkItemStateCategory,
 } from './azure/workItemStateCategories.js';
+import { AzurePullRequestWriteError } from './azurePullRequestWriteErrors.js';
+import { AzurePullRequestWriter } from './azurePullRequestWrites.js';
+import { WorkItemWriteNotDispatchedError } from './azureWorkItemWriteErrors.js';
+import { AzureWorkItemWriter } from './azureWorkItemWrites.js';
 import { requestBitbucketServerProjects, requestBitbucketServerRepositories } from './bitbucket-server/discovery.js';
 import {
 	countBitbucketServerPullRequests,
 	searchBitbucketServerPullRequestsPage,
 } from './bitbucket-server/pullRequestSearch.js';
+import { BitbucketPullRequestWriteError } from './bitbucketPullRequestWriteErrors.js';
+import type { BitbucketPullRequestWriteLedger } from './bitbucketPullRequestWriteLedger.js';
+import { BitbucketPullRequestWriter } from './bitbucketPullRequestWrites.js';
+import { BitbucketServerPullRequestWriteError } from './bitbucketServerPullRequestWriteErrors.js';
+import { BitbucketServerPullRequestWriter } from './bitbucketServerPullRequestWrites.js';
 import type { JiraIssueEtagResponse } from './jiraIssueByKey.js';
 import { requestJiraIssueByKey, requestJiraIssuesEtagFields } from './jiraIssueByKey.js';
 import { JiraIssueWriter } from './jiraIssueWrites.js';
@@ -101,6 +121,7 @@ import type {
 	ProviderReposInput,
 	ProviderRepository,
 	ProviderRequestFunction,
+	ProviderRequestOptions,
 	Providers,
 	PullRequestFilter,
 } from './models.js';
@@ -114,6 +135,7 @@ import {
 	providerFanOutConcurrency,
 	toPageCursor,
 } from './utils/providerPaging.js';
+import { sameIdentifier } from './utils/writeInputs.js';
 
 // GitHub and GitLab `getRepo` report a missing repository with exactly this message, and append any errors the reply
 // carried. Anchoring to that shape (rather than a loose `not found` substring) keeps the message checks from
@@ -183,6 +205,12 @@ function isAzureNotFoundResponse(ex: unknown, typeKeys: ReadonlySet<string>): bo
 /** The credential provider-apis sends Azure DevOps: a PAT as Basic (encoded here, as it does), anything else as a bearer. */
 function azureAuthorization(token: string, isPAT: boolean | undefined): string {
 	return isPAT ? `Basic ${base64(`:${token}`)}` : `Bearer ${token}`;
+}
+
+// SEE: learn.microsoft.com REST "API and TFS version mapping": Server 2019 = 5.0, 2020 = 6.0, 2022 = 7.0, TFS 2018 = 4.x.
+function toAzureServerApiVersion(negotiated: string | undefined): string | undefined {
+	const major = Number(/^(\d+)\.\d+/.exec(negotiated ?? '')?.[1]);
+	return major >= 5 ? `${Math.min(major, 7)}.0` : undefined;
 }
 
 const azureDevOpsBaseUrl = 'https://dev.azure.com';
@@ -350,10 +378,27 @@ export interface AsanaTaskPageOptions {
 	sort?: IssueSorting;
 }
 
+export type BitbucketServerWriteConnection = {
+	session: ProviderAuthenticationSession;
+	installationUrl: string;
+	getIgnoreSSLErrors: () => boolean | 'force';
+	isAccessEnabled: () => boolean;
+	isSessionCurrent: TrackedSession;
+};
+
+export type AzureServerWriteConnection = {
+	session: ProviderAuthenticationSession;
+	route: { collectionBaseUrl: string; collectionUrl: string; collection: string };
+	ignoreSSLErrors: boolean | 'force';
+	isSessionCurrent: TrackedSession;
+};
+
 export class ProvidersApi implements Disposable {
 	private readonly providers: Providers;
 	private readonly request: ProviderRequestFunction;
+	readonly githubRelationships: Pick<GitHub, 'getIssueRelationships' | 'writeIssueRelationship'>;
 	private azureRestApi: AzureDevOps;
+	private azureServerDiscoveryApi: AzureDevOps;
 	private readonly disposable: Disposable | undefined;
 	constructor(
 		private readonly authenticationService: IntegrationAuthenticationService,
@@ -363,7 +408,9 @@ export class ProvidersApi implements Disposable {
 		const http = authenticationService.ctx.http;
 		this.request = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent);
 		const providerApis = makeProviderAPIs({ request: this.request });
+		this.githubRelationships = providerApis.github;
 		this.azureRestApi = providerApis.azureDevOps;
+		this.azureServerDiscoveryApi = this.createAzureServerDiscoveryApi();
 		this.providers = {
 			[GitCloudHostIntegrationId.GitHub]: {
 				...providersMetadata[GitCloudHostIntegrationId.GitHub],
@@ -565,6 +612,7 @@ export class ProvidersApi implements Disposable {
 			this.azureWorkItemTypeStates.clear();
 			this.azureWorkItemDescriptions.clear();
 			this.azureRestApi = new AzureDevOps({ request: this.request });
+			this.azureServerDiscoveryApi = this.createAzureServerDiscoveryApi();
 			this.providers[GitCloudHostIntegrationId.AzureDevOps] = createAzureProviderInfo(
 				GitCloudHostIntegrationId.AzureDevOps,
 				this.azureRestApi,
@@ -908,17 +956,6 @@ export class ProvidersApi implements Disposable {
 		}
 	}
 
-	/**
-	 * The ids of every group `userId` is a member of in one Azure DevOps organization (Azure DevOps Server: one
-	 * collection), directly or through other groups: its teams and security groups, in every project and at the
-	 * organization level. A group is an identity like a person, so these are the ids a pull request lists a group under
-	 * as a reviewer. provider-apis has no identity read, so this asks Azure directly, with the credential provider-apis
-	 * would send.
-	 *
-	 * Two requests, however many groups: the user's expanded membership, which names its groups only by descriptor,
-	 * then one batch read resolving those descriptors to ids. Azure DevOps Services serves identities from its
-	 * `vssps` host; Azure DevOps Server from the collection itself.
-	 */
 	async getAzureGroupIdsForUser(
 		tokenOptInfo: TokenOptInfo,
 		namespace: string,
@@ -928,10 +965,10 @@ export class ProvidersApi implements Disposable {
 		const { tokenWithInfo } = await this.ensureProviderToken(tokenOptInfo);
 		const token = tokenWithInfo.accessToken;
 
-		const base =
-			options.baseUrl != null
-				? `${options.baseUrl.replace(/\/$/, '')}/${encodeAzurePathSegment(namespace)}`
-				: `${azureDevOpsIdentityBaseUrl}/${encodeAzurePathSegment(namespace)}`;
+		const baseUrl = options.baseUrl?.replace(/\/$/, '');
+		const identityBaseUrl =
+			baseUrl == null || (options.isPAT && baseUrl === azureDevOpsBaseUrl) ? azureDevOpsIdentityBaseUrl : baseUrl;
+		const base = `${identityBaseUrl}/${encodeAzurePathSegment(namespace)}`;
 		const headers = {
 			Authorization: azureAuthorization(token, options.isPAT),
 			'Content-Type': 'application/json',
@@ -954,13 +991,11 @@ export class ProvidersApi implements Disposable {
 			return this.handleProviderError<string[]>(tokenWithInfo, e);
 		}
 
-		// Checked before the batch read, so a malformed answer fails instead of reading as no groups.
 		if (!Array.isArray(memberOf) || memberOf.some(d => typeof d !== 'string')) {
 			throw new Error('Azure DevOps returned no group membership for the current user');
 		}
 		if (memberOf.length === 0) return [];
 
-		// Resolved one batch at a time, so a member of very many groups never sends Azure more than a batch at once.
 		const chunks: string[][] = [];
 		for (let i = 0; i < memberOf.length; i += azureIdentityBatchSize) {
 			chunks.push(memberOf.slice(i, i + azureIdentityBatchSize));
@@ -987,13 +1022,11 @@ export class ProvidersApi implements Disposable {
 			return this.handleProviderError<string[]>(tokenWithInfo, e);
 		}
 
-		// A group left unresolved could never be matched to a reviewer, and dropping it would narrow the read silently.
 		if (batches.some((batch, i) => !Array.isArray(batch) || batch.length !== chunks[i].length)) {
 			throw new Error('Azure DevOps did not resolve every group of the current user');
 		}
 
 		const groups = (batches as ({ id?: unknown } | null)[][]).flat();
-		// A descriptor Azure no longer resolves (a deleted group) answers `null`: it can't be anyone's reviewer.
 		return groups.flatMap((g: { id?: unknown } | null) => {
 			if (g == null) return [];
 			if (typeof g.id !== 'string') throw new Error('Azure DevOps returned a group without its id');
@@ -1272,6 +1305,191 @@ export class ProvidersApi implements Disposable {
 		} catch (e) {
 			return this.handleProviderError<ProviderAccount>(tokenWithInfo, e);
 		}
+	}
+
+	getBitbucketPullRequestWriter(
+		options: BitbucketPullRequestCreateCapabilityOptions,
+		session: ProviderAuthenticationSession,
+		isSessionCurrent: TrackedSession,
+		ledger: BitbucketPullRequestWriteLedger,
+	): Promise<BitbucketPullRequestWriter> {
+		return BitbucketPullRequestWriter.connect(
+			// KEEP: no await between this check and the fetch, so a retirement cannot land in between.
+			o =>
+				o.method != null && o.method !== 'GET' && isSessionCurrent.isRetired()
+					? Promise.reject(new BitbucketPullRequestWriteError('no-connection'))
+					: this.request(o),
+			session.accessToken,
+			options,
+			isSessionCurrent,
+			ledger,
+		);
+	}
+
+	async getBitbucketServerPullRequestWriter(
+		options: BitbucketServerPullRequestWriteScope,
+		connection: BitbucketServerWriteConnection,
+	): Promise<BitbucketServerPullRequestWriter> {
+		const http = this.authenticationService.ctx.http;
+		const canRequest = () => connection.isAccessEnabled() && !connection.isSessionCurrent.isRetired();
+		if (!(await connection.isSessionCurrent()) || !canRequest()) {
+			throw new BitbucketServerPullRequestWriteError('no-connection');
+		}
+
+		const request: ProviderRequestFunction = async <T>(o: ProviderRequestOptions) => {
+			const ignoreSSL = connection.getIgnoreSSLErrors();
+			const verifyRead = () => {
+				if ((o.method == null || o.method === 'GET') && !canRequest()) {
+					throw new BitbucketServerPullRequestWriteError('no-connection');
+				}
+			};
+			let response;
+			try {
+				response = await http.wrapForForcedInsecureSSL(ignoreSSL, () => {
+					if (!canRequest() || ignoreSSL !== connection.getIgnoreSSLErrors()) {
+						throw new BitbucketServerPullRequestWriteError('no-connection');
+					}
+					return this.request<T>({ ...o, redirect: 'error' });
+				});
+			} catch (ex) {
+				verifyRead();
+				throw ex;
+			}
+			verifyRead();
+			return response;
+		};
+		return BitbucketServerPullRequestWriter.connect(
+			{
+				request: request,
+				accessToken: connection.session.accessToken,
+				installationUrl: connection.installationUrl,
+				connectionId: connection.session.id,
+				isSessionCurrent: connection.isSessionCurrent,
+				isConnectionCurrent: canRequest,
+				getAccountId: async username => {
+					const { data: user } = await new BitbucketServer({ request: request }).getCurrentUser(
+						{},
+						{
+							token: connection.session.accessToken,
+							baseUrl: `${connection.installationUrl}/rest/api/1.0`,
+						},
+					);
+					return user != null && sameIdentifier(user.username, username) ? user.id : undefined;
+				},
+			},
+			options,
+		);
+	}
+
+	getAzurePullRequestWriter(
+		options: AzurePullRequestCreateCapabilityOptions,
+		session: ProviderAuthenticationSession,
+		isSessionCurrent: () => Promise<boolean>,
+	): Promise<AzurePullRequestWriter> {
+		return AzurePullRequestWriter.connect(
+			this.request,
+			{
+				accessToken: session.accessToken,
+				accountsAuthorization: azureAuthorization(session.accessToken, true),
+				gitAuthorization: azureAuthorization(session.accessToken, false),
+			},
+			options,
+			isSessionCurrent,
+		);
+	}
+
+	getAzureServerPullRequestWriter(
+		options: AzureServerPullRequestWriteScope,
+		connection: AzureServerWriteConnection,
+	): Promise<AzurePullRequestWriter> {
+		const transport = this.getAzureServerWriteTransport(
+			connection,
+			() => new AzurePullRequestWriteError('no-connection'),
+		);
+		return AzurePullRequestWriter.connectServer(
+			transport.request,
+			azureAuthorization(connection.session.accessToken, true),
+			options,
+			connection.route,
+			async () => {
+				// KEEP: a preview answer is never a write contract; step down to the newest released major.
+				for (const requested of ['7.0', '6.0', '5.0']) {
+					const version = await transport.negotiate('pullRequests', requested);
+					if (!version?.includes('-preview')) return toAzureServerApiVersion(version);
+				}
+				return undefined;
+			},
+			connection.isSessionCurrent,
+		);
+	}
+
+	getAzureWorkItemWriter(
+		options: AzureServicesWorkItemWriteScope,
+		session: ProviderAuthenticationSession,
+		isSessionCurrent: () => Promise<boolean>,
+	): Promise<AzureWorkItemWriter> {
+		return AzureWorkItemWriter.connect(
+			this.request,
+			{
+				accessToken: session.accessToken,
+				authorization: azureAuthorization(session.accessToken, true),
+			},
+			options,
+			isSessionCurrent,
+		);
+	}
+
+	getAzureServerWorkItemWriter(
+		options: AzureServerWorkItemWriteScope,
+		connection: AzureServerWriteConnection,
+	): Promise<AzureWorkItemWriter> {
+		const transport = this.getAzureServerWriteTransport(connection, () => new WorkItemWriteNotDispatchedError());
+		return AzureWorkItemWriter.connectServer(
+			transport.request,
+			azureAuthorization(connection.session.accessToken, true),
+			options,
+			connection.route.collectionUrl,
+			async () => toAzureServerApiVersion(await transport.negotiate('workItems', '7.0')),
+			() => transport.negotiate('workItemTypeStates', '7.1'),
+			connection.isSessionCurrent,
+		);
+	}
+
+	private createAzureServerDiscoveryApi(): AzureDevOps {
+		const request: ProviderRequestFunction = o => this.request({ ...o, redirect: 'error' });
+		return new AzureDevOps({ request: request });
+	}
+
+	private getAzureServerWriteTransport(
+		connection: AzureServerWriteConnection,
+		notDispatched: () => Error,
+	): {
+		request: ProviderRequestFunction;
+		negotiate: (resource: AzureDevOpsRestResource, version: string) => Promise<string | undefined>;
+	} {
+		const http = this.authenticationService.ctx.http;
+		return {
+			request: o =>
+				http.wrapForForcedInsecureSSL(connection.ignoreSSLErrors, () =>
+					// KEEP: no await between this check and the fetch, so a retirement cannot land in between.
+					o.method != null && o.method !== 'GET' && connection.isSessionCurrent.isRetired()
+						? Promise.reject(notDispatched())
+						: this.request(o),
+				),
+			negotiate: async (resource, version) =>
+				(
+					await http.wrapForForcedInsecureSSL(connection.ignoreSSLErrors, () =>
+						this.azureServerDiscoveryApi.getRestApiResource(
+							{ namespace: connection.route.collection, resource: resource, version: version },
+							{
+								token: connection.session.accessToken,
+								isPAT: true,
+								baseUrl: connection.route.collectionBaseUrl,
+							},
+						),
+					)
+				)?.apiVersion,
+		};
 	}
 
 	async getJiraIssueWriter(options: IssueTrackerWriteConnection): Promise<JiraIssueWriter | undefined> {

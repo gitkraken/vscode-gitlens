@@ -43,6 +43,7 @@ import { getPresentableErrorMessage, ProviderNotSupportedError } from '../../../
 import type { FeatureAccess, PlusFeatures } from '../../../features.js';
 import * as BranchActions from '../../../git/actions/branch.js';
 import * as RepoActions from '../../../git/actions/repository.js';
+import * as StagingActions from '../../../git/actions/staging.js';
 import * as StashActions from '../../../git/actions/stash.js';
 import { GitUri } from '../../../git/gitUri.js';
 import {
@@ -362,14 +363,26 @@ export class RepositoryService {
 			}
 		}
 
-		await this.container.git.getRepositoryService(file.repoPath).staging?.stageFile(file.path);
+		const svc = this.container.git.getRepositoryService(file.repoPath);
+		await StagingActions.runStagingAction(
+			async runOptions => {
+				await svc.staging?.stageFile(file.path, runOptions);
+			},
+			{ rethrow: true },
+		);
 	}
 
 	/**
 	 * Unstage a file.
 	 */
 	async unstageFile(file: GitFileChangeShape): Promise<void> {
-		await this.container.git.getRepositoryService(file.repoPath).staging?.unstageFile(file.path);
+		const svc = this.container.git.getRepositoryService(file.repoPath);
+		await StagingActions.runStagingAction(
+			async runOptions => {
+				await svc.staging?.unstageFile(file.path, runOptions);
+			},
+			{ rethrow: true },
+		);
 	}
 
 	/**
@@ -380,7 +393,17 @@ export class RepositoryService {
 	async stageFiles(files: GitFileChangeShape[]): Promise<void> {
 		if (!files.length) return;
 
-		await this.container.git.getRepositoryService(files[0].repoPath).staging?.stageFiles(files.map(f => f.path));
+		const svc = this.container.git.getRepositoryService(files[0].repoPath);
+		await StagingActions.runStagingAction(
+			async runOptions => {
+				await svc.staging?.stageFiles(
+					files.map(f => f.path),
+					undefined,
+					runOptions,
+				);
+			},
+			{ rethrow: true },
+		);
 	}
 
 	/**
@@ -390,7 +413,16 @@ export class RepositoryService {
 	async unstageFiles(files: GitFileChangeShape[]): Promise<void> {
 		if (!files.length) return;
 
-		await this.container.git.getRepositoryService(files[0].repoPath).staging?.unstageFiles(files.map(f => f.path));
+		const svc = this.container.git.getRepositoryService(files[0].repoPath);
+		await StagingActions.runStagingAction(
+			async runOptions => {
+				await svc.staging?.unstageFiles(
+					files.map(f => f.path),
+					runOptions,
+				);
+			},
+			{ rethrow: true },
+		);
 	}
 
 	// Stash the working-tree changes of a single file (or set). Routes through the shared stash-push
@@ -572,7 +604,12 @@ export class RepositoryService {
 			}
 		}
 
-		await svc.staging?.stageAll();
+		await StagingActions.runStagingAction(
+			async runOptions => {
+				await svc.staging?.stageAll(runOptions);
+			},
+			{ rethrow: true },
+		);
 	}
 
 	private async confirmStageWithConflictMarkers(uri: Uri, path: string, markers: number): Promise<boolean> {
@@ -635,7 +672,13 @@ export class RepositoryService {
 	 * Unstage all staged changes.
 	 */
 	async unstageAll(repoPath: string): Promise<void> {
-		await this.container.git.getRepositoryService(repoPath).staging?.unstageAll();
+		const svc = this.container.git.getRepositoryService(repoPath);
+		await StagingActions.runStagingAction(
+			async runOptions => {
+				await svc.staging?.unstageAll(runOptions);
+			},
+			{ rethrow: true },
+		);
 	}
 
 	async discardFile(file: GitFileChangeShape): Promise<void> {
@@ -700,9 +743,9 @@ export class RepositoryService {
 				providerName: svc.provider.name,
 				moveToTrash: uri => this.moveToTrash(uri),
 				unstage: async path => {
-					await svc.staging?.unstageFile(path);
+					await svc.staging?.unstageFile(path, StagingActions.stagingRunOptions);
 				},
-				restore: (path, options) => svc.ops!.restore(path, options),
+				restore: (path, options) => svc.ops!.restore(path, options, StagingActions.stagingRunOptions),
 			},
 			file,
 		);
@@ -1048,14 +1091,14 @@ export class RepositoryService {
 		if (paths.length === 0) return [];
 
 		try {
-			await svc.ops!.restore(paths, options);
+			await svc.ops!.restore(paths, options, StagingActions.stagingRunOptions);
 			return [];
 		} catch (batchEx) {
 			Logger.warn(`Batch restore failed; retrying ${paths.length} path(s) individually: ${batchEx}`);
 			const failed: string[] = [];
 			for (const path of paths) {
 				try {
-					await svc.ops!.restore(path, options);
+					await svc.ops!.restore(path, options, StagingActions.stagingRunOptions);
 				} catch (ex) {
 					Logger.warn(
 						`Failed to restore ${path} ${options?.ref != null ? `from ${options.ref}` : 'from index'}: ${ex}`,

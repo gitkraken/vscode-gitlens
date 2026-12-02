@@ -21,8 +21,12 @@ import {
 } from '../../../../../plus/integrations/utils/pullRequest.mergeQueue.utils.js';
 import { serializeWebviewItemContext } from '../../../../../system/webview.js';
 import type { GraphSidebarPullRequest } from '../../../../plus/graph/protocol.js';
+import type { DeleteBranchOrWorktreeRefs } from '../../../../shared/branchRefs.js';
 import type { GlPopoverConfirm } from '../../../shared/components/overlays/popover-confirm.js';
 import { splitButtonStyles } from '../../../shared/components/styles/lit/split-button.css.js';
+import type { WebviewContext } from '../../../shared/contexts/webview.js';
+import { webviewContext } from '../../../shared/contexts/webview.js';
+import { getDeleteBranchOrWorktreeLabel } from '../../shared/deleteBranchOrWorktree.utils.js';
 import type { MergeQueueEntryLike } from '../../shared/mergeQueue.utils.js';
 import {
 	getQueuedPullRequestEntry,
@@ -780,6 +784,9 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 	@consume({ context: sidebarActionsContext, subscribe: true })
 	private _sidebarActions?: SidebarActions;
 
+	@consume({ context: webviewContext })
+	private _webview!: WebviewContext;
+
 	@property({ attribute: false })
 	pullRequest?: GraphSidebarPullRequest;
 
@@ -805,6 +812,14 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 	 *  with {@link pullRequest} itself the stack's top layer. */
 	@property({ type: Boolean })
 	stackRoot = false;
+
+	@property({ attribute: false })
+	changeStamp?: number;
+
+	@state()
+	private _cleanup: DeleteBranchOrWorktreeRefs | undefined;
+
+	private _cleanupAbort?: AbortController;
 
 	@state()
 	private _descriptionOverflows = false;
@@ -862,8 +877,44 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 
 	/** Resets (and re-measures) the description box per opened pull request — a re-render for the
 	 *  same pull request (any other prop change) keeps the user's expanded/collapsed choice. */
+	override disconnectedCallback(): void {
+		this._cleanupAbort?.abort();
+		this._cleanupAbort = undefined;
+		super.disconnectedCallback?.();
+	}
+
+	private refreshCleanup(clear: boolean): void {
+		this._cleanupAbort?.abort();
+		this._cleanupAbort = undefined;
+		if (clear) {
+			this._cleanup = undefined;
+		}
+
+		const pr = this.pullRequest;
+		if (pr?.state !== 'merged' || this.stackRoot || this._sidebarActions == null) return;
+
+		const abort = new AbortController();
+		this._cleanupAbort = abort;
+		void this._sidebarActions.getPullRequestCleanup(pr.number, abort.signal).then(
+			refs => {
+				if (!abort.signal.aborted) {
+					this._cleanup = refs;
+				}
+			},
+			() => {
+				if (!abort.signal.aborted) {
+					this._cleanup = undefined;
+				}
+			},
+		);
+	}
+
 	protected override updated(changedProperties: Map<string, unknown>): void {
 		super.updated(changedProperties);
+
+		if (changedProperties.has('pullRequest') || changedProperties.has('changeStamp')) {
+			this.refreshCleanup(changedProperties.has('pullRequest'));
+		}
 
 		if (changedProperties.has('pullRequest')) {
 			this._descriptionOverflows = false;
@@ -1371,17 +1422,16 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 		);
 	};
 
-	/** The pull requests that land, and (for a single-layer sheet) the one that retargets, when THIS
-	 *  pull request's merge button is used — position semantics rather than a status re-check, since the
-	 *  layers already carry theirs. `undefined` when the layers aren't loaded — callers fall back to a
-	 *  count-only line. */
-	private computeStackImpact(stack: PrStack): { landing: string[]; retargeting?: string } | undefined {
+	private computeStackImpact(
+		stack: PrStack,
+		pending: boolean,
+	): { landing: string[]; retargeting?: string } | undefined {
 		const layers = this.layers;
 		if (layers == null || layers.length === 0) return undefined;
 
 		const position = this.stackRoot ? stack.size : stack.position;
 		const landing = layers
-			.filter(l => (l.stack?.position ?? 0) <= position)
+			.filter(l => (l.stack?.position ?? 0) <= position && !(pending && l.state === 'merged'))
 			.sort((a, b) => (a.stack?.position ?? 0) - (b.stack?.position ?? 0))
 			.map(l => l.number);
 		if (landing.length === 0) return undefined;
@@ -1393,8 +1443,6 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 		return { landing: landing, retargeting: retargeting };
 	}
 
-	/** The blast-radius sentence. Numbers and the trunk carry emphasis so the fine print's
-	 *  load-bearing facts read at a glance. */
 	private renderLandsSentence(stack: PrStack, impact: { landing: string[]; retargeting?: string } | undefined) {
 		const trunk = html`<span class="verdict__ref">${stack.baseRef}</span>`;
 		if (impact != null) {
@@ -1421,7 +1469,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 			});
 		}
 
-		const count = this.stackRoot ? stack.size : stack.position;
+		const count = getStackedMergeCount(stack, { wholeStack: this.stackRoot });
 		return localizedContent(
 			formatPlural(
 				l10n.t(
@@ -1468,7 +1516,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 			);
 		}
 
-		const count = this.stackRoot ? stack.size : stack.position;
+		const count = getStackedMergeCount(stack, { wholeStack: this.stackRoot });
 		return localizedContent(
 			formatPlural(
 				l10n.t(
@@ -1503,22 +1551,16 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 		return nothing;
 	}
 
-	/** The verdict box — mergeability read, merge controls, and (when stacked) the blast-radius line.
-	 *  A closed-unmerged pull request gets no box at all. */
 	private renderVerdict(pr: GraphSidebarPullRequest) {
 		if (pr.state === 'merged') return this.renderVerdictMerged(pr);
 		if (pr.state !== 'opened') return nothing;
 
-		// Ahead of every other read: while queued, merging is the queue's job and the queue owns the branch.
+		// KEEP: ahead of every other read — a queued pull request's branch belongs to its merge queue.
 		const queueEntry = getQueuedPullRequestEntry(pr);
 		if (queueEntry != null) return this.renderVerdictQueued(pr, queueEntry);
 
 		const conflicting = pr.mergeableState === 'Conflicting' || pr.launchpad?.hasConflicts === true;
-		// Rebase is worth offering when the stack has drifted from what it targets — behind its trunk, or
-		// already conflicting with it. An up-to-date stack would replay to identical tips, so advertising
-		// the cascade there invites a run that does nothing. `undefined` is unknown, not zero: fail open.
-		// Never while any loaded layer is queued — rebasing the stack rewrites that layer's branch, which its
-		// merge queue owns. (Unloaded layers can't be checked; `layers` is the only membership the sheet has.)
+		// KEEP: an unknown `behind` fails open; never offer while a loaded layer is queued (its queue owns the branch).
 		const offerRebase =
 			pr.stack != null &&
 			(pr.stack.behind == null || pr.stack.behind > 0 || conflicting) &&
@@ -1529,9 +1571,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 				<div class="verdict__head">
 					<span class="verdict__title">${l10n.t('Draft — not ready to merge')}</span>
 					${
-						// Draft gates MERGING, not rebasing — a stack is most often rebased while it's still
-						// draft and the trunk keeps moving underneath it. Hiding the cascade here would
-						// withhold it for the case it's most needed.
+						// KEEP: draft gates merging, not rebasing — keep offering the rebase on a draft.
 						offerRebase && pr.stack != null
 							? html`<span class="verdict__actions">${this.renderRebaseStackControl(pr.stack)}</span>`
 							: nothing
@@ -1547,7 +1587,11 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 		}
 
 		const stack = pr.stack;
-		const impact = stack != null ? this.computeStackImpact(stack) : undefined;
+		const impact =
+			stack != null
+				? (this.computeStackImpact(stack, true) ??
+					(!this.stackRoot && getStackedMergeCount(stack) === 1 ? { landing: [pr.number] } : undefined))
+				: undefined;
 		return conflicting
 			? this.renderVerdictConflicting(pr, stack, impact, offerRebase)
 			: this.renderVerdictReady(pr, stack, impact, offerRebase);
@@ -1718,11 +1762,6 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 		</div>`;
 	}
 
-	/** The Rebase Stack split button, beside Merge Stack — always rebases the WHOLE stack bottom to
-	 *  top (unlike merge, position doesn't limit it), so the badge count is always the stack size.
-	 *  Dispatches straight through rather than confirming in place: the host command
-	 *  (`gitlens.git.rebaseStack` / `gitlens.ai.autoRebaseStack`) always shows its own confirmation
-	 *  quick pick, so a second confirmation here would be redundant. */
 	private renderRebaseStackControl(stack: PrStack) {
 		const count = getStackedMergeCount(stack, { wholeStack: true });
 		const label =
@@ -1783,7 +1822,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 	private renderVerdictMerged(pr: GraphSidebarPullRequest) {
 		const stack = pr.stack;
 		const trunk = stack?.baseRef ?? pr.baseBranch;
-		const impact = stack != null ? this.computeStackImpact(stack) : undefined;
+		const impact = stack != null ? this.computeStackImpact(stack, false) : undefined;
 
 		const reasons: unknown[] = [];
 		if (impact != null) {
@@ -1827,6 +1866,20 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 		return html`<div class="verdict verdict--merged">
 			<div class="verdict__head">
 				<span class="verdict__title">${mergedTitle}</span>
+				${
+					this._cleanup != null && !this.stackRoot
+						? html`<span class="verdict__actions"
+								><gl-button
+									appearance="secondary"
+									href=${this._webview.createCommandLink<DeleteBranchOrWorktreeRefs>(
+										'gitlens.deleteBranchOrWorktree:',
+										this._cleanup,
+									)}
+									>${getDeleteBranchOrWorktreeLabel(this._cleanup.worktree)}</gl-button
+								></span
+							>`
+						: nothing
+				}
 			</div>
 			${reasons.length > 0 ? html`<div class="verdict__reasons">${reasons}</div>` : nothing}
 		</div>`;

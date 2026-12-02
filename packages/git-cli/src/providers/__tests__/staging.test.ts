@@ -2,11 +2,16 @@ import * as assert from 'assert';
 import * as sinon from 'sinon';
 import type { Cache } from '@gitlens/git/cache.js';
 import type { GitServiceContext } from '@gitlens/git/context.js';
+import { StageError } from '@gitlens/git/errors.js';
 import type { GitOperationRunOptions } from '@gitlens/git/providers/operations.js';
 import type { DisposableTemporaryGitIndex } from '@gitlens/git/providers/staging.js';
 import type { GitResult } from '@gitlens/git/run.types.js';
+import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import type { CliGitProviderInternal } from '../../cliGitProvider.js';
-import type { Git } from '../../exec/git.js';
+import { RunError } from '../../exec/exec.errors.js';
+import type { RunResult } from '../../exec/exec.js';
+import { Git, GitError } from '../../exec/git.js';
+import { indexLockRetryDelays } from '../../exec/indexLock.js';
 import { StagingGitSubProvider } from '../staging.js';
 
 suite('StagingGitSubProvider — runOptions passthrough', () => {
@@ -82,5 +87,150 @@ suite('StagingGitSubProvider — runOptions passthrough', () => {
 		await assert.rejects(failing.stageFiles(repoPath, ['/repo/a.txt'], { index: index }), /boom/);
 
 		assert.ok(onChanged.notCalled);
+	});
+
+	test('the staging writes reach git.run with a caller-passed runOptions', async () => {
+		const cancellation = new AbortController().signal;
+		const runOptions: GitOperationRunOptions = { indexLockWait: 'extended', cancellation: cancellation };
+
+		await staging.stageFile(repoPath, '/repo/a.txt', runOptions);
+		await staging.stageFiles(repoPath, ['/repo/a.txt'], undefined, runOptions);
+		await staging.stageDirectory(repoPath, '/repo/dir', runOptions);
+		await staging.unstageFile(repoPath, '/repo/a.txt', runOptions);
+		await staging.unstageFiles(repoPath, ['/repo/a.txt'], runOptions);
+		await staging.unstageDirectory(repoPath, '/repo/dir', runOptions);
+		await staging.stageAll(repoPath, runOptions);
+		await staging.unstageAll(repoPath, runOptions);
+
+		assert.strictEqual(run.callCount, 8);
+		for (const call of run.getCalls()) {
+			assert.strictEqual(call.args[0].cwd, repoPath);
+			assert.strictEqual(call.args[0].indexLockWait, 'extended');
+			assert.strictEqual(call.args[0].cancellation, cancellation);
+		}
+	});
+
+	test('stageFiles against a temporary index keeps its GIT_INDEX_FILE over a caller-passed env', async () => {
+		const index = {
+			path: '/tmp/idx',
+			env: { GIT_INDEX_FILE: '/tmp/idx' },
+		} as unknown as DisposableTemporaryGitIndex;
+
+		await staging.stageFiles(
+			repoPath,
+			['/repo/a.txt'],
+			{ index: index },
+			{ env: { GIT_INDEX_FILE: '/other', X: '1' }, indexLockWait: 'extended' },
+		);
+
+		assert.deepStrictEqual(run.getCall(0).args[0].env, { GIT_INDEX_FILE: '/tmp/idx', X: '1' });
+		assert.strictEqual(run.getCall(0).args[0].indexLockWait, 'extended');
+	});
+});
+
+suite('StagingGitSubProvider — StageError', () => {
+	const repoPath = '/repo';
+	const lockMessage = `fatal: Unable to create '/repo/.git/index.lock': File exists.\n\nAnother git process seems to be running`;
+
+	let spawned: number;
+	let staging: StagingGitSubProvider;
+
+	function withSpawn(impl: () => Promise<RunResult<string>>): void {
+		spawned = 0;
+		const git = new Git(async () => ({ path: 'git', version: '2.40.0' }));
+		(git as unknown as { _runSpawn: unknown })._runSpawn = () => {
+			spawned++;
+			return impl();
+		};
+		staging = new StagingGitSubProvider(
+			{ hooks: {} } as unknown as GitServiceContext,
+			git,
+			{} as unknown as Cache,
+			{} as unknown as CliGitProviderInternal,
+		);
+	}
+
+	function lockHeld(): Promise<never> {
+		return Promise.reject(new RunError({ message: 'Command failed', code: 128 }, '', lockMessage));
+	}
+
+	test("a lock held past the wait rejects with 'indexLocked', naming the action", async () => {
+		withSpawn(lockHeld);
+
+		await assert.rejects(staging.stageFile(repoPath, '/repo/a.txt'), (ex: unknown) => {
+			assert.ok(StageError.is(ex, 'indexLocked'));
+			assert.strictEqual(ex.details.action, 'stage');
+			assert.deepStrictEqual(ex.details.gitCommand, {
+				repoPath: repoPath,
+				args: ['add', '-A', '--', '/repo/a.txt'],
+			});
+			assert.ok(ex.original instanceof GitError);
+			assert.strictEqual(
+				ex.message,
+				'Unable to stage changes because another Git process is using the repository. Wait for it to finish, then try again',
+			);
+			return true;
+		});
+		assert.strictEqual(spawned, indexLockRetryDelays.length + 1);
+
+		await assert.rejects(staging.unstageAll(repoPath), (ex: unknown) => {
+			assert.ok(StageError.is(ex, 'indexLocked'));
+			assert.strictEqual(ex.details.action, 'unstage');
+			assert.strictEqual(
+				ex.message,
+				'Unable to unstage changes because another Git process is using the repository. Wait for it to finish, then try again',
+			);
+			return true;
+		});
+	});
+
+	test('any other git failure rejects as git reported it', async () => {
+		withSpawn(() =>
+			Promise.reject(
+				new RunError(
+					{ message: 'Command failed', code: 128 },
+					'',
+					"fatal: pathspec 'x' did not match any files",
+				),
+			),
+		);
+
+		await assert.rejects(staging.stageFiles(repoPath, ['x']), (ex: unknown) => {
+			assert.ok(ex instanceof GitError);
+			assert.ok(!StageError.is(ex));
+			assert.strictEqual(ex.stderr, "fatal: pathspec 'x' did not match any files");
+			return true;
+		});
+		await assert.rejects(staging.unstageFiles(repoPath, ['x']), (ex: unknown) => {
+			assert.ok(ex instanceof GitError);
+			assert.ok(!StageError.is(ex));
+			return true;
+		});
+		assert.strictEqual(spawned, 2, 'not retried');
+	});
+
+	test('a cancellation rejects as is', async () => {
+		withSpawn(lockHeld);
+		const controller = new AbortController();
+
+		const stage = staging.stageFile(repoPath, '/repo/a.txt', { cancellation: controller.signal });
+		await new Promise(r => setTimeout(r, 30));
+		controller.abort();
+
+		await assert.rejects(stage, (ex: unknown) => isCancellationError(ex) && !StageError.is(ex));
+	});
+
+	test('a rejecting beforeIndexLockRetry rejects as thrown', async () => {
+		withSpawn(lockHeld);
+		const hookError = new Error('index changed');
+
+		await assert.rejects(
+			staging.stageAll(repoPath, {
+				beforeIndexLockRetry: () => {
+					throw hookError;
+				},
+			}),
+			(ex: unknown) => ex === hookError,
+		);
 	});
 });

@@ -73,6 +73,7 @@ interface State<Repo = string | GlRepository> {
 
 	/** Entered from branch delete/prune -- pre-checks Delete Branch(es) and uses branch-first copy */
 	fromBranchDelete?: 'delete' | 'prune';
+	reason?: string;
 	overrides?: {
 		title?: string;
 	};
@@ -367,7 +368,11 @@ export class WorktreeDeleteGitCommand extends QuickCommand<State> {
 			steps.markStepsComplete();
 
 			for (const branch of branchesToDelete) {
-				await this.deleteBranch(state.repo, branch, { force: forceConfirmed, deleteUpstream: deleteUpstreams });
+				await this.deleteBranch(state.repo, branch, {
+					force: forceConfirmed,
+					deleteUpstream: deleteUpstreams,
+					reason: state.reason,
+				});
 			}
 
 			// Force is never sticky -- only the Additional Actions choices are remembered, and only when this
@@ -389,7 +394,7 @@ export class WorktreeDeleteGitCommand extends QuickCommand<State> {
 	private async deleteBranch(
 		repo: GlRepository,
 		branch: GitBranch,
-		options: { force: boolean; deleteUpstream: boolean },
+		options: { force: boolean; deleteUpstream: boolean; reason?: string },
 	): Promise<void> {
 		const [name, remote] = getBranchNameAndRemote(getReferenceFromBranch(branch));
 		try {
@@ -406,7 +411,7 @@ export class WorktreeDeleteGitCommand extends QuickCommand<State> {
 						"Unable to delete branch '{0}' as it is not fully merged. Do you want to delete it anyway?",
 						name,
 					),
-					{ modal: true },
+					{ modal: true, detail: options.reason },
 					confirm,
 					cancel,
 				);
@@ -762,7 +767,7 @@ export class WorktreeDeleteGitCommand extends QuickCommand<State> {
 
 			notices.push(
 				createDirectiveQuickPickItem(Directive.Noop, false, {
-					label: l10n.t('$(loading~spin)  Checking Worktrees...'),
+					label: l10n.t('$(loading~spin) \u00a0Checking Worktrees...'),
 				}),
 				createQuickPickSeparator(),
 			);
@@ -781,7 +786,11 @@ export class WorktreeDeleteGitCommand extends QuickCommand<State> {
 			confirmTitle = isSingleWorktree ? l10n.t('Confirm Delete Worktree') : l10n.t('Confirm Delete Worktrees');
 		}
 
-		step = createConfirmStep(appendReposToTitle(confirmTitle, state, context), buildRows(), confirmTitle);
+		step = createConfirmStep(
+			appendReposToTitle(confirmTitle, state, context),
+			buildRows(),
+			state.reason ?? confirmTitle,
+		);
 
 		const selection: StepSelection<typeof step> = yield step;
 		context.dirtyCheckSettledBeforeConfirm = dirtyCheckSettled;

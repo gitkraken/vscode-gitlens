@@ -1,7 +1,9 @@
 import * as assert from 'assert';
-import type { GraphMergeTargetIdentity } from '../graphMergeTargetService.js';
-import { canKeepVerdictWhileRecomputing } from '../graphMergeTargetService.js';
-import type { GraphCurrentBranchMergeTarget } from '../protocol.js';
+import type { GitBranch } from '@gitlens/git/models/branch.js';
+import type { GlRepository } from '../../../../git/models/repository.js';
+import type { GraphMergeTargetIdentity, GraphMergeTargetServiceContext } from '../graphMergeTargetService.js';
+import { canKeepVerdictWhileRecomputing, GraphMergeTargetService } from '../graphMergeTargetService.js';
+import type { GraphCurrentBranchMergeTarget, GraphCurrentBranchMergeTargetState } from '../protocol.js';
 import { isCurrentBranchMergeTargetFor } from '../protocol.js';
 
 const identity: GraphMergeTargetIdentity = { repoPath: '/repo', branch: 'feature', tipSha: 'aaa', generation: 1 };
@@ -95,5 +97,145 @@ suite('graph merge-target verdict — continuity while recomputing', () => {
 			false,
 		);
 		assert.strictEqual(canKeepVerdictWhileRecomputing(undefined, undefined, identity, 'origin/feature'), false);
+	});
+});
+
+function liveUpstreamBranch(sha: string, ahead: number, name: string = 'feature'): GitBranch {
+	return {
+		repoPath: '/repo',
+		name: name,
+		sha: sha,
+		current: true,
+		detached: false,
+		remoteName: 'origin',
+		upstream: { name: `origin/${name}`, missing: false, state: { ahead: ahead, behind: 0 } },
+	} as unknown as GitBranch;
+}
+
+suite('graph merge-target verdict — live upstream gate', () => {
+	test('drops a verdict for another identity before waiting on the pull request', async () => {
+		let branch = liveUpstreamBranch('aaa', 1);
+		const published: GraphCurrentBranchMergeTargetState[] = [];
+		const context = {
+			container: {
+				git: {
+					getRepositoryService: () => ({ remotes: { getRemote: () => new Promise(() => {}) } }),
+				},
+			},
+			host: { ready: true, visible: true },
+			fireCurrentBranchMergeTargetChanged: (state: GraphCurrentBranchMergeTargetState) => published.push(state),
+			fireMergeTargetsChanged: () => {},
+		} as unknown as GraphMergeTargetServiceContext;
+		const repo = {
+			path: '/repo',
+			git: { branches: { getBranch: () => Promise.resolve(branch) } },
+		} as unknown as GlRepository;
+
+		const service = new GraphMergeTargetService(context);
+		try {
+			service.setRepository(repo);
+			await new Promise(resolve => setTimeout(resolve, 0));
+			assert.strictEqual(published.at(-1)?.verdict?.tipSha, 'aaa');
+
+			branch = liveUpstreamBranch('bbb', 1);
+			service.onPullRequestChanged();
+			await new Promise(resolve => setTimeout(resolve, 0));
+
+			const verdict = published.at(-1)?.verdict;
+			assert.strictEqual(verdict?.tipSha, 'bbb');
+			assert.strictEqual(verdict.liveUpstream, true);
+			assert.strictEqual(verdict.status, undefined);
+		} finally {
+			service.dispose();
+		}
+	});
+});
+
+suite('graph merge-target verdict — pending after a branch change', () => {
+	let branch: GitBranch;
+	let published: GraphCurrentBranchMergeTargetState[];
+	let answerGate: () => void;
+	let remote: Promise<undefined>;
+	let service: GraphMergeTargetService;
+
+	const flush = (): Promise<unknown> => new Promise(resolve => setTimeout(resolve, 0));
+	const holdGate = (): void => {
+		remote = new Promise(resolve => {
+			answerGate = () => resolve(undefined);
+		});
+	};
+
+	setup(() => {
+		branch = liveUpstreamBranch('aaa', 1);
+		published = [];
+		holdGate();
+		const context = {
+			container: {
+				git: { getRepositoryService: () => ({ remotes: { getRemote: () => remote } }) },
+			},
+			host: { ready: true, visible: true },
+			fireCurrentBranchMergeTargetChanged: (state: GraphCurrentBranchMergeTargetState) => published.push(state),
+			fireMergeTargetsChanged: () => {},
+		} as unknown as GraphMergeTargetServiceContext;
+		const repo = {
+			path: '/repo',
+			git: { branches: { getBranch: () => Promise.resolve(branch) } },
+		} as unknown as GlRepository;
+
+		service = new GraphMergeTargetService(context);
+		service.setRepository(repo);
+	});
+
+	teardown(() => {
+		service.dispose();
+	});
+
+	test('the first verdict for a branch is pending', async () => {
+		await flush();
+
+		const verdict = published.at(-1)?.verdict;
+		assert.strictEqual(verdict?.branch, 'feature');
+		assert.strictEqual(verdict.pending, true);
+	});
+
+	test('pending clears once the gate answers not merged', async () => {
+		await flush();
+		answerGate();
+		await flush();
+
+		const verdict = published.at(-1)?.verdict;
+		assert.strictEqual(verdict?.branch, 'feature');
+		assert.strictEqual(verdict.pending, undefined);
+		assert.strictEqual(verdict.status, undefined);
+	});
+
+	test('a tip-only move publishes without pending', async () => {
+		await flush();
+		answerGate();
+		await flush();
+
+		holdGate();
+		branch = liveUpstreamBranch('bbb', 1);
+		service.onPullRequestChanged();
+		await flush();
+
+		const verdict = published.at(-1)?.verdict;
+		assert.strictEqual(verdict?.tipSha, 'bbb');
+		assert.strictEqual(verdict.pending, undefined);
+	});
+
+	test('switching to a different branch publishes pending again', async () => {
+		await flush();
+		answerGate();
+		await flush();
+
+		holdGate();
+		branch = liveUpstreamBranch('ccc', 1, 'other');
+		service.onPullRequestChanged();
+		await flush();
+
+		const verdict = published.at(-1)?.verdict;
+		assert.strictEqual(verdict?.branch, 'other');
+		assert.strictEqual(verdict.pending, true);
 	});
 });

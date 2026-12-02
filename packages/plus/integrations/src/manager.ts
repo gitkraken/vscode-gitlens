@@ -29,6 +29,44 @@ import type {
 	SupportedCloudIntegrationIds,
 } from './constants.js';
 import type {
+	AzurePullRequestCreateCapabilityOptions,
+	AzurePullRequestCreateCapabilityResult,
+	AzurePullRequestWriteOptions,
+	AzurePullRequestWriteResult,
+	AzurePullRequestWriteTargetOptions,
+	AzurePullRequestWriteTargetResult,
+	AzureServerPullRequestWriteOptions,
+	AzureServerPullRequestWriteScope,
+	AzureServerPullRequestWriteTargetOptions,
+} from './models/azurePullRequestWrites.js';
+import type {
+	BitbucketPullRequestCreateCapabilityOptions,
+	BitbucketPullRequestCreateCapabilityResult,
+	BitbucketPullRequestMergeStatusOptions,
+	BitbucketPullRequestMergeStatusResult,
+	BitbucketPullRequestWriteOptions,
+	BitbucketPullRequestWriteReleaseOptions,
+	BitbucketPullRequestWriteReleaseResult,
+	BitbucketPullRequestWriteResult,
+	BitbucketPullRequestWriteTargetOptions,
+	BitbucketPullRequestWriteTargetResult,
+} from './models/bitbucketPullRequestWrites.js';
+import type {
+	BitbucketServerPullRequestCreateCapabilityResult,
+	BitbucketServerPullRequestWriteOptions,
+	BitbucketServerPullRequestWriteResult,
+	BitbucketServerPullRequestWriteScope,
+	BitbucketServerPullRequestWriteTargetOptions,
+	BitbucketServerPullRequestWriteTargetResult,
+} from './models/bitbucketServerPullRequestWrites.js';
+import type {
+	CaptureRelationshipCurrency,
+	IssueRelationshipsOptions,
+	IssueRelationshipsResult,
+	IssueRelationshipWriteOptions,
+	IssueRelationshipWriteResult,
+} from './models/issueRelationships.js';
+import type {
 	IssueTrackerCreateOptions,
 	IssueTrackerCreateOptionsResult,
 	IssueTrackerDeleteOptions,
@@ -46,6 +84,18 @@ import type {
 	IssuesIntegration,
 	SearchMyPullRequestsOptions,
 } from './models/publicIntegration.js';
+import type {
+	WorkItemAddress,
+	WorkItemCreateOptions,
+	WorkItemCreateOptionsResult,
+	WorkItemDeleteOptions,
+	WorkItemDeleteResult,
+	WorkItemWriteOptions,
+	WorkItemWriteOptionsResult,
+	WorkItemWriteResult,
+	WorkItemWriteTargetOptions,
+	WorkItemWriteTargetResult,
+} from './models/workItemWrites.js';
 import type { IssueFilter, IssueSorting, PullRequestFilter, SupportedFilters } from './providerFilters.js';
 import type { IssueEtagInclude, PullRequestEtagInclude } from './reads/etag.js';
 import type {
@@ -59,6 +109,7 @@ import type {
 	ProviderLinearProjectShape,
 	ProviderOrganization,
 	ProviderPagedResult,
+	ProviderPullRequestSearchResult,
 	ProviderRepositoryShape,
 	ProviderResult,
 	ProviderSweepResult,
@@ -295,6 +346,11 @@ type PullRequestSweepCommonOptions = {
 	 * provider ignores it. Selecting it costs a rate-limit request per row.
 	 */
 	mergeQueue?: boolean;
+	/**
+	 * GitHub/GHE only: gives each row as complete as a `getPullRequestsBatch` row the `etag` that read, with these
+	 * includes, would give it. An unknown value refuses every target the sweep reaches.
+	 */
+	etagIncludes?: readonly PullRequestEtagInclude[];
 	/**
 	 * Page budget per provider. A stop at this budget with a resumable cursor is reported as
 	 * `pagination-incomplete` with `recovery: 'page-budget'`. A part no budget reaches is reported beside it
@@ -665,7 +721,7 @@ export interface IntegrationManager {
 		 * never mistaken for a failed or an empty one.
 		 */
 		cancellation?: AbortSignal;
-	}): Promise<ProviderPagedResult<PullRequestShape>>;
+	}): Promise<ProviderPullRequestSearchResult>;
 	listIssuesPage(options: {
 		state?: IssueStateFilter;
 		providerId: IntegrationIds;
@@ -1240,6 +1296,54 @@ export interface IntegrationManager {
 		 */
 		domain?: string;
 	}): Promise<ProviderPagedResult<IssueShape>>;
+	getAzurePullRequestCreateCapability(
+		options: AzurePullRequestCreateCapabilityOptions | AzureServerPullRequestWriteScope,
+	): Promise<AzurePullRequestCreateCapabilityResult>;
+	resolveAzurePullRequestWriteTarget(
+		options: AzurePullRequestWriteTargetOptions | AzureServerPullRequestWriteTargetOptions,
+	): Promise<AzurePullRequestWriteTargetResult>;
+	writeAzurePullRequest(
+		options: AzurePullRequestWriteOptions | AzureServerPullRequestWriteOptions,
+	): Promise<AzurePullRequestWriteResult>;
+
+	getBitbucketPullRequestCreateCapability(
+		options: BitbucketPullRequestCreateCapabilityOptions,
+	): Promise<BitbucketPullRequestCreateCapabilityResult>;
+	resolveBitbucketPullRequestWriteTarget(
+		options: BitbucketPullRequestWriteTargetOptions,
+	): Promise<BitbucketPullRequestWriteTargetResult>;
+	writeBitbucketPullRequest(options: BitbucketPullRequestWriteOptions): Promise<BitbucketPullRequestWriteResult>;
+	getBitbucketPullRequestMergeStatus(
+		options: BitbucketPullRequestMergeStatusOptions,
+	): Promise<BitbucketPullRequestMergeStatusResult>;
+	/**
+	 * Releases a create or merge Core holds unsettled, once a person confirmed in Bitbucket that it never arrived.
+	 * Only call it after that confirmation: an attempt still in flight can land later and duplicate the write.
+	 */
+	releaseBitbucketPullRequestWrite(
+		options: BitbucketPullRequestWriteReleaseOptions,
+	): Promise<BitbucketPullRequestWriteReleaseResult>;
+
+	getBitbucketServerPullRequestCreateCapability(
+		options: BitbucketServerPullRequestWriteScope,
+	): Promise<BitbucketServerPullRequestCreateCapabilityResult>;
+	resolveBitbucketServerPullRequestWriteTarget(
+		options: BitbucketServerPullRequestWriteTargetOptions,
+	): Promise<BitbucketServerPullRequestWriteTargetResult>;
+	/**
+	 * Creates, edits, declines, reopens, merges or deletes a Bitbucket Data Center pull request. Every action on an
+	 * existing pull request names the `version` it was approved at, so a retry after `outcome-unknown` cannot apply twice.
+	 */
+	writeBitbucketServerPullRequest(
+		options: BitbucketServerPullRequestWriteOptions,
+	): Promise<BitbucketServerPullRequestWriteResult>;
+
+	getWorkItemCreateOptions(options: WorkItemCreateOptions): Promise<WorkItemCreateOptionsResult>;
+	getWorkItemWriteOptions(options: WorkItemAddress): Promise<WorkItemWriteOptionsResult>;
+	writeWorkItem(options: WorkItemWriteOptions): Promise<WorkItemWriteResult>;
+	resolveWorkItemWriteTarget(options: WorkItemWriteTargetOptions): Promise<WorkItemWriteTargetResult>;
+	deleteWorkItem(options: WorkItemDeleteOptions): Promise<WorkItemDeleteResult>;
+
 	getIssueTrackerCreateOptions(options: IssueTrackerCreateOptions): Promise<IssueTrackerCreateOptionsResult>;
 	getIssueTrackerIssueWriteOptions(
 		options: IssueTrackerIssueWriteOptions,
@@ -1262,6 +1366,16 @@ export interface IntegrationManager {
 		cursor?: string;
 		forceSync?: boolean;
 	}): Promise<ProviderBroadenResult<IssueShape>>;
+	getIssueRelationships(
+		options: IssueRelationshipsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueRelationshipsResult>;
+	writeIssueRelationship(
+		options: IssueRelationshipWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueRelationshipWriteResult>;
 	writeIssue(options: IssueWriteOptions): Promise<IssueWriteResult>;
 	deleteIssue(options: IssueDeleteOptions): Promise<IssueWriteResult>;
 	resolveIssueWriteTarget(options: IssueWriteTargetOptions): Promise<IssueWriteTargetResult>;

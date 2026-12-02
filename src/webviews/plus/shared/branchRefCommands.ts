@@ -1,30 +1,39 @@
-/**
- * Shared command handlers for BranchRef / BranchAndTargetRefs command links
- * fired from webviews (graph, …). These back the action buttons in
- * components like `gl-merge-target-status`.
- *
- * Each webview registers a matching `@command(...)` that delegates here, so
- * the logic stays in one place and the per-webview class just wires the ID.
- */
-
 import { env, l10n, Uri, window } from 'vscode';
 import { PushError } from '@gitlens/git/errors.js';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
+import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
+import type { GitHostIntegration } from '@gitlens/integrations/index.js';
 import { getBranchNameWithoutRemote } from '@gitlens/utils/gitRefs.js';
 import type { BranchGitCommandArgs } from '../../../commands/git/branch.js';
 import type { Container } from '../../../container.js';
 import { executeGitCommand } from '../../../git/actions.js';
 import * as RepoActions from '../../../git/actions/repository.js';
 import type { GlRepository } from '../../../git/models/repository.js';
-import { getBranchMergeTargetInfo, getBranchWorktree } from '../../../git/utils/-webview/branch.utils.js';
+import {
+	getBranchLandedDeleteContext,
+	getBranchMergeTargetStatusInfo,
+	getMergedByGitReason,
+	getMergedPullRequestCleanupStatus,
+	getMergedPullRequestReason,
+	getMergedStackCleanupBranches,
+} from '../../../git/utils/-webview/branch.landed.utils.js';
+import {
+	cacheBranchAssociatedPullRequest,
+	getBranchMergeTargetInfo,
+	getBranchWorktree,
+} from '../../../git/utils/-webview/branch.utils.js';
 import { getReferenceFromBranch } from '../../../git/utils/-webview/reference.utils.js';
-import { showGitErrorMessage } from '../../../messages.js';
+import {
+	showGitErrorMessage,
+	showPullRequestMergedCleanupPrompt,
+	showStackMergedCleanupPrompt,
+} from '../../../messages.js';
+import { findLocalBranchForLayer } from '../../../plus/coretools/conflict/stackRebase.utils.js';
 import { executeCommand, executeCoreCommand } from '../../../system/-webview/command.js';
 import { configuration } from '../../../system/-webview/configuration.js';
 import type { UriTypes } from '../../../uris/deepLinks/deepLink.js';
 import { DeepLinkServiceState, DeepLinkType } from '../../../uris/deepLinks/deepLink.js';
 import type { BranchAndTargetRefs, BranchRef, DeleteBranchOrWorktreeRefs } from '../../shared/branchRefs.js';
-import { getBranchMergeTargetStatusInfo } from '../../shared/overviewEnrichment.utils.js';
 
 async function resolveRepoAndBranch(container: Container, ref: BranchRef | { repoPath: string; branchName?: string }) {
 	// A branch checked out in a worktree other than the primary one isn't necessarily surfaced as
@@ -134,15 +143,12 @@ function getDeleteWizardDefaults(
 ): { flags?: ('--force' | '--remotes')[]; reason?: string } | undefined {
 	const { mergedPullRequest, mergedByGit } = evidence ?? {};
 	if (mergedPullRequest != null && mergedPullRequest.sha === branch.sha) {
-		return { flags: ['--force'], reason: l10n.t('Pull request #{0} was merged', mergedPullRequest.id) };
+		return { flags: ['--force'], reason: getMergedPullRequestReason(mergedPullRequest.id) };
 	}
 
 	if (mergedByGit != null && mergedByGit.sha === branch.sha && targetName) {
 		return {
-			reason:
-				mergedByGit.confidence === 'highest'
-					? l10n.t("Its commits are in '{0}'", targetName)
-					: l10n.t("Its changes are in '{0}' (likely squash or rebase merged)", targetName),
+			reason: getMergedByGitReason(mergedByGit.confidence === 'highest' ? 'commits' : 'changes', targetName),
 		};
 	}
 
@@ -166,28 +172,19 @@ export async function getDeleteBranchDeepLinkDefaults(
 
 	const status = await getBranchMergeTargetStatusInfo(container, branch, undefined, undefined, { landedOnly: true });
 	const landed = status?.landed;
-	if (status == null || landed == null || landed.via !== claim.landed || landed.tipSha !== tip) {
-		return undefined;
-	}
+	if (landed == null || landed.via !== claim.landed || landed.tipSha !== tip) return undefined;
+	if (landed.via === 'pr' && landed.pullRequest?.id !== claim.prId) return undefined;
 
-	if (landed.via === 'pr') {
-		const pullRequest = landed.pullRequest;
-		if (pullRequest == null || pullRequest.id !== claim.prId) return undefined;
+	const context = await getBranchLandedDeleteContext(container, branch, status);
+	if (context == null) return undefined;
 
-		return getDeleteWizardDefaults(branch, { mergedPullRequest: { id: pullRequest.id, sha: tip } }, status.name);
-	}
-
-	// Merged into the target's local branch only, so that's the branch it landed in
-	const targetName = status.mergedStatus?.merged
-		? (status.mergedStatus.localBranchOnly?.name ?? status.name)
-		: status.name;
-	return getDeleteWizardDefaults(branch, { mergedByGit: { confidence: landed.confidence, sha: tip } }, targetName);
+	return getDeleteWizardDefaults(branch, context.evidence, context.mergeTargetName);
 }
 
 export async function deleteBranchOrWorktree(
 	container: Container,
 	ref: BranchRef,
-	mergeTarget?: BranchRef,
+	mergeTarget?: Pick<BranchRef, 'branchName'>,
 	evidence?: DeleteEvidence,
 ): Promise<void> {
 	const { repo, branch } = await resolveRepoAndBranch(container, ref);
@@ -195,8 +192,7 @@ export async function deleteBranchOrWorktree(
 	// This command only ever deleted local branches and worktrees; deleting a remote branch has its own command
 	if (branch.remote) return;
 
-	const worktree =
-		branch.worktree === false ? undefined : (branch.worktree ?? (await getBranchWorktree(container, branch)));
+	const worktree = await getBranchWorktree(container, branch);
 
 	const deleteWizardState = {
 		subcommand: 'delete',
@@ -251,7 +247,9 @@ export async function deleteBranchOrWorktree(
 		}
 
 		void executeGitCommand({ command: 'branch', state: deleteWizardState });
-	} else if (repo != null && worktree != null && !worktree.isDefault) {
+	} else if (!worktree.opened) {
+		void executeGitCommand({ command: 'branch', state: deleteWizardState });
+	} else if (repo != null) {
 		const commonRepo = await repo.git.getOrOpenCommonRepository();
 		const defaultWorktree = await repo.git.worktrees?.getWorktree(w => w.isDefault);
 		if (defaultWorktree == null || commonRepo == null) return;
@@ -312,4 +310,127 @@ function getDeleteDeepLinkEvidenceParams(branch: GitBranch, evidence: DeleteEvid
 		return `&landed=git&landedSha=${encodeURIComponent(mergedByGit.sha)}`;
 	}
 	return '';
+}
+
+export async function offerMergedPullRequestCleanup(
+	container: Container,
+	branch: GitBranch | undefined,
+	getMergedPullRequest: () => Promise<PullRequest | undefined>,
+): Promise<void> {
+	if (branch == null) return;
+
+	const pr = await getMergedPullRequest().catch(() => undefined);
+	const status = await getMergedPullRequestCleanupStatus(
+		branch,
+		pr,
+		configuration.get('advanced.messages.suppressPullRequestMergedCleanupPrompt') === true,
+		(b, p) => getBranchMergeTargetStatusInfo(container, b, undefined, Promise.resolve(p), { landedOnly: true }),
+	);
+	if (status == null || pr == null) return;
+
+	void cacheBranchAssociatedPullRequest(container, branch, pr);
+
+	const context = await getBranchLandedDeleteContext(container, branch, status);
+	if (context == null) return;
+
+	const worktree = await getBranchWorktree(container, branch);
+	const hasWorktree = worktree != null && !worktree.isDefault;
+	const confirmed = await showPullRequestMergedCleanupPrompt(
+		context.evidence.mergedPullRequest?.id ?? pr.id,
+		branch.name,
+		hasWorktree,
+	);
+	if (!confirmed) return;
+
+	await deleteBranchOrWorktree(
+		container,
+		{ repoPath: branch.repoPath, branchId: branch.id, branchName: branch.name },
+		{ branchName: context.mergeTargetName },
+		context.evidence,
+	);
+}
+
+export async function offerMergedStackCleanup(
+	container: Container,
+	repoPath: string,
+	remoteName: string,
+	integration: GitHostIntegration,
+	pr: PullRequest,
+): Promise<boolean> {
+	if (pr.stack == null) return false;
+	if (configuration.get('advanced.messages.suppressPullRequestMergedCleanupPrompt') === true) return false;
+	if (integration.getStackLayersForPullRequest == null) return false;
+
+	const owner = pr.repository?.owner;
+	const repoName = pr.repository?.repo;
+	const number = pr.number ?? Number.parseInt(pr.id, 10);
+	if (!owner || !repoName || !Number.isFinite(number)) return false;
+
+	const stack = await integration.getStackLayersForPullRequest(owner, repoName, number).catch(() => undefined);
+	if (stack == null) return false;
+
+	const svc = container.git.getRepositoryService(repoPath);
+	const branches = (await svc.branches.getBranches()).values;
+	const candidates = await getMergedStackCleanupBranches(
+		stack.layers,
+		number,
+		false,
+		l => findLocalBranchForLayer(branches, l, remoteName),
+		async b => {
+			const wt = await getBranchWorktree(container, b);
+			return wt != null && (wt.isDefault || wt.opened);
+		},
+	);
+	if (!candidates.length) return false;
+
+	if (candidates.length === 1) {
+		const [{ branch, pullRequestId, sha }] = candidates;
+		const worktree = await getBranchWorktree(container, branch);
+		const confirmed = await showPullRequestMergedCleanupPrompt(
+			pullRequestId,
+			branch.name,
+			worktree != null && !worktree.isDefault,
+		);
+		if (!confirmed) return true;
+
+		await deleteBranchOrWorktree(
+			container,
+			{ repoPath: branch.repoPath, branchId: branch.id, branchName: branch.name },
+			{ branchName: stack.baseRef },
+			{ mergedPullRequest: { id: pullRequestId, sha: sha } },
+		);
+		return true;
+	}
+
+	const confirmed = await showStackMergedCleanupPrompt(
+		candidates.map(c => c.pullRequestId),
+		candidates.map(c => c.branch.name),
+	);
+	if (!confirmed) return true;
+
+	const unchanged: GitBranch[] = [];
+	const pullRequestIds: string[] = [];
+	for (const c of candidates) {
+		const branch = await svc.branches.getBranch(c.branch.name);
+		if (branch == null || branch.sha !== c.sha) continue;
+
+		unchanged.push(branch);
+		pullRequestIds.push(c.pullRequestId);
+	}
+	if (!unchanged.length) return true;
+
+	void executeGitCommand({
+		command: 'branch',
+		state: {
+			subcommand: 'delete',
+			repo: repoPath,
+			references: unchanged,
+			flags: ['--force'],
+			reason:
+				pullRequestIds.length === 1
+					? getMergedPullRequestReason(pullRequestIds[0])
+					: l10n.t('Pull requests {0} were merged', pullRequestIds.map(id => `#${id}`).join(', ')),
+		},
+	});
+	return true;
 }

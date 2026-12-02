@@ -25,8 +25,10 @@ import { fromDisposables } from '@gitlens/utils/disposable.js';
 import type { Event } from '@gitlens/utils/event.js';
 import { Emitter } from '@gitlens/utils/event.js';
 import { filterMap, flatten } from '@gitlens/utils/iterable.js';
+import { Logger } from '@gitlens/utils/logger.js';
 import { getScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { mapSettledBounded } from '@gitlens/utils/promise.js';
+import type { CloudIntegrationSync } from './authentication/cloudIntegrationObservations.js';
 import { CloudIntegrationService } from './authentication/cloudIntegrationService.js';
 import type { ConfiguredIntegrationsChangeEvent } from './authentication/configuredIntegrationService.js';
 import { ConfiguredIntegrationService } from './authentication/configuredIntegrationService.js';
@@ -77,8 +79,49 @@ import type {
 	PullRequestWriteOptions,
 	PullRequestWriteTargetOptions,
 } from './manager.js';
+import type {
+	AzurePullRequestCreateCapabilityOptions,
+	AzurePullRequestCreateCapabilityResult,
+	AzurePullRequestWriteFailure,
+	AzurePullRequestWriteOptions,
+	AzurePullRequestWriteResult,
+	AzurePullRequestWriteTargetOptions,
+	AzurePullRequestWriteTargetResult,
+	AzureServerPullRequestWriteOptions,
+	AzureServerPullRequestWriteScope,
+	AzureServerPullRequestWriteTargetOptions,
+} from './models/azurePullRequestWrites.js';
+import type {
+	BitbucketPullRequestCreateCapabilityOptions,
+	BitbucketPullRequestCreateCapabilityResult,
+	BitbucketPullRequestMergeStatusOptions,
+	BitbucketPullRequestMergeStatusResult,
+	BitbucketPullRequestWriteFailure,
+	BitbucketPullRequestWriteOptions,
+	BitbucketPullRequestWriteReleaseOptions,
+	BitbucketPullRequestWriteReleaseResult,
+	BitbucketPullRequestWriteResult,
+	BitbucketPullRequestWriteTargetOptions,
+	BitbucketPullRequestWriteTargetResult,
+} from './models/bitbucketPullRequestWrites.js';
+import type {
+	BitbucketServerPullRequestCreateCapabilityResult,
+	BitbucketServerPullRequestWriteFailure,
+	BitbucketServerPullRequestWriteOptions,
+	BitbucketServerPullRequestWriteResult,
+	BitbucketServerPullRequestWriteScope,
+	BitbucketServerPullRequestWriteTargetOptions,
+	BitbucketServerPullRequestWriteTargetResult,
+} from './models/bitbucketServerPullRequestWrites.js';
 import type { GitHostIntegration } from './models/gitHostIntegration.js';
 import type { Integration, IntegrationBase, IntegrationById } from './models/integration.js';
+import type {
+	CaptureRelationshipCurrency,
+	IssueRelationshipsOptions,
+	IssueRelationshipsResult,
+	IssueRelationshipWriteOptions,
+	IssueRelationshipWriteResult,
+} from './models/issueRelationships.js';
 import type { IssuesIntegration } from './models/issuesIntegration.js';
 import type {
 	IssueTrackerCreateOptions,
@@ -94,9 +137,46 @@ import type {
 	IssueTrackerWriteTargetResult,
 } from './models/issueTrackerWrites.js';
 import type { IntegrationKey, IntegrationResult, SearchMyPullRequestsOptions } from './models/publicIntegration.js';
+import type {
+	AzureServerWorkItemWriteScope,
+	WorkItemAddress,
+	WorkItemCreateOptions,
+	WorkItemCreateOptionsResult,
+	WorkItemDeleteOptions,
+	WorkItemDeleteResult,
+	WorkItemWriteOptions,
+	WorkItemWriteOptionsResult,
+	WorkItemWriteResult,
+	WorkItemWriteScope,
+	WorkItemWriteTargetOptions,
+	WorkItemWriteTargetResult,
+} from './models/workItemWrites.js';
 import type { SupportedFilters } from './providerFilters.js';
 import type { ApiClients } from './providers/apiClients.js';
 import { createApiClients } from './providers/apiClients.js';
+import type { AzureDevOpsIntegration } from './providers/azureDevOps.js';
+import type { AzureDevOpsServerIntegration } from './providers/azureDevOpsServer.js';
+import { toAzurePullRequestWriteFailure } from './providers/azurePullRequestWriteErrors.js';
+import type { AzurePullRequestWriter } from './providers/azurePullRequestWrites.js';
+import { isAzurePullRequestScope, isAzurePullRequestWrite } from './providers/azurePullRequestWrites.js';
+import { isWorkItemWriteScope, toWorkItemWriteFailure } from './providers/azureWorkItemWriteErrors.js';
+import type { AzureWorkItemWriter } from './providers/azureWorkItemWrites.js';
+import type { BitbucketServerIntegration } from './providers/bitbucket-server.js';
+import type { BitbucketIntegration } from './providers/bitbucket.js';
+import { toBitbucketPullRequestWriteFailure } from './providers/bitbucketPullRequestWriteErrors.js';
+import type { BitbucketPullRequestWriter } from './providers/bitbucketPullRequestWrites.js';
+import {
+	isBitbucketPullRequestMergeStatusRead,
+	isBitbucketPullRequestScope,
+	isBitbucketPullRequestWrite,
+	isBitbucketPullRequestWriteRelease,
+} from './providers/bitbucketPullRequestWrites.js';
+import { toBitbucketServerPullRequestWriteFailure } from './providers/bitbucketServerPullRequestWriteErrors.js';
+import type { BitbucketServerPullRequestWriter } from './providers/bitbucketServerPullRequestWrites.js';
+import {
+	isBitbucketServerPullRequestScope,
+	isBitbucketServerPullRequestWrite,
+} from './providers/bitbucketServerPullRequestWrites.js';
 import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
 import { toJiraIssueWriteFailure } from './providers/jiraIssueWriteErrors.js';
 import type { JiraIssueWriter } from './providers/jiraIssueWrites.js';
@@ -144,6 +224,7 @@ import type {
 	ProviderBroadenResult,
 	ProviderLinearProjectShape,
 	ProviderPagedResult,
+	ProviderPullRequestSearchResult,
 	ProviderResult,
 	ProviderSweepResult,
 	ProviderWarning,
@@ -239,6 +320,15 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 					}
 
 					integration.onSessionsRemoving(connectionId, cloud);
+				}
+			}),
+			configuredIntegrationService.onCloudLogout(departing => {
+				this.cloudSyncQueue = Promise.resolve();
+				for (const connection of departing) {
+					this.getCachedForDomain(connection.integrationId, connection.domain)?.onCloudConnectionRetired(
+						connection.id,
+						connection.retained,
+					);
 				}
 			}),
 			ctx.config.onDidChange(e => {
@@ -351,6 +441,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		return this.getConfigured(id, { cloud: true }).some(c => !before.has(c.id));
 	}
 
+	get(id: GitCloudHostIntegrationId.AzureDevOps): Promise<AzureDevOpsIntegration>;
+	get(id: GitCloudHostIntegrationId.Bitbucket): Promise<BitbucketIntegration>;
 	get(id: GitCloudHostIntegrationId.GitHub): Promise<GitHubIntegration>;
 	get(
 		id: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
@@ -376,16 +468,23 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		let integration = this.getCached(id, domain);
 		if (integration == null) {
 			switch (id) {
-				case GitCloudHostIntegrationId.GitHub:
-					integration = new (
-						await import(/* webpackChunkName: "integrations" */ './providers/github.js')
-					).GitHubIntegration(
+				case GitCloudHostIntegrationId.GitHub: {
+					const { GitHubIntegration } = await import(
+						/* webpackChunkName: "integrations" */ './providers/github.js'
+					);
+					if (this._disposed) throw new CancellationError();
+
+					const cached = this.getCached(id);
+					if (cached != null) return cached;
+
+					integration = new GitHubIntegration(
 						this.ctx,
 						this.authenticationService,
 						this.getProvidersApi.bind(this),
 						this._onDidChangeIntegrationConnection,
 					);
 					break;
+				}
 
 				case GitSelfManagedHostIntegrationId.CloudGitHubEnterprise:
 					if (domain == null) {
@@ -478,16 +577,24 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 					);
 					break;
 
-				case GitCloudHostIntegrationId.Bitbucket:
-					integration = new (
-						await import(/* webpackChunkName: "integrations" */ './providers/bitbucket.js')
-					).BitbucketIntegration(
+				case GitCloudHostIntegrationId.Bitbucket: {
+					const { BitbucketIntegration } = await import(
+						/* webpackChunkName: "integrations" */ './providers/bitbucket.js'
+					);
+					if (this._disposed) throw new CancellationError();
+
+					// KEEP: one instance per manager, since it owns the ledger of unsettled pull request writes.
+					const cached = this.getCached(id);
+					if (cached != null) return cached;
+
+					integration = new BitbucketIntegration(
 						this.ctx,
 						this.authenticationService,
 						this.getProvidersApi.bind(this),
 						this._onDidChangeIntegrationConnection,
 					);
 					break;
+				}
 
 				case GitSelfManagedHostIntegrationId.BitbucketServer:
 					if (domain == null) {
@@ -1316,7 +1423,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		mergeQueue?: boolean;
 		/** See {@link IntegrationManager.searchPullRequestsPage}. */
 		cancellation?: AbortSignal;
-	}): Promise<ProviderPagedResult<PullRequestShape>> {
+	}): Promise<ProviderPullRequestSearchResult> {
 		return searchPullRequestsPage(this, options);
 	}
 
@@ -1606,6 +1713,282 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		return broadenIssues(this, options);
 	}
 
+	getAzurePullRequestCreateCapability(
+		options: AzurePullRequestCreateCapabilityOptions | AzureServerPullRequestWriteScope,
+	): Promise<AzurePullRequestCreateCapabilityResult> {
+		return this.withAzurePullRequestWriter({ ...options }, writer => writer.getCreateCapability());
+	}
+
+	resolveAzurePullRequestWriteTarget(
+		options: AzurePullRequestWriteTargetOptions | AzureServerPullRequestWriteTargetOptions,
+	): Promise<AzurePullRequestWriteTargetResult> {
+		const { number, ...scope } = options;
+		return this.withAzurePullRequestWriter(scope, writer => writer.resolveTarget(number));
+	}
+
+	async writeAzurePullRequest(
+		options: AzurePullRequestWriteOptions | AzureServerPullRequestWriteOptions,
+	): Promise<AzurePullRequestWriteResult> {
+		const input = { ...options };
+		if (!isAzurePullRequestWrite(input)) return { ok: false, reason: 'invalid-input' };
+
+		const result = await this.withAzurePullRequestWriter(
+			input.providerId === GitSelfManagedHostIntegrationId.AzureDevOpsServer
+				? { ...input, repository: input.repositoryId }
+				: {
+						connectionId: input.connectionId,
+						organization: input.organization,
+						project: input.projectId,
+						repository: input.repositoryId,
+						expectedAccountId: input.expectedAccountId,
+					},
+			writer => writer.write(input),
+		);
+		if (result.ok || result.reason === 'outcome-unknown') {
+			this.ctx.cache.deletePullRequests();
+		}
+		return result;
+	}
+
+	private async withAzurePullRequestWriter<T>(
+		scope: AzurePullRequestCreateCapabilityOptions | AzureServerPullRequestWriteScope,
+		run: (writer: AzurePullRequestWriter) => T | Promise<T>,
+	): Promise<T | AzurePullRequestWriteFailure> {
+		if (!isAzurePullRequestScope(scope)) return { ok: false, reason: 'invalid-input' };
+
+		try {
+			const writer =
+				scope.providerId === GitSelfManagedHostIntegrationId.AzureDevOpsServer
+					? await (await this.getAzureServerIntegration(scope))?.getPullRequestWriter(scope)
+					: await (await this.get(GitCloudHostIntegrationId.AzureDevOps)).getPullRequestWriter(scope);
+			return writer == null ? { ok: false, reason: 'no-connection' } : await run(writer);
+		} catch (ex) {
+			return toAzurePullRequestWriteFailure(ex);
+		}
+	}
+
+	getBitbucketPullRequestCreateCapability(
+		options: BitbucketPullRequestCreateCapabilityOptions,
+	): Promise<BitbucketPullRequestCreateCapabilityResult> {
+		return this.withBitbucketPullRequestWriter({ ...options }, writer => writer.getCreateCapability());
+	}
+
+	resolveBitbucketPullRequestWriteTarget(
+		options: BitbucketPullRequestWriteTargetOptions,
+	): Promise<BitbucketPullRequestWriteTargetResult> {
+		const { number, ...scope } = options;
+		return this.withBitbucketPullRequestWriter(scope, writer => writer.resolveTarget(number));
+	}
+
+	async writeBitbucketPullRequest(
+		options: BitbucketPullRequestWriteOptions,
+	): Promise<BitbucketPullRequestWriteResult> {
+		const input = { ...options };
+		if (!isBitbucketPullRequestWrite(input)) return { ok: false, reason: 'invalid-input' };
+
+		const result = await this.withBitbucketPullRequestWriter(
+			{
+				connectionId: input.connectionId,
+				workspace: input.workspaceId,
+				repository: input.repositoryId,
+				expectedAccountId: input.expectedAccountId,
+			},
+			writer => writer.write(input),
+		);
+		if (result.ok || result.reason === 'outcome-unknown') {
+			this.ctx.cache.deletePullRequests();
+		}
+		return result;
+	}
+
+	async getBitbucketPullRequestMergeStatus(
+		options: BitbucketPullRequestMergeStatusOptions,
+	): Promise<BitbucketPullRequestMergeStatusResult> {
+		const input = { ...options };
+		if (!isBitbucketPullRequestMergeStatusRead(input)) return { ok: false, reason: 'invalid-input' };
+
+		const result = await this.withBitbucketPullRequestWriter(
+			{
+				connectionId: input.connectionId,
+				workspace: input.workspaceId,
+				repository: input.repositoryId,
+				expectedAccountId: input.expectedAccountId,
+			},
+			writer => writer.readMergeStatus(input),
+		);
+		if (result.ok ? result.status !== 'pending' : result.reason === 'outcome-unknown') {
+			this.ctx.cache.deletePullRequests();
+		}
+		return result;
+	}
+
+	releaseBitbucketPullRequestWrite(
+		options: BitbucketPullRequestWriteReleaseOptions,
+	): Promise<BitbucketPullRequestWriteReleaseResult> {
+		const input = { ...options };
+		if (!isBitbucketPullRequestWriteRelease(input)) return Promise.resolve({ ok: false, reason: 'invalid-input' });
+
+		return this.withBitbucketPullRequestWriter(
+			{
+				connectionId: input.connectionId,
+				workspace: input.workspaceId,
+				repository: input.repositoryId,
+				expectedAccountId: input.expectedAccountId,
+			},
+			writer => writer.release(input),
+		);
+	}
+
+	private async withBitbucketPullRequestWriter<T>(
+		scope: BitbucketPullRequestCreateCapabilityOptions,
+		run: (writer: BitbucketPullRequestWriter) => T | Promise<T>,
+	): Promise<T | BitbucketPullRequestWriteFailure> {
+		if (!isBitbucketPullRequestScope(scope)) return { ok: false, reason: 'invalid-input' };
+
+		try {
+			const writer = await (await this.get(GitCloudHostIntegrationId.Bitbucket)).getPullRequestWriter(scope);
+			return writer == null ? { ok: false, reason: 'no-connection' } : await run(writer);
+		} catch (ex) {
+			return toBitbucketPullRequestWriteFailure(ex);
+		}
+	}
+
+	getBitbucketServerPullRequestCreateCapability(
+		options: BitbucketServerPullRequestWriteScope,
+	): Promise<BitbucketServerPullRequestCreateCapabilityResult> {
+		return this.withBitbucketServerPullRequestWriter({ ...options }, 'read', writer =>
+			writer.getCreateCapability(),
+		);
+	}
+
+	resolveBitbucketServerPullRequestWriteTarget(
+		options: BitbucketServerPullRequestWriteTargetOptions,
+	): Promise<BitbucketServerPullRequestWriteTargetResult> {
+		const { number, ...scope } = options;
+		return this.withBitbucketServerPullRequestWriter(scope, 'read', writer => writer.resolveTarget(number));
+	}
+
+	async writeBitbucketServerPullRequest(
+		options: BitbucketServerPullRequestWriteOptions,
+	): Promise<BitbucketServerPullRequestWriteResult> {
+		const input = { ...options };
+		if (!isBitbucketServerPullRequestWrite(input)) return { ok: false, reason: 'invalid-input' };
+
+		const result = await this.withBitbucketServerPullRequestWriter(
+			{
+				providerId: input.providerId,
+				connectionId: input.connectionId,
+				...(input.domain !== undefined && { domain: input.domain }),
+				baseUrl: input.baseUrl,
+				projectKey: input.projectKey,
+				repositorySlug: input.repositorySlug,
+				expectedAccountId: input.expectedAccountId,
+			},
+			'write',
+			writer => writer.write(input),
+		);
+		if (result.ok || result.reason === 'outcome-unknown') {
+			this.ctx.cache.deletePullRequests();
+		}
+		return result;
+	}
+
+	private async withBitbucketServerPullRequestWriter<T>(
+		scope: BitbucketServerPullRequestWriteScope,
+		access: 'read' | 'write',
+		run: (writer: BitbucketServerPullRequestWriter) => T | Promise<T>,
+	): Promise<T | BitbucketServerPullRequestWriteFailure> {
+		if (!isBitbucketServerPullRequestScope(scope)) return { ok: false, reason: 'invalid-input' };
+
+		try {
+			// KEEP: per-connection tokens are fetched by id alone, so the id must be one of this provider's connections.
+			const selection = await this.configuredIntegrationService.captureConnectionSelection(
+				scope.providerId,
+				scope.connectionId,
+			);
+			if (selection == null) return { ok: false, reason: 'no-connection' };
+
+			const domain =
+				selection.connection.domain ?? this.resolveDomainForRead(scope.providerId, undefined, scope.domain);
+			const integration = await this.get(scope.providerId, domain);
+			const writer =
+				integration?.id === GitSelfManagedHostIntegrationId.BitbucketServer
+					? await (integration as BitbucketServerIntegration).getPullRequestWriter(
+							scope,
+							selection.connection,
+							selection.isCurrent,
+						)
+					: undefined;
+			if (writer == null) return { ok: false, reason: 'no-connection' };
+
+			const result = await run(writer);
+			return access === 'read' && !writer.isConnectionCurrent() ? { ok: false, reason: 'no-connection' } : result;
+		} catch (ex) {
+			return toBitbucketServerPullRequestWriteFailure(ex);
+		}
+	}
+
+	getWorkItemCreateOptions(options: WorkItemCreateOptions): Promise<WorkItemCreateOptionsResult> {
+		const input = { ...options };
+		return this.withWorkItemWriter(input, writer => writer.getCreateOptions(input));
+	}
+
+	getWorkItemWriteOptions(options: WorkItemAddress): Promise<WorkItemWriteOptionsResult> {
+		const input = { ...options };
+		return this.withWorkItemWriter(input, writer => writer.getWriteOptions(input));
+	}
+
+	writeWorkItem(options: WorkItemWriteOptions): Promise<WorkItemWriteResult> {
+		const input = { ...options };
+		return this.withWorkItemWriter(input, writer => writer.write(input));
+	}
+
+	resolveWorkItemWriteTarget(options: WorkItemWriteTargetOptions): Promise<WorkItemWriteTargetResult> {
+		const input = { ...options };
+		return this.withWorkItemWriter(input, writer => writer.resolveTarget(input));
+	}
+
+	deleteWorkItem(options: WorkItemDeleteOptions): Promise<WorkItemDeleteResult> {
+		const input = { ...options };
+		return this.withWorkItemWriter(input, writer => writer.delete(input));
+	}
+
+	private async withWorkItemWriter<T>(
+		input: WorkItemWriteScope,
+		run: (writer: AzureWorkItemWriter) => Promise<T>,
+	): Promise<T | IssueTrackerWriteFailure> {
+		if (
+			input.providerId !== GitCloudHostIntegrationId.AzureDevOps &&
+			input.providerId !== GitSelfManagedHostIntegrationId.AzureDevOpsServer
+		) {
+			return { ok: false, reason: 'unsupported', mutationDispatched: false };
+		}
+		if (!isWorkItemWriteScope(input)) {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false };
+		}
+
+		try {
+			const writer =
+				input.providerId === GitCloudHostIntegrationId.AzureDevOps
+					? await (await this.get(input.providerId)).getWorkItemWriter(input)
+					: await (await this.getAzureServerIntegration(input))?.getWorkItemWriter(input);
+			return writer == null
+				? { ok: false, reason: 'no-connection', mutationDispatched: false }
+				: await run(writer);
+		} catch (ex) {
+			return toWorkItemWriteFailure(ex);
+		}
+	}
+
+	private async getAzureServerIntegration(
+		scope: Pick<AzureServerWorkItemWriteScope, 'providerId' | 'connectionId' | 'domain'>,
+	): Promise<AzureDevOpsServerIntegration | undefined> {
+		const integration = await this.getIntegrationForRead(scope.providerId, scope.connectionId, scope.domain);
+		return integration?.id === GitSelfManagedHostIntegrationId.AzureDevOpsServer
+			? (integration as AzureDevOpsServerIntegration)
+			: undefined;
+	}
+
 	getIssueTrackerCreateOptions(options: IssueTrackerCreateOptions): Promise<IssueTrackerCreateOptionsResult> {
 		const input = { ...options };
 		return this.withJiraIssueWriter(input, writer => writer.getCreateOptions(input));
@@ -1665,6 +2048,65 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		} catch (ex) {
 			return toJiraIssueWriteFailure(ex);
 		}
+	}
+
+	async getIssueRelationships(
+		options: IssueRelationshipsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueRelationshipsResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = structuredClone(options);
+		const target = await this.getIssueRelationshipConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.getIssueRelationships(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async writeIssueRelationship(
+		options: IssueRelationshipWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueRelationshipWriteResult> {
+		if (options == null) {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false, outcome: 'not-sent' };
+		}
+
+		const input = structuredClone(options);
+		if (input.action === 'add' && input.replaceParent !== undefined && !input.expectedConnectionProof) {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false, outcome: 'not-sent' };
+		}
+
+		const target = await this.getIssueRelationshipConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.writeIssueRelationship(input, target.isCurrent, captureCurrency)
+			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
+	}
+
+	private async getIssueRelationshipConnection(
+		options: Pick<IssueRelationshipsOptions, 'providerId' | 'connectionId' | 'expectedLogin'>,
+		isHostSessionCurrent?: () => boolean,
+	) {
+		if (options.providerId !== GitCloudHostIntegrationId.GitHub) {
+			return { ok: false, reason: 'unsupported' } as const;
+		}
+
+		const selectionCurrent = await this.configuredIntegrationService.captureConfiguredConnection(
+			options.providerId,
+			options.connectionId,
+		);
+		const target = await this.getGitHubWriteConnection(options, 'issue');
+		if (this._disposed) return { ok: false, reason: 'no-connection' } as const;
+		if (!target.ok) return target;
+		if (!selectionCurrent?.()) return { ok: false, reason: 'no-connection' } as const;
+		if (target.integration.id !== GitCloudHostIntegrationId.GitHub) {
+			return { ok: false, reason: 'unsupported' } as const;
+		}
+
+		return {
+			ok: true,
+			integration: target.integration,
+			isCurrent: () => selectionCurrent() && (isHostSessionCurrent == null || isHostSessionCurrent()),
+		} as const;
 	}
 
 	async writeIssue(options: IssueWriteOptions): Promise<IssueWriteResult> {
@@ -1988,10 +2430,20 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	}
 
 	private async onSubscriptionChanged() {
-		// When the account goes away, disconnect all connected cloud integrations. Mirrors the host's
-		// historical `account == null` check (the host forwards `onDidChange` without a payload).
+		const mark = this.configuredIntegrationService.beginCloudSync();
 		if ((await this.ctx.account.getAccount()) == null) {
-			void this.syncCloudIntegrations(false);
+			try {
+				await this.retireCloudAccount(mark);
+			} catch (ex) {
+				Logger.error(ex, 'IntegrationService.onSubscriptionChanged');
+			}
+		}
+	}
+
+	private async retireCloudAccount(mark: number): Promise<void> {
+		const logout = await this.configuredIntegrationService.retireCloudAccount(mark);
+		if (!this._disposed && logout?.isCurrent()) {
+			this.ctx.hooks?.connection?.onConnectedChanged?.({ integrationIds: [] });
 		}
 	}
 
@@ -2137,6 +2589,15 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		}
 	}
 
+	private isUnprovenRepoint(id: IntegrationIds, connection: CloudIntegrationConnection & { id: string }): boolean {
+		const current = this.configuredIntegrationService
+			.getConfigured(id, { cloud: true })
+			.find(c => c.id === connection.id)?.baseUrl;
+		return (
+			current != null && Boolean(connection.domain?.trim()) && !sameConfiguredBaseUrl(current, connection.domain)
+		);
+	}
+
 	private getConfiguredCloudConnection(id: IntegrationIds, connectionId: string): ConfiguredIntegrationDescriptor {
 		const connection = this.configuredIntegrationService
 			.getConfigured(id, { cloud: true })
@@ -2177,82 +2638,113 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		return primaryByDomain;
 	}
 
+	private cloudSyncQueue: Promise<void> = Promise.resolve();
+
+	private syncCloudIntegrations(forceConnect: boolean): Promise<Set<IntegrationIds> | undefined> {
+		return this.queueCloudSync(forceConnect, this.configuredIntegrationService.lastCloudLogout);
+	}
+
 	@gate()
+	private queueCloudSync(forceConnect: boolean, lastLogout: number): Promise<Set<IntegrationIds> | undefined> {
+		const result = this.cloudSyncQueue.then(() =>
+			this.configuredIntegrationService.lastCloudLogout === lastLogout
+				? this.syncCloudIntegrationsCore(forceConnect)
+				: undefined,
+		);
+		this.cloudSyncQueue = result.then(
+			() => {},
+			() => {},
+		);
+		return result;
+	}
+
 	@trace()
-	private async syncCloudIntegrations(forceConnect: boolean): Promise<Set<IntegrationIds> | undefined> {
+	private async syncCloudIntegrationsCore(forceConnect: boolean): Promise<Set<IntegrationIds> | undefined> {
 		const scope = getScopedLogger();
 		const connectedIntegrations = new Set<IntegrationIds>();
 		const domainsById = new Map<IntegrationIds, Set<string>>();
 		const connectionsById = new Map<IntegrationIds, CloudIntegrationConnection[]>();
 
-		const loggedIn = (await this.ctx.account.getAccount()) != null;
-		if (loggedIn) {
-			const connections = await this.authenticationService.cloudIntegrations.getConnections();
-			if (connections == null) return;
+		const listMark = this.configuredIntegrationService.beginCloudSync();
+		const account = await this.ctx.account.getAccount();
+		if (this._disposed) return;
+		if (account == null) {
+			await this.retireCloudAccount(listMark);
+			return connectedIntegrations;
+		}
 
-			for (const p of connections) {
-				const integrationId = toIntegrationId[p.provider];
-				// GKDev includes some integrations like "google" that we don't support
-				if (integrationId == null) continue;
+		const connections = await this.authenticationService.cloudIntegrations.getConnections();
+		if (connections == null) return;
 
-				connectedIntegrations.add(integrationId);
+		for (const p of connections) {
+			const integrationId = toIntegrationId[p.provider];
+			if (integrationId == null) continue;
 
-				const list = connectionsById.get(integrationId);
-				if (list != null) {
-					list.push(p);
-				} else {
-					connectionsById.set(integrationId, [p]);
-				}
+			connectedIntegrations.add(integrationId);
 
-				if (p.domain?.length > 0) {
-					const host = hostFromDomain(p.domain);
-					if (host != null) {
-						let domains = domainsById.get(integrationId);
-						if (domains == null) {
-							domains = new Set<string>();
-							domainsById.set(integrationId, domains);
-						}
-						domains.add(host);
-					} else {
-						scope?.warn(`Invalid domain for ${integrationId} integration: ${p.domain}. Ignoring.`);
+			const list = connectionsById.get(integrationId);
+			if (list != null) {
+				list.push(p);
+			} else {
+				connectionsById.set(integrationId, [p]);
+			}
+
+			if (p.domain?.length > 0) {
+				const host = hostFromDomain(p.domain);
+				if (host != null) {
+					let domains = domainsById.get(integrationId);
+					if (domains == null) {
+						domains = new Set<string>();
+						domainsById.set(integrationId, domains);
 					}
+					domains.add(host);
+				} else {
+					scope?.warn(`Invalid domain for ${integrationId} integration: ${p.domain}. Ignoring.`);
 				}
 			}
 		}
 
-		// Concurrent, not serial: each `syncCloudConnection` is a cloud round trip (a forced sync deletes the
-		// stored session and refetches it), so a serial loop pays the SUM of every provider's latency on a
-		// path that gates EVERY provider read. `reconcileCloudConnections` below is already `Promise.all`.
-		//
-		// Safe because every shared mutable path is already serialized, which is why this can be a plain
-		// fan-out rather than needing per-provider grouping:
-		// - `ensureProvider` is `@gate()`d on `providerId`, so the two integrations a multi-host
-		//   self-managed id yields (one per domain, see `getSupportedCloudIntegrations`) share one
-		//   in-flight construction instead of racing to `providers.set`.
-		// - `ensureSession` is `@gate()`d per integration instance.
-		// - `addOrUpdateConfigured`/`removeConfigured` mutate `configured` in a synchronous critical
-		//   section (no `await` between read and `set`), and `storeConfigured` has its own write queue.
-		// - Secrets and the `connected:` workspace flags are keyed by integration id + domain.
+		if ((await this.ctx.account.getAccount())?.id !== account.id || this._disposed) return;
+
+		const authority = await this.configuredIntegrationService.acceptCloudSync(listMark, connectionsById);
+		const currentConnections = () =>
+			new Set(
+				this.configuredIntegrationService.getConfigured(undefined, { cloud: true }).map(c => c.integrationId),
+			);
+		if (authority == null) return currentConnections();
+
 		const integrations: Integration[] = [];
 		for await (const integration of this.getSupportedCloudIntegrations(domainsById)) {
 			integrations.push(integration);
 		}
+		if (!authority.isCurrent()) return currentConnections();
+
 		await Promise.all(
 			integrations.map(integration =>
-				integration.syncCloudConnection(
+				integration.syncListedCloudConnection(
 					this.getCloudConnectionState(integration, connectedIntegrations, domainsById),
 					forceConnect,
+					authority,
 				),
 			),
 		);
+		if (!authority.isCurrent()) return currentConnections();
 
 		// Persist every account when the backend advertises per-connection identity (multi-account). This
 		// is a strict no-op for backends that return a single, id-less connection per provider.
 		await Promise.all(
 			Array.from(connectionsById, ([integrationId, connections]) =>
-				this.reconcileCloudConnections(integrationId, connections, forceConnect),
+				this.reconcileCloudConnections(integrationId, connections, forceConnect, authority),
 			),
 		);
+
+		if (!authority.isCurrent()) return currentConnections();
+
+		for (const integration of integrations) {
+			if (this.configuredIntegrationService.hasNewCloudConnection(integration.id, integration.domain, listMark)) {
+				connectedIntegrations.add(integration.id);
+			}
+		}
 
 		this.ctx.hooks?.connection?.onConnectedChanged?.({
 			integrationIds: [...connectedIntegrations.values()],
@@ -2280,6 +2772,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		id: IntegrationIds,
 		connections: CloudIntegrationConnection[],
 		forceConnect: boolean,
+		authority: CloudIntegrationSync,
 	): Promise<void> {
 		const scope = getScopedLogger();
 
@@ -2303,6 +2796,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		const existingById = new Map(
 			this.configuredIntegrationService.getConfigured(id, { cloud: true }).map(c => [c.id, c]),
 		);
+		const liveIds = new Set(identified.map(c => c.id));
+		const pruneCandidates = [...existingById.values()].filter(c => !liveIds.has(c.id));
 		// Hosts whose connection was re-pointed to a different address this cycle. Fetching and storing the new
 		// session is not enough on its own: a warm integration holds its own `_session`, so it would keep
 		// addressing the old path until something unrelated made it re-resolve.
@@ -2365,9 +2860,30 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 					repointedDomains.add(host);
 				}
 
-				try {
+				const fetchConnection = async () => {
 					const session = await cloudIntegrations.getConnectionSession(id, undefined, connection.id);
 					if (session == null) return undefined;
+					if (
+						this.configuredIntegrationService.serializesCredentialAcquisition(id) &&
+						((session.id != null && session.id !== connection.id) ||
+							(Boolean(session.domain?.trim()) &&
+								!sameConfiguredBaseUrl(session.domain, connection.domain)))
+					) {
+						scope?.warn(
+							`Skipping connection '${connection.id}' for ${id}: token issued for another connection`,
+						);
+						return undefined;
+					}
+					if (
+						this.configuredIntegrationService.serializesCredentialAcquisition(id) &&
+						!session.domain?.trim() &&
+						this.isUnprovenRepoint(id, connection)
+					) {
+						scope?.warn(
+							`Skipping connection '${connection.id}' for ${id}: token does not confirm its moved address`,
+						);
+						return undefined;
+					}
 
 					let providerSession = toProviderSession(id, connection, session, host, cached?.baseUrl);
 
@@ -2396,6 +2912,34 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 						providerSession: providerSession,
 						resource: resource,
 					};
+				};
+
+				try {
+					if (!this.configuredIntegrationService.serializesCredentialAcquisition(id)) {
+						return await fetchConnection();
+					}
+
+					return await this.configuredIntegrationService.withCredentialAcquisition(
+						id,
+						connection.id,
+						async () => {
+							const acquisitionMark = this.configuredIntegrationService.getStoredWriteMark();
+							const prepared = await fetchConnection();
+							if (prepared == null) return undefined;
+
+							const stored = await this.configuredIntegrationService.storeSession(
+								id,
+								prepared.providerSession,
+								{
+									signOutMark: signOutMark,
+									acquisitionMark: acquisitionMark,
+									sync: authority,
+									resource: prepared.resource,
+								},
+							);
+							return stored ? { ...prepared, kind: 'published' as const } : undefined;
+						},
+					);
 				} catch (ex) {
 					scope?.warn(
 						`Failed to sync connection '${connection.id}' for ${id}: ${ex instanceof Error ? ex.message : String(ex)}`,
@@ -2408,12 +2952,14 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		// The remote work above is independent, but session persistence remains ordered because storage
 		// implementations may update a shared configured-connections collection with read-modify-write.
 		for (const prepared of preparedConnections) {
+			if (!authority.isCurrent()) return;
 			if (prepared == null) continue;
 
 			if (
 				prepared.kind === 'fetched' &&
 				!(await this.configuredIntegrationService.storeSession(id, prepared.providerSession, {
 					signOutMark: signOutMark,
+					sync: authority,
 					resource: prepared.resource,
 				}))
 			) {
@@ -2439,23 +2985,27 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		// Scope deletes to cloud so a local PAT sharing the id survives.
 		const prunedDomains = new Set<string | undefined>();
 		if ([...syncEligibleIds].every(connectionId => syncedIds.has(connectionId))) {
-			const liveIds = new Set(identified.map(c => c.id));
-			for (const descriptor of this.configuredIntegrationService.getConfigured(id, { cloud: true })) {
-				if (!liveIds.has(descriptor.id)) {
+			for (const descriptor of pruneCandidates) {
+				const removed = await this.configuredIntegrationService.deleteStoredSessions(
+					id,
+					{ connectionId: descriptor.id, domain: descriptor.domain ?? '', cloud: true, scopes: [] },
+					true,
+					{ unobservedSince: authority.mark, sync: authority },
+				);
+				if (removed) {
 					prunedDomains.add(isSelfManagedHostIntegrationId(id) ? descriptor.domain : undefined);
-					await this.configuredIntegrationService.deleteConnection(id, descriptor.id, true);
 				}
 			}
 		}
 
-		// Apply the backend's primary selection, then refresh any warm model only when the effective primary
-		// actually changed (vs the pre-reconcile value captured above). switchConnection() drops the in-memory
-		// session and fires change events, so calling it on every check-in (when the primary is unchanged)
-		// causes needless churn for multi-account providers. Self-managed providers can have one primary per
-		// host, so apply and refresh by host scope rather than by provider id alone.
-		for (const connectionId of syncedPrimaryIdsByDomain.values()) {
-			await this.configuredIntegrationService.setPrimaryConnection(id, connectionId);
+		for (const [domain, connectionId] of syncedPrimaryIdsByDomain) {
+			await this.configuredIntegrationService.setPrimaryConnection(id, connectionId, {
+				sync: authority,
+				domain: domain,
+			});
 		}
+		if (!authority.isCurrent()) return;
+
 		const primaryAfter = this.getCloudPrimaryConnectionIdsByDomain(id);
 		const domains = new Set<string | undefined>(primaryBefore.keys());
 		for (const domain of primaryAfter.keys()) {

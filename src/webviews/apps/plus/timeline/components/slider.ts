@@ -1,10 +1,10 @@
-import type WaSlider from '@awesome.me/webawesome/dist/components/slider/slider.js';
 import * as l10n from '@vscode/l10n';
 import { css, html } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { GlElement } from '@gitlens/components/components/element.js';
+import { cspStyleMap } from '@gitlens/components/cspStyleMap.directive.js';
 import type { TimelineDatum } from '../../../../plus/timeline/protocol.js';
-import '@awesome.me/webawesome/dist/components/slider/slider.js';
+import '@gitlens/components/components/overlays/popover.js';
 
 declare global {
 	interface HTMLElementTagNameMap {
@@ -16,7 +16,7 @@ declare global {
 	}
 }
 
-type WaTooltipLike = HTMLElement & { open: boolean; popup?: { reposition: () => void } };
+const thumbSize = 16;
 
 @customElement('gl-chart-slider')
 export class GlChartSlider extends GlElement {
@@ -24,6 +24,11 @@ export class GlChartSlider extends GlElement {
 
 	static override styles = css`
 		:host {
+			--slider-track-size: 3px;
+			--slider-thumb-size: 16px;
+			--slider-track-color: color-mix(in srgb, var(--vscode-foreground) 20%, transparent);
+			--slider-indicator-color: var(--gl-color-action-primary-bg-hover);
+
 			display: block;
 		}
 
@@ -33,35 +38,92 @@ export class GlChartSlider extends GlElement {
 			padding-bottom: var(--gl-space-4);
 		}
 
-		wa-slider {
-			--track-size: 3px;
-			--thumb-width: 16px;
-			--thumb-height: 16px;
-		}
-
-		wa-slider::part(track) {
-			background-color: color-mix(in srgb, var(--vscode-foreground) 20%, transparent);
+		.slider-container::before {
+			position: absolute;
+			inset-inline: 0;
+			top: calc((var(--slider-thumb-size) - var(--slider-track-size)) / 2);
+			box-sizing: border-box;
+			height: var(--slider-track-size);
+			content: '';
+			background: var(--slider-track-color);
 			border: var(--gl-border-width) solid var(--gl-color-border-contrast, transparent);
+			border-radius: var(--slider-track-size);
 		}
 
-		/* Indicator is anchored to max (= the working tree at the right edge) via indicator-offset,
-  so it spans the selected commit to the working tree. Hidden by default (matches track),
-  revealed in the accent color only while Shift is held. */
-		wa-slider::part(indicator) {
-			background-color: transparent;
+		:host([shift]) .slider-container::before {
+			background:
+				linear-gradient(
+					to right,
+					transparent var(--slider-from),
+					var(--slider-indicator-color) var(--slider-from)
+				),
+				var(--slider-track-color);
 		}
 
-		:host([shift]) wa-slider::part(indicator) {
-			background-color: var(--wa-color-primary-600);
+		gl-popover {
+			display: block;
+			width: 100%;
+			--gl-popover-anchor-width: 100%;
+			--gl-popover-anchor-overflow: visible;
 		}
 
-		/* WA's thumb defaults to var(--wa-form-control-activated-color) (background) + 2px
-  border in var(--wa-color-surface-default) — neither token is defined since we
-  don't ship WA's theme CSS, so the thumb is invisible without these overrides. */
-		wa-slider::part(thumb) {
+		/* KEEP: the input overhangs the visible track by half a thumb so the thumb centre reaches both track ends */
+		input {
+			position: relative;
+			display: block;
+			width: calc(100% + var(--slider-thumb-size));
+			height: var(--slider-thumb-size);
+			margin: 0;
+			margin-inline: calc(var(--slider-thumb-size) / -2);
+			appearance: none;
+			cursor: pointer;
+			background: transparent;
+		}
+
+		input:focus-visible {
+			outline: none;
+		}
+
+		input::-webkit-slider-runnable-track {
+			height: var(--slider-track-size);
+			background: transparent;
+		}
+
+		input::-moz-range-track {
+			height: var(--slider-track-size);
+			background: transparent;
+		}
+
+		input::-webkit-slider-thumb {
+			box-sizing: border-box;
+			width: var(--slider-thumb-size);
+			height: var(--slider-thumb-size);
+			margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+			appearance: none;
 			cursor: pointer;
 			background-color: var(--vscode-foreground);
 			border: 2px solid var(--vscode-editor-background);
+			border-radius: 50%;
+		}
+
+		input::-moz-range-thumb {
+			box-sizing: border-box;
+			width: var(--slider-thumb-size);
+			height: var(--slider-thumb-size);
+			cursor: pointer;
+			background-color: var(--vscode-foreground);
+			border: 2px solid var(--vscode-editor-background);
+			border-radius: 50%;
+		}
+
+		input:focus-visible::-webkit-slider-thumb {
+			outline: var(--gl-border-width) solid var(--gl-color-border-focus);
+			outline-offset: 1px;
+		}
+
+		input:focus-visible::-moz-range-thumb {
+			outline: var(--gl-border-width) solid var(--gl-color-border-focus);
+			outline-offset: 1px;
 		}
 	`;
 
@@ -82,10 +144,7 @@ export class GlChartSlider extends GlElement {
 
 		this._min = 0;
 		this._max = (value?.length ?? 1) - 1;
-		// Snap the thumb back to the working tree (right edge / max in oldest-first data) so the
-		// slider's left→right direction matches the chart's X axis (oldest → newest), and so a
-		// dataset swap doesn't leave the thumb wherever the user happened to be in the prior
-		// history. Matches the chart's auto-select on the most recent commit.
+		// KEEP: snap to max (working tree) on data change; the chart auto-selects the latest commit
 		this._value = this._max;
 	}
 
@@ -102,85 +161,126 @@ export class GlChartSlider extends GlElement {
 		return this.data?.[this._value];
 	}
 
-	@query('wa-slider')
-	private _slider!: WaSlider;
+	@query('input')
+	private _slider!: HTMLInputElement;
+
+	@state()
+	private _tooltipOpen = false;
+
+	@state()
+	private _anchor: { getBoundingClientRect: () => DOMRect; contextElement: Element } | undefined;
+
+	override disconnectedCallback(): void {
+		this.removeWindowDragListeners();
+		super.disconnectedCallback?.();
+	}
 
 	override render() {
-		return html`<div class="slider-container">
-			<wa-slider
-				id="slider"
-				.min=${this._min}
-				.max=${this._max}
-				.value=${this._value}
-				.indicatorOffset=${this._max}
-				with-tooltip
-				tooltip-placement="top"
-				.valueFormatter=${(_: number) => l10n.t('Hold Shift to Compare with Working Tree')}
-				@change=${this.handleSliderInput}
-				@input=${this.handleSliderInput}
-				@click=${this.handleSliderInput}
-				@pointerdown=${this.handleDragStart}
-				@pointerup=${this.handleDragEnd}
-				@pointercancel=${this.handleDragEnd}
-				@pointerenter=${this.handleShowTooltip}
-				@pointermove=${this.handleShowTooltip}
-				@pointerleave=${this.handleHideTooltip}
-			></wa-slider>
+		const range = this._max - this._min;
+		const ratio = range > 0 ? Math.min(Math.max((this._value - this._min) / range, 0), 1) : 0;
+		const datum = this.data?.[this._value];
+
+		return html`<div class="slider-container" style=${cspStyleMap({ '--slider-from': `${ratio * 100}%` })}>
+			<gl-popover
+				trigger="manual"
+				placement="top"
+				.anchor=${this._anchor}
+				?open=${this._tooltipOpen}
+				@gl-popover-hide=${this.handlePopoverHide}
+			>
+				<input
+					slot="anchor"
+					id="slider"
+					type="range"
+					dir="ltr"
+					min=${this._min}
+					max=${this._max}
+					step="1"
+					.value=${String(this._value)}
+					aria-valuetext=${datum != null ? new Date(datum.date).toLocaleString() : ''}
+					@change=${this.handleSliderInput}
+					@input=${this.handleSliderInput}
+					@pointerdown=${this.handleDragStart}
+					@pointerup=${this.handleDragEnd}
+					@pointercancel=${this.handleDragEnd}
+					@pointerenter=${this.handleShowTooltip}
+					@pointermove=${this.handleShowTooltip}
+					@pointerleave=${this.handleHideTooltip}
+					@focus=${this.handleFocus}
+					@blur=${this.handleHideTooltip}
+				/>
+				<span slot="content">${l10n.t('Hold Shift to Compare with Working Tree')}</span>
+			</gl-popover>
 		</div>`;
 	}
 
-	// True from `pointerdown` on the thumb until `pointerup`/`pointercancel` — gates `pointerleave`
-	// so the WA tooltip stays pinned even when the cursor drifts off the thumb mid-drag.
 	private _dragging = false;
 
-	// wa-slider's tooltip only opens on focus/drag-start. Add hover triggers by toggling the
-	// internal `wa-tooltip` element directly — `showTooltip`/`hideTooltip` exist at runtime but
-	// are typed `private`, so go through the rendered shadow tree.
-	private getTooltip(): WaTooltipLike | null {
-		return (this._slider?.shadowRoot?.getElementById('tooltip') as WaTooltipLike | null) ?? null;
+	private createAnchor(): NonNullable<typeof this._anchor> {
+		const slider = this._slider;
+		return {
+			getBoundingClientRect: () => {
+				const rect = slider.getBoundingClientRect();
+				const range = slider.max !== slider.min ? Number(slider.max) - Number(slider.min) : 1;
+				const ratio = Math.min(Math.max((slider.valueAsNumber - Number(slider.min)) / range, 0), 1);
+				const x = rect.left + ratio * Math.max(rect.width - thumbSize, 0);
+				return new DOMRect(x, rect.top, thumbSize, rect.height);
+			},
+			contextElement: slider,
+		};
 	}
 
 	private handleShowTooltip = () => {
-		const tooltip = this.getTooltip();
-		if (tooltip != null) {
-			// wa-tooltip clamps its body to var(--max-width) (default 30ch) and wraps anything wider.
-			// Our label is a single short sentence; let it size to its own content instead of wrapping.
-			tooltip.style.setProperty('--max-width', 'none');
-			tooltip.open = true;
-		}
+		if (this._slider == null) return;
+
+		this._anchor = this.createAnchor();
+		this._tooltipOpen = true;
 	};
 
 	private handleHideTooltip = () => {
-		// Keep the tooltip pinned through the drag — pointerleave fires the moment the cursor strays
-		// off the thumb, but the user is still scrubbing.
 		if (this._dragging) return;
 
-		const tooltip = this.getTooltip();
-		if (tooltip != null) {
-			tooltip.open = false;
+		this._tooltipOpen = false;
+	};
+
+	private handleFocus = () => {
+		if (this._slider?.matches(':focus-visible')) {
+			this.handleShowTooltip();
 		}
+	};
+
+	private handlePopoverHide = () => {
+		this._tooltipOpen = false;
 	};
 
 	private handleDragStart = () => {
 		this._dragging = true;
+		window.addEventListener('pointerup', this.handleDragEnd);
+		window.addEventListener('pointercancel', this.handleDragEnd);
 		this.handleShowTooltip();
 	};
 
+	private removeWindowDragListeners() {
+		window.removeEventListener('pointerup', this.handleDragEnd);
+		window.removeEventListener('pointercancel', this.handleDragEnd);
+	}
+
 	private handleDragEnd = () => {
+		this.removeWindowDragListeners();
+		if (!this._dragging) return;
+
 		this._dragging = false;
-		// Always emit a final `interim: false` on drag-release. Otherwise, when the user drags
-		// away from a value and back to the same value, the underlying `wa-slider` doesn't fire a
-		// `change` event (its value didn't actually change from press → release), and the chart
-		// stays stuck in scrub-active mode with the hover halo + tooltip pinned to the thumb's
-		// last position. Read from the live `wa-slider`'s value (the source of truth during
-		// drag) — `this._value` only updates via `select()` and lags behind the live thumb.
+		// KEEP: always emit interim:false on release; a drag back to the same value fires no native change and the chart would stay in scrub mode
 		if (!this.data?.length || this._slider == null) return;
 
-		const index = this._slider.value;
+		const index = this._slider.valueAsNumber;
 		const datum = this.data[index];
 		if (datum == null) return;
 
 		this.emit('gl-slider-change', { date: new Date(datum.date), shift: this.shift, interim: false });
+		if (!this._slider.matches(':hover')) {
+			this._tooltipOpen = false;
+		}
 	};
 
 	select(id: string): void;
@@ -198,20 +298,19 @@ export class GlChartSlider extends GlElement {
 		this._value = index;
 	}
 
-	private handleSliderInput(e: MouseEvent | CustomEvent<void>) {
+	private handleSliderInput(e: Event) {
 		if (!this.data?.length) return;
 
-		const index = parseInt((e.target as HTMLInputElement).value);
+		const index = (e.target as HTMLInputElement).valueAsNumber;
+		const datum = this.data[index];
+		if (datum == null) return;
 
-		// Force the WA tooltip to re-anchor to the thumb on every drag step. WA's tooltip only
-		// repositions on its own internal show/hide flow; once we keep it pinned manually, the
-		// underlying wa-popup needs an explicit reposition each time the thumb moves or it stays
-		// where it was first opened.
-		if (e.type === 'input') {
-			this.getTooltip()?.popup?.reposition();
+		this._value = index;
+		if (e.type === 'input' && this._tooltipOpen) {
+			this._anchor = this.createAnchor();
 		}
 
-		const date = new Date(this.data[index].date);
+		const date = new Date(datum.date);
 		this.emit('gl-slider-change', { date: date, shift: this.shift, interim: e.type === 'input' });
 	}
 }

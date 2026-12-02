@@ -961,6 +961,9 @@ export class GraphProducersService {
 		if (cancellation.token.isCancellationRequested || branch == null) return;
 
 		const branchState: BranchState = { ...(branch.upstream?.state ?? { ahead: 0, behind: 0 }) };
+		if (!branch.detached && branch.sha) {
+			branchState.branch = { repoPath: branch.repoPath, name: branch.name, sha: branch.sha };
+		}
 		branchState.worktree = getSettledValue(worktreesByBranchResult)?.has(branch.id) ?? false;
 		// Repo-level fact (not per-branch), so on a failed read carrying the last-known value forward is safe
 		// across branch switches and keeps the header's Publish Branch/Repository swap from flickering
@@ -971,7 +974,6 @@ export class GraphProducersService {
 		}
 
 		if (branch.upstream != null) {
-			// A gone upstream reads as "no upstream", matching the full build
 			if (!branch.upstream.missing) {
 				branchState.upstream = branch.upstream.name;
 			}

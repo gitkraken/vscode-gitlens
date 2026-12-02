@@ -31,9 +31,11 @@ import { throwIfCallerContractError, toCollectionScopeFailure } from '../collect
 import type { GitSelfManagedHostIntegrationId } from '../constants.js';
 import { GitCloudHostIntegrationId } from '../constants.js';
 import { IntegrationReadUnavailableError } from '../errors.js';
+import type { AzurePullRequestCreateCapabilityOptions } from '../models/azurePullRequestWrites.js';
 import { GitHostIntegration } from '../models/gitHostIntegration.js';
 import type { AccountWideIssuesResult, SearchMyIssuesOptions } from '../models/integration.js';
 import type { SearchMyPullRequestsOptions, SearchPullRequestsOptions } from '../models/publicIntegration.js';
+import type { AzureServicesWorkItemWriteScope } from '../models/workItemWrites.js';
 import type {
 	IssueEtagFields,
 	IssueEtagInclude,
@@ -59,6 +61,10 @@ import {
 	toAzurePullRequestEtagFields,
 	toAzureWorkItemEtagFields,
 } from './azure/models.js';
+import { AzurePullRequestWriteError } from './azurePullRequestWriteErrors.js';
+import type { AzurePullRequestWriter } from './azurePullRequestWrites.js';
+import { WorkItemWriteError } from './azureWorkItemWriteErrors.js';
+import type { AzureWorkItemWriter } from './azureWorkItemWrites.js';
 import { providersMetadata } from './metadata.js';
 import type {
 	ProviderApiCollectionResult,
@@ -313,6 +319,7 @@ export abstract class AzureDevOpsIntegrationBase<
 	TRepositoryDescriptor extends AzureRepositoryDescriptor = AzureRepositoryDescriptor,
 > extends GitHostIntegration<TIntegrationId, TRepositoryDescriptor> {
 	protected abstract apiBaseUrlFor(session: ProviderAuthenticationSession): string;
+
 	protected getApiOptions(
 		session: ProviderAuthenticationSession,
 		doNotConvertToPat: boolean = false,
@@ -2359,5 +2366,27 @@ export class AzureDevOpsIntegration extends AzureDevOpsIntegrationBase<GitCloudH
 	}
 	protected override apiBaseUrlFor(_session: ProviderAuthenticationSession): string {
 		return 'https://dev.azure.com';
+	}
+
+	async getPullRequestWriter(
+		options: AzurePullRequestCreateCapabilityOptions,
+	): Promise<AzurePullRequestWriter | undefined> {
+		const session = await this.resolveReadSessionOrThrow(options.connectionId, undefined);
+		if (session?.id !== options.connectionId || !session.accessToken) return undefined;
+		if (session.type === 'pat') throw new AzurePullRequestWriteError('unsupported');
+
+		const isSessionCurrent = this.trackWriteSession(session);
+		const api = await this.getProvidersApi();
+		return api.getAzurePullRequestWriter(options, session, isSessionCurrent);
+	}
+
+	async getWorkItemWriter(options: AzureServicesWorkItemWriteScope): Promise<AzureWorkItemWriter | undefined> {
+		const session = await this.resolveReadSessionOrThrow(options.connectionId, undefined);
+		if (session?.id !== options.connectionId || !session.accessToken) return undefined;
+		if (session.type === 'pat') throw new WorkItemWriteError('unsupported');
+
+		const isSessionCurrent = this.trackWriteSession(session);
+		const api = await this.getProvidersApi();
+		return api.getAzureWorkItemWriter(options, session, isSessionCurrent);
 	}
 }

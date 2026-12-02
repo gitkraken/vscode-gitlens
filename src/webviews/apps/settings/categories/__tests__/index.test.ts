@@ -62,6 +62,14 @@ suite('settings taxonomy — anchor coverage', () => {
 		});
 	});
 
+	test('Hidden Refs resolves by its id and by its setting key', () => {
+		assert.deepStrictEqual(anchorToCategory('hidden-refs'), { id: 'hidden-refs' });
+		assert.deepStrictEqual(anchorToCategory('gitlens.hiddenRefPatterns'), {
+			id: 'hidden-refs',
+			key: 'hiddenRefPatterns',
+		});
+	});
+
 	test('the default landing resolves to a real category', () => {
 		assert.ok(
 			settingsCategories.some(c => c.id === defaultSettingsCategoryId),

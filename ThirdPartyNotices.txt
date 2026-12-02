@@ -3,11 +3,11 @@ GitLens
 THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
 This project incorporates components from the projects listed below.
 
-1. @awesome.me/webawesome version 3.12.0 (https://github.com/shoelace-style/webawesome)
-2. @configcat/sdk version 1.1.0 (https://github.com/configcat/js-unified-sdk)
-3. @eamodio/supertalk-core version 0.1.4 (https://github.com/eamodio/supertalk)
-4. @eamodio/supertalk-signals version 0.0.7 (https://github.com/eamodio/supertalk)
-5. @eamodio/supertalk version 0.1.4 (https://github.com/eamodio/supertalk)
+1. @configcat/sdk version 1.1.0 (https://github.com/configcat/js-unified-sdk)
+2. @eamodio/supertalk-core version 0.1.4 (https://github.com/eamodio/supertalk)
+3. @eamodio/supertalk-signals version 0.0.7 (https://github.com/eamodio/supertalk)
+4. @eamodio/supertalk version 0.1.4 (https://github.com/eamodio/supertalk)
+5. @floating-ui/dom version 1.8.0 (https://github.com/floating-ui/floating-ui)
 6. @lit-labs/signals version 0.3.0 (https://github.com/lit/lit)
 7. @lit-labs/virtualizer version 2.1.1 (https://github.com/lit/lit)
 8. @lit/context version 1.1.6 (https://github.com/lit/lit)
@@ -36,19 +36,6 @@ This project incorporates components from the projects listed below.
 31. slug version 12.0.1 (https://github.com/Trott/slug)
 32. sortablejs version 1.15.7 (https://github.com/SortableJS/Sortable)
 33. vscode-uri version 3.2.0 (https://github.com/microsoft/vscode-uri)
-
-%% @awesome.me/webawesome NOTICES AND INFORMATION BEGIN HERE
-=========================================
-Copyright (c) 2025 Fonticons, Inc.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-=========================================
-END OF  @awesome.me/webawesome NOTICES AND INFORMATION
 
 %% @configcat/sdk NOTICES AND INFORMATION BEGIN HERE
 =========================================
@@ -1505,6 +1492,32 @@ MIT
 
 =========================================
 END OF  @eamodio/supertalk NOTICES AND INFORMATION
+
+%% @floating-ui/dom NOTICES AND INFORMATION BEGIN HERE
+=========================================
+MIT License
+
+Copyright (c) 2021-present Floating UI contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+=========================================
+END OF  @floating-ui/dom NOTICES AND INFORMATION
 
 %% @lit-labs/signals NOTICES AND INFORMATION BEGIN HERE
 =========================================

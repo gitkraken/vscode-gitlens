@@ -27,6 +27,20 @@ suite('pullRequest.utils', () => {
 		test('wholeStack counts every layer', () => {
 			assert.strictEqual(getStackedMergeCount({ position: 2, size: 4 }, { wholeStack: true }), 4);
 		});
+
+		test('excludes layers already merged', () => {
+			assert.strictEqual(getStackedMergeCount({ position: 3, size: 3, mergedLayers: 2 }), 1);
+			assert.strictEqual(getStackedMergeCount({ position: 3, size: 4, mergedLayers: 1 }), 2);
+			assert.strictEqual(
+				getStackedMergeCount({ position: 3, size: 4, mergedLayers: 1 }, { wholeStack: true }),
+				3,
+			);
+		});
+
+		test('never counts fewer than 1', () => {
+			assert.strictEqual(getStackedMergeCount({ position: 2, size: 2, mergedLayers: 2 }), 1);
+			assert.strictEqual(getStackedMergeCount({ position: 1, size: 3, mergedLayers: 2 }), 1);
+		});
 	});
 
 	function queueEntry(overrides?: Partial<PullRequestMergeQueueEntry>): PullRequestMergeQueueEntry {

@@ -1,5 +1,5 @@
 import type { Cache } from '@gitlens/git/cache.js';
-import type { GitServiceContext } from '@gitlens/git/context.js';
+import type { GitServiceConfig, GitServiceContext } from '@gitlens/git/context.js';
 import { GitSearchError } from '@gitlens/git/errors.js';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import type { GitStashCommit } from '@gitlens/git/models/commit.js';
@@ -26,6 +26,7 @@ import type {
 	GitGraphSearchResults,
 } from '@gitlens/git/models/graphSearch.js';
 import type {
+	GitGraphCommitVisibility,
 	GitGraphSession,
 	GitGraphSessionChangedChannels,
 	GitGraphSessionMoreResult,
@@ -40,6 +41,12 @@ import type { GitCommitReachability } from '@gitlens/git/providers/commits.js';
 import type { GitGraphSubProvider } from '@gitlens/git/providers/graph.js';
 import { splitRemoteBranchName } from '@gitlens/git/utils/branch.utils.js';
 import { appendRowsAtCursor, mergeAvatarsForward, restampGraphRowIds } from '@gitlens/git/utils/graph.utils.js';
+import type { NormalizedHiddenRefPatterns } from '@gitlens/git/utils/hiddenRefs.utils.js';
+import {
+	getHiddenRefExcludeArgs,
+	getHiddenRefPatternGroups,
+	normalizeHiddenRefPatterns,
+} from '@gitlens/git/utils/hiddenRefs.utils.js';
 import { computeGraphRowContextFlags, createReachabilityTableBuilder } from '@gitlens/git/utils/reachability.utils.js';
 import { isUncommitted } from '@gitlens/git/utils/revision.utils.js';
 import { getSearchQueryComparisonKey, parseSearchQueryGitCommand } from '@gitlens/git/utils/search.utils.js';
@@ -52,6 +59,7 @@ import { createDisposable } from '@gitlens/utils/disposable.js';
 import { getBranchId, getBranchNameWithoutRemote } from '@gitlens/utils/gitRefs.js';
 import { fnv1aHash64 } from '@gitlens/utils/hash.js';
 import { find, first, join, last } from '@gitlens/utils/iterable.js';
+import type { ScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { getScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { getSettledValue } from '@gitlens/utils/promise.js';
 import type { CliGitProviderInternal } from '../cliGitProvider.js';
@@ -192,10 +200,36 @@ function downstreamsChanged(prior: ReadonlyMap<string, string[]>, next: Readonly
 	return false;
 }
 
-/** The walk-shape key (`ordering|onlyFollowFirstParent`) an incremental seed is gated on — one builder so the
- *  refresh/rebuild sites can't drift in how they stringify it. */
-function buildShapeKey(shape: { ordering: string; onlyFollowFirstParent: boolean }): string {
-	return `${shape.ordering}|${shape.onlyFollowFirstParent}`;
+type GraphWalkShape = {
+	readonly ordering: 'date' | 'author-date' | 'topo';
+	readonly onlyFollowFirstParent: boolean;
+	readonly hiddenRefs: NormalizedHiddenRefPatterns;
+};
+
+function getGraphWalkShape(cfg: GitServiceConfig | undefined): GraphWalkShape {
+	return {
+		ordering: cfg?.graph?.commitOrdering ?? cfg?.commits.ordering ?? 'date',
+		onlyFollowFirstParent: cfg?.graph?.onlyFollowFirstParent ?? false,
+		hiddenRefs: normalizeHiddenRefPatterns(cfg?.hiddenRefPatterns),
+	};
+}
+
+const loggedHiddenRefRefusals = new Set<string>();
+
+function logHiddenRefRefusals(scope: ScopedLogger | undefined, hiddenRefs: NormalizedHiddenRefPatterns): void {
+	if (scope == null || !hiddenRefs.refused.length) return;
+
+	const key = JSON.stringify(hiddenRefs.refused);
+	if (loggedHiddenRefRefusals.has(key)) return;
+
+	loggedHiddenRefRefusals.add(key);
+	scope.warn(
+		`Ignoring hidden ref patterns: ${hiddenRefs.refused.map(r => `'${r.pattern}' (${r.reason})`).join(', ')}`,
+	);
+}
+
+function buildShapeKey(shape: GraphWalkShape): string {
+	return `${shape.ordering}|${shape.onlyFollowFirstParent}|${shape.hiddenRefs.key}`;
 }
 
 /** The graph log parser's per-record shape (see `graphMapping`), narrowed to the fields the row builder reads. */
@@ -328,6 +362,96 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 		return result.exitCode === 0;
 	}
 
+	async getCommitVisibility(
+		repoPath: string,
+		sha: string,
+		shape: GraphWalkShape,
+		cancellation?: AbortSignal,
+	): Promise<GitGraphCommitVisibility> {
+		const supportsEndOfOptions = await this.git.supports('git:rev-parse:end-of-options');
+		const verified = await this.git.run(
+			{ cwd: repoPath, cancellation: cancellation, errors: 'throw', expectedExitCodes: [1] },
+			'rev-parse',
+			'--verify',
+			'-q',
+			supportsEndOfOptions ? '--end-of-options' : undefined,
+			`${sha}^{commit}`,
+		);
+		const commit = verified.stdout.trim();
+		if (verified.exitCode !== 0 || !commit) return { status: 'missing' };
+
+		const probe = await this.createUnreachableProbe(repoPath, shape, cancellation);
+		const { patterns } = shape.hiddenRefs;
+		if (!(await probe([commit], patterns)).has(commit)) return { status: 'visible' };
+		if (!patterns.length || (await probe([commit], [])).has(commit)) return { status: 'outside' };
+
+		for (const [pattern, dropped] of getHiddenRefPatternGroups(patterns)) {
+			const remaining = patterns.filter(p => !dropped.includes(p));
+			if (!(await probe([commit], remaining)).has(commit)) return { status: 'hidden', pattern: pattern };
+		}
+		return { status: 'hidden' };
+	}
+
+	async getUnreachableCommits(
+		repoPath: string,
+		shas: readonly string[],
+		shape: GraphWalkShape,
+		cancellation?: AbortSignal,
+	): Promise<Set<string>> {
+		if (!shas.length) return new Set();
+
+		const probe = await this.createUnreachableProbe(repoPath, shape, cancellation);
+		return probe(shas, shape.hiddenRefs.patterns);
+	}
+
+	private async createUnreachableProbe(
+		repoPath: string,
+		shape: GraphWalkShape,
+		cancellation: AbortSignal | undefined,
+	): Promise<(shas: readonly string[], patterns: readonly string[]) => Promise<Set<string>>> {
+		const [gitStash, excludeFirstParentOnly] = await Promise.all([
+			this.provider.stash?.getStash(repoPath, { includeFiles: false }, cancellation),
+			shape.onlyFollowFirstParent ? this.git.supports('git:rev-list:exclude-first-parent-only') : false,
+		]);
+		let roots = '';
+		for (const line of convertStashesToStdin(gitStash?.stashes).stdin?.split('\n') ?? []) {
+			if (line) {
+				roots += `^${line}\n`;
+			}
+		}
+
+		return async (shas, patterns) => {
+			const args = ['rev-list'];
+			let stdin = roots;
+			if (shas.length === 1) {
+				args.push('-n1', shas[0]);
+			} else {
+				stdin = `${join(shas, '\n')}\n${roots}`;
+			}
+			if (shape.onlyFollowFirstParent) {
+				args.push('--first-parent');
+				if (excludeFirstParentOnly) {
+					args.push('--exclude-first-parent-only');
+				}
+			}
+			args.push('--not', ...getHiddenRefExcludeArgs(patterns), '--all', '--stdin');
+
+			const result = await this.git.run(
+				{ cwd: repoPath, cancellation: cancellation, errors: 'throw', stdin: stdin },
+				...args,
+			);
+			const requested = new Set(shas);
+			const unreachable = new Set<string>();
+			for (const line of result.stdout.split('\n')) {
+				const sha = line.trim();
+				if (requested.has(sha)) {
+					unreachable.add(sha);
+				}
+			}
+			return unreachable;
+		};
+	}
+
 	async openGraphSession(
 		repoPath: string,
 		options?: {
@@ -338,17 +462,9 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 		},
 		cancellation?: AbortSignal,
 	): Promise<GitGraphSession> {
-		// The session computes the walk shape (`ordering|onlyFollowFirstParent`) the SAME way `getGraph`
-		// derives it, so it can gate its incremental seed on a shape change (which reshapes every row's
-		// parents/order) exactly as the host's former `_graphBuildShape` gate did.
-		const getWalkShape = (): { ordering: 'date' | 'author-date' | 'topo'; onlyFollowFirstParent: boolean } => {
-			const cfg = this.context.config;
-			return {
-				ordering: cfg?.graph?.commitOrdering ?? cfg?.commits.ordering ?? 'date',
-				onlyFollowFirstParent: cfg?.graph?.onlyFollowFirstParent ?? false,
-			};
-		};
-		const session = new GraphSession(this, repoPath, options?.rowProcessor, getWalkShape);
+		const session = new GraphSession(this, repoPath, options?.rowProcessor, () =>
+			getGraphWalkShape(this.context.config),
+		);
 
 		await session.initialize(options, cancellation);
 		return session;
@@ -401,6 +517,7 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 			// any row was touched" from "cancelled partway through, window may be torn" — see the fast
 			// path's per-row loop below.
 			onMutationStart?: () => void;
+			walkShape?: GraphWalkShape;
 		},
 		cancellation?: AbortSignal,
 	): Promise<GitGraph> {
@@ -408,8 +525,9 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 
 		const cfg = this.context.config;
 		const defaultLimit = options?.limit ?? 5000;
-		const ordering: 'date' | 'author-date' | 'topo' = cfg?.graph?.commitOrdering ?? cfg?.commits.ordering ?? 'date';
-		const onlyFollowFirstParent = cfg?.graph?.onlyFollowFirstParent ?? false;
+		const { ordering, onlyFollowFirstParent, hiddenRefs } = options?.walkShape ?? getGraphWalkShape(cfg);
+		const hiddenRefExcludes = getHiddenRefExcludeArgs(hiddenRefs.patterns);
+		logHiddenRefRefusals(scope, hiddenRefs);
 
 		const deferStats = options?.include?.stats;
 		// Cleared when the ancestry proof fails, independently of incremental row eligibility.
@@ -420,6 +538,21 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 		const statsParser = getShaAndStatsLogParser();
 
 		const stashPromise = this.provider.stash?.getStash(repoPath, { includeFiles: false }, cancellation);
+
+		const getWalkCommand = (stdin: string | undefined): { args: string[]; stdin: string | undefined } => {
+			const args = ['log', ...parser.arguments, `--${ordering}-order`, ...hiddenRefExcludes, '--all'];
+			if (stdin) {
+				args.push('--stdin');
+			}
+			if (onlyFollowFirstParent) {
+				args.push('--first-parent');
+			}
+			return { args: args, stdin: stdin };
+		};
+		const walkCommandPromise = Promise.resolve(stashPromise).then(
+			gitStash => getWalkCommand(convertStashesToStdin(gitStash?.stashes).stdin),
+			() => getWalkCommand(undefined),
+		);
 
 		// Pre-BUILD the first walk's stream as soon as the stash list (the spawn's only argv/stdin
 		// input) resolves. NOTE: `git.stream` is a lazy async generator — the process does NOT spawn
@@ -437,15 +570,7 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 		}
 		let prespawn: Promise<{ stream: AsyncGenerator<string> } | undefined> | undefined = (async () => {
 			try {
-				const gitStash = await stashPromise;
-				const { stdin } = convertStashesToStdin(gitStash?.stashes);
-				const args = ['log', ...parser.arguments, `--${ordering}-order`, '--all'];
-				if (stdin) {
-					args.push('--stdin');
-				}
-				if (onlyFollowFirstParent) {
-					args.push('--first-parent');
-				}
+				const { args, stdin } = await walkCommandPromise;
 				const stream = this.git.stream(
 					{
 						cwd: repoPath,
@@ -657,7 +782,7 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 
 		// There *HAS* to be a better way to get git log to return stashes, but this is the best we've found
 		const gitStash = getSettledValue(stashResult);
-		const { stdin, remappedIds } = convertStashesToStdin(gitStash?.stashes);
+		const { remappedIds } = convertStashesToStdin(gitStash?.stashes);
 
 		const avatars = new Map<string, string>();
 		const ids = new Set<string>();
@@ -1159,13 +1284,7 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 			return { isLoaded: () => pendingRowsStatsCount === 0, promise: promise };
 		};
 
-		const args = ['log', ...parser.arguments, `--${ordering}-order`, '--all'];
-		if (stdin) {
-			args.push('--stdin');
-		}
-		if (onlyFollowFirstParent) {
-			args.push('--first-parent');
-		}
+		const { args, stdin } = await walkCommandPromise;
 
 		async function getCommitsForGraphCore(
 			this: GraphGitSubProvider,
@@ -1394,6 +1513,11 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 				return undefined;
 			}
 
+			if ((seed.hiddenRefsKey ?? normalizeHiddenRefPatterns(undefined).key) !== hiddenRefs.key) {
+				fallback('hidden-refs-changed');
+				return undefined;
+			}
+
 			// The ACTUAL current HEAD sha (to seed reachable-from-HEAD and detect a checkout). Distinct from
 			// `selectSha`, which resolves the `rev` ANCHOR — not HEAD — when a rev is passed: with no rev
 			// `selectSha` already IS the resolved HEAD, otherwise take the current branch tip (also populated for
@@ -1587,6 +1711,7 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 				'log',
 				...parser.arguments,
 				'--date-order',
+				...hiddenRefExcludes,
 				'--all',
 				'--stdin',
 				'--',
@@ -1907,13 +2032,21 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 				? await this.provider.config.getCurrentUser(repoPath)
 				: undefined;
 
-			const { args: searchArgs, files, shas, filters } = parseSearchQueryGitCommand(search, currentUser);
+			const {
+				args: searchArgs,
+				files,
+				shas,
+			} = parseSearchQueryGitCommand(search, currentUser, {
+				hiddenRefExcludes: getHiddenRefExcludeArgs(
+					normalizeHiddenRefPatterns(this.context.config?.hiddenRefPatterns).patterns,
+				),
+			});
 			// An exact sha lookup can't be relaxed by dropping filter groups — nothing to count.
 			if (shas?.size) return 0;
 
 			// `--merges` matches stash commits too (they have 2-3 parents). `rev-list` gets no stdin, so the
 			// only stash that can leak in here is refs/stash's tip via `--all` -- exclude it up front
-			if (filters.type === 'merge') {
+			if (searchArgs.includes('--merges')) {
 				const allIndex = searchArgs.indexOf('--all');
 				if (allIndex !== -1) {
 					searchArgs.splice(allIndex, 0, '--exclude=refs/stash');
@@ -1954,7 +2087,16 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 				? await this.provider.config.getCurrentUser(repoPath)
 				: undefined;
 
-			const { args: searchArgs, files, shas, filters } = parseSearchQueryGitCommand(search, currentUser);
+			const {
+				args: searchArgs,
+				files,
+				shas,
+				filters,
+			} = parseSearchQueryGitCommand(search, currentUser, {
+				hiddenRefExcludes: getHiddenRefExcludeArgs(
+					normalizeHiddenRefPatterns(this.context.config?.hiddenRefPatterns).patterns,
+				),
+			});
 
 			const tipsOnly = filters.type === 'tip';
 			// Stash commits have 2-3 parents, so `--merges` matches them; excluded from results below.
@@ -2260,10 +2402,10 @@ class GraphSession implements GitGraphSession {
 	// Assigned by `initialize` before the session is handed out; never read before then.
 	private _current!: GitGraph;
 	private _window: readonly GitGraphRow[] = [];
-	// The walk shape (`ordering|onlyFollowFirstParent`) the current window was produced under — the
-	// incremental seed is only valid when the NEXT walk uses the SAME shape (a graph object doesn't
-	// record its shape, so it's tracked here). Undefined until the first walk lands.
 	private _buildShape: string | undefined;
+	private _walkShape!: GraphWalkShape;
+	private readonly _visibility = new Map<string, GitGraphCommitVisibility>();
+	private readonly _reachable = new Map<string, boolean>();
 	// Set by `getGraph`'s `onMutationStart` the first time the fast path writes to a reused row during the
 	// walk in flight; reset at every `rebindCore` entry. Lets its catch tell "failed before any window row
 	// was touched" (no rollback beyond restoring `_repoPath`) from "failed partway through" (must taint).
@@ -2273,10 +2415,7 @@ class GraphSession implements GitGraphSession {
 		private readonly provider: GraphGitSubProvider,
 		private _repoPath: string,
 		private readonly rowProcessor: GraphRowProcessor | undefined,
-		private readonly getWalkShape: () => {
-			ordering: 'date' | 'author-date' | 'topo';
-			onlyFollowFirstParent: boolean;
-		},
+		private readonly getWalkShape: () => GraphWalkShape,
 	) {}
 
 	/** The CURRENT bound path — the repo the session was opened for, or the worktree {@link rebind} last
@@ -2299,6 +2438,78 @@ class GraphSession implements GitGraphSession {
 		return this._current;
 	}
 
+	getCommitVisibility(sha: string, cancellation?: AbortSignal): Promise<GitGraphCommitVisibility> {
+		return this.getCommitVisibilityCore(sha, this._walkShape, cancellation);
+	}
+
+	async getUnreachableCommits(shas: readonly string[], cancellation?: AbortSignal): Promise<Set<string>> {
+		const shape = this._walkShape;
+		const prefix = `${buildShapeKey(shape)}|`;
+		const unreachable = new Set<string>();
+		const pending: string[] = [];
+		for (const sha of shas) {
+			const visibility = this._visibility.get(prefix + sha);
+			const reachable =
+				this._reachable.get(prefix + sha) ?? (visibility != null ? visibility.status === 'visible' : undefined);
+			if (reachable == null) {
+				pending.push(sha);
+			} else if (!reachable) {
+				unreachable.add(sha);
+			}
+		}
+		if (!pending.length) return unreachable;
+
+		const found = await this.provider.getUnreachableCommits(this.repoPath, pending, shape, cancellation);
+		for (const sha of pending) {
+			this._reachable.set(prefix + sha, !found.has(sha));
+			if (found.has(sha)) {
+				unreachable.add(sha);
+			}
+		}
+		return unreachable;
+	}
+
+	private async getCommitVisibilityCore(
+		sha: string,
+		shape: GraphWalkShape,
+		cancellation?: AbortSignal,
+	): Promise<GitGraphCommitVisibility> {
+		const key = `${buildShapeKey(shape)}|${sha}`;
+		const cached = this._visibility.get(key);
+		if (cached != null) return cached;
+
+		const visibility = await this.provider.getCommitVisibility(this.repoPath, sha, shape, cancellation);
+		if (visibility.status !== 'missing') {
+			this._visibility.set(key, visibility);
+		}
+		return visibility;
+	}
+
+	private async getVisibleAnchor(
+		rev: string | undefined,
+		shape: GraphWalkShape,
+		cancellation?: AbortSignal,
+	): Promise<string | undefined> {
+		const prior = this._walkShape;
+		if (
+			rev == null ||
+			isUncommitted(rev) ||
+			(prior.hiddenRefs.key === shape.hiddenRefs.key &&
+				prior.onlyFollowFirstParent === shape.onlyFollowFirstParent)
+		) {
+			return rev;
+		}
+
+		try {
+			const visibility = await this.getCommitVisibilityCore(rev, shape, cancellation);
+			return visibility.status === 'visible' ? rev : undefined;
+		} catch (ex) {
+			if (isCancellationError(ex) || cancellation?.aborted) throw ex;
+
+			return undefined;
+		}
+	}
+
 	/**
 	 * First walk — no seed (nothing accumulated yet), equivalent to a plain `getGraph`.
 	 *
@@ -2313,7 +2524,7 @@ class GraphSession implements GitGraphSession {
 		const graph = await this.provider.getGraph(
 			this.repoPath,
 			options?.rev,
-			{ include: options?.include, limit: options?.limit, rowProcessor: this.rowProcessor },
+			{ include: options?.include, limit: options?.limit, rowProcessor: this.rowProcessor, walkShape: shape },
 			cancellation,
 		);
 		this.applyRebuild(graph, shape);
@@ -2392,12 +2603,8 @@ class GraphSession implements GitGraphSession {
 		const shape = this.getWalkShape();
 		const buildShape = buildShapeKey(shape);
 		const prior = this._current;
+		const rev = await this.getVisibleAnchor(options?.rev, shape, cancellation);
 
-		// Incremental head-walk seed: the FULL accumulated window + the prior walk's tips/reachability/stats,
-		// gated on an unchanged walk shape (a first-parent/ordering change reshapes every row's parents/order,
-		// so the cached rows can't be reused). Mirrors the host's former `incrementalSeed` construction and
-		// `_graphBuildShape` gate — the session owns the shape, so it can't be handed a lying seed. The provider
-		// still re-validates ordering/first-parent internally and falls back on any structural change.
 		const priorHead = find(prior.branches.values(), b => b.current);
 		const incrementalSeed: GraphIncrementalSeed | undefined =
 			options?.rebuild !== true && prior.refTips != null && this._buildShape === buildShape
@@ -2409,6 +2616,7 @@ class GraphSession implements GitGraphSession {
 						rowsStats: prior.rowsStats,
 						hasMore: prior.paging?.hasMore ?? false,
 						onlyFollowFirstParent: shape.onlyFollowFirstParent,
+						hiddenRefsKey: shape.hiddenRefs.key,
 						shallowBoundary: prior.shallowBoundary,
 						decorationFingerprint: prior.decorationFingerprint,
 						// Recovered from the prior graph's own `branches` map, the same way the walk itself
@@ -2421,7 +2629,7 @@ class GraphSession implements GitGraphSession {
 		let outcome: IncrementalGraphOutcome | undefined;
 		const graph = await this.provider.getGraph(
 			this.repoPath,
-			options?.rev,
+			rev,
 			{
 				include: options?.include,
 				limit: options?.limit,
@@ -2443,6 +2651,7 @@ class GraphSession implements GitGraphSession {
 				onMutationStart: () => {
 					this._rebindMutationStarted = true;
 				},
+				walkShape: shape,
 			},
 			cancellation,
 		);
@@ -2553,10 +2762,13 @@ class GraphSession implements GitGraphSession {
 	}
 
 	/** A cursor-less rebuild (full walk / fast path) IS the full window. */
-	private applyRebuild(graph: GitGraph, shape: { ordering: string; onlyFollowFirstParent: boolean }): void {
+	private applyRebuild(graph: GitGraph, shape: GraphWalkShape): void {
 		this._current = graph;
 		this._window = graph.rows;
 		this._buildShape = buildShapeKey(shape);
+		this._walkShape = shape;
+		this._visibility.clear();
+		this._reachable.clear();
 		// Every REPLACEMENT of the window advances the generation, which is what lets a queued page tell
 		// that its cursor has gone stale. Deliberately not called from `applyPage`: appending leaves every
 		// earlier cursor meaningful. See {@link GraphSessionWriteQueue.invalidate}.

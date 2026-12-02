@@ -1,6 +1,6 @@
 import * as l10n from '@vscode/l10n';
 import { html, LitElement, nothing } from 'lit';
-import { customElement, property, query } from 'lit/decorators.js';
+import { customElement, property } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { localizedContent } from '@gitlens/components/localizedContent.js';
@@ -21,6 +21,16 @@ import '../../shared/components/select/select.js';
 
 const allCommitActions = [...commitRebaseActions.values()];
 const oldestCommitActions = allCommitActions.filter(a => a !== 'squash' && a !== 'fixup');
+const closedSelectBlockedKeys = new Set([
+	'ArrowUp',
+	'ArrowDown',
+	'ArrowLeft',
+	'ArrowRight',
+	'Home',
+	'End',
+	'PageUp',
+	'PageDown',
+]);
 
 /** Icons for command entry types */
 const commandIcons: Record<string, string> = {
@@ -47,8 +57,6 @@ const commandDescriptions: Record<string, string> = {
 @customElement('gl-rebase-entry')
 export class GlRebaseEntryElement extends LitElement {
 	static override styles = [entryStyles];
-
-	@query('.action-select') private readonly _actionSelect!: GlSelect;
 
 	@property({
 		type: Object,
@@ -104,6 +112,14 @@ export class GlRebaseEntryElement extends LitElement {
 				composed: true,
 			}),
 		);
+	};
+
+	private onActionSelectKeydown = (e: KeyboardEvent) => {
+		// KEEP: a closed native select commits these keys immediately, so a stray keypress would change the action
+		if (!closedSelectBlockedKeys.has(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+		if ((e.composedPath()[0] as Element | undefined)?.localName !== 'select') return;
+
+		e.preventDefault();
 	};
 
 	private onClick = (e: MouseEvent) => {
@@ -230,9 +246,11 @@ export class GlRebaseEntryElement extends LitElement {
 						? html`<div class="entry-action">
 								<gl-select
 									class="action-select"
+									label=${l10n.t('Rebase action')}
 									value=${action}
 									.options=${this.availableActions.map(a => ({ value: a, label: a }))}
 									@change=${this.onActionChanged}
+									@keydown=${this.onActionSelectKeydown}
 									?disabled=${isDone}
 								></gl-select>
 							</div>`
@@ -316,6 +334,7 @@ export class GlRebaseEntryElement extends LitElement {
 				<div class="entry-action">
 					<gl-select
 						class="action-select"
+						label=${l10n.t('Rebase action')}
 						value=${action}
 						.options=${[{ value: action, label: action }]}
 						disabled

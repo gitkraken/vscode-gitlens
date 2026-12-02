@@ -29,4 +29,4 @@ Please include a summary of the changes and which issue will be addressed. Pleas
 - [ ] My changes have been formatted and linted
 - [ ] My changes include any required corresponding changes to the documentation (including CHANGELOG.md and README.md)
 - [ ] My changes have been rebased and squashed to the minimal number (typically 1) of relevant commits
-- [ ] My changes have a descriptive commit message with a short title, including a `Fixes $XXX -` or `Closes #XXX -` prefix to auto-close the issue that your PR addresses
+- [ ] My changes have a descriptive commit message with a short title, including a `Fixes #XXX -` or `Closes #XXX -` prefix to auto-close the issue that your PR addresses

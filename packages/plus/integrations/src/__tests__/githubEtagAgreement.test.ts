@@ -73,6 +73,7 @@ function cheapPrNode(
 	includes: readonly PullRequestEtagInclude[],
 	mergeQueue: boolean,
 	checkRuns: boolean,
+	stackMergedLayers: boolean,
 ): Node {
 	const picked: Node = {
 		id: node.id,
@@ -91,6 +92,9 @@ function cheapPrNode(
 		picked.mergeQueueEvents = node.mergeQueueEvents ?? null;
 		// Selected with the rest, and only its presence is read.
 		picked.isMergeQueueEnabled = node.isMergeQueueEnabled;
+	}
+	if (stackMergedLayers) {
+		picked.stack = node.stack != null ? { entries: node.stack.entries } : null;
 	}
 	if (includes.includes('mergeable')) {
 		picked.mergeable = node.mergeable;
@@ -405,6 +409,7 @@ function serveGraphQL(
 								includes,
 								/\bmergeQueueEntry\b/.test(body.query),
 								/\bcontexts\b/.test(body.query),
+								/\bentries\(first: 100\)/.test(body.query),
 							)
 						: cheapIssueNode(node as Node, /\breactions\b/.test(body.query)),
 			};
@@ -932,6 +937,79 @@ suite('GitHub etag agreement: the cheap check and the full read compute the same
 		assert.ok(
 			queries.every(q => !q.startsWith('query getPullRequestsBatch(')),
 			'no full read',
+		);
+
+		manager.dispose();
+	});
+
+	test("a stacked pull request's merged layers agree on BOTH paths, and a lower layer merging reads as changed", async () => {
+		const stacked = (merged: boolean[]): GitHubPullRequestFixtureOverrides => ({
+			stack: {
+				id: 'S_7',
+				number: 7,
+				size: merged.length,
+				baseRefName: 'main',
+				entries: { nodes: merged.map(m => ({ pullRequest: { merged: m } })) },
+			},
+			stackEntry: { position: merged.length },
+		});
+		const unstacked: GitHubPullRequestFixtureOverrides = { stack: null, stackEntry: null };
+		const steps: [string, GitHubPullRequestFixtureOverrides, GitHubPullRequestFixtureOverrides][] = [
+			['the bottom layer merges', stacked([false, false, false]), stacked([true, false, false])],
+			['another layer merges', stacked([true, false, false]), stacked([true, true, false])],
+			['unstacked', unstacked, unstacked],
+		];
+		const runtime = createFakeRuntime({ stackMergedLayers: true });
+		const byNumber = new Map<number, object>(steps.map(([, before], i) => [i + 1, prNode(i + 1, before)]));
+		const queries = serveGraphQL(runtime, byNumber, 'pullRequest');
+		const { manager, gh } = await connectedGitHub(runtime);
+		(gh as unknown as { getCurrentAccount: () => Promise<undefined> }).getCurrentAccount = () =>
+			Promise.resolve(undefined);
+		const coordinates = steps.map((_, i) => ({ owner: 'o', repo: 'r', number: i + 1 }));
+
+		const fullRows = fulfilled<PullRequestShape | undefined>(
+			(await gh.getPullRequestsBatchResult(coordinates))?.value,
+		);
+		const cheapRows = fulfilled<PullRequestEtagFields | undefined>(
+			(await gh.getPullRequestsEtagFieldsResult(coordinates, { etagIncludes: [] }))?.value,
+		);
+		assert.ok(
+			queries.every(q => /\bentries\(first: 100\)/.test(q)),
+			'both paths select the merged layers',
+		);
+		steps.forEach(([name], i) => {
+			const shape = fullRows[i];
+			const fields = cheapRows[i];
+			assert.ok(shape != null && fields != null, name);
+			assert.equal(pullRequestEtag(fields, []), pullRequestEtag(pullRequestEtagFieldsFromShape(shape), []), name);
+		});
+		assert.deepEqual(
+			cheapRows.map(f => f?.stackMergedLayers),
+			[0, 1, undefined],
+		);
+
+		const targets = steps.map(([name], i) => ({ key: name, owner: 'o', repo: 'r', number: i + 1 }));
+		const first = await manager.getPullRequestsBatch({
+			providerId: GitCloudHostIntegrationId.GitHub,
+			targets: targets,
+			etagIncludes: [],
+		});
+		const etags = new Map(first.items.map(i => [i.key, i.etag]));
+		steps.forEach(([, , after], i) => byNumber.set(i + 1, prNode(i + 1, after)));
+
+		const second = await manager.getPullRequestsBatch({
+			providerId: GitCloudHostIntegrationId.GitHub,
+			targets: targets.map(t => ({ ...t, etag: etags.get(t.key) })),
+			etagIncludes: [],
+		});
+
+		assert.deepEqual(
+			second.items.map(i => [i.key, i.unchanged ?? false]),
+			[
+				['the bottom layer merges', false],
+				['another layer merges', false],
+				['unstacked', true],
+			],
 		);
 
 		manager.dispose();

@@ -83,6 +83,10 @@ export const onboardingDefinitions = {
 	// Terminal
 	'terminal:locationCallout': { schema: '19.0.1', scope: 'global' },
 
+	// Settings
+	'settings:hiddenRefsTip:agents': { schema: '19.7.0', scope: 'global' },
+	'settings:hiddenRefsTip:graph': { schema: '19.7.0', scope: 'global' },
+
 	// Views
 	'views:scmGrouped:welcome': { schema: '17.8.0', scope: 'global' },
 } as const satisfies Record<string, OnboardingItemDefinition<unknown>>;

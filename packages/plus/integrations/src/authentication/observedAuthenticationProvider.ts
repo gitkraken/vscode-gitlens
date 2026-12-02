@@ -1,23 +1,36 @@
 import { CancellationError } from '@gitlens/utils/cancellation.js';
+import type { Disposable } from '@gitlens/utils/disposable.js';
 import type { Event } from '@gitlens/utils/event.js';
+import type { IntegrationIds } from '../constants.js';
 import { areDomainsOnSameHost, hostFromDomain } from '../utils/domain.utils.js';
+import type { ConfiguredIntegrationService } from './configuredIntegrationService.js';
 import type {
 	GetSessionOptions,
 	IntegrationAuthenticationProvider,
 	IntegrationAuthenticationSessionDescriptor,
 } from './integrationAuthenticationProvider.js';
-import type { ProviderAuthenticationSession, SessionPublication } from './models.js';
-import { getSessionIdentity } from './models.js';
+import type { ProviderAuthenticationSession, RelationshipSessionGuard, SessionPublication } from './models.js';
+import { getSessionIdentity, isSameAuthenticationSession, sessionExpiry } from './models.js';
 
 type Observation = {
 	request: number;
 	identity: string | undefined;
+	accountId?: string;
+	expiry: number;
+	tenure: number;
 	descriptorDomain: string;
 	actualDomain: string;
 	cloud: boolean | undefined;
 	sessionKey?: string;
 	sessionId?: string;
 	connectionId?: string;
+};
+
+type Issuance = {
+	mark: number;
+	logout: number;
+	claims: string[];
+	descriptor: IntegrationAuthenticationSessionDescriptor;
 };
 
 type Retirement = {
@@ -46,18 +59,77 @@ export class ObservedAuthenticationProvider implements IntegrationAuthentication
 	private readonly actualRetirements = new Map<string, number>();
 	private readonly hostRetirements = new Map<string, number>();
 	private readonly activeRetirements = new Set<Retirement>();
+	private readonly claimWitnesses = new Map<string, { mark: number; request: number; witness: string | undefined }>();
+	private readonly issuances = new WeakMap<ProviderAuthenticationSession, Issuance>();
 	private sequence = 0;
 	private globalRetirement = 0;
 	private disposed = false;
+	private hostChanges = 0;
+	private hostObserver?: Disposable;
 
 	constructor(
 		private readonly host: IntegrationAuthenticationProvider,
 		private readonly selfManaged: boolean,
 		private readonly publish: (publication: SessionPublication, domains: (string | undefined)[]) => void,
+		private readonly configured?: { id: IntegrationIds; store: ConfiguredIntegrationService },
 	) {}
 
 	get onDidChange(): Event<void> {
 		return this.host.onDidChange;
+	}
+
+	captureRelationshipSession(
+		descriptor: IntegrationAuthenticationSessionDescriptor,
+	): (session: ProviderAuthenticationSession) => RelationshipSessionGuard & { isRetired: () => boolean } {
+		const generation = this.observeHostChanges();
+		const request = this.sequence;
+		return session => {
+			const key = actualKey(session.domain || descriptor.domain, session.id, session.cloud);
+			const identity = getSessionIdentity(session);
+			const accountId = session.account?.id;
+			const tenure = this.credentials.get(key)?.tenure;
+			const isRetired = () => generation !== this.hostChanges || this.isRetired(request, descriptor, session);
+			const isCurrent = () => {
+				const latest = this.credentials.get(key);
+				return (
+					!isRetired() &&
+					latest != null &&
+					latest.tenure === tenure &&
+					latest.identity === identity &&
+					latest.accountId === accountId &&
+					latest.expiry > Date.now()
+				);
+			};
+			return {
+				isCurrent: isCurrent,
+				isRetired: isRetired,
+				verify: async () => {
+					if (!isCurrent()) return false;
+
+					const latest = await this.getSession(descriptor);
+					if (latest == null || !isSameAuthenticationSession(latest, session)) {
+						return false;
+					}
+
+					return isCurrent();
+				},
+			};
+		};
+	}
+
+	private observeHostChanges(): number {
+		if (this.disposed) throw new CancellationError();
+
+		if (this.hostObserver == null) {
+			const observer = this.host.onDidChange(() => this.hostChanges++);
+			if (this.disposed) {
+				observer.dispose();
+				throw new CancellationError();
+			}
+
+			this.hostObserver = observer;
+		}
+		return this.hostChanges;
 	}
 
 	async getSession(
@@ -67,6 +139,7 @@ export class ObservedAuthenticationProvider implements IntegrationAuthentication
 		if (this.disposed) return undefined;
 
 		const request = ++this.sequence;
+		const logout = this.configured?.store.lastCloudLogout ?? 0;
 		const scope = JSON.stringify([
 			descriptor.connectionId,
 			domainKey(descriptor.domain),
@@ -76,6 +149,9 @@ export class ObservedAuthenticationProvider implements IntegrationAuthentication
 		const { isRejectedToken, ...hostOptions } = options ?? {};
 		const source = await this.host.getSession(descriptor, isRejectedToken == null ? options : hostOptions);
 		if (
+			(source?.cloud &&
+				this.configured?.store.hasCloudLogout &&
+				!(await this.configured.store.confirmHostCloudSession(this.configured.id, source, logout))) ||
 			(source != null && this.selfManaged && !areDomainsOnSameHost(descriptor.domain, source.domain)) ||
 			this.isRetired(request, descriptor, source)
 		) {
@@ -95,7 +171,11 @@ export class ObservedAuthenticationProvider implements IntegrationAuthentication
 		const credential = sessionKey == null ? undefined : this.credentials.get(sessionKey);
 		const latest =
 			credential != null && (previous == null || credential.request > previous.request) ? credential : previous;
-		if (latest != null && latest.request > request && latest.identity !== identity) {
+		if (
+			latest != null &&
+			latest.request > request &&
+			(latest.identity !== identity || (isRejectedToken != null && latest.accountId !== source?.account?.id))
+		) {
 			isRejectedToken?.(undefined);
 			throw new CancellationError();
 		}
@@ -120,7 +200,54 @@ export class ObservedAuthenticationProvider implements IntegrationAuthentication
 						protocol: source.protocol,
 						appKey: source.appKey,
 					};
-		if (latest == null || latest.request <= request) {
+		const claims = [
+			`descriptor:${descriptorKey(descriptor.domain, descriptor.connectionId, descriptor.cloud)}`,
+			...(sessionKey != null ? [`actual:${sessionKey}`] : []),
+		];
+		const witness = source == null ? undefined : JSON.stringify([identity, source.account?.id]);
+		const accepted = latest == null || latest.request <= request;
+		if (accepted && claims.every(claim => (this.claimWitnesses.get(claim)?.request ?? 0) <= request)) {
+			for (const claim of claims) {
+				const current = this.claimWitnesses.get(claim);
+				this.claimWitnesses.set(claim, {
+					mark: current != null && current.witness === witness ? current.mark : ++this.sequence,
+					request: request,
+					witness: witness,
+				});
+			}
+		}
+		if (session != null && claims.every(claim => this.claimWitnesses.get(claim)?.witness === witness)) {
+			this.issuances.set(session, {
+				mark: this.sequence,
+				logout: logout,
+				claims: claims,
+				descriptor: descriptor,
+			});
+		}
+
+		if (accepted) {
+			const observation: Observation = {
+				request: request,
+				identity: identity,
+				accountId: source?.account?.id,
+				expiry: sessionExpiry(source?.expiresAt),
+				tenure:
+					credential != null &&
+					credential.identity === identity &&
+					credential.accountId === source?.account?.id
+						? credential.tenure
+						: request,
+				descriptorDomain: descriptor.domain,
+				actualDomain: session?.domain || descriptor.domain,
+				cloud: session?.cloud ?? descriptor.cloud,
+				sessionKey: sessionKey,
+				sessionId: source?.id ?? latest?.sessionId ?? descriptor.connectionId,
+				connectionId: descriptor.connectionId,
+			};
+			this.observations.set(scope, observation);
+			if (sessionKey != null) {
+				this.credentials.set(sessionKey, observation);
+			}
 			if (previous == null || previous.identity !== identity || credential?.identity !== identity) {
 				this.publish(
 					{
@@ -133,24 +260,23 @@ export class ObservedAuthenticationProvider implements IntegrationAuthentication
 					[descriptor.domain, session?.domain, previous?.actualDomain],
 				);
 			}
-
-			const observation: Observation = {
-				request: request,
-				identity: identity,
-				descriptorDomain: descriptor.domain,
-				actualDomain: session?.domain || descriptor.domain,
-				cloud: session?.cloud ?? descriptor.cloud,
-				sessionKey: sessionKey,
-				sessionId: source?.id ?? latest?.sessionId ?? descriptor.connectionId,
-				connectionId: descriptor.connectionId,
-			};
-			this.observations.set(scope, observation);
-			if (sessionKey != null) {
-				this.credentials.set(sessionKey, observation);
-			}
 		}
 
 		return session;
+	}
+
+	/** KEEP: fails closed for a session this provider did not issue, since its changes cannot be proven absent. */
+	trackSession(session: ProviderAuthenticationSession, observeHostChanges = false): () => boolean {
+		const issuance = this.issuances.get(session);
+		if (issuance == null) return () => true;
+
+		const generation = observeHostChanges ? this.observeHostChanges() : undefined;
+		return () =>
+			(generation != null && generation !== this.hostChanges) ||
+			(this.configured != null &&
+				(this.configured.store.getCloudDeparture(this.configured.id, session) ?? 0) > issuance.logout) ||
+			issuance.claims.some(claim => (this.claimWitnesses.get(claim)?.mark ?? 0) > issuance.mark) ||
+			this.isRetired(issuance.mark, issuance.descriptor, session);
 	}
 
 	async deleteSession(
@@ -182,6 +308,7 @@ export class ObservedAuthenticationProvider implements IntegrationAuthentication
 		if (this.disposed) return;
 
 		this.disposed = true;
+		this.hostObserver?.dispose();
 		this.retireAll();
 		this.host.dispose();
 	}

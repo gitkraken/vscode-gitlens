@@ -51,6 +51,9 @@ export function createGitProviderContext(container: Container): GitServiceContex
 				maxSearchItems: configuration.get('graph.searchItemLimit'),
 			};
 		},
+		get hiddenRefPatterns() {
+			return configuration.get('hiddenRefPatterns');
+		},
 		get maintenance() {
 			return {
 				enabled: configuration.get('gitOptimizations.enabled'),

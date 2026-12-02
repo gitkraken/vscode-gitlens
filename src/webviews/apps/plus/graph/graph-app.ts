@@ -1,6 +1,12 @@
-import type { GraphKeymapScope } from '@gitkraken/commit-graph-ui/contracts/keyboard.js';
+import type { GraphOpenBranchDetail } from '@gitkraken/commit-graph-ui/contracts/events.js';
+import { hasDirtyCounts } from '@gitkraken/commit-graph-ui/contracts/state.js';
+import type {
+	GlGraphOverviewBar,
+	OverviewBarHoverContent,
+	OverviewBarItem,
+} from '@gitkraken/commit-graph-ui/overviewBar.js';
+import { registerOverviewBarElement } from '@gitkraken/commit-graph-ui/overviewBar.js';
 import { getCommitDateFromRow } from '@gitkraken/commit-graph-ui/rows/rows.js';
-import { hasDirtyCounts } from '@gitkraken/commit-graph-ui/rows/wip.js';
 import { createWipRowId, getWipRowWorktreePath, isPrimaryWipRowId } from '@gitkraken/commit-graph/wip/identity.js';
 import { SignalWatcher } from '@lit-labs/signals';
 import { consume, ContextProvider, provide } from '@lit/context';
@@ -16,6 +22,7 @@ import { uncommitted } from '@gitlens/git/models/revision.js';
 import type { SearchQuery } from '@gitlens/git/models/search.js';
 import type { GitCommitReachability } from '@gitlens/git/providers/commits.js';
 import { getPullRequestNumberFromUrl } from '@gitlens/git/utils/pullRequest.utils.js';
+import { createReference } from '@gitlens/git/utils/reference.utils.js';
 import { isUncommitted } from '@gitlens/git/utils/revision.utils.js';
 import { getScopedCounter } from '@gitlens/utils/counter.js';
 import type { Deferrable } from '@gitlens/utils/debounce.js';
@@ -26,11 +33,13 @@ import type { OverlayEntry } from '@gitlens/utils/keys/keybinding.js';
 import type { KeymapDispatcher } from '@gitlens/utils/keys/keymapDispatcher.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { basename } from '@gitlens/utils/path.js';
+import type { InspectCommandArgs } from '../../../../commands/inspect.js';
 import type { GlExtensionCommands } from '../../../../constants.commands.js';
 import type { GraphDetailsMode, TrackedUsageKeys } from '../../../../constants.telemetry.js';
 import { mergeWebviewItems } from '../../../../system/webview.js';
 import type { CommitDetails } from '../../../commitDetails/protocol.js';
 import type {
+	DidFailRevealParams,
 	DidGetRowHoverParams,
 	DidGetSidebarDataParams,
 	DidRequestOpenCompareModeParams,
@@ -99,7 +108,8 @@ import type { GraphNotificationsState } from './graphNotificationsState.js';
 import { createGraphNotificationsState, graphNotificationsContext } from './graphNotificationsState.js';
 import type { GlGraphHover } from './hover/graphHover.js';
 import { JumpToastController } from './jumpToastController.js';
-import { createGraphKeymapDispatcher } from './keymap/graphKeymap.js';
+import type { GraphKeymapScope } from './keymap/graphKeymap.js';
+import { createGraphKeymapDispatcher, toGraphElementKeymap } from './keymap/graphKeymap.js';
 import { registerGraphKeymap } from './keymap/registerKeymap.js';
 import type { GlGraphMinimapContainer, GraphMinimapConfigChangeEventDetail } from './minimap/minimap-container.js';
 import type {
@@ -140,6 +150,8 @@ import './sidebar/sidebar-panel.js';
 import '../../shared/components/button.js';
 import '@gitlens/components/components/codeIcon.js';
 import '../../shared/components/overlays/drag-shift-overlay.js';
+import './components/gl-branch-hover.js';
+import './components/gl-graph-coachmark.js';
 import './components/gl-graph-details-panel.js';
 import './components/gl-graph-feedback-dialog.js';
 import './components/gl-graph-health-banner.js';
@@ -147,9 +159,10 @@ import './components/gl-graph-preview-banner.js';
 import './components/gl-graph-jump-toast.js';
 import './components/gl-graph-kanban.js';
 import './components/gl-graph-keyboard-shortcuts.js';
-import './components/gl-graph-overview-bar.js';
 import './components/gl-graph-timeline.js';
 import './components/gl-graph-visualizations.js';
+
+registerOverviewBarElement();
 
 const sidebarDefaultPct = 20;
 const sidebarMinPct = 15;
@@ -352,6 +365,7 @@ export class GraphApp extends SignalWatcher(LitElement) {
 	/** Document-level key dispatcher for the graph webview's shortcuts. Scopes/bindings are registered
 	 *  in {@link connectedCallback}; {@link disconnectedCallback} tears everything down in one call. */
 	readonly keymap: KeymapDispatcher<GraphKeymapScope> = createGraphKeymapDispatcher(isMac);
+	private readonly graphElementKeymap = toGraphElementKeymap(this.keymap);
 
 	/** The `shortcuts` config object last applied to {@link keymap} — {@link applyShortcutsConfig}
 	 *  compares by identity against `this.graphState.config?.shortcuts` and re-applies only when the
@@ -369,11 +383,38 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		getFiltersService: () => this.getFiltersService(),
 		graphHeader: () => this.graphHeader,
 		waitForState: (predicate, timeoutMs) => this.waitForState(predicate, timeoutMs),
+		showCommitDetails: sha => this.showCommitDetails(sha),
+		showHiddenCommits: (sha, pattern) => this.showHiddenCommits(sha, pattern),
+		openHiddenRefPatternsSettings: async () => {
+			await (await this.services?.configuration)?.openHiddenRefPatternsSettings();
+		},
 	});
 
-	/** Routed from {@link GraphAppHost} for the host's `reveal/didFail` notification. */
-	handleRevealFailed(id: string): void {
-		this.jumpToast.revealFailed(id);
+	private async showCommitDetails(sha: string): Promise<void> {
+		const repoPath = this.fallbackRepoPath;
+		if (repoPath == null) return;
+
+		const commands = await this.services?.commands;
+		await commands?.execute('gitlens.showInDetailsView', {
+			ref: createReference(sha, repoPath, { refType: 'revision' }),
+		} satisfies InspectCommandArgs);
+	}
+
+	private async showHiddenCommits(sha: string, pattern: string): Promise<boolean> {
+		const repoPath = this.fallbackRepoPath;
+		if (repoPath == null) return false;
+
+		const configuration = await this.services?.configuration;
+		return (await configuration?.showHiddenCommits(repoPath, sha, pattern)) ?? false;
+	}
+
+	handleRevealFailed(params: DidFailRevealParams): void {
+		if (params.reason === 'hiddenRefPattern') {
+			this.jumpToast.revealHidden(params.id, params.pattern);
+			return;
+		}
+
+		this.jumpToast.revealFailed(params.id);
 	}
 
 	/** A worktree Scope the host refused (or that threw) — the state provider has already rolled the
@@ -763,6 +804,27 @@ export class GraphApp extends SignalWatcher(LitElement) {
 
 	@query('gl-graph-feedback-dialog')
 	private readonly feedbackDialogEl: GlGraphFeedbackDialog | undefined;
+
+	@query('gl-graph-overview-bar')
+	private readonly overviewBarEl: GlGraphOverviewBar | undefined;
+
+	private readonly getOverviewBarPills = (): HTMLElement | undefined => this.overviewBarEl?.pillsElement;
+
+	private readonly renderOverviewBarHover = (barItem: OverviewBarItem, open: boolean): OverviewBarHoverContent => {
+		const item = this.overviewBar.items.find(i => i.id === barItem.id);
+		if (item == null) return nothing;
+
+		return html`<gl-branch-hover
+			surface="wip-bar"
+			.branchId=${item.branchId}
+			.fallbackBranch=${item.branchModel}
+			.label=${item.branchName}
+			.worktreePath=${item.repoPath}
+			.wip=${item.wip}
+			.wipDetails=${this.graphState.config?.showWorktreeWipStats !== false}
+			.open=${open}
+		></gl-branch-hover>`;
+	};
 
 	/** One-shot file/folder scope pushed into the embedded timeline (Visual History) by a graph
 	 *  context-menu action. Cleared once `gl-graph-timeline` reports it applied. */
@@ -2196,7 +2258,7 @@ export class GraphApp extends SignalWatcher(LitElement) {
 			<div
 				class="graph__graph-pane-body"
 				@gl-graph-kanban-open-session=${this.handleKanbanOpenSession}
-				@gl-graph-open-branch=${this.handleOpenBranchSheet}
+				@gl-graph-openbranch=${this.handleOpenBranchSheet}
 			>
 				${when(
 					this.graphState.config?.sidebar,
@@ -2258,16 +2320,7 @@ export class GraphApp extends SignalWatcher(LitElement) {
 
 	/** Branch/tag pill focus → open/close the branch sheet in the details panel, mirroring the pill's
 	 *  pinned state (`detail.open`). Opening ensures the pane is visible. */
-	private handleOpenBranchSheet = (
-		e: CustomEvent<{
-			name?: string;
-			refType?: string;
-			remote?: string | null;
-			sha?: string | null;
-			context?: string;
-			open?: boolean;
-		}>,
-	): void => {
+	private handleOpenBranchSheet = (e: CustomEvent<GraphOpenBranchDetail>): void => {
 		if (e.detail.open === false) {
 			// Retires a BRANCH open still waiting on the panel to mount, as well as closing a mounted
 			// one — a close arriving during that wait would otherwise be a no-op and the sheet would
@@ -2280,14 +2333,13 @@ export class GraphApp extends SignalWatcher(LitElement) {
 			this.detailsPanelEl?.closeBranchSheet();
 			return;
 		}
-		if (e.detail.name == null) return;
 
 		const ref: BranchSheetRef = {
 			name: e.detail.name,
-			refType: e.detail.refType ?? 'head',
-			remote: e.detail.remote ?? null,
+			refType: e.detail.refType,
+			remote: e.detail.remote,
 			sha: e.detail.sha ?? null,
-			context: e.detail.context,
+			context: e.detail.vscodeContext,
 		};
 		void this.withDetailsPanel(panel => panel.openBranchSheet(ref), 'request-mode', 'branch');
 	};
@@ -2956,17 +3008,31 @@ export class GraphApp extends SignalWatcher(LitElement) {
 						? html`
 								<gl-graph-overview-bar
 									.items=${overviewItems}
-									.selectedId=${selectedWipId}
+									.selectedId=${this.overviewBar.pendingSelectId ?? selectedWipId}
 									.statsOnHover=${this.graphState.config?.showWorktreeWipStats !== false}
-									?graph-ready=${this.coachMarksEligible}
-									?follow-terminal-revealed=${this._followTerminalRevealed}
-									@gl-graph-overview-bar-jump=${this.overviewBar.onJump}
-									@gl-graph-overview-bar-select=${this.overviewBar.onSelect}
-									@gl-graph-overview-bar-focus=${this.overviewBar.onFocus}
-									@gl-graph-overview-bar-stats-needed=${this.overviewBar.onStatsNeeded}
+									.renderHover=${this.renderOverviewBarHover}
+									@gl-graph-overviewjump=${this.overviewBar.onJump}
+									@gl-graph-overviewselect=${this.overviewBar.onSelect}
+									@gl-graph-overviewfocus=${this.overviewBar.onFocus}
+									@gl-graph-overviewstatsneeded=${this.overviewBar.onStatsNeeded}
 									@gl-graph-show-pr-sheet=${this.handleShowPrSheet}
 									@gl-coachmark-action=${this.handleCoachMarkAction}
-								></gl-graph-overview-bar>
+								>
+									<gl-graph-coachmark
+										slot="start"
+										mark="overviewBar"
+										placement="bottom-start"
+										.anchor=${this.getOverviewBarPills}
+										?auto-show=${this.coachMarksEligible}
+									></gl-graph-coachmark>
+									<gl-graph-coachmark
+										slot="start"
+										mark="followTerminal"
+										placement="bottom-start"
+										.anchor=${this.getOverviewBarPills}
+										?auto-show=${this._followTerminalRevealed && this.coachMarksEligible}
+									></gl-graph-coachmark>
+								</gl-graph-overview-bar>
 							`
 						: nothing
 				}
@@ -2974,19 +3040,19 @@ export class GraphApp extends SignalWatcher(LitElement) {
 				<gl-graph-health-banner @gl-graph-show-git-health=${this.handleShowGitHealth}></gl-graph-health-banner>
 				<gl-graph-wrapper
 					.anchorShas=${this.activeAnchorShas}
-					.keymap=${this.keymap}
+					.keymap=${this.graphElementKeymap}
 					.rowMarkerMergeTarget=${this.graphState.rowMarkerMergeTarget}
-					@gl-graph-change-column-mode=${this.handleGraphChangeColumnMode}
+					@gl-graph-changecolumnmode=${this.handleGraphChangeColumnMode}
 					@gl-graph-change-selection=${this.handleGraphSelectionChanged}
 					@gl-graph-change-visible-days=${this.handleGraphVisibleDaysChanged}
-					@gl-graph-copy-request=${this.handleGraphCopyRequest}
-					@gl-graph-enable-changes-column=${this.handleGraphEnableChangesColumn}
-					@gl-graph-filter-column=${this.handleGraphFilterColumn}
+					@gl-graph-copyrequest=${this.handleGraphCopyRequest}
+					@gl-graph-enablechangescolumn=${this.handleGraphEnableChangesColumn}
+					@gl-graph-filtercolumn=${this.handleGraphFilterColumn}
 					@gl-graph-mouse-leave=${this.handleGraphMouseLeave}
 					@gl-graph-scope-to-branch=${this.handleScopeToBranchFromHeader}
 					@gl-graph-navigation-failed=${this.jumpToast.onNavigationFailed}
 					@gl-graph-navigation-loading=${this.jumpToast.onNavigationLoading}
-					@gl-graph-edge-search=${this.jumpToast.onEdgeSearch}
+					@gl-graph-edgesearch=${this.jumpToast.onEdgeSearch}
 					@gl-graph-row-context-menu=${this.handleGraphRowContextMenu}
 					@gl-graph-row-double-click=${this.handleGraphRowDoubleClick}
 					@gl-graph-row-hover=${this.handleGraphRowHover}
@@ -4548,9 +4614,7 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		this.graphState.wipStateById = next;
 	}
 
-	// The Changes header mode picker's pick — a dedicated host write (not the columns persist, which drops
-	// echoed `mode`), keeping the mode host-authoritative. Mirrors `gl-graph-filter-column`'s route.
-	private handleGraphChangeColumnMode(e: CustomEventType<'gl-graph-change-column-mode'>): void {
+	private handleGraphChangeColumnMode(e: CustomEventType<'gl-graph-changecolumnmode'>): void {
 		const services = this.services;
 		if (services == null) return;
 
@@ -4558,14 +4622,14 @@ export class GraphApp extends SignalWatcher(LitElement) {
 	}
 
 	// The dormant Changes column's one-time opt-in — a dedicated consent write (`graph.changesColumn.enabled`).
-	private handleGraphEnableChangesColumn(_e: CustomEventType<'gl-graph-enable-changes-column'>): void {
+	private handleGraphEnableChangesColumn(_e: CustomEventType<'gl-graph-enablechangescolumn'>): void {
 		const services = this.services;
 		if (services == null) return;
 
 		notifyService(services.columns, 'enable changes column', svc => svc.enableChangesColumn());
 	}
 
-	private handleGraphFilterColumn(e: CustomEventType<'gl-graph-filter-column'>) {
+	private handleGraphFilterColumn(e: CustomEventType<'gl-graph-filtercolumn'>) {
 		const header = this.graphHeader;
 		if (header == null) return;
 
@@ -4594,8 +4658,10 @@ export class GraphApp extends SignalWatcher(LitElement) {
 	 *  `data-vscode-context` string (same format the right-click menu uses) and we forward it to the
 	 *  existing `gitlens.graph.copy` command, which already prefers `worktreePath` and newline-joins a
 	 *  multi-selection — no new command needed. */
-	private async handleGraphCopyRequest(e: CustomEventType<'gl-graph-copy-request'>): Promise<void> {
-		const { context, selectionContexts } = e.detail;
+	private async handleGraphCopyRequest(e: CustomEventType<'gl-graph-copyrequest'>): Promise<void> {
+		const { vscodeContext: context, vscodeSelectionContexts: selectionContexts } = e.detail;
+		if (context == null) return;
+
 		let item: GraphItemContext | undefined;
 		try {
 			item = context != null ? (JSON.parse(context) as GraphItemContext) : undefined;

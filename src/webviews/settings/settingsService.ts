@@ -14,6 +14,7 @@
  * - settings: view-specific sub-service — config snapshot/updates (scope-aware),
  *   format-string previews, deep-link anchors
  */
+import type { HiddenRefPatternEdit, HiddenRefPatternValues } from '@gitlens/git/utils/hiddenRefs.utils.js';
 import type { Config } from '../../config.js';
 import type { ConfigPath, ConfigPathValue } from '../../system/-webview/configuration.js';
 import type { CustomConfigPath, CustomConfigPathValue } from '../protocol.js';
@@ -48,6 +49,7 @@ export type SettingsScope = ['user' | 'workspace', string];
 export interface SettingsConfigSnapshot {
 	config: Config;
 	customSettings: Record<string, boolean>;
+	hiddenRefPatterns: HiddenRefPatternValues;
 }
 
 /** Everything the webview needs to render initially. */
@@ -119,6 +121,8 @@ export interface SettingsViewService {
 
 	/** Apply configuration changes at the given scope, with default-stripping semantics. */
 	update(params: SettingsUpdateParams): Promise<void>;
+
+	updateHiddenRefPatterns(edits: HiddenRefPatternEdit[], scope: 'user' | 'workspace'): Promise<void>;
 
 	// ── Queries ──
 

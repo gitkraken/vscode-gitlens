@@ -715,6 +715,7 @@ export interface BranchState extends GitTrackingState {
 	/** Whether the repo has any remotes. `false` is what turns the header's Publish Branch into Publish Repository
 	 *  (which creates the hosted repo via VS Code's `git.publish`). Absent when not probed. */
 	hasRemotes?: boolean;
+	branch?: { repoPath: string; name: string; sha: string };
 }
 
 /**
@@ -932,6 +933,7 @@ export interface GraphComponentConfig {
 	/** How branch/tag pills are laid out on each row — `'stacked'` grows an extra line to show them above
 	 *  the commit instead of inline with it. Backed by `gitlens.graph.refs.layout`. */
 	refsLayout?: 'inline' | 'stacked';
+	refsMetadataRange?: 'rendered' | 'loaded';
 	/** Whether the minimap is available at all; when `false` it is never shown and has no header toggle. */
 	minimap?: Config['graph']['minimap']['enabled'];
 	/** When to show an available minimap; the stored per-workspace toggle overrides this. */
@@ -1110,8 +1112,10 @@ export interface DidLoadRowParams {
 	/** Set only when `id` is undefined — why the targeted row load failed:
 	 *  - `notFound`: the walk exhausted history and the commit doesn't exist in the repository.
 	 *  - `firstParent`: the commit exists, but `gitlens.graph.onlyFollowFirstParent` excludes it from the walk.
-	 *  - `invalidRef`: the requested id couldn't resolve to a commit at all. */
-	reason?: 'notFound' | 'firstParent' | 'invalidRef';
+	 *  - `invalidRef`: the requested id couldn't resolve to a commit at all.
+	 *  - `hiddenRefPattern`: the commit is reachable only from refs the `gitlens.hiddenRefPatterns` setting hides. */
+	reason?: 'notFound' | 'firstParent' | 'invalidRef' | 'hiddenRefPattern';
+	pattern?: string;
 }
 export interface DidSearchHistoryGetParams {
 	history: SearchQuery[];
@@ -1280,6 +1284,7 @@ export interface GraphSidebarPullRequest {
 		position: number;
 		size: number;
 		baseRef: string;
+		mergedLayers?: number;
 		/** Commits the stack's trunk has that its bottom layer doesn't — how far the whole stack is behind
 		 *  what it targets. Same value on every layer, since it describes the stack. `undefined` means it
 		 *  couldn't be determined; treat that as unknown and KEEP offering a rebase rather than hiding it. */
@@ -1527,7 +1532,8 @@ export interface GraphCurrentBranchMergeTarget {
 	 *  `undefined` until computed, or when no merge target resolved. */
 	status: OverviewBranchMergeTarget | undefined;
 	/** Set while the branch's upstream is gone and no verdict exists yet, so the header withholds Publish rather
-	 *  than offer to resurrect a branch that may have landed. Always settles. */
+	 *  than offer to resurrect a branch that may have landed, and after a switch to a branch with a live upstream
+	 *  until its pull request check answers, so the header withholds Push. Always settles. */
 	pending?: boolean;
 	/** Set when it was decided (or skipped) while the branch had a live upstream, when the header doesn't need it. Should
 	 *  the header see that upstream gone before the verdict catches up (a prune), it treats this like `pending`. */
@@ -1611,7 +1617,8 @@ export interface GraphRowsPayload {
 export interface DidFailRevealParams {
 	/** The ref/sha the host was asked to reveal. */
 	id: string;
-	reason: 'invalidRef' | 'notFound';
+	reason: 'invalidRef' | 'notFound' | 'hiddenRefPattern';
+	pattern?: string;
 }
 
 export interface DidRequestOpenCompareModeParams {

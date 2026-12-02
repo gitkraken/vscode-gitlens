@@ -7,7 +7,7 @@ import { localizedContent } from '@gitlens/components/localizedContent.js';
 /** A full-viewport, blurred overlay shown while a native drag has strayed OUTSIDE the webview — VS
  *  Code blocks all webview events until the user holds Shift to bring the drag back in, so this
  *  instructs them to do so. Rendered in the browser **top layer** (a manual `[popover]`) so it sits
- *  above the entire `--gl-z-*` scale AND the WebAwesome floating band (tooltips/hovers) — a z-index
+ *  above the entire `--gl-z-*` scale — a z-index
  *  can't win that (see docs/webview-styling.md, Elevation). Toggled imperatively via `active`; never
  *  blocks the drag (`pointer-events: none`). */
 @customElement('gl-drag-shift-overlay')

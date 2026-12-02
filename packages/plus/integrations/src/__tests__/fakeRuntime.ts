@@ -46,6 +46,7 @@ export interface FakeRuntime extends IntegrationServiceContext {
 export function createFakeRuntime(options?: {
 	/** Opts the host in to merge-queue data on GitHub.com pull request reads (`getPullRequestReadOptions`). */
 	readonly mergeQueue?: boolean;
+	readonly stackMergedLayers?: boolean;
 }): FakeRuntime {
 	const emittedEvents: FakeRuntime['emittedEvents'] = [];
 	let deletePullRequestsCalls = 0;
@@ -108,7 +109,10 @@ export function createFakeRuntime(options?: {
 	const config: ConfigProvider = {
 		isIntegrationsEnabled: () => true,
 		getLaunchpadOptions: () => ({}),
-		getPullRequestReadOptions: () => ({ mergeQueue: options?.mergeQueue }),
+		getPullRequestReadOptions: () => ({
+			mergeQueue: options?.mergeQueue,
+			stackMergedLayers: options?.stackMergedLayers,
+		}),
 		getRemoteConfigs: () => [],
 		onDidChange: configOnChange.event,
 	};

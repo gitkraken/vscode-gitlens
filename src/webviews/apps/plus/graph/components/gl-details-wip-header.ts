@@ -477,6 +477,8 @@ export class GlDetailsWipHeader extends LitElement {
 		const behind = branch.tracking?.behind ?? 0;
 
 		if (ahead > 0 && behind > 0) {
+			if (landed) return nothing;
+
 			return html`<gl-action-chip
 					icon="repo-pull"
 					label=${l10n.t('Pull')}
@@ -484,7 +486,7 @@ export class GlDetailsWipHeader extends LitElement {
 					@click=${() => this.emit('pull')}
 				></gl-action-chip>
 				${
-					!queued && !landed
+					!queued
 						? html`<gl-action-chip
 								icon="repo-force-push"
 								label=${l10n.t('Force Push')}
@@ -504,7 +506,7 @@ export class GlDetailsWipHeader extends LitElement {
 			></gl-action-chip>`;
 		}
 
-		if (ahead > 0 && !queued) {
+		if (ahead > 0 && !queued && !landed) {
 			return html`<gl-action-chip
 				icon="repo-push"
 				label=${l10n.t('Push')}

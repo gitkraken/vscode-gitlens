@@ -93,15 +93,15 @@ a pull request from a provider with no arm.
 cross-boundary contract — the package never imports `vscode` and has no ambient globals. The extension host's
 broader `IntegrationServiceContext` is internal and is not part of the published facade.
 
-| Provider       | Required | What it must do                                                                                                                                                                                                                                 |
-| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `storage`      | yes      | Global + workspace key/value, plus a secret store (tokens land here).                                                                                                                                                                           |
-| `account`      | yes      | The GitKraken account and the GK-cloud connect/manage round-trips. Return `undefined` from `getAccount` if you don't use GK cloud (see below).                                                                                                  |
-| `config`       | yes      | `getRemoteConfigs()` (self-managed hosts, SSL/protocol overrides), launchpad knobs, optional `getPullRequestReadOptions()` (`{ mergeQueue: true }` opts GitHub.com reads in to merge-queue data, unless a read says otherwise), a change event. |
-| `http`         | yes      | `fetch` + `wrapForForcedInsecureSSL` + `isWeb` + a User-Agent string.                                                                                                                                                                           |
-| `cache`        | no       | `IntegrationManagerCacheProvider`: `getCurrentAccount` is required; the repository, pull-request and issue lookups and `deletePullRequests` are optional (see below). Omit it for correct uncached reads.                                       |
-| `repositories` | yes      | `getOpenRemotes()`; used only by the "across open repos" helpers. `async () => []` is fine.                                                                                                                                                     |
-| `hooks`        | no       | Auth strategy override, reauth/disconnect prompts, outbound behavioral events.                                                                                                                                                                  |
+| Provider       | Required | What it must do                                                                                                                                                                                                                                                                                    |
+| -------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `storage`      | yes      | Global + workspace key/value, plus a secret store (tokens land here).                                                                                                                                                                                                                              |
+| `account`      | yes      | The GitKraken account and the GK-cloud connect/manage round-trips. Return `undefined` from `getAccount` if you don't use GK cloud (see below).                                                                                                                                                     |
+| `config`       | yes      | `getRemoteConfigs()` (self-managed hosts, SSL/protocol overrides), launchpad knobs, optional `getPullRequestReadOptions()` (`{ mergeQueue: true }` opts GitHub.com reads in to merge-queue data, unless a read says otherwise; `stackMergedLayers: true` to `stack.mergedLayers`), a change event. |
+| `http`         | yes      | `fetch` + `wrapForForcedInsecureSSL` + `isWeb` + a User-Agent string.                                                                                                                                                                                                                              |
+| `cache`        | no       | `IntegrationManagerCacheProvider`: `getCurrentAccount` is required; the repository, pull-request and issue lookups and `deletePullRequests` are optional (see below). Omit it for correct uncached reads.                                                                                          |
+| `repositories` | yes      | `getOpenRemotes()`; used only by the "across open repos" helpers. `async () => []` is fine.                                                                                                                                                                                                        |
+| `hooks`        | no       | Auth strategy override, reauth/disconnect prompts, outbound behavioral events.                                                                                                                                                                                                                     |
 
 A complete, type-checked, dependency-free example (including the optional-cache path) lives in
 [`tests/fixtures/integrations-consumer/src/consumer.test.ts`](https://github.com/gitkraken/vscode-gitlens/blob/core/tests/fixtures/integrations-consumer/src/consumer.test.ts).
@@ -352,6 +352,15 @@ would only hit again: those targets are dropped with that warning and `fetchFail
 drops them. Each target is judged by its own failure, so one target's rate limit never drops another the check only
 failed to answer. The cheap check counts toward its connection's failure budget only when the credential is
 refused; any other failure of it is left to the full reads, so a call counts at most twice, once per full read.
+
+The sweeps also take `etagIncludes`. With it, each row as complete as a `getPullRequestsBatch` row from the same
+provider (judged by [field presence](#field-presence), with no `checkRuns` and the sweep's own `mergeQueue` selection)
+carries the `etag` that read would compute with the same `etagIncludes`, so the first batch read of a pull request the
+sweep just listed can answer `unchanged`. Only GitHub and GitHub Enterprise rows carry one, since elsewhere a sweep row
+and a batch row come from different converters and their etags would never match. Of those, only an account-wide sweep
+with `includeReviews` is that complete; a repo-scoped row has no reviews or review decision and carries none. An unknown include refuses the target. A
+`getPullRequestsBatch` read with `checkRuns` never matches a sweep's etag (sweeps select no check runs), and a sweep seeds
+only the batch reads with its own `mergeQueue` selection.
 
 `getPullRequestsForBranches` answers "which pull requests have this branch as their head" without the user's
 relationship to them, so unlike the sweeps it finds a teammate's pull request from the user's branch. A target names
@@ -901,6 +910,42 @@ What holds for all of them:
 - An Asana task's tags are its labels and its likes, a thumbs-up on the task, its reactions. Its comments are stories, which a task doesn't
   count, so reading them would cost a request per task. Asana has no batch read.
 
+### GitHub.com issue relationships
+
+Call `getIssueRelationships` with `providerId`, `connectionId` and an `issue` containing `owner`, `repo` and
+`number`. Supply `expectedNodeId` on the issue to verify its identity. Set `expectedLogin` to have Core verify
+the GitHub login with the selected connection. A successful read returns the canonical issue, its nullable
+parent, a page of direct children, overall completion progress, and a `connectionProof`. For the next page,
+repeat the original scope and pass `pageInfo.endCursor` as `cursor` and the proof as `expectedConnectionProof`.
+GitHub’s aggregate completion count on a paginated list can lag a recent write.
+
+Call `writeIssueRelationship` with the same connection, an action, and `parent` and `child` targets. Every write
+target includes its repository owner, repository name, issue number and `expectedNodeId`. Use `add` to attach
+an issue, `remove` to detach it, or `reorder` with a pinned sibling in either `placement.before` or
+`placement.after`. GitHub enforces the credential's permissions at write time. Hosts with their own account
+session can pass a synchronous currency check as the second argument to either method. Core checks
+it alongside the GitHub credential before each mutation, including the attach that follows a detach.
+
+Hosts that publish the result after further asynchronous work can pass `captureCurrency` as the third
+argument to either method. When Core binds the selected credential it calls this callback with a
+synchronous `isCurrent()` check. Run that check immediately before publishing issue details. Core withholds
+a retired credential’s read results and reports a superseded write receipt as `unknown` with an `unconfirmed`
+outcome. An HTTP 401 on a current credential arms recovery for the next operation.
+
+Custom authentication providers must fire `onDidChange` synchronously whenever a credential is retired or
+replaced, including sign-out followed by sign-in with the same token. Core uses that signal to retire
+outstanding relationship proofs. The event has no connection ID, so a change to one host-managed account
+also retires proofs for other accounts from that provider. Looking up another descriptor for the same
+credential preserves its proof.
+
+For a replacement, read the child's relationships before approval. Supply the approved old parent as
+`replaceParent` on the add and return the read's `connectionProof` as `expectedConnectionProof`.
+The proof expires when the selected credential changes or the manager is recreated. GitHub processes the
+detach and attach separately. On failure, inspect `phase`, `outcome` and `detached`. A confirmed detach
+followed by a failed attach can leave the child parentless. Refresh the child and both parents before
+deciding whether to retry. GitHub can hide private resources behind a not-found response.
+[GitHub GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)
+
 ### GitHub issue writes
 
 Use the selected GitHub connection ID from `getConfigured()` together with `providerId`, `owner`, and `repo`.
@@ -982,6 +1027,453 @@ and `messages` from Jira. A scope mismatch returns `insufficient-scope` without 
 credential. `mutationDispatched: false` means Core stopped before sending the write. Treat
 `applied: 'maybe'` as uncertain and reconcile the issue state before retrying. A successful delete
 requires Jira's `204` acknowledgement. Jira can also return `404` when visibility changes. [Jira Cloud REST v2 issue operations](https://developer.atlassian.com/cloud/jira/platform/rest/v2/api-group-issues/)
+
+### Azure DevOps Services work item writes
+
+Use the work item methods on `IntegrationManager` from `@gitkraken/core-gitlens/plus/integrations/index.js`.
+Every request names `GitCloudHostIntegrationId.AzureDevOps`, the selected `connectionId`, the Azure
+`organizationId` and `organizationName`, and the `projectId`. Use the IDs and names returned by
+Azure discovery. Existing-item operations also take a numeric `workItemId` scoped to that organization
+and project.
+
+| Method                       | Additional input                                                                                         | Success                                                                                                                  |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `getWorkItemCreateOptions`   | Optional `workItemType` (Azure type name)                                                                | Enabled type names, or the selected type's fields, states, initial states and optional `bodyField`.                      |
+| `getWorkItemWriteOptions`    | `workItemId`                                                                                             | Current work item with revision, editable fields, candidate states, optional `bodyField` and delete capability.          |
+| `writeWorkItem`              | `action: 'create'`, `workItemType`, `expectedAccountId`, `fields`                                        | Created work item.                                                                                                       |
+| `writeWorkItem`              | `action: 'edit'`, `workItemId`, `expectedAccountId`, `expectedRevision`, `fields`                        | Updated work item.                                                                                                       |
+| `writeWorkItem`              | `action: 'set-state'`, `workItemId`, `expectedAccountId`, `expectedRevision`, `state`, optional `fields` | Updated work item with state name and Azure category.                                                                    |
+| `resolveWorkItemWriteTarget` | `workItemId`, optional `intent: 'delete'`                                                                | Canonical item and account for confirmation, with capability on delete intent.                                           |
+| `deleteWorkItem`             | `workItemId`, `expectedAccountId`, `expectedRevision`                                                    | Confirmed Recycle Bin result with `disposition: 'recycle-bin'`, `restorable: true`, `revision` and optional `deletedAt`. |
+
+Pass the verified `accountId` returned by the options or target call as `expectedAccountId`. It is the Azure
+profile ID. The organization-local member ID used for viewer filters has a different purpose. Core resolves
+the selected read connection, checks the live Azure profile and the organization/project coordinates, and
+rechecks that the selected connection's credential is unchanged before dispatch. A profile that doesn't match
+`expectedAccountId` returns `no-connection`. Azure DevOps Services work item writes require an OAuth or Entra
+credential that can read the live Azure profile. Core returns `unsupported` without sending a request to
+Azure when the selected session has `type: 'pat'`. Before dispatch, an HTTP 401 or 403 that names a missing
+scope returns `insufficient-scope`, any other HTTP 401 or a sign-in page returns `no-connection`, and any
+other HTTP 403 returns `forbidden`.
+
+Field keys are Azure reference names such as `System.Title` or `Custom.Sponsor`. For rich text, use the
+returned `bodyField` such as `Microsoft.VSTS.TCM.ReproSteps` when available. Options report the type's
+always-required writable fields, configured defaults and allowed values. A field without a value list has no
+`allowedValues`. Azure assigns the area and iteration when a create omits them. `System.AreaPath` and
+`System.IterationPath` are never required, and their values must be paths in the selected project. Of the
+`System.*` fields, Core accepts only `Title`, `Description`, `AssignedTo`, `Tags`, `Reason`, `History`,
+`AreaPath` and `IterationPath`; other fields follow Azure's read-only flag. Edits use `null` to clear a
+field. Send the selected state name through `set-state`. Azure applies conditional field and transition
+rules at save time. `Removed` is a workflow category that hides the item from boards, while delete moves it
+to the Recycle Bin.
+
+Keep the item and revision returned by target resolution across confirmation. Edit and state changes send
+the expected revision as a JSON Patch precondition that Azure checks atomically. Azure exposes no such check
+on DELETE and doesn't enforce the project in the DELETE path. Before sending the request, Core checks the
+delete permission and test artifact types, then rereads the item for its project, revision and type, and
+rechecks the credential last. Afterwards it verifies Azure's deletion record, from the DELETE response or
+the Recycle Bin, by its item ID, project and revision. A plain success means the approved item was deleted
+at the next revision. When the record shows another project, or doesn't show exactly the next revision, the
+result is `{ ok: false, reason: 'target-changed', applied: true }`. It carries the deleted item's `project`
+and, when Azure reports it, its `revision` under `deleted`, and the Recycle Bin `deletion`. `deletedAt` is an
+ISO 8601 UTC timestamp, omitted when Core doesn't recognize Azure's deletion date format.
+`deleted.project.id` equals the approved project's ID when only the revision differs; it's absent when Core
+couldn't resolve the project. A missing `deleted.revision` means Azure didn't report it. Treat it as a
+confirmed deletion that Core can't match to the approved item and revision, not as a success. Core never
+sends a second DELETE, a restore or a permanent deletion. The delete capability reflects Azure's project
+permission. It's `allowed: 'unknown'` when Azure won't report the permission to the credential, and Azure
+decides at dispatch. Test artifacts use a separate Azure deletion flow and return `unsupported` for delete
+intent. Core identifies them by type and by Azure's test work item categories.
+
+Failures use `IssueTrackerWriteFailure`, including Azure field errors on `invalid-input` and `conflict`
+for stale revisions. A scope refusal leaves the read connection usable. After dispatch, Azure's HTTP 401 or
+403 is `insufficient-scope` when Azure names the missing scope and `forbidden` otherwise. An HTTP 429,
+including one produced by the host's fetch, is `rate-limit` and never reported as applied. When Core cannot
+confirm the result of a dispatched write, it returns `applied: 'maybe'`. Reconcile the provider state before
+attempting a new write.
+
+### Azure DevOps Server work item writes
+
+Use the same five work item methods with `providerId: GitSelfManagedHostIntegrationId.AzureDevOpsServer`.
+Pass the selected Server `connectionId` and its configured `baseUrl`, including the scheme, port and
+context path. If the connection is configured at the collection itself, retain that path in `baseUrl`.
+Set `organizationId`, `organizationName` and `collectionUrl` to the collection's ID, name and URL from
+`listOrgs`. Pass the `projectId` discovered under that collection and, for an existing item, its numeric
+`workItemId`. Core refuses a `baseUrl` or `collectionUrl` that differs from the connection's own, or that
+names an Azure DevOps Services host, before sending any request.
+
+The writer uses the selected Server connection's credential. On the first options or target call, omit
+`expectedAccountId`. Pin the returned `accountId` for mutations and approvals. That ID identifies the
+authenticated user in the selected collection. The installation-level ID from `getCurrentAccount` can
+differ. Successful Server results identify the collection in `organization` and include `organization.url`.
+
+Core negotiates the instance's Work Item Tracking REST version and requires the capabilities introduced
+in Azure DevOps Server 2019. It reads fields and workflow transitions from the selected project. Azure
+enforces the connection's work item scopes, project permissions and process rules at dispatch. An unknown
+delete capability means Core could not verify the project permission before dispatch.
+
+Pin the resolved connection, collection, project, account, item and revision across delete confirmation.
+Core rereads the item and checks the credential before sending one recoverable DELETE. It reports success
+only when the provider confirms the approved project and the next revision. Use the same
+`target-changed` and `applied: 'maybe'` handling described above for a changed target or an uncertain result.
+
+### Azure DevOps Services pull request writes
+
+The following `IntegrationManager` methods and their types are exported from
+`@gitkraken/core-gitlens/plus/integrations/index.js`.
+
+| Method                                | Input                                                                                                          | Success                                                                                        |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `getAzurePullRequestCreateCapability` | `connectionId`, `organization`, project and repository names or IDs, optional `expectedAccountId`.             | Live Azure profile ID and canonical organization, project and repository.                      |
+| `resolveAzurePullRequestWriteTarget`  | The same scope plus the pull request `number`.                                                                 | Live profile ID, pull request snapshot and action capabilities, including allowed merge types. |
+| `writeAzurePullRequest`               | `connectionId`, `expectedAccountId`, `organization`, `projectId`, `repositoryId` and one of the actions below. | A typed write status and pull request receipt.                                                 |
+
+- `create` takes fully qualified `sourceRef` and `targetRef` in the selected repository, `title` and optional `description`.
+- `edit` takes `number` and at least one of `title` or `description`. Pass an empty description to clear it.
+- `abandon` and `reactivate` take `number`.
+- `complete` takes `number`, `strategy`, `expectedSourceRef`, `expectedSourceSha`, `expectedTargetRef` and `expectedTargetSha`.
+  Strategy values are `noFastForward`, `squash`, `rebase` and `rebaseMerge`.
+
+Use the connection that read the repository or pull request. Keep the returned `accountId` as
+`expectedAccountId` and the canonical repository and PR number across confirmation. This API uses Azure
+DevOps Services OAuth or Entra credentials with profile, organization and repository access. Writes
+require `vso.code_write` or a scope that includes it, such as `vso.code_manage`. A selected PAT reports
+`unsupported`. Azure DevOps Server has its own integration. Core checks the live profile and the scope,
+then checks that the same credential is still current immediately before dispatch.
+
+Capabilities reflect repository and PR state, applicable blocking merge strategy policies, and the refs
+available for confirmation. Azure evaluates the viewer's write permissions and required reviewers and
+policies at dispatch. Draft and fork PRs are unavailable for completion through this API. For drafts,
+Azure requires a ready PR. The completion contract carries the source ref in the selected repository,
+which cannot identify a fork repository.
+
+Keep both fully qualified refs and SHAs from a resolved target with completion available. In that
+snapshot, `targetSha` is the exact live target ref tip. Azure's `lastMergeTargetCommit` describes its
+last merge preview and can remain behind the branch tip. Core checks the preview's source commit against
+the live source tip and sends Azure the approved SHA in `lastMergeSourceCommit`.
+
+Before dispatch Core checks the strategy and live refs, rereads the PR for retargeting, and checks the
+approved target tip again. A conflict from the current preview blocks completion. If the preview targets
+an older tip, Azure evaluates the current merge on dispatch. A queued merge remains unavailable for
+completion. Azure's update API provides no atomic target or PR revision comparison, so the target may
+move after the preflight reads.
+Completion explicitly requests the selected merge strategy with policy bypass disabled.
+See the [Azure DevOps update API](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/update?view=azure-devops-rest-7.1)
+and [scoped policy configurations API](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/policy-configurations/get?view=azure-devops-rest-7.1).
+
+`forbidden` includes write-scope and permission rejections. `policy-blocked`, `invalid-input`,
+`conflict`, `source-changed`, and `target-changed` distinguish provider and preflight failures.
+`completed` confirms Azure reported the PR completed and the merge succeeded. `pending` acknowledges a queued completion.
+The typed target read reports the PR as active while Azure still reports the merge queued, even if Azure
+sets its PR status to completed. A completed PR status with a failed or unconfirmed merge reports a
+failure. Use the typed read to reconcile pending completion before publishing a merged state.
+`outcome-unknown` means Core dispatched a write and could not confirm the result. For pending or
+uncertain writes, reconcile with a read before attempting another write. Core sends each mutation once.
+
+### Azure DevOps Server pull request writes
+
+The same three Azure PR methods accept an additive `AzureServerPullRequestWriteScope`, discriminated by
+`providerId: 'azure-devops-server'`. Existing Services inputs, including inputs without `providerId`,
+retain their behavior, and the existing option types keep their Services shape: Server inputs are typed
+`AzureServerPullRequestWriteScope`, `AzureServerPullRequestWriteTargetOptions` and
+`AzureServerPullRequestWriteOptions`. The Server scope reuses the installation and collection coordinates of
+`AzureServerWorkItemWriteScope` and adds `repository` (name or GUID):
+
+```ts
+const scope = {
+	providerId: GitSelfManagedHostIntegrationId.AzureDevOpsServer,
+	connectionId,
+	baseUrl, // The selected connection's configured installation or collection URL.
+	collectionUrl, // The collection URL returned by listOrgs for that connection.
+	organizationId, // The collection's connectionData.instanceId.
+	organizationName, // The collection name, including spaces when present.
+	projectId, // A project GUID, never an ambiguous project name.
+	repository, // Name or GUID within that project.
+};
+const capability = await manager.getAzurePullRequestCreateCapability(scope);
+const target = await manager.resolveAzurePullRequestWriteTarget({ ...scope, number });
+```
+
+Use the existing action fields with `writeAzurePullRequest`, replacing `repository` with the canonical
+`repositoryId` and setting `expectedAccountId` to the resolved collection's authenticated user ID.
+Server receipts retain the existing repository fields and add `repository.server` with `providerId`,
+`connectionId`, `baseUrl`, `collectionUrl` and `organizationId`. `repository.organization` is the collection
+name. Keep these coordinates and the canonical project/repository GUIDs across confirmation. A repository
+URL, including a project-less clone URL, is not a write address: resolve its collection and project through
+the selected connection first. Duplicate names in other projects, collections or installations cannot
+substitute for the approved GUIDs.
+
+Core matches installation and collection URLs against the selected connection before using its PAT,
+then verifies collection `connectionData.instanceId`, collection name and authenticated user. It refuses
+Services hosts in Server scopes and sends requests only through that connection's collection address,
+with redirects disabled on identity, repository, PR, ref, policy and mutation requests. Both host-root
+installations and `/tfs` virtual directories are supported, including a connection configured at its
+collection URL. `domain` is only a fallback from trusted connection configuration, as for Server work
+items. Azure enforces code write permission at dispatch; capability discovery does not grant it.
+
+| Server release        | Negotiated PR REST API | Completion strategies before policy filtering      | Completion request           |
+| --------------------- | ---------------------- | -------------------------------------------------- | ---------------------------- |
+| TFS 2018              | 4.x                    | Unavailable                                        | No mutation                  |
+| Server 2019           | 5.0                    | `noFastForward`, `squash`                          | Legacy `squashMerge` boolean |
+| Server 2020           | 6.0                    | `noFastForward`, `squash`, `rebase`, `rebaseMerge` | Explicit `mergeStrategy`     |
+| Server 2022 and later | 7.0 (capped)           | `noFastForward`, `squash`, `rebase`, `rebaseMerge` | Explicit `mergeStrategy`     |
+
+PR resource discovery negotiates the instance's released API and refuses resources below 5.0 or
+preview-only PR contracts. Create, edit, abandon and reactivate use that same negotiated version.
+The [Microsoft version mapping](https://learn.microsoft.com/en-us/azure/devops/integrate/concepts/rest-api-versioning)
+identifies the Server releases. The [5.0 update contract](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/update?view=azure-devops-rest-5.0)
+exposes `squashMerge`; the [6.0 update contract](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/update?view=azure-devops-rest-6.0)
+and [7.0 update contract](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/update?view=azure-devops-rest-7.0)
+expose `mergeStrategy` and both rebase modes. The API deliberately does not infer rebase support from a
+Server 2019 update level while using the 5.0 contract.
+
+Server merge policies use the documented [scoped Git policy list API, 5.0-preview.1](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/policy-configurations/list?view=azure-devops-rest-5.0),
+which accepts repository, target ref and policy type filters. Blocking policies intersect the available
+strategies, including legacy `useSquashMerge` settings. A policy read failure makes completion unavailable;
+it never enables all strategies. An unsupported version or unavailable PR resource prevents mutation.
+Provider validation, permission and policy failures remain typed failures, with no fallback write.
+
+The Services completion invariants described above also apply to Server: approved source/target refs and
+SHAs are rechecked (`expectedTargetSha` is the live target ref tip, even when the Server merge preview
+reports an older `lastMergeTargetCommit`), policies are never bypassed, queued completion remains `pending`, and uncertain
+results remain `outcome-unknown` without retries. Azure does not offer an atomic target-tip or PR-revision
+guard. Consumers must reconcile pending or uncertain results with reads before proposing another write.
+
+### Bitbucket Cloud pull request writes
+
+The following `IntegrationManager` methods and their types are exported from
+`@gitkraken/core-gitlens/plus/integrations/index.js`.
+
+| Method                                    | Input                                                                                                       | Success                                                                                                                                                   |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getBitbucketPullRequestCreateCapability` | `connectionId`, `workspace` and `repository` (slug or `{UUID}`), optional `expectedAccountId`.              | Live account UUID, canonical workspace and repository, and the repository main branch.                                                                    |
+| `resolveBitbucketPullRequestWriteTarget`  | The same scope plus the pull request `number`.                                                              | Live account UUID, pull request snapshot and action capabilities, including merge types.                                                                  |
+| `writeBitbucketPullRequest`               | `connectionId`, `expectedAccountId`, `workspaceId`, `repositoryId` (UUIDs) and one of the actions below.    | A typed write status and pull request receipt.                                                                                                            |
+| `getBitbucketPullRequestMergeStatus`      | The write address plus `number`, the pending `mergeTaskId` and the approved branches and source SHA.        | `merged`, `pending` or `failed` with a reason, and the pull request snapshot.                                                                             |
+| `releaseBitbucketPullRequestWrite`        | The write address plus the held write's `attemptId` and its `sourceBranch` or `number` (and `mergeTaskId`). | Whether Core released the attempt, what its reread observed and the PR it found; `conflict` with that PR while another PR from a create's branch is open. |
+
+- `create` takes `sourceBranch` and `targetBranch` in the selected repository, `title` and optional `description`.
+- `edit` takes `number` and at least one of `title` or `description`. Pass an empty description to clear it.
+- `decline` takes `number`.
+- `merge` takes `number`, `strategy`, `expectedSourceBranch`, `expectedSourceSha`, `expectedTargetBranch` and
+  `expectedTargetSha`. Strategy values are Bitbucket's own: `merge_commit`, `squash`, `fast_forward`,
+  `squash_fast_forward`, `rebase_fast_forward` and `rebase_merge`.
+
+Branches are plain branch names, as Bitbucket addresses them, not `refs/heads/` refs. SHAs are full 40-character
+commit IDs; a resolved target carries them as `sourceSha` and `targetSha` from the live branch tips. Keep the
+returned `accountId` (the Bitbucket user UUID, braces included) as `expectedAccountId` and the canonical workspace
+and repository UUIDs and PR number across confirmation. Core checks the selected connection's live user and the
+repository before every action, and checks that the same credential is still current immediately before dispatch.
+Writes require the `pullrequest:write` OAuth scope, which GitKraken's Bitbucket connection grants. Bitbucket
+evaluates repository write access and branch restrictions at dispatch, so a capability is not a grant.
+
+Bitbucket Cloud cannot reopen a declined pull request, through its API or its UI, so `capabilities.reopen` is always
+`false` and there is no reopen action. Only open pull requests can be edited or declined. Creating from a fork is
+not part of this contract; a pull request whose source lives in another repository can be edited and declined, but
+reports merge as `unsupported`. Draft pull requests report merge as `policy-blocked`.
+
+Bitbucket can answer a create for a source branch that already has an open pull request by updating that pull
+request, and offers neither an idempotency key nor a compare-and-swap. Each integration manager keeps its own record
+of the creates and merges made through `writeBitbucketPullRequest` whose outcome it could not confirm
+(`outcome-unknown`, or `pending` for a merge), and runs one create or merge at a time per destination: repository
+and source branch for a create, repository and PR number for a merge. Edits, declines, GitLens' legacy merge and
+other managers are not covered. While such a write is unsettled, the manager sends no other create or merge to that
+destination: a create reports `conflict` while any open pull request from the branch exists, and `outcome-unknown`
+otherwise; a merge reports `outcome-unknown` while the PR is open; and `resolveBitbucketPullRequestWriteTarget`
+reports merge as `unavailable` with `outcome-unknown`. The write that records an entry, a `pending` merge or an
+`outcome-unknown` create or merge, carries it as `unsettled`, and so does every `outcome-unknown` the entry causes
+later: its opaque `attemptId`, the `accountId` that dispatched it, `dispatchedAt`, and its branches and receipt's
+`pullRequestNumber` for a create, or its `number` and `mergeTaskId` for a merge. `unsettled` is a frozen, `readonly`
+copy, so changing it cannot change what Core holds or how it settles or releases the attempt.
+
+An entry clears only when the attempt's own receipt or task decides it, when its destination can no longer take
+the write (a pull request that is no longer open, since Bitbucket Cloud never reopens one), or when a person
+releases it. For a create, the deciding evidence is the pull request its
+readable receipt named, found open from the same branch of the repository or no longer open; a create whose receipt
+named no pull request never clears on its own, whatever pull requests from its branch show. Any open pull request
+from the branch that is not the named one refuses the create with `conflict` and keeps the entry. For a merge, it is
+a PR that is no longer open or, when the `202` named a task, that task's own terminal result; a merge recorded
+without a task clears only when the PR is no longer open. Any failure once Core called `fetch` for a create or merge
+records an entry and reports `outcome-unknown`, whatever the transport reports, a name resolution or connection
+error included, and so does a response whose body cannot be read. Waiting has no deadline of its own: a write for a
+destination waits for the one before it to settle. `getBitbucketPullRequestMergeStatus` does not wait for an
+in-flight merge.
+
+A write that never reached Bitbucket leaves no such evidence, and neither does a create whose receipt named no pull
+request or a merge Bitbucket accepted (`202`) whose task has expired, since Bitbucket then answers `PENDING` for it.
+`releaseBitbucketPullRequestWrite` clears such an attempt, and is only for a host to call after a person checked in
+Bitbucket that the attempt did not arrive or is no longer running: a request still in flight or held by a proxy, or
+a merge Bitbucket is still running, can land after the release and duplicate the write. Under the destination's
+lock, it checks the attempt first, without reading Bitbucket and without releasing or settling anything. A merge
+whose held `mergeTaskId` differs from the release's answers `invalid-input`, whatever the PR's state; then, when
+this manager holds an attempt for the destination under another `attemptId`, the release answers `conflict`. Both
+carry that attempt as `unsettled` only when the caller's verified account is the one that dispatched it; another
+account gets the same refusal without `unsettled` or any detail of the attempt, since it may lack the pull request
+read access `resolveBitbucketPullRequestWriteTarget` requires before it shows one. A host that never received an
+`attemptId`, because the write threw or its receipt was unreadable, releases through the account that dispatched the
+write with its own record's id, shows the `unsettled` attempt the `conflict` returns, and releases again with that
+`attemptId`. Otherwise it rereads, whether or not this manager still holds the attempt. The release's own
+`mergeTaskId` is read only when the manager holds none, for example after a restart.
+
+A create whose receipt's pull request is open from its branch settles and answers `pull-request-open`. Any other open
+pull request from the branch refuses the release with `conflict` and keeps the attempt, since the attempt could still
+land once that pull request closes; the failure carries that pull request as `pullRequest` when the reread can show
+it, so the host can show it. Once it closes, a person can release the attempt on a reread that finds nothing open.
+
+A merge whose PR is queued refuses with `conflict`. With a task id, only a valid, bare `PENDING` of that task, one
+whose `queued_pullrequest` is missing or `null`, lets the release go on; without one, the PR reread alone decides. A
+task queued for this pull request, `SUCCESS`, a ref change (`409`) or leaving the merge queue refuses with
+`conflict`, the last three also settling the attempt; an empty or malformed body, an unknown status, a queue entry for
+another pull request and any other task error refuse with `outcome-unknown`, and a task read that fails (`404`, a rate
+limit, a server or network error) answers that typed failure; all of them keep the attempt. A task id that does not
+belong to this pull request answers `invalid-input`.
+
+Otherwise it answers `released`, `true` only when this manager held that `attemptId`, and `observed`:
+`no-open-pull-request` or `pull-request-open` (its receipt's pull request) for a create, `pull-request-open` for a
+merge, or `pull-request-closed` when the reread found the attempt's pull request closed, which settles it. With
+`pull-request-open` and `pull-request-closed` it also carries `pullRequest`, the canonical pull request the reread
+found, as in a write result. A `pullRequest` in a release result, failure included, is the one the reread found only
+when its number is the attempt's (a merge) or it comes from the create's source branch in the repository and targets
+its held target branch; it is absent otherwise, when several pull requests from the branch are open and none is the
+receipt's, when one has no valid id, or when the read made only to show it fails or finds it no longer open, and
+never present with `no-open-pull-request`. An `ok` release means this manager holds no attempt for that destination
+any more; with `released: false` it held none for it, so the host can clear its own record of it, for example one
+kept across a restart. The connection and repository are checked as for a write. A person may release another
+account's attempt with its `attemptId`. A release that names another `attemptId` or `mergeTaskId` tells another
+account only that an attempt is held, never its details, though `resolveBitbucketPullRequestWriteTarget` shows the
+attempt to any account that can read the pull request. The `attemptId` correlates a release with an attempt; it does
+not authorize one. Core does not check who may release, so the host must enforce a person's confirmation of the
+exact attempt, and of the account releasing it, at its own trust boundary, especially when agents, delegated users
+or MCP tools can reach the call. An approval given for one attempt never carries over to another, and reading the
+attempt through a resolve, a write result or a pull request read is not permission to release it. The host should
+record who released it, with which account, and what the reread observed.
+
+Core checks for an open pull request from the source branch before dispatch and refuses the create with `conflict`.
+It only reports `created` for a `201` receipt authored by the selected account whose `created_on` is no earlier than
+the server time Bitbucket sent on that preflight (its `Date` header, rounded down to the second), and that names the
+requested branches, title and description, when one was sent; any other receipt, including one without that header,
+reports `outcome-unknown`. A browser host only sees `Date` if Bitbucket exposes it to CORS, so creates there may
+report `outcome-unknown`. The preflight runs under the destination's lock and saw no open pull request from the
+branch, so an upsert of one older than the preflight's second is ruled out. What the rounding leaves is a pull
+request another client opened from the branch in that same second without it yet appearing to the preflight, and only
+if Bitbucket answers that upsert with `201`; the same holds for one opened between the preflight and the create.
+Bitbucket offers no way to tell either apart. A create without a description does not compare it, because Bitbucket
+may fill in the repository's default description. Title and description comparisons ignore surrounding whitespace and
+line-ending differences.
+
+Merge capabilities come from the target branch's `merge_strategies` and Bitbucket's
+[mergeability checks](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-mergeability-checks-get).
+A blocking check makes merge unavailable: the PR state or a Git conflict reports `conflict`, missing merge permission
+reports `forbidden`, and standard or custom merge checks report `policy-blocked`. When the target branch requires
+its merge queue, strategies narrow to the ones the queue accepts. Immediately before dispatch Core reads the
+mergeability checks, then rereads the PR and both branch tips, rechecks the approved branches, SHAs, strategy and
+blocking checks, and posts the merge with the approved strategy. Bitbucket's merge API has no compare-and-swap on the PR or branch tips, so the
+source or target can still move after those reads; Bitbucket's own `409` for a ref that changed during the merge
+reports `conflict`. A merged receipt whose source commit is not the approved `expectedSourceSha` reports
+`outcome-unknown`, never `merged`. Core follows Bitbucket's own `blocking` verdict for each check, so a check
+Bitbucket reports as `UNKNOWN` or `PENDING` without blocking leaves merge available; Bitbucket evaluates it again at
+dispatch.
+
+`merged` confirms Bitbucket reported the PR merged. `pending` acknowledges a merge Bitbucket queued or that outlasted
+its synchronous timeout (`202`). When the `202` names this pull request's task-status link, `pending` carries its
+`mergeTaskId`; a missing or foreign link leaves it out. Reconcile with `getBitbucketPullRequestMergeStatus`, which
+checks the same connection, account and repository as a write and takes the approved `expectedSourceBranch`,
+`expectedTargetBranch` and `expectedSourceSha`. Its result comes from the task: `merged` only for a `SUCCESS` whose
+merged pull request has the approved branches and source commit; `pending` only for a `PENDING` whose own
+`queued_pullrequest` is this pull request; `failed` with `conflict` for a `409` or a task error reporting conflicts in
+the pull request, and with `policy-blocked` when the pull request left the merge queue without merging. Core settles
+a `merged` or `failed` task before reading the pull request again, and a `merged` result carries the task's own merged
+pull request. A failed result carries the pull request as read afterwards, which may show another merge, and omits it
+when that read fails. Bitbucket answers an unknown or expired
+task as `PENDING`, so a bare `PENDING`, an unrecognized task error or a `SUCCESS` that does not match reports
+`outcome-unknown`, and Core keeps refusing another merge until the pull request is no longer open or the task settles.
+`forbidden` includes
+missing privileges and scopes; `rate-limit` includes Bitbucket's throttling `403` and a `403` with `Retry-After` and no
+error message. Typed reasons follow the HTTP status even when Bitbucket's error body cannot be decoded. `outcome-unknown` means Core dispatched a write and could not confirm the result, including
+Bitbucket's `555` timeout. For pending or uncertain writes, reconcile with a read before attempting another write.
+Core sends each mutation once. See the
+[pull requests API](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/).
+
+### Bitbucket Data Center pull request writes
+
+The following `IntegrationManager` methods and their types are exported from
+`@gitkraken/core-gitlens/plus/integrations/index.js`. They address one Bitbucket Data Center installation through
+the selected connection and are separate from the Bitbucket Cloud methods above.
+
+| Method                                          | Input                                                                                | Success                                                                                                     |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `getBitbucketServerPullRequestCreateCapability` | `BitbucketServerPullRequestWriteScope`.                                              | Live account id, canonical repository with its numeric ids and `serverVersion`, default branch and `draft`. |
+| `resolveBitbucketServerPullRequestWriteTarget`  | The same scope plus the pull request `number`.                                       | Live account id, pull request snapshot with its `version`, and action capabilities.                         |
+| `writeBitbucketServerPullRequest`               | The scope with `expectedAccountId`, the numeric `repositoryId` and one action below. | A typed write status and pull request receipt, or `deleted` with the number.                                |
+
+```ts
+const scope = {
+	providerId: GitSelfManagedHostIntegrationId.BitbucketServer,
+	connectionId,
+	baseUrl, // The selected connection's installation URL, including any context path.
+	projectKey, // As the read path reports the repository's owner.
+	repositorySlug,
+};
+const capability = await manager.getBitbucketServerPullRequestCreateCapability(scope);
+const target = await manager.resolveBitbucketServerPullRequestWriteTarget({ ...scope, number });
+```
+
+- `create` takes `sourceBranch` and `targetBranch` in the selected repository, `title`, optional `description` and
+  optional `draft`. Drafts need Bitbucket Data Center 8.18 or later; the capability reports `draft`, and a draft
+  create on an older server answers `unsupported`.
+- `edit` takes `number`, `expectedVersion` and at least one of `title` or `description`. Pass an empty description
+  to clear it.
+- `decline`, `reopen` and `delete` take `number` and `expectedVersion`. Only open pull requests decline and only
+  declined ones reopen.
+- `merge` takes `number`, `expectedVersion`, `expectedSourceBranch`, `expectedSourceSha`, `expectedTargetBranch`,
+  `expectedTargetSha` and an optional `strategy`, one of the strategy ids the target lists (`no-ff`, `squash`,
+  `ff-only` and so on, as the repository enables them). Without `strategy`, Bitbucket applies the repository's
+  default.
+
+Branches are plain branch names; Core sends them as `refs/heads/` refs. SHAs are full 40-character commit ids.
+`connectionId` must be one of `getConfigured(GitSelfManagedHostIntegrationId.BitbucketServer)`; any other id, including
+another provider's connection, answers `no-connection` before any request. `projectKey` accepts personal projects
+(`~username`). `baseUrl` is the connection's own installation URL or configured domain; Core compares it the way a
+request reaches it, ignoring host case, a default port, trailing slashes and a `/rest/api/1.0` suffix, and taking the
+connection's protocol for a bare host, while the context path must match exactly. Another installation, even on the same
+host, answers `not-found` before any repository request, and `domain` is only a fallback from trusted connection
+configuration, as for the other self-managed writes. Core reads the installation version from `application-properties`
+and the account from the `X-AUSERID` header of the repository read, falling back to Bitbucket's current-user lookup
+when needed. It compares that account with `expectedAccountId`:
+the numeric Bitbucket user id as a string, the same `id` `getCurrentAccount` and pull request authors report for that
+connection. Keep the returned `accountId`, the numeric `repositoryId` and the pull request `number` and `version` across
+confirmation; a repository whose id is not `repositoryId` answers `not-found`. Core checks that the same credential is
+still current immediately before dispatch, sends every request through that connection's own address with redirects
+disabled, and honors the connection's SSL setting. Bitbucket evaluates permissions at dispatch, so a capability is not a
+grant: merging needs repository write access, deleting needs the pull request's author (when authors may delete, the
+default) or a repository administrator.
+
+Every action on an existing pull request names its `expectedVersion`, Bitbucket's optimistic-locking version. Core
+refuses with `stale-version` before dispatch when the pull request it reads is at another version, and Bitbucket
+refuses with `409`, also reported as `stale-version`, when the pull request changed in between. Bitbucket raises the
+version with every edit, decline, reopen and merge and when a push to either branch rescopes the PR. Writes approved
+at an earlier version return `stale-version`. Edits send the current reviewers because Bitbucket's update replaces
+the full set. Core refuses the edit if it cannot read the complete reviewer list. Versioned writes can apply only
+once at the approved version. After `outcome-unknown`, read the target again before deciding whether to write at its
+new version. Bitbucket allows one open pull request per source and target branch pair. A retry while that PR is open
+returns `conflict` and includes the existing `pullRequest` when Core can read it. Once the PR closes, reconcile with
+a read before retrying an uncertain create.
+
+Merge capabilities come from the repository's enabled merge strategies (`settings/pull-requests`) and Bitbucket's
+merge test (`GET .../merge`). A conflicted pull request reports `conflict`; merge-check vetoes report
+`policy-blocked` with their `vetoes` (summary and detail); a draft reports `policy-blocked`. When the settings are not
+readable, `strategies` is empty and only a merge without `strategy` is accepted. Core rereads the pull request,
+requires a positive merge test, checks the strategy, and then rechecks both live branch tips before posting the merge
+at the approved version. The merge endpoint accepts the PR version and does not accept atomic SHA preconditions.
+Core reports `outcome-unknown` if the merge receipt does not confirm both approved commits.
+
+Delete is available for open and declined pull requests on Bitbucket Server 5.1 and later; a merged pull request
+reports `conflict` and an older server `unsupported`. Bitbucket answers a delete on an archived repository with
+`409` (`conflict`). Typed reasons follow the HTTP status: `forbidden` for a `401` or `403` from a credential that
+authenticated, `invalid-input` for `400`, `not-found` for `404`, `rate-limit` for throttling, and `conflict` for any
+other `409`. `outcome-unknown` means Core dispatched the write and could not confirm the result. Core sends each
+mutation once. See the
+[Bitbucket Data Center REST API](https://developer.atlassian.com/server/bitbucket/rest/v819/api-group-pull-requests/).
 
 ### GitHub and GitHub Enterprise Server pull request writes
 
@@ -1164,6 +1656,28 @@ different pages, so dedupe the accumulated rows by `url`.
 Pass `cancellation` to abort the read: the request in flight, a retry waiting to be sent, and any page a
 page-number walk still has to read. The read then rejects with a `CancellationError` rather than resolving, so a
 cancelled read is never mistaken for a failed or an empty one.
+
+`criteria.changedSince` (GitHub/GHE only; check `pullRequestSearch.changedSince`) turns the search into a change
+feed. It takes a UTC timestamp, `YYYY-MM-DDTHH:MM:SSZ`, and returns pull requests in every state updated at or after
+it (and within `updatedAfter`, when both are set), oldest update first. It requires `states` omitted or `['all']`,
+`sort` omitted or `'updated:asc'`, and at most one relationship; anything else, or a malformed timestamp, is refused
+like any unsupported criterion. Every page of the walk also carries `openCount`: the number of open pull requests the
+same search with `states: ['open']` and no `changedSince` would report as its total. It is absent when the count
+couldn't be read.
+
+To keep a list of open pull requests current with it:
+
+- Advance your cursor to the newest `updatedDate` returned, minus a few minutes. Never use your local clock: the
+  search index lags behind the pull requests it indexes. On a walk of more than one page, advance only to the newest
+  `updatedDate` of the first page: GitHub's search cursors are positions, so a pull request updated mid-walk moves to
+  the end and pushes a row back onto a page already read, and the next pass must read from before it.
+- Merge the returned rows into what you hold by number, and drop the ones no longer open.
+- Do a full read instead when `openCount` disagrees with the number of open rows you hold, when it is absent, or
+  when the read was truncated. Above GitHub's 1,000-result search ceiling a full read can't reach `openCount`, so the
+  count can't confirm such a list: narrow the scope.
+
+It sees only what moves a pull request's update time. Checks, mergeability and a push to the base branch don't, so
+cover those with `getPullRequestsBatch` etags.
 
 ### 5.1 The filtered issue search and its count probe
 
@@ -1620,7 +2134,8 @@ const filters = wanted.filter(f => capability.includes(f));
   `relationships` and `states`, plus `text`, `updatedAfter`, `createdAfter`, `includeArchived`, `draft`,
   `repositoryScope`, `organizationScope`, and `sorts` — the ordering vocabulary, as `field:direction` keys. A key
   not in `sorts` refuses the whole read, exactly like an inexpressible filter; `updated:desc` is always in it when
-  the search exists at all, so omitting `criteria.sort` never refuses.
+  the search exists at all, so omitting `criteria.sort` never refuses. `changedSince` says whether
+  `criteria.changedSince` and the `openCount` it returns are supported (GitHub/GHE only; see §5).
 - `issues` — the **repo-scoped** git-host read, **and** the issue-tracker read
   (`listIssueTrackerIssuesPage` validates against this field).
 - `issuesAccountWide` — the account-wide git-host read only. Usually narrower (GitLab can express

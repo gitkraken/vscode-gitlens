@@ -2,7 +2,6 @@ import type { GraphRowHiddenReason } from '@gitkraken/commit-graph-ui/graph.js';
 import * as l10n from '@vscode/l10n';
 import { html, nothing } from 'lit';
 import type { ReactiveController, ReactiveControllerHost, TemplateResult } from 'lit';
-import { ifDefined } from 'lit/directives/if-defined.js';
 import type { CustomEventType } from '@gitlens/components/components/element.js';
 import { localizedContent } from '@gitlens/components/localizedContent.js';
 import type { GraphBranchesVisibility } from '../../../../config.js';
@@ -19,16 +18,13 @@ import type {
 	GraphNavigationSource,
 } from './graph-wrapper/graph-wrapper.js';
 
-/** What the single jump-feedback toast (see `<gl-graph-jump-toast>`) is currently showing. `sha` is
- *  the wrapper's pending-navigation id to disarm on dismissal (see `cancelNavigationFeedback`) —
- *  undefined for a host-initiated reveal failure, which never armed one. `onAction` is undefined for a
- *  message-only (dismiss-only) toast. */
+type GraphJumpToastAction = { label: string; run: () => void };
+
 type GraphJumpToastState = {
 	kind: GraphJumpToastKind;
 	message: TemplateResult;
-	actionLabel?: string;
 	sha?: string;
-	onAction?: () => void;
+	actions?: GraphJumpToastAction[];
 };
 
 /** The jump-feedback toast's inline rendering of the jump target: a ref name reads as a name
@@ -63,8 +59,6 @@ function hiddenByVisibilityMessage(
 	}
 }
 
-/** One-time-bound view of the host state the jump-feedback toast reads. Built ONCE by
- *  `<gl-graph-app>` as closures over itself; none of these run on a hot path. */
 export type JumpToastHostDeps = {
 	graph(): GlGraphWrapper | undefined;
 	graphState(): AppState;
@@ -72,6 +66,9 @@ export type JumpToastHostDeps = {
 	getFiltersService(): Promise<GraphFiltersService | undefined>;
 	graphHeader(): GlGraphHeader | undefined;
 	waitForState(predicate: () => boolean, timeoutMs?: number): Promise<void>;
+	showCommitDetails(sha: string): Promise<void>;
+	showHiddenCommits(sha: string, pattern: string): Promise<boolean>;
+	openHiddenRefPatternsSettings(): Promise<void>;
 };
 /**
  * The jump feedback toast (issue #5699).
@@ -102,9 +99,6 @@ export class JumpToastController implements ReactiveController {
 
 	private _jumpToastTimer?: ReturnType<typeof setTimeout>;
 
-	/** The toast object last handed to `<gl-graph-jump-toast>` (see {@link render}) — its
-	 *  action/dismiss handlers fire DOM events with no payload, so they read this rather than
-	 *  re-deriving what's currently shown. */
 	private _renderedJumpToast?: GraphJumpToastState;
 
 	/** Arming delay before the edge-search toast shows, so a page that lands quickly never flashes a
@@ -142,7 +136,7 @@ export class JumpToastController implements ReactiveController {
 		const label = ref ?? sha.slice(0, 7);
 		const toast = this.buildJumpFailureToast(sha, ref, label, source, reason);
 		this._failedJumpToast = toast;
-		this.armJumpToastTimer(toast.actionLabel == null ? 6000 : 10000);
+		this.armJumpToastTimer(toast.actions == null ? 6000 : 10000);
 		this._host.requestUpdate();
 
 		emitTelemetrySentEvent(this._host, {
@@ -154,7 +148,7 @@ export class JumpToastController implements ReactiveController {
 		});
 	};
 
-	onEdgeSearch = (e: CustomEventType<'gl-graph-edge-search'>): void => {
+	onEdgeSearch = (e: CustomEventType<'gl-graph-edgesearch'>): void => {
 		const { kind, status } = e.detail;
 		if (status === 'started') {
 			this.clearToast();
@@ -167,23 +161,18 @@ export class JumpToastController implements ReactiveController {
 							? l10n.t('Looking for the next fork point in older history…')
 							: l10n.t('Looking for the next ref in older history…')
 					}`,
-					actionLabel: l10n.t('Cancel'),
-					onAction: () => this.deps.graph()?.cancelEdgeSearch(),
+					actions: [{ label: l10n.t('Cancel'), run: () => this.deps.graph()?.cancelEdgeSearch() }],
 				};
 				this._host.requestUpdate();
 			}, 250);
 			return;
 		}
 
-		// A dismissed or superseded search settling late has nothing left to clear — `clearToast`
-		// disarms both the shown card and the arming timer, so either one still standing means this
-		// search's feedback is live.
 		if (this._edgeSearchToastArmTimer == null && this._edgeSearchToast == null) return;
 
 		this.clearEdgeSearchToastArmTimer();
 		this._edgeSearchToast = undefined;
-		// A dead end deserves its card even when the search settled before the arming delay — that
-		// message is the answer, not interim progress.
+		// KEEP: show the exhausted card even when the search settled before the arming delay
 		if (status === 'exhausted') {
 			this._failedJumpToast = {
 				kind: 'terminal',
@@ -216,6 +205,20 @@ export class JumpToastController implements ReactiveController {
 		emitTelemetrySentEvent(this._host, {
 			name: 'graph/jump/failed',
 			data: { reason: 'invalid-ref', source: 'host' },
+		});
+	}
+
+	revealHidden(id: string, pattern: string | undefined): void {
+		this.clearToast();
+
+		const toast = { ...this.buildHiddenRefPatternToast(id, undefined, id.slice(0, 7), pattern), sha: undefined };
+		this._failedJumpToast = toast;
+		this.armJumpToastTimer(10000);
+		this._host.requestUpdate();
+
+		emitTelemetrySentEvent(this._host, {
+			name: 'graph/jump/failed',
+			data: { reason: 'refPattern', source: 'host' },
 		});
 	}
 
@@ -252,8 +255,8 @@ export class JumpToastController implements ReactiveController {
 		this._host.requestUpdate();
 	}
 
-	private readonly handleJumpToastAction = (): void => {
-		this._renderedJumpToast?.onAction?.();
+	private readonly handleJumpToastAction = (e: CustomEventType<'gl-jump-toast-action'>): void => {
+		this._renderedJumpToast?.actions?.[e.detail.index]?.run();
 	};
 
 	private readonly handleJumpToastDismiss = (): void => this.clearToast();
@@ -298,9 +301,7 @@ export class JumpToastController implements ReactiveController {
 	 *  and the "searching" jump state is otherwise DERIVED (not stored) from the still-pending load and
 	 *  `ensureLoading`, per {@link _loadingJumpNav}'s doc comment. */
 	render(): TemplateResult | typeof nothing {
-		// Read unconditionally (not behind `&&`) so `SignalWatcher` always re-subscribes to it on this
-		// render, even while `_loadingJumpNav` is unset — otherwise the FIRST render after a loading nav
-		// arrives (the one where the signal read would matter) is the one short-circuit skips it on.
+		// KEEP: read unconditionally so SignalWatcher re-subscribes on every render
 		const ensureLoading = this.deps.graphState().ensureLoading;
 
 		let toast = this._failedJumpToast ?? this._edgeSearchToast;
@@ -310,9 +311,8 @@ export class JumpToastController implements ReactiveController {
 			toast = {
 				kind: 'searching',
 				message: jumpTargetMessage(l10n.t('Looking for {target} in older history…'), ref, label),
-				actionLabel: l10n.t('Cancel'),
 				sha: sha,
-				onAction: () => this.deps.graph()?.cancelNavigation(sha),
+				actions: [{ label: l10n.t('Cancel'), run: () => this.deps.graph()?.cancelNavigation(sha) }],
 			};
 		}
 
@@ -322,7 +322,7 @@ export class JumpToastController implements ReactiveController {
 		return html`<gl-graph-jump-toast
 			.kind=${toast.kind}
 			.message=${toast.message}
-			action-label=${ifDefined(toast.actionLabel)}
+			.actions=${toast.actions?.map(a => a.label)}
 			@gl-jump-toast-action=${this.handleJumpToastAction}
 			@gl-jump-toast-dismiss=${this.handleJumpToastDismiss}
 		></gl-graph-jump-toast>`;
@@ -377,7 +377,9 @@ export class JumpToastController implements ReactiveController {
 
 		switch (reason.kind) {
 			case 'hidden':
-				return this.buildHiddenJumpFailureToast(sha, ref, label, source, reason.hidden);
+				return reason.hidden === 'refPattern'
+					? this.buildHiddenRefPatternToast(sha, ref, label, reason.pattern)
+					: this.buildHiddenJumpFailureToast(sha, ref, label, source, reason.hidden);
 			case 'first-parent':
 				return {
 					kind: 'hidden',
@@ -386,16 +388,20 @@ export class JumpToastController implements ReactiveController {
 						ref,
 						label,
 					),
-					actionLabel: l10n.t('Show All Commits'),
 					sha: sha,
-					onAction: () =>
-						this.applyJumpRemedy(
-							sha,
-							ref,
-							source,
-							() => this.deps.updateGraphConfig({ onlyFollowFirstParent: false }),
-							() => this.deps.graphState().config?.onlyFollowFirstParent !== true,
-						),
+					actions: [
+						{
+							label: l10n.t('Show All Commits'),
+							run: () =>
+								this.applyJumpRemedy(
+									sha,
+									ref,
+									source,
+									() => this.deps.updateGraphConfig({ onlyFollowFirstParent: false }),
+									() => this.deps.graphState().config?.onlyFollowFirstParent !== true,
+								),
+						},
+					],
 				};
 			case 'not-found':
 				return {
@@ -419,6 +425,48 @@ export class JumpToastController implements ReactiveController {
 		}
 	}
 
+	private buildHiddenRefPatternToast(
+		sha: string,
+		ref: string | undefined,
+		label: string,
+		pattern: string | undefined,
+	): GraphJumpToastState {
+		return {
+			kind: 'hidden',
+			message:
+				pattern != null
+					? html`${localizedContent(l10n.t('{target} is hidden by the Hidden Refs setting ({pattern})'), {
+							target: jumpTargetLabel(ref, label),
+							pattern: html`<code>${pattern}</code>`,
+						})}`
+					: jumpTargetMessage(l10n.t('{target} is hidden by the Hidden Refs setting'), ref, label),
+			sha: sha,
+			actions: [
+				{
+					label: l10n.t('Open Details'),
+					run: () => void this.deps.showCommitDetails(sha).then(() => this.clearToast(), noop),
+				},
+				...(pattern != null
+					? [
+							{
+								label: l10n.t('Show Hidden Commits…'),
+								run: () =>
+									void this.deps.showHiddenCommits(sha, pattern).then(shown => {
+										if (shown) {
+											this.clearToast();
+										}
+									}, noop),
+							},
+						]
+					: []),
+				{
+					label: l10n.t('Settings'),
+					run: () => void this.deps.openHiddenRefPatternsSettings().then(() => this.clearToast(), noop),
+				},
+			],
+		};
+	}
+
 	private buildHiddenJumpFailureToast(
 		sha: string,
 		ref: string | undefined,
@@ -436,18 +484,24 @@ export class JumpToastController implements ReactiveController {
 					return {
 						kind: 'hidden',
 						message: jumpTargetMessage(l10n.t('{target} is hidden on the graph'), ref, label),
-						actionLabel: l10n.t('Show Branch'),
 						sha: sha,
-						onAction: () =>
-							this.applyJumpRemedy(
-								sha,
-								ref,
-								source,
-								async () => {
-									await (await this.deps.getFiltersService())?.setRefsVisibility([entry], true);
-								},
-								() => !(entry.id in (this.deps.graphState().excludeRefs ?? {})),
-							),
+						actions: [
+							{
+								label: l10n.t('Show Branch'),
+								run: () =>
+									this.applyJumpRemedy(
+										sha,
+										ref,
+										source,
+										async () => {
+											await (
+												await this.deps.getFiltersService()
+											)?.setRefsVisibility([entry], true);
+										},
+										() => !(entry.id in (this.deps.graphState().excludeRefs ?? {})),
+									),
+							},
+						],
 					};
 				}
 				return this.buildShowHiddenRefsJumpToast(sha, ref, label, source);
@@ -458,82 +512,97 @@ export class JumpToastController implements ReactiveController {
 					return {
 						kind: 'hidden',
 						message: jumpTargetMessage(l10n.t('{target} is hidden on the graph'), ref, label),
-						actionLabel: l10n.t('Show Hidden Refs'),
 						sha: sha,
-						onAction: () =>
-							this.applyJumpRemedy(
-								sha,
-								ref,
-								source,
-								async () => {
-									await (await this.deps.getFiltersService())?.setExcludeType('stashes', false);
-								},
-								() => this.deps.graphState().excludeTypes?.stashes !== true,
-							),
+						actions: [
+							{
+								label: l10n.t('Show Hidden Refs'),
+								run: () =>
+									this.applyJumpRemedy(
+										sha,
+										ref,
+										source,
+										async () => {
+											await (
+												await this.deps.getFiltersService()
+											)?.setExcludeType('stashes', false);
+										},
+										() => this.deps.graphState().excludeTypes?.stashes !== true,
+									),
+							},
+						],
 					};
 				}
-				// The row's kind isn't knowable (not currently paged in) — no single exclude-type flag to
-				// flip with confidence, so degrade to the same generic remedy the bare-sha excluded-ref
-				// case uses below.
 				return this.buildShowHiddenRefsJumpToast(sha, ref, label, source);
 			}
 			case 'visibility': {
 				return {
 					kind: 'hidden',
 					message: hiddenByVisibilityMessage(this.deps.graphState().branchesVisibility, ref, label),
-					actionLabel: l10n.t('Show All Branches'),
 					sha: sha,
-					onAction: () =>
-						this.applyJumpRemedy(
-							sha,
-							ref,
-							source,
-							async () => {
-								await (await this.deps.getFiltersService())?.setIncludedRefs('all', undefined);
-							},
-							() => this.deps.graphState().branchesVisibility === 'all',
-						),
+					actions: [
+						{
+							label: l10n.t('Show All Branches'),
+							run: () =>
+								this.applyJumpRemedy(
+									sha,
+									ref,
+									source,
+									async () => {
+										await (await this.deps.getFiltersService())?.setIncludedRefs('all', undefined);
+									},
+									() => this.deps.graphState().branchesVisibility === 'all',
+								),
+						},
+					],
 				};
 			}
 			case 'scope':
 				return {
 					kind: 'hidden',
 					message: jumpTargetMessage(l10n.t('{target} is outside the current focus'), ref, label),
-					actionLabel: l10n.t('Clear Focus'),
 					sha: sha,
-					onAction: () =>
-						this.applyJumpRemedy(
-							sha,
-							ref,
-							source,
-							() => this.deps.graphState().clearScope(),
-							() => this.deps.graphState().scope == null,
-						),
+					actions: [
+						{
+							label: l10n.t('Clear Focus'),
+							run: () =>
+								this.applyJumpRemedy(
+									sha,
+									ref,
+									source,
+									() => this.deps.graphState().clearScope(),
+									() => this.deps.graphState().scope == null,
+								),
+						},
+					],
 				};
 			case 'search-filter':
 				return {
 					kind: 'hidden',
 					message: jumpTargetMessage(l10n.t('{target} is hidden by the search filter'), ref, label),
-					actionLabel: l10n.t('Exit Filter View'),
 					sha: sha,
-					onAction: () =>
-						this.applyJumpRemedy(
-							sha,
-							ref,
-							source,
-							() =>
-								this.deps.graphHeader()?.handleSearchModeChanged(
-									new CustomEvent('gl-search-modechange', {
-										detail: {
-											searchMode: 'normal',
-											useNaturalLanguage:
-												this.deps.graphState().useNaturalLanguageSearch === true,
-											explicitMode: true,
-										},
-									}),
+					actions: [
+						{
+							label: l10n.t('Exit Filter View'),
+							run: () =>
+								this.applyJumpRemedy(
+									sha,
+									ref,
+									source,
+									() =>
+										this.deps.graphHeader()?.handleSearchModeChanged(
+											new CustomEvent('gl-search-modechange', {
+												detail: {
+													searchMode: 'normal',
+													useNaturalLanguage:
+														this.deps.graphState().useNaturalLanguageSearch === true,
+													explicitMode: true,
+												},
+											}),
+										),
+									() => this.deps.graphState().searchMode !== 'filter',
 								),
-							() => this.deps.graphState().searchMode !== 'filter',
-						),
+						},
+					],
 				};
 			case 'collapsed':
 			case 'unknown':
@@ -545,9 +614,6 @@ export class JumpToastController implements ReactiveController {
 		}
 	}
 
-	/** Fallback remedy for a hidden target whose specific blocker can't be targeted directly (a
-	 *  bare-sha excluded ref with no name to match, or an excluded-type row whose kind isn't known) —
-	 *  the hidden-refs popover's own "Show All" precedent: clear every currently-excluded ref. */
 	private buildShowHiddenRefsJumpToast(
 		sha: string,
 		ref: string | undefined,
@@ -567,18 +633,22 @@ export class JumpToastController implements ReactiveController {
 		return {
 			kind: 'hidden',
 			message: jumpTargetMessage(l10n.t('{target} is hidden on the graph'), ref, label),
-			actionLabel: l10n.t('Show Hidden Refs'),
 			sha: sha,
-			onAction: () =>
-				this.applyJumpRemedy(
-					sha,
-					ref,
-					source,
-					async () => {
-						await (await this.deps.getFiltersService())?.setRefsVisibility(refs, true);
-					},
-					() => Object.keys(this.deps.graphState().excludeRefs ?? {}).length === 0,
-				),
+			actions: [
+				{
+					label: l10n.t('Show Hidden Refs'),
+					run: () =>
+						this.applyJumpRemedy(
+							sha,
+							ref,
+							source,
+							async () => {
+								await (await this.deps.getFiltersService())?.setRefsVisibility(refs, true);
+							},
+							() => Object.keys(this.deps.graphState().excludeRefs ?? {}).length === 0,
+						),
+				},
+			],
 		};
 	}
 }

@@ -43,7 +43,7 @@
 		"test": "mocha --require ../../scripts/tsxTsconfig.cjs --require tsx --ui tdd --timeout 30000 \"src/**/__tests__/**/*.test.ts\""
 	},
 	"dependencies": {
-		"@awesome.me/webawesome": "catalog:",
+		"@floating-ui/dom": "catalog:",
 		"@gitlens/utils": "workspace:*",
 		"@vscode/l10n": "catalog:"
 	},

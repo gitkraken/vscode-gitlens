@@ -270,6 +270,7 @@ export async function getBranchAssociatedPullRequest(
 export async function getBranchPullRequestsByHeadName(
 	container: Container,
 	branch: GitBranch,
+	options?: { expiryOverride?: number },
 ): Promise<PullRequest[] | undefined> {
 	if (branch.upstream == null) return undefined;
 
@@ -319,6 +320,7 @@ export async function getBranchPullRequestsByHeadName(
 				}
 			})(),
 		}),
+		options,
 	);
 }
 
@@ -381,6 +383,21 @@ export async function getBranchWorktree(
 	return container.git
 		.getRepositoryService(branch.repoPath)
 		.worktrees?.getWorktree(wt => wt.path === path, undefined, cancellation);
+}
+
+export async function getPullRequestHeadLocalBranch(
+	container: Container,
+	repoPath: string,
+	remoteName: string,
+	pr: PullRequest,
+	cancellation?: AbortSignal,
+): Promise<GitBranch | undefined> {
+	const headBranch = pr.refs?.head?.branch;
+	if (!headBranch || pr.refs?.isCrossRepository === true) return undefined;
+
+	return container.git
+		.getRepositoryService(repoPath)
+		.branches.getLocalBranchByUpstream?.(`${remoteName}/${headBranch}`, cancellation);
 }
 
 export async function setBranchDisposition(

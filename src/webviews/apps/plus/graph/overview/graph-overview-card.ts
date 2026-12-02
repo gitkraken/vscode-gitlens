@@ -730,18 +730,21 @@ export class GlGraphOverviewCard extends LitElement {
 		const hasUpstream = upstream != null && !upstream.missing;
 
 		if (opened) {
+			const pullAction = html`<action-item
+				label=${l10n.t('Pull')}
+				icon="repo-pull"
+				href=${this.createCommandLink('gitlens.graph.pull')}
+			></action-item>`;
+
 			const landed = this.landed;
 			if (landed != null) {
+				if (hasUpstream && tracking?.behind && !tracking.ahead) {
+					actions.push(pullAction);
+				}
 				actions.push(this.renderDeleteAction(landed));
 			} else if (hasUpstream) {
 				if (tracking?.behind) {
-					actions.push(
-						html`<action-item
-							label=${l10n.t('Pull')}
-							icon="repo-pull"
-							href=${this.createCommandLink('gitlens.graph.pull')}
-						></action-item>`,
-					);
+					actions.push(pullAction);
 				} else if (tracking?.ahead && !isPullRequestQueued(this.enrichment?.pr)) {
 					// While queued, the merge queue owns the branch, so it's not offered a push
 					actions.push(

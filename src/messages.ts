@@ -76,6 +76,48 @@ export async function showCreatePullRequestPrompt(branch: string): Promise<boole
 	return result === create;
 }
 
+export async function showPullRequestMergedCleanupPrompt(
+	pullRequestId: string,
+	branchName: string,
+	hasWorktree: boolean,
+): Promise<boolean> {
+	const deleteItem = { title: hasWorktree ? l10n.t('Delete Worktree') : l10n.t('Delete Branch') };
+	const result = await showMessage(
+		'info',
+		hasWorktree
+			? l10n.t(
+					"Pull request #{0} was merged. Do you want to delete the worktree and local branch for '{1}'?",
+					pullRequestId,
+					branchName,
+				)
+			: l10n.t(
+					"Pull request #{0} was merged. Do you want to delete the local branch '{1}'?",
+					pullRequestId,
+					branchName,
+				),
+		'suppressPullRequestMergedCleanupPrompt',
+		undefined,
+		deleteItem,
+	);
+	return result === deleteItem;
+}
+
+export async function showStackMergedCleanupPrompt(pullRequestIds: string[], branchNames: string[]): Promise<boolean> {
+	const deleteItem = { title: l10n.t('Delete Branches') };
+	const result = await showMessage(
+		'info',
+		l10n.t(
+			'Pull requests {0} were merged. Do you want to delete their local branches ({1})?',
+			pullRequestIds.map(id => `#${id}`).join(', '),
+			branchNames.join(', '),
+		),
+		'suppressPullRequestMergedCleanupPrompt',
+		undefined,
+		deleteItem,
+	);
+	return result === deleteItem;
+}
+
 export async function showDebugLoggingWarningMessage(): Promise<boolean> {
 	const disable = { title: l10n.t('Disable Debug Logging') };
 	const result = await showMessage(
@@ -244,6 +286,22 @@ export function showGitInvalidConfigErrorMessage(): Promise<MessageItem | undefi
 			'GitLens is unable to use Git. Your Git configuration seems to be invalid. Please resolve any issues with your Git configuration and reload.',
 		),
 	);
+}
+
+export async function showGitXcodeLicenseErrorMessage(): Promise<void> {
+	const reload: MessageItem = { title: l10n.t('Reload Window') };
+	const result = await showMessage(
+		'error',
+		l10n.t(
+			"GitLens is unable to use Git because the Xcode license agreement hasn't been accepted. Run `sudo xcodebuild -license accept` in a terminal, then reload the window.",
+		),
+		undefined,
+		null,
+		reload,
+	);
+	if (result === reload) {
+		void executeCoreCommand('workbench.action.reloadWindow');
+	}
 }
 
 export function showGitMissingErrorMessage(): Promise<MessageItem | undefined> {

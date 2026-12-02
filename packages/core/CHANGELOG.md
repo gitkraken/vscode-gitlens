@@ -6,6 +6,111 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds `PullRequestStackInfo.mergedLayers` — how many of a stack's layers have already merged, since GitHub keeps merged layers in the stack's `size` at their positions. `getStackedMergeCount` now subtracts it, so a layer whose lower layers merged counts only what its merge still lands. The repository stacks read always sets it; GitHub.com GraphQL reads set it only for a host that opts in with `getPullRequestReadOptions()` answering `stackMergedLayers: true` (one more connection per pull request read, a rate-limit point per 100 rows), and with it the pull request etag includes the merged layers, so a held row whose lower layers merge reads as changed; otherwise it is `undefined` and counts are as before (git, plus/git-github, plus/integrations)
+- Adds `indexLockWait: 'extended'` to `GitRunOptions` and `GitOperationRunOptions`, which keeps retrying a write that finds `index.lock` held by another process for about 3s instead of 0.7s, for a write the user started and is waiting on. The staging writes (`stageFile`, `stageFiles`, `stageDirectory`, `unstageFile`, `unstageFiles`, `unstageDirectory`, `stageAll`, `unstageAll`) now take run options (git, git-cli) ([#6352](https://github.com/gitkraken/vscode-gitlens/issues/6352))
+
+### Changed
+
+- **Breaking (git, git-cli)** — The staging writes (`stageFile`, `stageFiles`, `stageDirectory`, `unstageFile`, `unstageFiles`, `unstageDirectory`, `stageAll`, `unstageAll`) reject with a `StageError` (reason `'indexLocked'`, with `action` saying stage or unstage) when another process still held `index.lock` after the wait, where they rejected with git-cli's `GitError`; git's error stays on `.original`. Every other failure rejects as before, and a cancellation or a rejecting `beforeIndexLockRetry` still rejects as thrown ([#6352](https://github.com/gitkraken/vscode-gitlens/issues/6352))
+
+### Fixed
+
+- Fixes `isGitUnanswered` reading a failed git lookup as git's answer: when the locator rejected with `UnableToFindGitError` or `InvalidGitConfigError`, a repository lookup answered "not a repository" and the untrusted bare clone check was skipped. Both errors now count as no answer from git, so callers reject rather than remember a wrong answer (git-cli)
+
+## [0.58.0] - 2026-11-30
+
+### Added
+
+- Adds Bitbucket Data Center pull request creation, title and description edits, declining, reopening, merging and deleting to `IntegrationManager`. Writes verify the selected connection and installation, the live account, and the repository's numeric id; every action on an existing pull request names its expected `version`, so a stale one reports `stale-version` and a retry after an uncertain result cannot apply twice. Merges follow the repository's enabled strategies and Bitbucket's merge checks, report vetoes, and recheck the approved branches and commits before dispatch; drafts need 8.18 or later and deletes 5.1 or later (plus/integrations) ([#6270](https://github.com/gitkraken/vscode-gitlens/issues/6270), [gitkraken/kepler#5436](https://github.com/gitkraken/kepler/issues/5436))
+
+## [0.57.0] - 2026-11-30
+
+## [0.56.1] - 2026-11-30
+
+### Fixed
+
+- Fixes Bitbucket Cloud pull request creation, and releasing an uncertain create, refusing with `conflict` on a source branch whose earlier pull requests are merged, declined or superseded. Bitbucket Cloud ignores the `state` parameter once `q` is set, so the open pull request check now filters on state inside `q` and on each returned pull request (plus/integrations) ([#6269](https://github.com/gitkraken/vscode-gitlens/issues/6269), [gitkraken/kepler#5435](https://github.com/gitkraken/kepler/issues/5435))
+
+## [0.56.0] - 2026-11-30
+
+### Added
+
+- Adds Bitbucket Cloud pull request creation, title and description edits, declining, and merging to `IntegrationManager`. Writes verify the selected connection, account, workspace, and repository. Merge strategies follow the target branch and Bitbucket's blocking merge checks, merges recheck the approved branches and commits before dispatch, pending merges keep their task id for `getBitbucketPullRequestMergeStatus`, and the manager refuses another create or merge to a destination whose earlier write it could not confirm until `releaseBitbucketPullRequestWrite` or evidence about that attempt settles it, and reports the attempt it holds as `unsettled` (plus/integrations) ([#6269](https://github.com/gitkraken/vscode-gitlens/issues/6269), [gitkraken/kepler#5435](https://github.com/gitkraken/kepler/issues/5435))
+
+### Fixed
+
+- Fixes `getPausedOperationStatus` reporting a clean cherry-pick, merge, rebase or multi-commit pick or revert as still in progress after it ended, when it was read while the run's operation files briefly existed and no paused-operation change followed their removal. The git dir is now checked on every read, so a stale "in progress" answer is corrected on the next read, and an unforced read re-runs the operation's git commands only when its files change or HEAD, a branch or a tag moves, including a linked worktree's HEAD reported from another worktree (git)
+- Fixes `getPausedOperationStatus` reporting step 0 of 0 for a rebase stopped with the apply backend (`git rebase --apply`), which keeps its step counters in other files than the merge backend (git)
+
+## [0.55.0] - 2026-11-29
+
+### Added
+
+- Adds `etagIncludes` to `sweepPullRequests` and `sweepClosedPullRequests` on GitHub and GitHub Enterprise, which puts `getPullRequestsBatch`'s `etag` on each row as complete as a batch row, so a caller can seed its batch reads from the sweeps it already runs (plus/integrations) ([#6372](https://github.com/gitkraken/vscode-gitlens/issues/6372))
+- Adds `changedSince` to `searchPullRequestsPage` criteria on GitHub and GitHub Enterprise, which returns the pull requests in every state updated since a timestamp, oldest first, with the scope's current `openCount` on every page, so a caller can keep its open pull requests current without re-reading them all (plus/integrations) ([#6372](https://github.com/gitkraken/vscode-gitlens/issues/6372))
+
+## [0.54.0] - 2026-11-27
+
+### Added
+
+- Adds Azure DevOps Server pull request creation, title and description edits, abandonment, reactivation, and completion to `IntegrationManager`. Writes verify the selected installation, collection, project, repository, and account. Completion strategies follow the negotiated Server API and blocking policies (plus/integrations) ([#6268](https://github.com/gitkraken/vscode-gitlens/issues/6268), [#6370](https://github.com/gitkraken/vscode-gitlens/pull/6370), [gitkraken/kepler#5434](https://github.com/gitkraken/kepler/issues/5434))
+
+### Fixed
+
+- Keeps Azure DevOps Server work item write discovery on the verified installation by refusing redirects (plus/integrations) ([#6370](https://github.com/gitkraken/vscode-gitlens/pull/6370))
+
+## [0.53.0] - 2026-11-27
+
+### Added
+
+- Adds GitHub.com parent and sub-issue reads and writes to `IntegrationManager`. Hosts can page through direct children, read progress, and attach, detach or reorder issues using an explicit connection. Replacing a parent requires the approved previous parent and the credential proof from a relationship read (plus/integrations) ([#6294](https://github.com/gitkraken/vscode-gitlens/issues/6294))
+
+## [0.52.0] - 2026-11-27
+
+### Added
+
+- Adds Azure DevOps Server work item writes to `IntegrationManager`. The selected connection can discover work item types, editable fields and allowed states, create or update items, and move verified items to the Recycle Bin. Writes verify the installation, collection, project and account. Updates check the work item revision, and deletion checks the approved revision and verifies the outcome (plus/integrations) ([#6267](https://github.com/gitkraken/vscode-gitlens/issues/6267), [#6361](https://github.com/gitkraken/vscode-gitlens/pull/6361), [gitkraken/kepler#5433](https://github.com/gitkraken/kepler/issues/5433))
+
+## [0.51.1] - 2026-11-26
+
+### Fixed
+
+- Fixes missing pull requests assigned to reviewer groups for Azure DevOps Services organizations connected with a personal access token by sending group membership and identity lookups to the Services identity host (plus/integrations) ([gitkraken/kepler#5749](https://github.com/gitkraken/kepler/issues/5749))
+
+## [0.51.0] - 2026-11-26
+
+### Added
+
+- Adds Azure DevOps Services pull request writes to `IntegrationManager`. The selected OAuth connection can resolve available actions, create or edit pull requests, abandon or reactivate them, and complete them with an allowed merge strategy. Completion checks the reviewed refs before sending the request and reports pending, confirmed, or uncertain outcomes (plus/integrations)
+
+## [0.50.0] - 2026-11-25
+
+### Added
+
+- Adds Azure DevOps Services work item writes to `IntegrationManager`. Discover project types, fields and workflow states, then create, edit, change state or move verified work items to the Recycle Bin on the selected connection (plus/integrations)
+
+## [0.49.0] - 2026-11-25
+
+### Fixed
+
+- Saves the git dirs `getRepositoryInfo` finds, which it didn't before, skipping the save when a repository at the path read or any of its parents was closed during the lookup. A host that saved them itself can drop that save, which kept the old repository's git dirs for a path re-created as another repository's checkout (git-cli)
+- Drops the git runs in flight for a repository when it is closed, and every run in flight when the cache is reset, so a lookup made after either starts its own run instead of joining one that started before it and getting the old answer. `Cache` now fires `onDidUnregisterRepoPath` and `onDidReset`, which `CliGitProvider` listens to (git, git-cli)
+- Rejects `getGitDir` when its path is closed while the git dir is read, instead of answering the old repository's git dir without caching it. This is a contract change: a caller that awaits it without a catch now sees the rejection (git-cli)
+- Lists each `KeymapDispatcher.sheetEntries` row once when several registrars register the same bindings on one dispatcher (utils)
+
+## [0.48.0] - 2026-11-24
+
+### Added
+
+- Adds `createRegistrar` to `KeymapDispatcher`, a handle whose scopes, bindings and overlays live under scope names private to it and are all removed by its `dispose`, and a `root` option that leaves keydowns from outside that element alone (utils)
+- Adds `msUntilFromNowChanges` to `utils/date.js`, the time until `fromNow` reads differently; `getPluralLocale` to `utils/plural.js`; and `utils/wheel.js` with `normalizeWheelDelta` (utils)
+
+### Changed
+
+- `pausedOperationStatusStringsByType` translates its labels when they are read instead of at import, so they follow a translator configured after load (utils)
+
 ## [0.47.1] - 2026-11-24
 
 ### Fixed
@@ -1434,7 +1539,20 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.47.1...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.57.0...HEAD
+[0.58.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.57.0...gitkraken:releases/core/v0.58.0
+[0.57.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.56.1...gitkraken:releases/core/v0.57.0
+[0.56.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.56.0...gitkraken:releases/core/v0.56.1
+[0.56.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.55.0...gitkraken:releases/core/v0.56.0
+[0.55.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.54.0...gitkraken:releases/core/v0.55.0
+[0.54.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.53.0...gitkraken:releases/core/v0.54.0
+[0.53.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.52.0...gitkraken:releases/core/v0.53.0
+[0.52.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.51.1...gitkraken:releases/core/v0.52.0
+[0.51.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.51.0...gitkraken:releases/core/v0.51.1
+[0.51.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.50.0...gitkraken:releases/core/v0.51.0
+[0.50.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.49.0...gitkraken:releases/core/v0.50.0
+[0.49.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.48.0...gitkraken:releases/core/v0.49.0
+[0.48.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.47.1...gitkraken:releases/core/v0.48.0
 [0.47.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.47.0...gitkraken:releases/core/v0.47.1
 [0.47.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.46.0...gitkraken:releases/core/v0.47.0
 [0.46.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.45.0...gitkraken:releases/core/v0.46.0

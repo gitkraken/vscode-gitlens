@@ -444,6 +444,14 @@ export interface ProviderSweepResult<T> extends ProviderResult<T> {
 	incompleteTargets: ProviderSweepTargetRef[];
 }
 
+export interface ProviderPullRequestSearchResult extends ProviderPagedResult<PullRequestShape> {
+	/**
+	 * With `criteria.changedSince`, the open pull requests the same search reports with `states: ['open']` and no
+	 * `changedSince`. Absent when the count wasn't read: verify with a full read.
+	 */
+	openCount?: number;
+}
+
 export interface ProviderBroadenResult<T> extends ProviderPagedResult<T> {
 	broadenedProviderIds: IntegrationIds[];
 	/** Providers for which no requested org produced a usable issue result. */

@@ -83,8 +83,12 @@ export interface GitHubApiConfig {
 	 * request read, and makes a queued pull request's etag change with every queue state change. A read's own
 	 * `mergeQueue` option, where it takes one, overrides this. Read on every query build, so a change applies from
 	 * the next read.
+	 *
+	 * `stackMergedLayers: true` makes GitHub.com pull request reads, and the etag cheap check, select a stack's merged
+	 * layers (`PullRequestStackInfo.mergedLayers`). Off (omitted) by default: it costs a GitHub rate-limit point per
+	 * 100 pull requests read.
 	 */
-	getPullRequestReadOptions?(): { readonly mergeQueue?: boolean };
+	getPullRequestReadOptions?(): { readonly mergeQueue?: boolean; readonly stackMergedLayers?: boolean };
 }
 
 /**

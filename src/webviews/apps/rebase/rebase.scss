@@ -46,8 +46,7 @@ body {
 
 /* Ensure tooltip variables have fallbacks for hoisted tooltips */
 :root {
-	--wa-tooltip-background-color: var(--gl-color-surface-overlay);
-	--wa-tooltip-color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
+	--gl-tooltip-background-color: var(--gl-color-surface-overlay);
+	--gl-tooltip-color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
 	--gl-tooltip-border-color: var(--gl-color-border-overlay);
-	--gl-tooltip-shadow: var(--vscode-widget-shadow, rgb(0 0 0 / 36%));
 }

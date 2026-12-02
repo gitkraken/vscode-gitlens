@@ -117,6 +117,11 @@ export interface PullRequestShape extends IssueOrPullRequest {
 	readonly viewerUnresolved?: true;
 	/** The read that produced this row. Absent means unknown: a legacy row, or a provider or read not yet tagged. */
 	readonly projection?: PullRequestProjection;
+	/**
+	 * The change stamp `getPullRequestsBatch` (`@gitlens/integrations`) would give this row. Set only by a sweep asked
+	 * for `etagIncludes`, and only on a row as complete as that batch read's.
+	 */
+	readonly etag?: string;
 }
 
 @loggable(i => i.id)
@@ -124,6 +129,7 @@ export interface PullRequestShape extends IssueOrPullRequest {
 export class PullRequest implements PullRequestShape {
 	declare readonly capturedAt?: number;
 	declare readonly captureId?: string;
+	declare readonly etag?: string;
 	readonly type = 'pullrequest';
 
 	constructor(
@@ -358,6 +364,12 @@ export interface PullRequestSearchCriteria {
 	 * cursor carries the sort it was produced under; drop the cursor instead of threading it under a new key.
 	 */
 	sort?: PullRequestSorting;
+	/**
+	 * UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`). Returns pull requests in every state updated at or after it, oldest
+	 * update first, and the result's `openCount`. Requires `states` omitted or `['all']`, `sort` omitted or
+	 * `updated:asc`, and at most one relationship; anything else is refused.
+	 */
+	changedSince?: string;
 }
 
 /**
@@ -385,6 +397,8 @@ export interface PullRequestSearchCapabilities {
 	 * filtered PR search reports an empty `relationships`, which is already the signal there is no surface to order.
 	 */
 	sorts: PullRequestSorting[];
+	/** Whether {@link PullRequestSearchCriteria.changedSince} and the open count it returns are supported. */
+	changedSince: boolean;
 }
 
 export interface PullRequestRef {
@@ -444,6 +458,9 @@ export interface PullRequestStackInfo {
 	position: number;
 	/** The branch the bottom of the stack targets. */
 	baseRef: string;
+	/** How many of the stack's layers have merged; they stay counted in {@link size} and `position`.
+	 *  `undefined` when the read didn't fetch it. */
+	mergedLayers?: number;
 }
 
 /**

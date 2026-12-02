@@ -140,7 +140,7 @@ export async function resolveStackRebasePlan(
  * then any branch tracking that head ref, and finally a same-named branch (a local branch the user
  * never pushed, or one whose upstream was dropped).
  */
-function findLocalBranchForLayer(
+export function findLocalBranchForLayer(
 	branches: GitBranch[],
 	layer: PullRequestStackLayer,
 	remoteName: string,

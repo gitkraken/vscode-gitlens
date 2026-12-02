@@ -19,7 +19,7 @@ export class KeplerInstallCommand extends GlCommandBase {
 	}
 
 	execute(src?: Source): Promise<boolean> {
-		return this.container.kepler.install(src);
+		return this.container.kepler.install(src ?? { source: 'commandPalette' });
 	}
 }
 

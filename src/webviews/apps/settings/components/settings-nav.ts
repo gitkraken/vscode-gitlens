@@ -14,6 +14,7 @@ import { subscriptionContext } from '../../shared/contexts/subscription.js';
 import type { CheckDescriptor, SettingsCategory, SettingsGroup, SettingsSearchMatch } from '../model.js';
 import type { SettingsState } from '../state.js';
 import { settingsStateContext } from '../state.js';
+import { getHiddenRefCounts, getHiddenRefRows } from './settings-hidden-refs.utils.js';
 import '@gitlens/components/components/codeIcon.js';
 import '../../shared/components/feature-badge.js';
 
@@ -322,7 +323,9 @@ export class GlSettingsNav extends SignalWatcher(LitElement) {
 			};
 		}
 
-		const counts = this.enabledCount(category);
+		const counts = category.controls.some(c => c.kind === 'hiddenRefs')
+			? getHiddenRefCounts(getHiddenRefRows(this._state.hiddenRefPatterns.get()))
+			: this.enabledCount(category);
 		return {
 			on: this.isOn(category, counts),
 			count:

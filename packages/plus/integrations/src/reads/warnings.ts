@@ -15,6 +15,7 @@ import type {
 	ProviderWarningOmissionScope,
 	ProviderWarningSelector,
 } from '../results.js';
+import { pullRequestEtagIncludes } from './etag.js';
 import type { IssueSearchCriteriaRejection, PullRequestSearchCriteriaRejection } from './filters.js';
 import type { UnmergeableIssueSort, UnsupportedIssueSortRejection } from './ordering.js';
 
@@ -54,6 +55,20 @@ export function otherWarning(
 		kind: 'other',
 		isAuth: false,
 	};
+}
+
+export function unknownPullRequestEtagIncludeWarning(
+	id: IntegrationIds,
+	domain: string | undefined,
+	connectionId: string | undefined,
+	include: string,
+): ProviderWarning {
+	return otherWarning(
+		id,
+		domain,
+		connectionId,
+		`Unknown pull request etag include '${include}'; expected one of ${pullRequestEtagIncludes.map(i => `'${i}'`).join(', ')}.`,
+	);
 }
 
 /**
@@ -434,6 +449,7 @@ function describePullRequestSearchCapabilities(capabilities: PullRequestSearchCa
 		...(capabilities.repositoryScope ? ['repository scope'] : []),
 		...(capabilities.organizationScope ? ['organization scope'] : []),
 		...(capabilities.sorts.length ? [`sorts:${capabilities.sorts.join('|')}`] : []),
+		...(capabilities.changedSince ? ['changedSince'] : []),
 	].join(', ');
 }
 

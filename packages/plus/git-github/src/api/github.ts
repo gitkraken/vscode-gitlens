@@ -34,7 +34,7 @@ import type {
 	PullRequestState,
 	PullRequestStateFilter,
 } from '@gitlens/git/models/pullRequest.js';
-import { defaultPullRequestSort, PullRequestMergeMethod } from '@gitlens/git/models/pullRequest.js';
+import { PullRequestMergeMethod } from '@gitlens/git/models/pullRequest.js';
 import type { PullRequestActivityPage } from '@gitlens/git/models/pullRequestActivity.js';
 import type { Provider } from '@gitlens/git/models/remoteProvider.js';
 import type { RepositoryMetadata } from '@gitlens/git/models/repositoryMetadata.js';
@@ -43,7 +43,7 @@ import type { GitUser } from '@gitlens/git/models/user.js';
 import type { RepositoryVisibility } from '@gitlens/git/providers/types.js';
 import { getGitHubNoReplyAddressParts } from '@gitlens/git/remotes/github.js';
 import { effectiveIssueSort, getIssueComparator } from '@gitlens/git/utils/issue.utils.js';
-import { getPullRequestComparator } from '@gitlens/git/utils/pullRequest.utils.js';
+import { effectivePullRequestSearchSort, getPullRequestComparator } from '@gitlens/git/utils/pullRequest.utils.js';
 import {
 	createRevisionRange,
 	getRevisionRangeParts,
@@ -123,7 +123,7 @@ import type { GitHubIssueMutation, IssueWriteResult } from './issueWrites.js';
 import { mutateGitHubIssue } from './issueWrites.js';
 import type { GitHubPullRequestActivityTarget } from './pullRequestActivity.js';
 import { readGitHubPullRequestActivity } from './pullRequestActivity.js';
-import { toGitHubPullRequestSearchFacets } from './pullRequestSearchQuery.js';
+import { toGitHubPullRequestOpenCountQualifiers, toGitHubPullRequestSearchFacets } from './pullRequestSearchQuery.js';
 import type {
 	GitHubPullRequestCreateTarget,
 	GitHubPullRequestWrite,
@@ -328,6 +328,8 @@ export interface PullRequestSearchResult {
 	 * {@link githubSearchResultLimit} applies to. Never the number of rows reachable after that ceiling.
 	 */
 	totalCount?: number;
+	/** With `criteria.changedSince`, the open pull requests the scope holds, ignoring `changedSince`; absent if unread. */
+	openCount?: number;
 }
 
 // Matches a GraphQL document whose operation is definitely a read query — the `query` keyword as
@@ -367,6 +369,27 @@ stackEntry {
 
 function gqlPullRequestStackFragmentFor(options?: { baseUrl?: string }): string {
 	return isGitHubDotCom(options) ? gqlPullRequestStackFragment : '';
+}
+
+const gqlPullRequestStackMergedLayersFragment = `
+stack {
+	entries(first: 100) {
+		nodes {
+			pullRequest {
+				merged
+			}
+		}
+	}
+}
+`;
+
+function gqlPullRequestStackMergedLayersFragmentFor(
+	options: { baseUrl?: string } | undefined,
+	config: Pick<GitHubApiConfig, 'getPullRequestReadOptions'>,
+): string {
+	return isGitHubDotCom(options) && config.getPullRequestReadOptions?.()?.stackMergedLayers === true
+		? gqlPullRequestStackMergedLayersFragment
+		: '';
 }
 
 /** A `MergeQueueEntry`'s selection, shared by the per-pull-request fragment and the per-branch queue read so both
@@ -763,6 +786,7 @@ function gqlCommitAssociatedPullRequests(
 					nodes {
 						${gqlPullRequestLiteFragment}
 						${gqlPullRequestStackFragmentFor(options)}
+						${gqlPullRequestStackMergedLayersFragmentFor(options, config)}
 						${gqlPullRequestMergeQueueFragmentFor(options, config)}
 					}
 				}`;
@@ -1429,6 +1453,7 @@ export class GitHubApi {
 		pullRequest(number: $number) {
 			${gqlPullRequestLiteFragment}
 			${gqlPullRequestStackFragmentFor(options)}
+			${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}
 			${gqlPullRequestMergeQueueFragmentFor(options, this.config)}
 		}
 	}
@@ -1515,6 +1540,7 @@ export class GitHubApi {
 				nodes {
 					${gqlPullRequestLiteFragment}
 					${gqlPullRequestStackFragmentFor(options)}
+					${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}
 					${gqlPullRequestMergeQueueFragmentFor(options, this.config)}
 				}
 			}
@@ -4016,6 +4042,7 @@ export class GitHubApi {
 		cancellation?: AbortSignal | undefined,
 		allowPartialNotFound?: undefined,
 		gatewayFailures?: 'caller' | 'final',
+		optionalAliases?: readonly string[],
 	): Promise<T | undefined>;
 	private async graphql<T>(
 		provider: Provider | undefined,
@@ -4046,6 +4073,7 @@ export class GitHubApi {
 		 * retried and classified as usual.
 		 */
 		gatewayFailures?: 'caller' | 'final',
+		optionalAliases?: readonly string[],
 	): Promise<T | AliasedGraphqlResult<T> | undefined> {
 		const { accessToken, ...tokenInfo } = token;
 		const readQuery = graphqlReadQueryRegex.test(query);
@@ -4061,6 +4089,7 @@ export class GitHubApi {
 					provider?.id,
 					allowPartialNotFound,
 					gatewayFailures,
+					optionalAliases,
 					query,
 					variables,
 				]);
@@ -4127,6 +4156,15 @@ export class GitHubApi {
 						}
 
 						throw new RequestRateLimitError(ex, accessToken, resetAt);
+					}
+
+					if (
+						optionalAliases?.length &&
+						ex.data != null &&
+						ex.errors?.length &&
+						ex.errors.every(e => e.path?.[0] != null && optionalAliases.includes(e.path[0]))
+					) {
+						return ex.data as T;
 					}
 
 					if (
@@ -4568,6 +4606,7 @@ export class GitHubApi {
 				...on PullRequest {
 					${options?.summary ? gqlPullRequestLiteFragment : gqlPullRequestFragment}
 					${gqlPullRequestStackFragmentFor(options)}
+					${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}
 					${gqlPullRequestMergeQueueFragmentFor(options, this.config)}
 				}
 			}
@@ -5170,7 +5209,7 @@ export class GitHubApi {
 		const scope = getScopedLogger();
 		if (coordinates.length === 0) return [];
 
-		const stackFragment = gqlPullRequestStackFragmentFor(options);
+		const stackFragment = `${gqlPullRequestStackFragmentFor(options)}${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}`;
 		const mergeQueueFragment = gqlPullRequestMergeQueueFragmentFor(options, this.config);
 		const checkRuns: CheckContextsFragment | undefined =
 			options?.checkRuns === true
@@ -5388,6 +5427,7 @@ export class GitHubApi {
 			include => gqlPullRequestEtagIncludeFragments[include],
 		);
 		const mergeQueueFragment = gqlPullRequestEtagMergeQueueFragmentFor(options, this.config);
+		const stackMergedLayersFragment = gqlPullRequestStackMergedLayersFragmentFor(options, this.config);
 		const checkRuns = options?.checkRuns === true;
 
 		const params = coordinates
@@ -5399,6 +5439,7 @@ export class GitHubApi {
 					pullRequest(number: $k${i}) {
 						${gqlPullRequestEtagFragment}
 						${mergeQueueFragment}
+						${stackMergedLayersFragment}
 						${includeFragments.join('')}${checkRuns ? gqlPullRequestCheckRunsFragment(etagCheckContextsFragment, i) : ''}
 					}
 				}`,
@@ -5588,7 +5629,7 @@ export class GitHubApi {
 			headRepositoryOwner: { login: string } | null;
 		}
 
-		const stackFragment = gqlPullRequestStackFragmentFor(options);
+		const stackFragment = `${gqlPullRequestStackFragmentFor(options)}${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}`;
 		const mergeQueueFragment = gqlPullRequestMergeQueueFragmentFor(options, this.config);
 		const checkRuns: CheckContextsFragment | undefined =
 			// KEEP: no pull request number is known before this query answers, so it can't select `isRequired`.
@@ -6375,6 +6416,9 @@ export class GitHubApi {
 		const facetSearches = new Map(
 			facets.map(f => [f.alias, [...scopeQualifiers, ...f.qualifiers].join(' ')] as const),
 		);
+		const openCountQualifiers = toGitHubPullRequestOpenCountQualifiers(options?.criteria);
+		const openCountQuery =
+			openCountQualifiers != null ? [...scopeQualifiers, ...openCountQualifiers].join(' ') : undefined;
 		// Bind a cursor to every qualifier without publishing the user text/scope inside the opaque cursor. FNV-1a
 		// is a compact drift key, not a security primitive: a mismatch only degrades safely to page 1.
 		let cursorKeyHash = 0x811c9dc5;
@@ -6459,13 +6503,16 @@ export class GitHubApi {
 		const requestedPageSize = Math.min(facetBudget, Math.max(1, Math.trunc(options?.pageSize ?? facetBudget)));
 
 		const includeVar = (alias: string): string => `include${alias.charAt(0).toUpperCase()}${alias.slice(1)}`;
-		const stackFragment = gqlPullRequestStackFragmentFor(options);
+		const stackFragment = `${gqlPullRequestStackFragmentFor(options)}${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}`;
 		const mergeQueueFragment = gqlPullRequestMergeQueueFragmentFor(options, this.config);
 		const params = facets.flatMap(f => [
 			`$${f.alias}Search: String!`,
 			`$${f.alias}Cursor: String`,
 			`$${includeVar(f.alias)}: Boolean!`,
 		]);
+		if (openCountQuery != null) {
+			params.push('$openCountQuery: String!');
+		}
 		const toQuery = (size: number): string => {
 			const fields = facets.map(
 				f => `${f.alias}: search(first: ${size}, after: $${f.alias}Cursor, query: $${f.alias}Search, type: ISSUE)
@@ -6484,6 +6531,9 @@ export class GitHubApi {
 				}
 			}`,
 			);
+			if (openCountQuery != null) {
+				fields.push('openCount: search(type: ISSUE, query: $openCountQuery, first: 0) { issueCount }');
+			}
 			return `query searchPullRequestsPage(
 			${params.join('\n\t\t\t')}
 			$avatarSize: Int
@@ -6500,6 +6550,9 @@ export class GitHubApi {
 			variables[`${facet.alias}Cursor`] = cursor?.facets[facet.alias] ?? undefined;
 			variables[includeVar(facet.alias)] = isActive(facet.alias);
 		}
+		if (openCountQuery != null) {
+			variables.openCountQuery = openCountQuery;
+		}
 
 		const read = (size: number, gatewayFailures: 'caller' | 'final') =>
 			this.graphql<Record<string, SearchCategory | undefined>>(
@@ -6511,6 +6564,7 @@ export class GitHubApi {
 				cancellation,
 				undefined,
 				gatewayFailures,
+				openCountQuery != null ? ['openCount'] : undefined,
 			);
 
 		try {
@@ -6557,7 +6611,7 @@ export class GitHubApi {
 			// union of several facets is unordered regardless. The key was validated against
 			// `githubPullRequestSearchCapabilities.sorts` upstream, so its comparator is always defined for a PR
 			// shape; the guard only guards the unreachable case rather than inventing an order for it.
-			const comparator = getPullRequestComparator(options?.criteria?.sort ?? defaultPullRequestSort);
+			const comparator = getPullRequestComparator(effectivePullRequestSearchSort(options?.criteria));
 			if (comparator != null) {
 				pullRequests.sort(comparator);
 			}
@@ -6609,6 +6663,11 @@ export class GitHubApi {
 				budget: pageSize < requestedPageSize ? pageSize * activeFacets.length : cursor?.budget,
 			};
 
+			const openCount = openCountQuery != null ? rsp.openCount?.issueCount : undefined;
+			if (openCountQuery != null && openCount == null) {
+				scope?.warn('The open pull request count failed; returning the page without it');
+			}
+
 			return {
 				values: values,
 				cursor: hasMore ? JSON.stringify(next) : undefined,
@@ -6616,6 +6675,7 @@ export class GitHubApi {
 				page: page,
 				truncated: truncated,
 				totalCount: totalCount,
+				openCount: openCount,
 			};
 		} catch (ex) {
 			throw this.handleException(ex, provider, scope);
@@ -6664,7 +6724,7 @@ export class GitHubApi {
 		>;
 
 		try {
-			const stackFragment = gqlPullRequestStackFragmentFor(options);
+			const stackFragment = `${gqlPullRequestStackFragmentFor(options)}${gqlPullRequestStackMergedLayersFragmentFor(options, this.config)}`;
 			const mergeQueueFragment = gqlPullRequestMergeQueueFragmentFor(options, this.config);
 			const params = stateSearches.map(({ alias }) =>
 				alias === 'search' ? '$searchQuery: String!' : `$${alias}SearchQuery: String!`,

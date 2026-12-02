@@ -9,6 +9,7 @@ import { isMac } from '@env/platform.js';
 import { localizedContent } from '@gitlens/components/localizedContent.js';
 import type { SettingsServices } from '../../settings/settingsService.js';
 import { SignalWatcherWebviewApp } from '../shared/appBase.js';
+import { createOnboardingDismissals, onboardingDismissalsContext } from '../shared/contexts/onboardingDismissals.js';
 import { createDefaultSubscriptionContextState, subscriptionContext } from '../shared/contexts/subscription.js';
 import { setDefaultDateLocales } from '../shared/date.js';
 import { subscribeAll } from '../shared/events/subscriptions.js';
@@ -60,6 +61,13 @@ export class GlSettingsApp extends SignalWatcherWebviewApp {
 		initialValue: createDefaultSubscriptionContextState(),
 	});
 
+	private readonly _onboardingDismissals = createOnboardingDismissals();
+
+	private readonly _onboardingDismissalsProvider = new ContextProvider(this, {
+		context: onboardingDismissalsContext,
+		initialValue: this._onboardingDismissals,
+	});
+
 	private _actions?: SettingsActions;
 	/**
 	 * RPC event subscription — released at disconnect (before the actions its subscriber captured
@@ -101,6 +109,8 @@ export class GlSettingsApp extends SignalWatcherWebviewApp {
 
 		this._actions?.dispose();
 		this._actions = undefined;
+
+		this._onboardingDismissals.dispose();
 
 		// `resetAll()` only — `dispose()` is permanent teardown (it clears the signal
 		// registrations), and this element can reconnect during startup churn; a disposed state
@@ -154,6 +164,8 @@ export class GlSettingsApp extends SignalWatcherWebviewApp {
 				true,
 			);
 
+			this._onboardingDismissals.connect(this._rpc.connection!);
+
 			this._stopAutoPersist = s.startAutoPersist();
 
 			// Subscribe to events FIRST so changes during the initial fetch aren't missed — synchronous:
@@ -177,6 +189,7 @@ export class GlSettingsApp extends SignalWatcherWebviewApp {
 							setDefaultDateLocales(snapshot.config.defaultDateLocale);
 							s.config.set(snapshot.config);
 							s.customSettings.set(snapshot.customSettings);
+							s.hiddenRefPatterns.set(snapshot.hiddenRefPatterns);
 						}),
 					() =>
 						settings.onAnchorRequested(e => {
@@ -222,6 +235,7 @@ export class GlSettingsApp extends SignalWatcherWebviewApp {
 			setDefaultDateLocales(context.config.defaultDateLocale);
 			s.config.set(context.config);
 			s.customSettings.set(context.customSettings);
+			s.hiddenRefPatterns.set(context.hiddenRefPatterns);
 			s.version.set(context.version);
 			s.scopes.set(context.scopes);
 			// The persisted scope can outlive its validity (e.g. workspace scope

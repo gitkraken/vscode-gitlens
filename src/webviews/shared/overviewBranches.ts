@@ -175,7 +175,7 @@ export interface OverviewBranchPullRequest {
 	providerId?: string;
 	/** Stack membership, when this pull request is one layer of a stack. `position` is 1-based from the
 	 *  stack's base. */
-	stack?: { number: number; position: number; size: number };
+	stack?: { number: number; position: number; size: number; mergedLayers?: number };
 	/** The pull request's merge-queue entry, while it's queued. GitHub.com only. */
 	mergeQueue?: SerializedPullRequestMergeQueueEntry;
 	/** Whether its base branch accepts it only through a merge queue, so merging it means adding it to the queue.
