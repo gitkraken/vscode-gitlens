@@ -481,6 +481,13 @@ sticky timeline or scroll markers must also import the matching extension styles
 carry neither its controller/rendering module nor its styles. VS Code hosts can additionally import
 `@gitkraken/commit-graph-ui/themes/vscode.css`; other hosts never load or need to emulate VS Code variables.
 
+The first time a graph's lanes shift sideways, from a scroll or from revealing the selected row's lane, it adds a
+stylesheet of its own to its document's (or shadow root's) `adoptedStyleSheets`, and it removes it on disconnect. Host
+code that sets that list must add to it (`document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]`), never
+replace it, or the lanes stop sliding sideways until the graph remounts. Load `graph.css` in the document: its
+`@property` rules have no effect inside a shadow root, and without them each sideways scroll frame restyles more of the
+graph.
+
 ### Colours
 
 Every colour input is a full CSS colour on a `--gl-graph-*` property. Any colour syntax works, and alpha is welcome:
