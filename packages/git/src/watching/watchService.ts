@@ -142,6 +142,7 @@ export interface WatchServiceOptions {
 	readonly defaultWorkingTreeMaxWaitMs?: number;
 	/** Returns a GitIgnoreFilter for a given repo. When absent or returns undefined, gitignore filtering is skipped. */
 	readonly getIgnoreFilter?: (repoPath: string, gitDirPath: string) => GitIgnoreFilter | undefined;
+	/** Confirms ignore matches using the watched checkout's Git index, including tracked paths. */
 	readonly getIgnorePathChecker?: (repoPath: string) => IgnorePathChecker | undefined;
 	/**
 	 * Returns repo-relative ignored directories for legacy native exclude pruning (`supportsExcludes`).
@@ -428,6 +429,8 @@ export class RepositoryWatchService implements UnifiedDisposable {
 						}
 					} else if (indexMayHaveChanged && (entry.ignoredDirectories.length !== 0 || entry.reading)) {
 						this.scheduleIgnorePruningRefresh(entry, 'metadata');
+					} else if (indexMayHaveChanged && entry.ignoreCheck?.checking) {
+						entry.generation++;
 					}
 				},
 				onDidFireWorkingTreeChange: (repoPath): void => {
@@ -923,6 +926,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		}
 
 		const paths = batch.paths;
+		const generation = entry.generation;
 		batch.paths = new Map();
 		batch.checking = true;
 		let ignored: ReadonlySet<string> | undefined;
@@ -934,7 +938,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		batch.checking = false;
 		if (this.wtWatchers.get(entry.session.repoPath) !== entry) return;
 
-		if (ignored == null) {
+		if (ignored == null || generation !== entry.generation) {
 			entry.session.pushWorkingTreeChanges([], true);
 		} else {
 			const delivered: string[] = [];

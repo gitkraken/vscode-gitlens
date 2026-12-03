@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Preserves working-tree change notifications for tracked files that match Git ignore rules and restores coverage when an index change makes a pruned path tracked ([#6466](https://github.com/gitkraken/vscode-gitlens/issues/6466)).
+- Requires confirmed metadata coverage before enabling native Git ignore pruning and falls back when that coverage is lost ([#6454](https://github.com/gitkraken/vscode-gitlens/issues/6454)).
+
 ## [0.61.1] - 2026-12-03
 
 ### Changed
