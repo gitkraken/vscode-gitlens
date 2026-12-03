@@ -26,7 +26,7 @@ export type GitIgnoreRefreshReason = 'initial' | 'worktree' | 'metadata' | 'reco
 export interface GitIgnoreWatchInputs {
 	readonly infoExcludePath: string;
 	readonly excludesFilePath: string | null;
-	/** Absolute system and global Git config candidates, including missing files. An empty array confirms none apply. */
+	/** Absolute system, global, and shared repository Git config candidates, including missing files. */
 	readonly configWatchPaths?: readonly string[];
 	readonly ignoreCase: boolean;
 	/** Checkout-relative directories, with `/` separators and no trailing slash. Fixed exclusions take precedence. */
