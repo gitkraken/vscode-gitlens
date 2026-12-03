@@ -32,6 +32,8 @@ import {
 	type ConfigChangeEvent,
 	type GetAutolinkReferencesOptions,
 	GitCloudHostIntegrationId,
+	type GitLabMergeRequestWriteOptions,
+	type GitLabMergeRequestWriteScope,
 	GitSelfManagedHostIntegrationId,
 	type GitHostIntegration,
 	hostFromDomain,
@@ -380,6 +382,45 @@ async function main(): Promise<void> {
 		}
 	});
 
+	await check('consumer can use GitLab.com merge request writes through the published API', async () => {
+		const manager = createIntegrationManager(buildRuntime());
+		const scope = {
+			providerId: GitCloudHostIntegrationId.GitLab,
+			connectionId: 'missing',
+			baseUrl: 'https://gitlab.com',
+			expectedAccountId: '17',
+		} as const satisfies GitLabMergeRequestWriteScope;
+		const address = { ...scope, project: 'group/repo', iid: '7', expectedMergeRequestId: '2007' };
+		const existing = { ...scope, projectId: '202', iid: '7', expectedMergeRequestId: '2007' };
+		const merge: GitLabMergeRequestWriteOptions = {
+			...existing,
+			action: 'merge',
+			squash: false,
+			expectedExecution: 'merge',
+			expectedMergeMethod: 'merge',
+			expectedRemovesSourceBranch: false,
+			expectedSourceProjectId: '202',
+			expectedSourceBranch: 'feature',
+			expectedTargetBranch: 'main',
+			expectedSourceSha: 'a'.repeat(40),
+			expectedTargetSha: 'b'.repeat(40),
+		};
+		try {
+			// KEEP: `no-connection` rather than `unsupported` is what shows the published factory wires in the writes.
+			for (const result of [
+				await manager.getGitLabMergeRequestCreateOptions({ ...scope, project: 'group/repo' }),
+				await manager.getGitLabMergeRequestWriteOptions(address),
+				await manager.resolveGitLabMergeRequestWriteTarget({ ...address, intent: 'merge' }),
+				await manager.writeGitLabMergeRequest(merge),
+				await manager.deleteGitLabMergeRequest(existing),
+			]) {
+				assert.deepEqual(result, { ok: false, reason: 'no-connection', mutationDispatched: false });
+			}
+		} finally {
+			manager.dispose();
+		}
+	});
+
 	await check('manager exposes only neutral connection descriptors', () => {
 		const manager = createIntegrationManager(buildRuntime());
 		assert.deepEqual(manager.getConfigured(), []);
@@ -497,15 +538,28 @@ async function main(): Promise<void> {
 	});
 
 	await check('internal integration services are not published package subpaths', async () => {
-		const internalSubpath = '@gitkraken/core-gitlens/plus/integrations/integrationService.js';
-		await assert.rejects(
-			import(internalSubpath),
-			(error: unknown) => {
-				assert.equal((error as NodeJS.ErrnoException).code, 'ERR_PACKAGE_PATH_NOT_EXPORTED');
-				return true;
-			},
-			'integrationService.js must remain unreachable through the public export map',
-		);
+		for (const module of ['integrationService.js', 'extensionManager.js', 'managerContext.js']) {
+			const internalSubpath = `@gitkraken/core-gitlens/plus/integrations/${module}`;
+			await assert.rejects(
+				import(internalSubpath),
+				(error: unknown) => {
+					assert.equal((error as NodeJS.ErrnoException).code, 'ERR_PACKAGE_PATH_NOT_EXPORTED');
+					return true;
+				},
+				`${module} must remain unreachable through the public export map`,
+			);
+		}
+	});
+
+	await check("the GitLens extension's own manager factory is not a published export", async () => {
+		const facadeSubpath = '@gitkraken/core-gitlens/plus/integrations/index.js';
+		const facade: Record<string, unknown> = await import(facadeSubpath);
+		const extensionFactoryStaysPrivate: 'createExtensionIntegrationManager' extends keyof typeof import('@gitkraken/core-gitlens/plus/integrations/index.js')
+			? false
+			: true = true;
+		assert.equal(extensionFactoryStaysPrivate, true);
+		assert.equal(typeof facade.createIntegrationManager, 'function');
+		assert.equal('createExtensionIntegrationManager' in facade, false);
 	});
 
 	await check('a paged read reports an integer position for a fractional page', async () => {

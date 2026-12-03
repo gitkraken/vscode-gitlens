@@ -40,7 +40,7 @@ import type {
 import { baseUrlFromDomain, matchesInstallationOrigin } from '../utils/domain.utils.js';
 import type { GitLabIntegrationIds } from './gitlab/gitlab.utils.js';
 import { getGitLabPullRequestIdentityFromMaybeUrl, matchesGitLabOrgNamespace } from './gitlab/gitlab.utils.js';
-import type { GitLabIssueWriter } from './gitlab/issueWrites.js';
+import { GitLabIssueWriter } from './gitlab/issueWrites.js';
 import {
 	fromGitLabMergeRequestProvidersApi,
 	gitLabEtagFieldsMaxIids,
@@ -48,6 +48,7 @@ import {
 	toGitLabIssueEtagFields,
 	toGitLabPullRequestEtagFields,
 } from './gitlab/models.js';
+import type { GitLabWriteTransport } from './gitlab/writeTransport.js';
 import { providersMetadata } from './metadata.js';
 import type {
 	ProviderApiPagedResult,
@@ -1149,6 +1150,15 @@ export class GitLabIntegration extends GitLabIntegrationBase<GitCloudHostIntegra
 		connection: ConfiguredIntegrationDescriptor,
 		isSelectionCurrent: () => boolean,
 	): Promise<{ writer: GitLabIssueWriter; isCurrent: () => Promise<boolean> } | undefined> {
+		const selected = await this.getWriteTransport(scope, connection, isSelectionCurrent);
+		return selected && { writer: new GitLabIssueWriter(selected.transport), isCurrent: selected.isCurrent };
+	}
+
+	async getWriteTransport(
+		scope: GitLabIssueWriteScope,
+		connection: ConfiguredIntegrationDescriptor,
+		isSelectionCurrent: () => boolean,
+	): Promise<{ transport: GitLabWriteTransport; isCurrent: () => Promise<boolean> } | undefined> {
 		if (!isSelectionCurrent() || !isGitLabIssueWriteInstallation(connection)) return undefined;
 
 		const { cloud } = connection;
@@ -1162,7 +1172,7 @@ export class GitLabIntegration extends GitLabIntegrationBase<GitCloudHostIntegra
 		const api = await this.authenticationService.apis.gitlab;
 		if (api == null || isRetired()) return undefined;
 
-		return { writer: api.getIssueWriter(scope, session, isCurrent, isRetired), isCurrent: isCurrent };
+		return { transport: api.getWriteTransport(scope, session, isCurrent, isRetired), isCurrent: isCurrent };
 	}
 
 	override access(): Promise<boolean> {

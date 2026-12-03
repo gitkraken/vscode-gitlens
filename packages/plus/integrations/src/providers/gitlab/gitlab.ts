@@ -40,7 +40,6 @@ import { isNotFoundResponse } from '../providerErrors.js';
 import { providerFanOutConcurrency, selectBranchPullRequests } from '../utils/providerPaging.js';
 import type { GitLabUser } from './gitlab.utils.js';
 import { selectGitLabUserForCommit } from './gitlab.utils.js';
-import { GitLabIssueWriter } from './issueWrites.js';
 import type {
 	GitLabCommit,
 	GitLabIssue,
@@ -62,6 +61,7 @@ import {
 	gitLabEtagFieldsMaxIids,
 	toGitLabMergeRequestState,
 } from './models.js';
+import { GitLabWriteTransport } from './writeTransport.js';
 
 // drop it as soon as we switch to @gitkraken/providers-api
 const gitlabUserIdPrefix = 'gid://gitlab/User/';
@@ -127,13 +127,13 @@ export class GitLabApi implements Disposable {
 		this._disposable = config.onConfigChanged?.(() => this.resetCaches());
 	}
 
-	getIssueWriter(
+	getWriteTransport(
 		scope: GitLabIssueWriteScope,
 		session: ProviderAuthenticationSession,
 		isCurrent: () => Promise<boolean>,
 		isRetired: () => boolean,
-	): GitLabIssueWriter {
-		return new GitLabIssueWriter(this.config, scope, session, isCurrent, isRetired);
+	): GitLabWriteTransport {
+		return new GitLabWriteTransport(this.config, scope, session, isCurrent, isRetired);
 	}
 
 	dispose(): void {

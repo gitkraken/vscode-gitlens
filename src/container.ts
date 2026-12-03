@@ -11,8 +11,8 @@ import {
 	getSupportedWorkspacesStorageProvider,
 	setTelemetryService,
 } from '@env/providers.js';
+import { createExtensionIntegrationManager } from '@gitlens/integrations/extensionManager.js';
 import type { IntegrationManager } from '@gitlens/integrations/index.js';
-import { createIntegrationManager } from '@gitlens/integrations/index.js';
 import { debug } from '@gitlens/utils/decorators/log.js';
 import { memoize } from '@gitlens/utils/decorators/memoize.js';
 import { once } from '@gitlens/utils/event.js';
@@ -690,7 +690,7 @@ export class Container {
 	private _integrations: IntegrationManager | undefined;
 	get integrations(): IntegrationManager {
 		if (this._integrations == null) {
-			this._disposables.push((this._integrations = createIntegrationManager(this.integrationContext)));
+			this._disposables.push((this._integrations = createExtensionIntegrationManager(this.integrationContext)));
 		}
 		return this._integrations;
 	}
