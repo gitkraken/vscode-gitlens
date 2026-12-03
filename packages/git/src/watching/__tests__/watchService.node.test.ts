@@ -1595,6 +1595,37 @@ describe('RepositoryWatchService', () => {
 			handle.dispose();
 		});
 
+		it(
+			'invalidates a pending ignore check after an announced index write without a metadata watch',
+			{ timeout: 5000 },
+			async () => {
+				const { factory, watchers } = createMockFactory();
+				const filter = createIgnoredLogFilter();
+				const checking = defer<AbortSignal>();
+				const result = defer<ReadonlySet<string>>();
+				using service = new RepositoryWatchService({
+					watchingProvider: factory,
+					getIgnoreFilter: () => filter,
+					getIgnorePathChecker: () => (_, cancellation) => {
+						checking.fulfill(cancellation);
+						return result.promise;
+					},
+				});
+				const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+				assert.strictEqual(watchers.length, 1);
+				watchers[0].fire({ path: '/repo/output.log', reason: 'change' });
+				const signal = await checking.promise;
+				const reconciled = defer<WorkingTreeChangeEvent>();
+				using listener = subscription.onDidChangeWorkingTree(reconciled.fulfill);
+				service.noteSelfWrite('/repo', ['index']);
+				assert.ok(signal.aborted);
+				result.fulfill(new Set(['output.log']));
+				assert.ok((await reconciled.promise).incomplete);
+			},
+		);
+
 		it('invalidates an in-flight ignore check when shared excludes change', { timeout: 5000 }, async () => {
 			const { factory, watchers } = createMockFactory();
 			const filter = createIgnoredLogFilter();

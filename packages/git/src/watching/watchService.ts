@@ -497,7 +497,23 @@ export class RepositoryWatchService implements UnifiedDisposable {
 	): void {
 		if (this._disposed) return;
 
-		this.sessionMap.get(getRepositoryKey(repoPath))?.session.noteSelfWrite(changes, refs, options);
+		const key = getRepositoryKey(repoPath);
+		const entry = this.wtWatchers.get(key);
+		if (
+			entry?.ignoreCheck != null &&
+			(changes.length === 0 ||
+				changes.some(
+					change =>
+						change === 'index' ||
+						change === 'head' ||
+						change === 'config' ||
+						change === 'ignores' ||
+						change === 'unknown',
+				))
+		) {
+			this.invalidateIgnoreCheck(entry);
+		}
+		this.sessionMap.get(key)?.session.noteSelfWrite(changes, refs, options);
 	}
 
 	/**
