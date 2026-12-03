@@ -565,6 +565,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 					? this.getIgnoredWorktreeRoots?.(repoPath)
 					: undefined,
 				this.getIgnoredWorktreeFolders?.(repoPath),
+				this.getGitIgnoreWatchInputs != null && this.provider.createGitIgnoringWatcher != null,
 			);
 			this.watchGroups.set(commonGitDir, group);
 		}
@@ -638,6 +639,12 @@ export class RepositoryWatchService implements UnifiedDisposable {
 				return refs;
 			},
 			onUnwatchableChanged: (): void => this.updateWatchMode(record),
+			onMetadataCoverageLost: () => {
+				const entry = this.wtWatchers.get(session.repoPath);
+				if (entry?.delegation != null) {
+					this.relinquishIgnoreDelegation(entry);
+				}
+			},
 		};
 
 		const wasConnected = group.sessions.has(session.repoPath);
@@ -1191,6 +1198,14 @@ export class RepositoryWatchService implements UnifiedDisposable {
 
 		try {
 			const record = this.sessionMap.get(repoPath);
+			if (!initial && record != null) {
+				const group = this.watchGroups.get((record.gitDir.commonUri ?? record.gitDir.uri).fsPath);
+				if (!group?.hasLiveMetadataCoverage(repoPath)) {
+					this.relinquishIgnoreDelegation(entry);
+					return;
+				}
+			}
+
 			const inputs =
 				record == null
 					? undefined

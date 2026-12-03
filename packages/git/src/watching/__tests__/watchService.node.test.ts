@@ -37,6 +37,7 @@ interface MockWatcher extends FileWatcher {
 function createMockFactory(
 	supportsExcludes?: boolean,
 	initialReliability?: (basePath: string, index: number) => FileWatcherReliability | undefined,
+	autoStartMetadata = true,
 ): {
 	factory: FileWatchingProvider;
 	watchers: MockWatcher[];
@@ -81,6 +82,9 @@ function createMockFactory(
 			const initial = initialReliability?.(w.basePath, watchers.length - 1);
 			if (initial != null) {
 				options?.onDidChangeReliability?.(initial);
+			}
+			if (autoStartMetadata && pattern !== '**') {
+				w.start();
 			}
 			return w;
 		},
@@ -1524,6 +1528,170 @@ describe('RepositoryWatchService', () => {
 			ignoreCase: false,
 			protectedDirectories: [],
 		};
+
+		for (const missing of ['combined', 'root', 'common']) {
+			it(`requires live ${missing} metadata coverage before verifying rules`, async () => {
+				const { factory, watchers } = createMockFactory(true, undefined, false);
+				const requests: GitIgnoreRefreshReason[] = [];
+				const read = mock.fn(async () => inputs);
+				const fallback = defer<void>();
+				const verified = defer<void>();
+				using service = new RepositoryWatchService({
+					watchingProvider: {
+						...factory,
+						callsOnDidStart: true,
+						createGitIgnoringWatcher: (basePath, onEvent, options) =>
+							Object.assign(factory.createWatcher(basePath, '**', onEvent, options), {
+								refreshGitIgnores: async (reason: GitIgnoreRefreshReason) => {
+									requests.push(reason);
+									if (reason === 'recovery') {
+										verified.fulfill();
+									}
+								},
+							}),
+					},
+					getGitIgnoreWatchInputs: read,
+					getIgnoredDirectories: async () => {
+						fallback.fulfill();
+						return [];
+					},
+				});
+				const linked = missing !== 'combined';
+				const handle = service.watch(
+					'/checkout',
+					linked ? worktreeGitDir('/main/.git/worktrees/id', '/main/.git') : standardGitDir('/main/.git'),
+				);
+				assertHandle(handle);
+				using repo = handle.session.subscribe();
+				const late = watchers.find(
+					w => w.basePath === (missing === 'root' ? '/main/.git/worktrees/id' : '/main/.git'),
+				)!;
+				for (const watcher of watchers) {
+					if (watcher !== late) {
+						watcher.start();
+					}
+				}
+				using first = handle.session.subscribeToWorkingTree();
+				await fallback.promise;
+				assert.deepStrictEqual(requests, ['initial']);
+				assert.strictEqual(read.mock.callCount(), 1);
+				assert.ok(watchers.find(w => w.basePath === '/checkout')!.disposed);
+
+				late.start();
+				first.dispose();
+				using next = handle.session.subscribeToWorkingTree();
+				await verified.promise;
+				assert.deepStrictEqual(requests, ['initial', 'initial', 'recovery']);
+			});
+		}
+
+		it('verifies the latest inputs after a pending metadata watch recovers on its placement acknowledgement', async () => {
+			const { factory, watchers } = createMockFactory(true, undefined, false);
+			const placing = defer<void>();
+			const placed = defer<void>();
+			const verified = defer<void>();
+			let ignoreCase = false;
+			const refresh = mock.fn<GitIgnoringFileWatcher['refreshGitIgnores']>(async reason => {
+				if (reason === 'initial') {
+					placing.fulfill();
+					await placed.promise;
+				} else {
+					verified.fulfill();
+				}
+			});
+			using service = new RepositoryWatchService({
+				watchingProvider: {
+					...factory,
+					createGitIgnoringWatcher: (basePath, onEvent, options) =>
+						Object.assign(factory.createWatcher(basePath, '**', onEvent, options), {
+							refreshGitIgnores: refresh,
+						}),
+				},
+				getGitIgnoreWatchInputs: async (_, __, options) => ({
+					...inputs,
+					ignoreCase: options?.refreshConfig === true && ignoreCase,
+				}),
+			});
+			const handle = service.watch('/linked', worktreeGitDir('/main/.git/worktrees/id', '/main/.git'));
+			assertHandle(handle);
+			using repo = handle.session.subscribe();
+			const [root, common] = watchers;
+			root.start();
+			using tree = handle.session.subscribeToWorkingTree();
+			await placing.promise;
+			common.report('unwatchable');
+			ignoreCase = true;
+			common.report('reliable');
+			placed.fulfill();
+			await verified.promise;
+			assert.deepStrictEqual(
+				refresh.mock.calls.map(c => c.arguments),
+				[
+					['initial', inputs],
+					['recovery', { ...inputs, ignoreCase: true }],
+				],
+			);
+
+			const delegate = watchers.find(w => w.basePath === '/linked')!;
+			root.report('unwatchable');
+			assert.ok(delegate.disposed);
+		});
+
+		it('withdraws during common watcher handover and ignores late signals from the retired watcher', async () => {
+			const { factory, watchers } = createMockFactory(true, undefined, false);
+			const verifying = defer<void>();
+			const stale = defer<void>();
+			const read = mock.fn(async () => inputs);
+			using service = new RepositoryWatchService({
+				watchingProvider: {
+					...factory,
+					createGitIgnoringWatcher: (path, onEvent, options) =>
+						Object.assign(factory.createWatcher(path, '**', onEvent, options), {
+							refreshGitIgnores: async (reason: GitIgnoreRefreshReason) => {
+								if (reason === 'recovery') {
+									verifying.fulfill();
+									await stale.promise;
+								}
+							},
+						}),
+				},
+				getGitIgnoreWatchInputs: read,
+			});
+			const linked = service.watch('/linked', worktreeGitDir('/main/.git/worktrees/id', '/main/.git'));
+			const main = service.watch('/main', standardGitDir('/main/.git'));
+			assertHandle(linked);
+			assertHandle(main);
+			using linkedRepo = linked.session.subscribe();
+			const [root, common] = watchers;
+			root.start();
+			common.start();
+			using first = linked.session.subscribeToWorkingTree();
+			await verifying.promise;
+			const delegate = watchers.find(w => w.basePath === '/linked')!;
+
+			using mainRepo = main.session.subscribe();
+			assert.ok(delegate.disposed);
+			stale.fulfill();
+			common.start();
+			common.report('reliable');
+			first.dispose();
+			using second = linked.session.subscribeToWorkingTree();
+			await new Promise<void>(resolve => setImmediate(resolve));
+			assert.strictEqual(read.mock.callCount(), 3);
+			assert.ok(watchers.filter(w => w.basePath === '/linked').at(-2)!.disposed);
+
+			second.dispose();
+			const replacement = watchers.findLast(w => w.basePath === '/main/.git')!;
+			replacement.start();
+			using third = linked.session.subscribeToWorkingTree();
+			await new Promise<void>(resolve => setImmediate(resolve));
+			const current = watchers.findLast(w => w.basePath === '/linked')!;
+			assert.strictEqual(read.mock.callCount(), 5);
+			common.report('unwatchable');
+			assert.ok(!current.disposed);
+			replacement.report('unreliable');
+			assert.ok(current.disposed);
+		});
 
 		it(
 			're-reads new nested rules and tracked protections after native coverage starts',
