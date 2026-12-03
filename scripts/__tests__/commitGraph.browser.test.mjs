@@ -69,6 +69,7 @@ globalThis.mountGraph = async (rows, options = {}) => {
   ? Object.freeze({ ...minimalCommitGraphProfile, laneCollapse: laneCollapseExtension })
   : minimalCommitGraphProfile;
  if (options.config != null) graph.config = options.config;
+ if (options.columns != null) graph.columns = options.columns;
  graph.hasMore = options.hasMore ?? false;
  graph.rows = rows;
  graph.seen = { selections: [], moreRows: 0, laneToggles: 0 };
@@ -210,6 +211,67 @@ test('a mount writes its scrollbar width once, and its rows do not inherit the m
 		measured: actual.measured,
 		published: [true, true],
 		onRow: ['', ''],
+	});
+	assert.deepEqual(errors, []);
+});
+
+test('a sideways scroll reaches only the elements that slide with it, in column and grouped placement', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const rows = [];
+		for (let i = 0; i < 4; i++) {
+			for (let lane = 0; lane < 16; lane++) {
+				rows.push(row(`c${lane}_${i}`, i < 3 ? [`c${lane}_${i + 1}`] : []));
+			}
+		}
+		const read = (graph, selector, name, pseudo) => [
+			...new Set(
+				[...graph.querySelectorAll(selector)].map(el => getComputedStyle(el, pseudo).getPropertyValue(name)),
+			),
+		];
+		const sample = graph => ({
+			host: getComputedStyle(graph).getPropertyValue('--graph-gutter-scroll'),
+			rows: read(graph, '.gl-graph__row', '--graph-gutter-scroll'),
+			otherCells: read(graph, '.gl-graph__row > .gl-graph__zone:not(.is-flush)', '--graph-gutter-scroll'),
+			surfaces: read(graph, '.gl-graph__gutter-surface', '--graph-gutter-scroll'),
+			nodes: read(graph, '.gl-graph__gutter-node', '--graph-gutter-scroll'),
+			bands: read(graph, '.gl-graph__row', '--graph-gutter-scroll', '::before'),
+		});
+
+		const grouped = await mountGraph(rows);
+		const groupedSample = sample(grouped);
+		grouped.remove();
+
+		const column = await mountGraph(rows, { columns: { graph: { grouped: false, width: 120 } } });
+		column
+			.querySelector('.gl-graph__zone--graph')
+			.dispatchEvent(new WheelEvent('wheel', { deltaX: 48, bubbles: true, cancelable: true, clientX: 60 }));
+		await settle(column);
+		return {
+			grouped: groupedSample,
+			column: {
+				...sample(column),
+				fades: read(column, '.gl-graph__gutter-fade', '--gutter-fade-left-on'),
+				hostThumbLeft: getComputedStyle(column).getPropertyValue('--graph-hscroll-left'),
+				thumbLeft: read(column, '.gl-graph__hscroll-thumb', '--graph-hscroll-left'),
+			},
+		};
+	});
+	const [thumbLeft] = actual.column.thumbLeft;
+	assert.ok(thumbLeft !== '' && thumbLeft !== '0px', `thumb left is ${thumbLeft}`);
+	assert.deepEqual(actual, {
+		grouped: { host: '', rows: [''], otherCells: [''], surfaces: [''], nodes: [''], bands: [''] },
+		column: {
+			host: '',
+			rows: [''],
+			otherCells: [''],
+			surfaces: ['48px'],
+			nodes: ['48px'],
+			bands: ['48px'],
+			fades: ['1'],
+			hostThumbLeft: '',
+			thumbLeft: [thumbLeft],
+		},
 	});
 	assert.deepEqual(errors, []);
 });

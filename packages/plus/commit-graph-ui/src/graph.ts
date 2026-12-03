@@ -993,9 +993,7 @@ export class GlCommitGraph extends LitElement {
 	// fit the lanes. Narrower than the lane content → the gutter scrolls horizontally (graphScrollX)
 	// instead of the lanes re-spacing. Session-scoped, matching `graphPlacement`.
 	@state() private graphViewportWidth?: number;
-	// Horizontal scroll offset (px) of the gutter content within the viewport. NOT a reactive prop:
-	// h-scroll is one CSS-var write (`--graph-gutter-scroll`) — the compositor slides the translated
-	// surfaces and the CSS pin repositions the dots, with no Lit render.
+	// KEEP: not reactive; a sideways scroll must not render.
 	private graphScrollX = 0;
 	// GROUPED placement's lane offset (px, lane-grid aligned) — SELECTION-driven, never scroll-driven:
 	// `revealFocusedLane` shifts it the minimum amount that brings the focused row's lane inside the
@@ -1670,6 +1668,9 @@ export class GlCommitGraph extends LitElement {
 	override connectedCallback(): void {
 		super.connectedCallback?.();
 		connectedGraphs.add(this);
+		if (this.scrollSheet != null) {
+			this.adoptScrollSheet(this.scrollSheet);
+		}
 		this.registerKeymap(this.hasUpdated);
 		this.trackedWindowFocused = document.hasFocus();
 		window.addEventListener('focus', this.onWindowFocusChange);
@@ -1780,6 +1781,7 @@ export class GlCommitGraph extends LitElement {
 
 	override disconnectedCallback(): void {
 		connectedGraphs.delete(this);
+		this.releaseScrollSheet();
 		if (debugBuild) {
 			getGraphDebugDiagnostics().disconnect(this);
 		}
@@ -2878,17 +2880,11 @@ export class GlCommitGraph extends LitElement {
 			},
 		);
 		this.style.setProperty('--graph-hscroll-thumb', `${thumb}px`);
-		this.style.setProperty('--graph-hscroll-left', `${graphHScrollLeftPx(this.graphScrollX, max, travel)}px`);
-		// Pass-through raster layer's h-scroll translate + edge-fade mask gates — set on the render path too so
-		// freshly rendered / recycled rows position + fade their raster before the first clamp overlay pass paints.
+		this.writeScrollRule(1, `${graphHScrollLeftPx(this.graphScrollX, max, travel)}px`);
 		this.updateGutterScrollVars();
 		// KEEP: the observer's cached height; reading `clientHeight` here forces a layout on every render.
 		this.viewportHeightPx = this.scrollerClientHeight + (this.headerHeight ?? headerHeightPx);
-		// The CSS pin's two bounds, one owner each for every row's `--gutter-node-x`:
-		// LEFT pins to the FIRST-LANE position (where a lane-0 dot sits at rest) — pinned dots then land
-		// exactly ON the lane grid, so the at-offset lane river threads through the pinned-dot column the
-		// same way a rest-state river threads through its own dots (an off-grid pin reads as a stray line
-		// beside the dots). RIGHT trails by just the node clearance (radius + a hair).
+		// KEEP: the left pin is the first-lane x, so a pinned dot lands on the lane grid instead of beside it.
 		this.style.setProperty('--gutter-pin-x', `${xForColumn(0, this.columnWidth)}px`);
 		this.style.setProperty('--gutter-inset', `${nodeRadiusFor(this.nodeSizingMode, this.rowHeight) + 2}px`);
 	}
@@ -5176,39 +5172,81 @@ export class GlCommitGraph extends LitElement {
 	// `disconnectedCallback` like the class's other cached element refs.
 	private hScrollEl?: HTMLElement;
 
-	// Drive the pass-through raster layer's h-scroll translate + edge-fade mask gates (one owner, called from
-	// both the render path and the imperative h-scroll pass). `--graph-gutter-scroll` slides every row's raster
-	// `<image>` together on h-scroll — one var write, no per-row work, no re-decode (see `.gl-graph__gutter-raster`
-	// in graph.scss). `--gutter-fade-left-on`/`--gutter-fade-right-on` (0/1) gate the raster-layer edge mask so
-	// mid-image lanes DISSOLVE toward the visible edges instead of hard-clipping — but NOT at an edge where
-	// nothing is hidden (scrollX 0 → no left fade; scrollX max → no right fade). Active for column placement
-	// (h-scrolls) AND grouped-capped (selection-driven offset — either edge can dissolve); fit/hidden gate
-	// everything off so a stale offset can't slide/fade the rasters when the gutter isn't overflowing.
 	private updateGutterScrollVars(): void {
-		// Scrollable = the gutter overflows its viewport: column placement (h-scrolls) OR grouped-capped
-		// (the raster overflows the uniform cap → the hidden edges must fade). Grouped's `scroll` is the
-		// selection-driven lane offset: at 0 only the right edge dissolves; once a reveal shifts it, the
-		// right-edge dissolve gate lights up. Fit / hidden gate everything off (nothing hidden either way).
 		const scrollable = this.graphPlacement === 'column' || this.inlineGutterCapped;
 		const scroll = scrollable ? this.graphScrollX : 0;
 		const max = scrollable ? this.maxGraphScrollX : 0;
-		this.style.setProperty('--graph-gutter-scroll', `${scroll}px`);
+		this.writeScrollRule(0, `${scroll}px`);
 		const fadeLeft = scroll > 0;
 		const fadeRight = max > 0 && scroll < max;
-		this.style.setProperty('--gutter-fade-left-on', fadeLeft ? '1' : '0');
-		this.style.setProperty('--gutter-fade-right-on', fadeRight ? '1' : '0');
-		// A mask with fully-opaque stops is STILL a mask to the compositor — every raster layer would pay an
-		// isolated offscreen group even with both fades off. Only class the virtualizer as fading when a fade
-		// is genuinely active; unfaded states drop mask-image entirely so rasters composite flat.
-		this.virtualizerRef.value?.classList.toggle('is-gutter-fading', fadeLeft || fadeRight);
+		const virtualizer = this.virtualizerRef.value;
+		virtualizer?.classList.toggle('is-gutter-fade-left', fadeLeft);
+		virtualizer?.classList.toggle('is-gutter-fade-right', fadeRight);
+		// KEEP: classed only while a fade is active; a mask with opaque stops still costs each row an offscreen group.
+		virtualizer?.classList.toggle('is-gutter-fading', fadeLeft || fadeRight);
 	}
 
-	// Sync the horizontal-scrollbar thumb offset (CSS var) + its `aria-valuenow` to the current scroll,
-	// without a render — the h-scroll path skips Lit but the scrollbar must still track the position.
+	private scrollSheet: CSSStyleSheet | undefined;
+	private scrollSheetRoot: Document | ShadowRoot | undefined;
+	private readonly scrollRuleValues: [string, string] = ['0px', '0px'];
+
+	private adoptScrollSheet(sheet: CSSStyleSheet): void {
+		const root = this.getRootNode();
+		if (!(root instanceof Document || root instanceof ShadowRoot)) return;
+
+		if (!root.adoptedStyleSheets.includes(sheet)) {
+			root.adoptedStyleSheets.push(sheet);
+		}
+		this.scrollSheetRoot = root;
+	}
+
+	private releaseScrollSheet(): void {
+		const root = this.scrollSheetRoot;
+		const sheet = this.scrollSheet;
+		this.scrollSheetRoot = undefined;
+		if (root == null || sheet == null) return;
+
+		const index = root.adoptedStyleSheets.indexOf(sheet);
+		if (index !== -1) {
+			root.adoptedStyleSheets.splice(index, 1);
+		}
+	}
+
+	private scrollRuleText(index: 0 | 1): string {
+		const value = this.scrollRuleValues[index];
+		if (index === 1) {
+			return `.gl-graph__hscroll[aria-controls="${this.lanesId}"] { --graph-hscroll-left: ${value} }`;
+		}
+
+		const lanes = `#${CSS.escape(this.lanesId)}`;
+		return `${lanes} .gl-graph__gutter-surface, ${lanes} .gl-graph__gutter-node, ${lanes} .gl-graph__row.is-graph-band::before, ${lanes} .gl-graph__chain-lane-rule, ${lanes} .gl-graph__chain-lane-elbow { --graph-gutter-scroll: ${value} }`;
+	}
+
+	// KEEP: a rule in its own sheet restyles only what it matches; a host write restyles every element.
+	// KEEP: adopt on the first non-zero offset; adopting at connect slows every remount.
+	private writeScrollRule(index: 0 | 1, value: string): void {
+		if (this.scrollRuleValues[index] === value) return;
+
+		this.scrollRuleValues[index] = value;
+		let sheet = this.scrollSheet;
+		if (sheet == null) {
+			sheet = new CSSStyleSheet();
+			sheet.insertRule(this.scrollRuleText(0), 0);
+			sheet.insertRule(this.scrollRuleText(1), 1);
+			this.scrollSheet = sheet;
+			this.adoptScrollSheet(sheet);
+			return;
+		}
+
+		// KEEP: replace the rule; changing it through its `style` slows every later vertical scroll.
+		sheet.deleteRule(index);
+		sheet.insertRule(this.scrollRuleText(index), index);
+	}
+
 	private updateHScrollPosition(): void {
 		const max = this.maxGraphScrollX;
 		const { travel } = this.graphHScrollTravel();
-		this.style.setProperty('--graph-hscroll-left', `${graphHScrollLeftPx(this.graphScrollX, max, travel)}px`);
+		this.writeScrollRule(1, `${graphHScrollLeftPx(this.graphScrollX, max, travel)}px`);
 		this.updateGutterScrollVars();
 		let hscroll = this.hScrollEl;
 		if (hscroll == null || !hscroll.isConnected) {
@@ -11975,10 +12013,6 @@ export class GlCommitGraph extends LitElement {
 	// initialization order). Stable identity so re-renders don't re-add the listener.
 	private readonly graphWheelListener = { handleEvent: this.onGraphWheel, passive: true };
 
-	// Horizontal scrollbar for the graph column: a bottom overlay spanning the lane viewport, shown when
-	// the lanes overflow it (column placement only). Track left/width + thumb size/offset are inherited
-	// CSS vars (recomputed each render). H-scroll no longer renders, so the thumb offset (`--graph-hscroll-
-	// left`) + `aria-valuenow` are re-synced imperatively by `updateHScrollPosition` inside the overlay pass.
 	private renderHScrollbar(): TemplateResult | typeof nothing {
 		if (this.graphPlacement !== 'column' || this.maxGraphScrollX <= 0) return nothing;
 
