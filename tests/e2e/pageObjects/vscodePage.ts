@@ -208,6 +208,115 @@ export class VSCodePage {
 		);
 	}
 
+	async selectInActiveEditor(
+		startLine: number,
+		startCharacter: number,
+		endLine: number,
+		endCharacter: number,
+	): Promise<void> {
+		await this.evaluate(
+			(vscode, startLine, startCharacter, endLine, endCharacter) => {
+				const editor = vscode.window.activeTextEditor;
+				if (editor == null) throw new Error('No active editor');
+
+				editor.selection = new vscode.Selection(startLine, startCharacter, endLine, endCharacter);
+			},
+			startLine,
+			startCharacter,
+			endLine,
+			endCharacter,
+		);
+	}
+
+	async readClipboard(): Promise<string> {
+		return this.evaluate(vscode => Promise.resolve(vscode.env.clipboard.readText()));
+	}
+
+	async writeClipboard(text: string): Promise<void> {
+		await this.evaluate((vscode, text) => Promise.resolve(vscode.env.clipboard.writeText(text)), text);
+	}
+
+	async captureClipboard(): Promise<void> {
+		await this.evaluate(vscode => {
+			const store = globalThis as typeof globalThis & {
+				__e2eClipboard?: { original: PropertyDescriptor | undefined };
+			};
+			if (store.__e2eClipboard != null) return;
+
+			const original = Object.getOwnPropertyDescriptor(vscode.env, 'clipboard');
+			let text = '';
+			const clipboard = Object.freeze({
+				readText: () => Promise.resolve(text),
+				writeText: (value: string) => {
+					text = value;
+					return Promise.resolve();
+				},
+			});
+			// KEEP: the OS clipboard is shared by every editor a parallel run launches; `env` is only writable under --extensionTestsPath
+			Object.defineProperty(vscode.env, 'clipboard', { configurable: true, get: () => clipboard });
+			if (vscode.env.clipboard !== clipboard) throw new Error('Unable to capture env.clipboard');
+
+			store.__e2eClipboard = { original: original };
+		});
+	}
+
+	async restoreClipboard(): Promise<void> {
+		await this.evaluate(vscode => {
+			const store = globalThis as typeof globalThis & {
+				__e2eClipboard?: { original: PropertyDescriptor | undefined };
+			};
+			if (store.__e2eClipboard == null) return;
+
+			if (store.__e2eClipboard.original == null) {
+				delete (vscode.env as { clipboard?: unknown }).clipboard;
+			} else {
+				Object.defineProperty(vscode.env, 'clipboard', store.__e2eClipboard.original);
+			}
+			delete store.__e2eClipboard;
+		});
+	}
+
+	async captureOpenExternal(): Promise<void> {
+		await this.evaluate(vscode => {
+			const store = globalThis as typeof globalThis & {
+				__e2eOpenExternal?: { original: typeof vscode.env.openExternal; urls: string[] };
+			};
+			if (store.__e2eOpenExternal != null) {
+				store.__e2eOpenExternal.urls.length = 0;
+				return;
+			}
+
+			const capture = { original: vscode.env.openExternal, urls: [] as string[] };
+			const openExternal = (target: Uri | string) => {
+				capture.urls.push(target.toString());
+				return Promise.resolve(true);
+			};
+			vscode.env.openExternal = openExternal;
+			if (vscode.env.openExternal !== openExternal) throw new Error('Unable to capture env.openExternal');
+
+			store.__e2eOpenExternal = capture;
+		});
+	}
+
+	async getCapturedExternalUrls(): Promise<string[]> {
+		return this.evaluate(() => {
+			const store = globalThis as typeof globalThis & { __e2eOpenExternal?: { urls: string[] } };
+			return [...(store.__e2eOpenExternal?.urls ?? [])];
+		});
+	}
+
+	async restoreOpenExternal(): Promise<void> {
+		await this.evaluate(vscode => {
+			const store = globalThis as typeof globalThis & {
+				__e2eOpenExternal?: { original: typeof vscode.env.openExternal };
+			};
+			if (store.__e2eOpenExternal == null) return;
+
+			vscode.env.openExternal = store.__e2eOpenExternal.original;
+			delete store.__e2eOpenExternal;
+		});
+	}
+
 	async getActiveGitLensDiffRefs(): Promise<{ original?: string; modified?: string } | undefined> {
 		// KEEP: decode the authority as hex-encoded JSON — the format GitLens revision URIs are written in
 		return this.evaluate(vscode => {
