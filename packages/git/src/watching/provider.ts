@@ -67,8 +67,8 @@ export interface FileWatcherOptions {
 	 */
 	readonly excludes?: readonly string[];
 	/**
-	 * Reports this watcher's {@link FileWatcherReliability} whenever it changes; passed for polling and for metadata watches
-	 * tracking checkout coverage. May be called synchronously inside `createWatcher`, and again later
+	 * Reports this watcher's {@link FileWatcherReliability} whenever it changes; passed for polling and for working-tree and metadata watches
+	 * with tracked pruning support. May be called synchronously inside `createWatcher`, and again later
 	 * (a watch going down, or coming back). Each watcher reports its own state, so one created on a path that is
 	 * already down reports `unwatchable` itself. Going from `unwatchable` to anything else makes core rescan.
 	 */
@@ -120,10 +120,12 @@ export interface FileWatchingProvider {
 	/**
 	 * Preserves events for protectedPaths and their ancestors (including renames), subject to fixed exclusions.
 	 * Honor ignoreCase and literal path characters. Acknowledge each metadata and delegated watch via onDidStart
-	 * once live, and report metadata reliability changes even without polling. Observe configWatchPaths and the
+	 * once live, and report each watch’s reliability changes even without polling. Observe configWatchPaths and the
 	 * effective excludesFilePath across creation, removal and atomic replacement before acknowledging a refresh.
 	 * Report external source changes via overflow so Core can refresh both rules and tracked paths. Reject a
-	 * refresh when coverage is incomplete.
+	 * refresh when coverage is incomplete. Report discovered nested `.gitignore` files, including those in moved
+	 * or imported directories and those discovered lazily, or signal overflow. New rules may already have pruned
+	 * events before discovery. Core reconciles the checkout after refreshing its protections.
 	 */
 	readonly supportsTrackedGitIgnorePaths?: boolean;
 	/**

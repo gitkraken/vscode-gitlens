@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { mock } from 'node:test';
 import type { FileWatchEvent, GitIgnoreRefreshReason, GitIgnoreWatchInputs } from '@gitlens/git/watching/provider.js';
 import { RepositoryWatchService } from '@gitlens/git/watching/watchService.js';
 import { createDisposable } from '@gitlens/utils/disposable.js';
@@ -405,15 +406,18 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		const uris = ['original.log', 'explicit.log'].map(name => fileUri(join(repo.path, name)));
 		const gitDir = { uri: fileUri(home) };
 		let emit: ((event: FileWatchEvent) => void) | undefined;
+		let emitMetadata: ((event: FileWatchEvent) => void) | undefined;
 		let latest: GitIgnoreWatchInputs | undefined;
 		let rejectReload = false;
 		let fallback = false;
 		using service = new RepositoryWatchService({
 			watchingProvider: {
 				supportsTrackedGitIgnorePaths: true,
-				createWatcher: (_, pattern, __, options) => {
+				createWatcher: (_, pattern, onEvent, options) => {
 					if (pattern === '**') {
 						fallback = true;
+					} else {
+						emitMetadata = onEvent;
 					}
 					options?.onDidStart?.();
 					return createDisposable(() => {});
@@ -455,22 +459,78 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		assert.strictEqual(latest?.excludesFilePath, original);
 		assert.deepStrictEqual(await provider.excludeIgnoredUris(repo.path, uris), [uris[1]]);
 
+		const refresh = mock.method(provider.getIgnoreFilter(repo.path), 'refresh');
 		for (const excludesFile of [explicit, original]) {
+			const before = refresh.mock.callCount();
 			rejectReload = excludesFile === original;
 			execFileSync('git', ['config', '--global', 'core.excludesFile', excludesFile], {
 				cwd: repo.path,
 				env: { ...process.env, HOME: home, XDG_CONFIG_HOME: home, GIT_CONFIG_GLOBAL: undefined },
 			});
 			rescanned = defer<void>();
-			emit({ path: repo.path, reason: 'overflow' });
+			if (rejectReload) {
+				assert.ok(emitMetadata != null);
+				emitMetadata({ path: home, reason: 'overflow' });
+			} else {
+				emit({ path: repo.path, reason: 'overflow' });
+			}
 			const expected = rejectReload ? [true, false] : [false, true];
 			assert.deepStrictEqual(uris.map(await provider.getIgnoredUrisFilter(repo.path)), expected);
 			await rescanned.promise;
 			assert.deepStrictEqual(uris.map(await provider.getIgnoredUrisFilter(repo.path)), expected);
+			assert.strictEqual(refresh.mock.callCount(), before + 1);
 			assert.strictEqual(fallback, rejectReload);
 			if (!rejectReload) {
 				assert.strictEqual(latest?.excludesFilePath, explicit);
 			}
+		}
+	});
+
+	test('invalidates primed checkout config keys across linked siblings on an external include redirect', async () => {
+		const home = join(repo.path, '.git');
+		const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: home, GIT_CONFIG_GLOBAL: undefined };
+		createBranch(repo.path, 'first');
+		createBranch(repo.path, 'second');
+		const first = createWorktree(repo.path, 'first');
+		const second = createWorktree(repo.path, 'second');
+		try {
+			const gitDir = await provider.config.getGitDir(first.path);
+			config('core.ignorecase', 'false');
+			const paths = [first.path, second.path];
+			for (const path of paths) {
+				const dir = await provider.config.getGitDir(path);
+				provider.cache.registerRepoPath(fileUri(path), dir);
+				assert.ok(await provider.getGitIgnoreWatchInputs(path, dir));
+				assert.strictEqual(await provider.config.getConfig(path, 'core.excludesFile'), undefined);
+				assert.strictEqual(await provider.config.getConfig(path, 'core.ignorecase'), 'false');
+			}
+
+			const excludes = join(home, 'redirected ignores');
+			const include = join(home, 'external-config');
+			writeFileSync(excludes, 'hidden.log\n');
+			execFileSync('git', ['config', '--file', include, 'core.excludesFile', excludes]);
+			execFileSync('git', ['config', '--file', include, 'core.ignorecase', 'true']);
+			config('core.ignorecase', 'true');
+			execFileSync('git', ['config', '--global', 'includeIf.onbranch:*.path', include], {
+				cwd: repo.path,
+				env: env,
+			});
+
+			assert.strictEqual(
+				await provider.getGitIgnoreWatchInputs(first.path, gitDir, { refreshConfig: true }),
+				undefined,
+			);
+			for (const path of paths) {
+				assert.deepStrictEqual(await provider.config.getIgnoreConfig(path), {
+					excludesFile: excludes,
+					ignoreCase: 'true',
+				});
+				const uri = fileUri(join(path, 'HIDDEN.LOG'));
+				assert.ok((await provider.getIgnoredUrisFilter(path))(uri));
+			}
+		} finally {
+			first.cleanup();
+			second.cleanup();
 		}
 	});
 

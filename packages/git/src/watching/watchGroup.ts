@@ -83,7 +83,7 @@ export interface WatchGroupHooks {
 	) => void;
 	readonly onMetadataCoverageChanged?: (live: boolean) => void;
 	readonly onFetchHeadChanged?: (repoPath: string) => void;
-	readonly onIgnoresChanged?: (repoPath: string) => void;
+	readonly onIgnoresChanged?: (repoPath: string, overflow?: boolean) => void;
 	/** The refs whose loose files a poll stats for this session, read at each poll */
 	readonly getProbeRefs?: () => Iterable<string>;
 	/** A watcher this session hears through went `unwatchable`, or stopped being it (see {@link WatchGroup.isUnwatchable}) */
@@ -831,7 +831,7 @@ export class WatchGroup implements UnifiedDisposable {
 		// Every kind, no ref (ref kinds stay unnamed). Never `'unknown'` — the cache would unregister the path
 		entry.hooks.onRepoChanged(entry.repoPath, [...allWatchedRepositoryChanges], undefined, true);
 		entry.hooks.onFetchHeadChanged?.(entry.repoPath);
-		entry.hooks.onIgnoresChanged?.(entry.repoPath);
+		entry.hooks.onIgnoresChanged?.(entry.repoPath, true);
 	}
 
 	private onRootEvent(event: FileWatchEvent, entry: SessionEntry): void {

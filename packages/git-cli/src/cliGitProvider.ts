@@ -978,7 +978,7 @@ export class CliGitProvider implements GitProvider {
 
 					return `${(gitDir.commonUri ?? gitDir.uri).fsPath}/info/exclude`;
 				},
-				invalidateConfig: () => this._cache.ignoreConfigListing.delete(this._cache.getCommonPath(repoPath)),
+				invalidateConfig: () => this._cache.deleteIgnoreConfig(repoPath),
 				getGitIgnorePaths: () => this.getGitIgnorePaths(repoPath),
 				getIgnoreCase: async () => {
 					const { ignoreCase: value } = await getIgnoreConfig();
@@ -1058,7 +1058,7 @@ export class CliGitProvider implements GitProvider {
 
 		await this._cache.ensureRegistered(repoPath);
 		if (options?.refreshConfig) {
-			this._cache.ignoreConfigListing.delete(this._cache.getCommonPath(repoPath));
+			this._cache.deleteIgnoreConfig(repoPath);
 		}
 		const gitEnv = this._git.getRunEnvironment();
 		if (

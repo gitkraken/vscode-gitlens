@@ -93,6 +93,10 @@ export class GitIgnoreFilter {
 	private readonly getGitIgnorePaths?: () => Promise<readonly string[]>;
 	private readonly getIgnoreCase?: () => Promise<boolean | undefined>;
 
+	get canInvalidateConfig(): boolean {
+		return this.invalidateConfig != null;
+	}
+
 	constructor(options: GitIgnoreFilterOptions) {
 		this.repoPath = options.repoPath;
 		this.gitDirPath = options.gitDirPath;

@@ -1534,6 +1534,55 @@ describe('RepositoryWatchService', () => {
 		}
 
 		it(
+			'delivers protected ignore matches without a checker and filters unprotected siblings',
+			{ timeout: 5000 },
+			async () => {
+				const { factory, watchers } = createMockFactory();
+				const filter = createIgnoredLogFilter();
+				using service = new RepositoryWatchService({
+					watchingProvider: {
+						...factory,
+						supportsTrackedGitIgnorePaths: true,
+						createGitIgnoringWatcher: (basePath, emit, options) => {
+							options.onDidStart?.();
+							return Object.assign(factory.createWatcher(basePath, '**', emit, options), {
+								refreshGitIgnores: async () => {},
+							});
+						},
+					},
+					getIgnoreFilter: () => filter,
+					getGitIgnoreWatchInputs: async () => ({
+						infoExcludePath: '/repo/.git/info/exclude',
+						excludesFilePath: null,
+						configWatchPaths: [],
+						ignoreCase: true,
+						protectedDirectories: [],
+						protectedPaths: ['protected.log'],
+					}),
+				});
+				const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				using repo = handle.session.subscribe();
+				watchers[0].start();
+				using tree = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+				const ready = defer<void>();
+				const delivered = defer<WorkingTreeChangeEvent>();
+				using listener = tree.onDidChangeWorkingTree(event => {
+					if (event.incomplete) {
+						ready.fulfill();
+					} else {
+						delivered.fulfill(event);
+					}
+				});
+				await ready.promise;
+				const watcher = watchers.at(-1)!;
+				watcher.fire({ path: '/repo/untracked.log', reason: 'change' });
+				watcher.fire({ path: '/repo/Protected.log', reason: 'change' });
+				assert.deepStrictEqual((await delivered.promise).paths, new Set(['/repo/Protected.log']));
+			},
+		);
+
+		it(
 			'keeps literal POSIX backslashes in a name resembling a metadata path',
 			{
 				skip: process.platform === 'win32',
@@ -1777,6 +1826,104 @@ describe('RepositoryWatchService', () => {
 				assert.strictEqual(create.mock.callCount(), supported ? 2 : 0);
 			});
 		}
+
+		it('keeps an ordinary watch when a tracked provider declines after both metadata watches start', () => {
+			const { factory, watchers } = createMockFactory(true);
+			const decline = mock.fn(() => undefined);
+			const directories = mock.fn(async () => ['build']);
+			using service = new RepositoryWatchService({
+				watchingProvider: {
+					...factory,
+					supportsTrackedGitIgnorePaths: true,
+					createGitIgnoringWatcher: decline,
+				},
+				getGitIgnoreWatchInputs: async () => ({ ...inputs, protectedPaths: [], configWatchPaths: [] }),
+				getIgnoredDirectories: directories,
+			});
+			const handle = service.watch('/linked', worktreeGitDir('/main/.git/worktrees/linked', '/main/.git'));
+			assertHandle(handle);
+			using repo = handle.session.subscribe();
+			using tree = handle.session.subscribeToWorkingTree();
+			const ordinary = watchers.find(w => w.basePath === '/linked')!;
+			const common = watchers.find(w => w.basePath === '/main/.git')!;
+			const checkout = watchers.find(w => w.basePath === '/main/.git/worktrees/linked')!;
+			common.start();
+			assert.strictEqual(decline.mock.callCount(), 0);
+			checkout.start();
+			assert.strictEqual(decline.mock.callCount(), 1);
+			assert.strictEqual(ordinary.disposed, false);
+			assert.strictEqual(watchers.filter(w => w.basePath === '/linked').length, 1);
+			assert.strictEqual(directories.mock.callCount(), 0);
+		});
+
+		it(
+			'fences tracked recovery by working-tree readiness and ownership without a checker or polling',
+			{ timeout: 5000 },
+			async () => {
+				const { factory, watchers } = createMockFactory(true);
+				const first = defer<void>();
+				const recovering = defer<void>();
+				const pending = defer<void>();
+				const pendingStarted = defer<void>();
+				const refresh = mock.fn<GitIgnoringFileWatcher['refreshGitIgnores']>(async reason => {
+					if (reason === 'initial') {
+						first.fulfill();
+					} else if (reason === 'recovery' && !recovering.pending && pendingStarted.pending) {
+						pendingStarted.fulfill();
+						await pending.promise;
+					} else {
+						recovering.fulfill();
+					}
+				});
+				using service = new RepositoryWatchService({
+					watchingProvider: {
+						...factory,
+						supportsTrackedGitIgnorePaths: true,
+						createGitIgnoringWatcher: (basePath, emit, options) =>
+							Object.assign(factory.createWatcher(basePath, '**', emit, options), {
+								refreshGitIgnores: refresh,
+							}),
+					},
+					getGitIgnoreWatchInputs: async () => ({ ...inputs, protectedPaths: [], configWatchPaths: [] }),
+				});
+				const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				using repo = handle.session.subscribe();
+				const metadata = watchers[0];
+				metadata.start();
+				using tree = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+				const delegate = watchers.at(-1)!;
+				await first.promise;
+				delegate.report('unwatchable');
+				delegate.report('reliable');
+				await delay(550);
+				assert.strictEqual(refresh.mock.callCount(), 1);
+				delegate.start();
+				await recovering.promise;
+				await delay(20);
+				assert.ok(!service.isWorkingTreeStarting('/repo'));
+
+				delegate.report('unwatchable');
+				delegate.report('reliable');
+				await pendingStarted.promise;
+				assert.strictEqual(refresh.mock.callCount(), 3);
+				delegate.fire({ path: '/repo/brought-in/.gitignore', reason: 'create' });
+				metadata.report('unreliable');
+				const ordinary = watchers.at(-1)!;
+				assert.ok(delegate.disposed);
+				assert.deepStrictEqual(ordinary.options?.excludes, workingTreeExcludes);
+				pending.cancel(new Error('disposed during recovery'));
+				metadata.report('reliable');
+				const replacement = watchers.at(-1)!;
+				delegate.report('unwatchable');
+				delegate.fire({ path: '/repo', reason: 'overflow' });
+				replacement.start();
+				await delay(550);
+				assert.strictEqual(replacement.disposed, false);
+				assert.strictEqual(refresh.mock.callCount(), 5);
+				assert.ok(!service.isWorkingTreeStarting('/repo'));
+			},
+		);
 
 		it(
 			're-reads new nested rules and tracked protections after native coverage starts',

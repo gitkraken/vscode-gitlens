@@ -353,7 +353,7 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 	async getIgnoreConfig(repoPath: string, options?: { observableOnly: true }): Promise<IgnoreConfig | undefined> {
 		const env = this.git.getRunEnvironment();
 		if (this.ignoreConfigEnvironment != null && env !== this.ignoreConfigEnvironment) {
-			this.cache.ignoreConfigListing.clear();
+			this.cache.deleteIgnoreConfig();
 		}
 		this.ignoreConfigEnvironment = env;
 		const commonPath = this.cache.getCommonPath(repoPath);
