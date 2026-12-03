@@ -2356,6 +2356,33 @@ describe('RepositoryWatchService', () => {
 			service.dispose();
 		});
 
+		it('reopens a pruned directory when an index change adds a tracked file', async () => {
+			let tracked = false;
+			const { service, handle, watchers } = startService(true, async () => (tracked ? [] : ['assets']));
+			using repoSub = handle.session.subscribe({ delayMs: 0 });
+			using wtSub = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+			try {
+				await delay(20);
+				const pruned = workingTreeWatchers(watchers).at(-1);
+				assert.deepStrictEqual(pruned?.options?.excludes, [...workingTreeExcludes, 'assets']);
+				const gitDir = watchers.find(w => w.basePath === '/repo/.git');
+				assert.ok(gitDir != null);
+
+				const batches: WorkingTreeChangeEvent[] = [];
+				using listener = wtSub.onDidChangeWorkingTree(event => batches.push(event));
+				tracked = true;
+				gitDir.fire({ path: '/repo/.git/index', reason: 'change' });
+				await delay(ignoredReadDelayMs);
+
+				assert.deepStrictEqual(workingTreeWatchers(watchers).at(-1)?.options?.excludes, workingTreeExcludes);
+				assert.ok(pruned?.disposed);
+				assert.ok(batches.some(event => event.incomplete));
+			} finally {
+				handle.dispose();
+				service.dispose();
+			}
+		});
+
 		it('never reads the ignored directories for a provider that cannot prune', async () => {
 			let reads = 0;
 			const { service, handle, watchers } = startService(undefined, async () => {

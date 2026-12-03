@@ -402,14 +402,15 @@ export class RepositoryWatchService implements UnifiedDisposable {
 				onDidFireRepoChange: (event): void => {
 					this._onDidChangeRepository.fire(event);
 					const entry = this.wtWatchers.get(repoPath);
-					if (entry?.delegation == null) return;
+					if (entry == null) return;
 
-					if (
-						event.changes.has('index') ||
-						event.changes.has('head') ||
-						(event.changes.has('config') && !event.configConfined)
-					) {
-						this.refreshWorkingTreeFilter(repoPath);
+					const indexMayHaveChanged = event.changes.has('index') || event.changes.has('head');
+					if (entry.delegation != null) {
+						if (indexMayHaveChanged || (event.changes.has('config') && !event.configConfined)) {
+							this.refreshWorkingTreeFilter(repoPath);
+						}
+					} else if (indexMayHaveChanged && (entry.ignoredDirectories.length !== 0 || entry.reading)) {
+						this.scheduleIgnorePruningRefresh(entry, 'metadata');
 					}
 				},
 				onDidFireWorkingTreeChange: (repoPath): void => {
