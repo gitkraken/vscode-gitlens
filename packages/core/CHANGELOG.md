@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.64.1] - 2026-12-03
+
 ### Fixed
 
 - Restores ordinary working-tree watching when the active provider rejects a delegated Git ignore refresh, including when a newer change invalidates the refresh inputs ([#6473](https://github.com/gitkraken/vscode-gitlens/issues/6473)).
@@ -1594,7 +1596,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.64.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.64.1...core
+[0.64.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.64.0..releases/core/v0.64.1
 [0.64.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.63.0..releases/core/v0.64.0
 [0.63.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.62.0..releases/core/v0.63.0
 [0.62.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.61.1..releases/core/v0.62.0
