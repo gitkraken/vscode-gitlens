@@ -10,6 +10,40 @@
 	@return #{'oklab(from #{$color} min(l, #{$cap}) calc(a * min(1, #{$cap} / l)) calc(b * min(1, #{$cap} / l)))'};
 }
 
+// KEEP: one expression for the dot and the band origin, so the band always starts at the dot, pinned or free.
+$gutter-node-x: clamp(
+	var(--gutter-pin-x, 21px),
+	calc(var(--row-lane-x, 0px) - var(--graph-gutter-scroll, 0px)),
+	calc(var(--row-gutter-w, 0px) - var(--gutter-inset, 7px))
+);
+
+// KEEP: non-inherited, so a scroll frame restyles only the elements the host's scroll rule names.
+@property --graph-gutter-scroll {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --gutter-node-x {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --gutter-node-free-x {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --gutter-node-over {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --gutter-node-dim {
+	syntax: '<number>';
+	inherits: true;
+	initial-value: 1;
+}
+
 gl-commit-graph {
 	// Column layout: the viewport takes all available space. The results bar (when shown) lives INSIDE it,
 	// as a flex sibling after the row tree, so it trails the last row rather than docking to the panel foot.
@@ -622,18 +656,6 @@ gl-commit-graph {
 	.gl-graph__row {
 		--row-background: transparent;
 
-		// The dot's screen x: its absolute lane x, slid by the scroll offset, pinned inside
-		// [inset, viewport-width - inset] — the same expression the band origin consumes, so the band
-		// always emanates from wherever the dot actually is (pinned or free), and both animate together
-		// when a reveal transitions the offset var.
-		// Left pin = the FIRST-LANE x (`--gutter-pin-x`): a pinned dot lands on the lane grid, exactly
-		// where a lane-0 dot sits at rest. Right pin trails by the node clearance (`--gutter-inset`).
-		--gutter-node-x: clamp(
-			var(--gutter-pin-x, 21px),
-			calc(var(--row-lane-x, 0px) - var(--graph-gutter-scroll, 0px)),
-			calc(var(--row-gutter-w, 0px) - var(--gutter-inset, 7px))
-		);
-
 		position: relative;
 		box-sizing: border-box;
 		display: flex;
@@ -772,6 +794,8 @@ gl-commit-graph {
 		// would otherwise paint OVER the in-flow cells), but over the row's state background. Vertically
 		// inset so adjacent rows' bands leave a thin gap.
 		&.is-graph-band::before {
+			--gutter-node-x: #{$gutter-node-x};
+
 			position: absolute;
 			inset: 0.1rem 0;
 			z-index: -1;
@@ -792,9 +816,6 @@ gl-commit-graph {
 					transparent var(--row-band-edge)
 				);
 
-			// Gradient origin (the dot): the CSS-pinned node x (`--gutter-node-x`, see the row rule) plus
-			// the zones rendered before the lanes — the band always emanates from wherever the dot
-			// actually is (pinned or free) and animates with it during reveals.
 			--band-origin: calc(var(--row-lane-lead, 0px) + var(--gutter-node-x));
 		}
 
@@ -1444,10 +1465,9 @@ gl-commit-graph {
 		pointer-events: none;
 	}
 
-	// The commit node + its hit-target, PINNED into the viewport by pure CSS: the clamp keeps the dot at
-	// the fade inset when its lane scrolls past either edge — zero per-frame JS. `--gutter-node-x` is the
-	// dot's screen x (see the row rule below); the element is centered on it by shifting half its width.
 	.gl-graph__gutter-node {
+		--gutter-node-x: #{$gutter-node-x};
+
 		position: absolute;
 		top: 0;
 		left: 0;
@@ -1455,11 +1475,8 @@ gl-commit-graph {
 		pointer-events: none;
 		translate: calc(var(--gutter-node-x, 0px) - 2.2rem) 0;
 
-		// Pinned dots dim: how far the dot's free position sits past either pin bound (0 when free),
-		// ramped over the fade width to 0.4 — `tan(atan2(y, x))` is exact y/x division, turning the px
-		// overshoot into the unitless ratio opacity needs. Derived from the same vars as the pin, so it
-		// tracks scroll and reveals with zero JS. `clamp()` is the math context — no `calc()` wrapper, which
-		// the minifier's postcss-calc can't tokenize past one level of nesting.
+		// KEEP: `tan(atan2(y, x))` divides two lengths, which `calc()` can't; and no `calc()` around the
+		// `clamp()`, since the minifier's postcss-calc can't tokenize past one level of nesting.
 		--gutter-node-free-x: calc(var(--row-lane-x, 0px) - var(--graph-gutter-scroll, 0px));
 		--gutter-node-over: max(
 			0px,
@@ -1604,19 +1621,7 @@ gl-commit-graph {
 		}
 	}
 
-	// The pass-through raster's own viewport-anchored svg (column placement + scrolling; see
-	// `renderGutterRasterLayer`). Absolute over the gutter viewport, BEHIND the live overlay svg. Its edge-fade
-	// mask DISSOLVES the outer graphEdgeFadePx (2.4rem) of the raster at each visible edge instead of the hard
-	// overflow clip — the `<image>` inside slides beneath this static mask via `--graph-gutter-scroll`, so the
-	// fade stays anchored to the viewport edges (not the moving image) and never touches the sibling overlay svg
-	// (pinned dots/stubs stay full-strength). Each edge's fade is gated OFF when nothing is hidden that way
-	// (scrollX 0 → left, scrollX max → right) via the `--gutter-fade-*-on` (0/1) vars the host maintains
-	// alongside `--graph-gutter-scroll`. Alpha gradient (transparent → opaque), no-repeat.
-	// Mask ONLY while a fade is genuinely active (host toggles `is-gutter-fading`) AND on rows wide
-	// enough to have hidden content (`is-row-fadeable`, the narrow-row guard — set by the ROW template so
-	// the cached gutter fragment stays width/offset-agnostic; see `rowFadeable` in graphRow.ts): a mask
-	// with fully-opaque stops is still a mask to the compositor — 60 rendered rows would each pay an
-	// isolated offscreen group even when nothing fades.
+	// KEEP: only fading, fadeable rows get the mask; one with opaque stops still costs each row an offscreen group.
 	.gl-graph__virtualizer.is-gutter-fading .gl-graph__row.is-row-fadeable .gl-graph__gutter-fade {
 		--gl-gutter-mask: linear-gradient(
 			to right,
@@ -1630,6 +1635,14 @@ gl-commit-graph {
 		mask-image: var(--gl-gutter-mask);
 		-webkit-mask-repeat: no-repeat;
 		mask-repeat: no-repeat;
+	}
+
+	.gl-graph__virtualizer.is-gutter-fade-left .gl-graph__gutter-viewport {
+		--gutter-fade-left-on: 1;
+	}
+
+	.gl-graph__virtualizer.is-gutter-fade-right .gl-graph__gutter-viewport {
+		--gutter-fade-right-on: 1;
 	}
 
 	.lane-hit-target {

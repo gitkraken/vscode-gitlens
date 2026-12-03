@@ -1295,10 +1295,7 @@ export function renderRow(row: ProcessedGraphRow, ctx: RowRenderContext): Templa
 			: inlineClipped
 				? ctx.inlineGutterWidth
 				: inlineFit;
-	// PER-ROW fade gates (grouped only): the host's global gates describe a uniformly-scrolled column;
-	// grouped rows have their OWN hidden-content facts — fade left only when this row actually has lane
-	// content left of the offset, fade right only when its content is clipped at the cap. Inline vars win
-	// over the host globals; column rows don't set them (their offset is live, the globals track it).
+	// KEEP: inline, so a grouped row's own fade gates outrank the column-wide ones the virtualizer's classes set.
 	let groupedFades: StyleInfo | undefined;
 	if (ctx.graphPlacement === 'grouped') {
 		const offset = ctx.laneOffset ?? 0;

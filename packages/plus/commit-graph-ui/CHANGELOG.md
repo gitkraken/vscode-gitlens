@@ -14,12 +14,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Changed
 
 - `--gl-graph-header-height` no longer reaches the rows, so row content, `rowAdornments` included, can't read it
+- The first time its lanes shift sideways, a graph adds a stylesheet to its document's (or shadow root's) `adoptedStyleSheets`, so host code that sets that list must add to it, not replace it
 
 ### Fixed
 
 - A screen reader now reads why the graph is empty (still loading, no commits, no matching commits, or a failed load) when you land on it, and a failed load or a search filter that matches nothing is announced
 - Retrying a failed load now moves focus to the commit tree instead of dropping it out of the graph
 - Mounting a graph no longer restyles every row three extra times while it measures its scrollbar, header and viewport, and a later change to its header or viewport height no longer restyles the rows
+- Scrolling the graph column sideways restyles only the lanes, dots and scrollbar instead of the whole graph, so a scroll frame takes about a fifth as long and fits in a 60 fps frame
 
 ## [0.2.1] - 2026-12-01
 
