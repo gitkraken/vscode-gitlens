@@ -1,5 +1,5 @@
 import { getBestPath, isAbsolute } from '@gitlens/utils/path.js';
-import { isLinux } from '@gitlens/utils/platform.js';
+import { isLinux, isWindows } from '@gitlens/utils/platform.js';
 import { escapeRegex } from '@gitlens/utils/string.js';
 import type { GitDirProbe } from './gitDirPoller.js';
 
@@ -236,9 +236,11 @@ export function shouldIgnoreRepoPath(relativePath: string): boolean {
 // `lastIndex` can start the scan past the root.
 const ignoredWorkingTreePathRegex = /(?<![^\\/])(?:(?:node_modules|\.git)(?:[\\/]|$)|\.watchman-cookie-)/g;
 
-function isIgnoredWorkingTreePathFrom(path: string, from: number): boolean {
-	ignoredWorkingTreePathRegex.lastIndex = from;
-	return ignoredWorkingTreePathRegex.test(path);
+const ignoredPosixWorkingTreePathRegex = /(?<![^/])(?:(?:node_modules|\.git)(?:\/|$)|\.watchman-cookie-)/g;
+
+function isIgnoredWorkingTreePathFrom(path: string, from: number, pattern = ignoredWorkingTreePathRegex): boolean {
+	pattern.lastIndex = from;
+	return pattern.test(path);
 }
 
 /**
@@ -253,11 +255,15 @@ export function shouldIgnoreWorkingTreePath(relativePath: string): boolean {
  * Creates the per-event noise check for a working-tree watcher. It judges only the part of an absolute event path
  * inside `repoPath`, so folders above the root (`app.git/feature`, a `node_modules` ancestor) never count. The root is
  * compiled once here, so an event costs one anchored match and a scan of its tail, with no path normalization. The
- * match is tolerant of either separator and, off Linux, of case, as `isDescendant` is.
+ * match uses POSIX separators for absolute POSIX paths and tolerates case differences off Linux.
  *
  * A path not under the root is judged whole.
  */
 export function createWorkingTreeNoiseFilter(repoPath: string): (absoluteEventPath: string) => boolean {
+	const posixRoot =
+		!isWindows && repoPath.startsWith('/')
+			? new RegExp(`${escapeRegex(repoPath.replace(/\/$/, ''))}(?:/|$)`, isLinux ? 'y' : 'iy')
+			: undefined;
 	const root = getBestPath(repoPath);
 	const source = root.split('/').map(escapeRegex).join('[\\\\/]');
 	// Sticky: the match must start at `lastIndex` (0), so it is a prefix test with no scan
@@ -267,6 +273,12 @@ export function createWorkingTreeNoiseFilter(repoPath: string): (absoluteEventPa
 	);
 
 	return (absoluteEventPath: string): boolean => {
+		if (posixRoot != null && absoluteEventPath.startsWith('/')) {
+			posixRoot.lastIndex = 0;
+			const from = posixRoot.test(absoluteEventPath) ? posixRoot.lastIndex : 0;
+			return isIgnoredWorkingTreePathFrom(absoluteEventPath, from, ignoredPosixWorkingTreePathRegex);
+		}
+
 		rootRegex.lastIndex = 0;
 		return isIgnoredWorkingTreePathFrom(
 			absoluteEventPath,

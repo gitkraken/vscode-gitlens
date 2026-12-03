@@ -1,8 +1,12 @@
 import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { FileWatchEvent } from '@gitlens/git/watching/provider.js';
+import { createDisposable } from '@gitlens/utils/disposable.js';
+import { defer, pauseOnCancelOrTimeout } from '@gitlens/utils/promise.js';
 import { fileUri } from '@gitlens/utils/uri.js';
+import { createCliGitService } from '../../../service.js';
 import type { TestRepo } from './helpers.js';
 import { createBranch, createProvider, createTestRepo, createWorktree } from './helpers.js';
 
@@ -105,6 +109,112 @@ suite('CliGitProvider getIgnoredDirectories', () => {
 			assert.deepStrictEqual(result, []);
 		} finally {
 			clean.cleanup();
+		}
+	});
+});
+
+suite('CliGitProvider working-tree ignore events', () => {
+	test('uses the effective core.ignoreCase for tracked aliases and returns ignored paths in their original spelling', async () => {
+		const repo = createTestRepo();
+		try {
+			const root = join(repo.path, process.platform === 'win32' ? '[checkout]' : '[checkout]\\literal');
+			mkdirSync(root);
+			const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+			git('init', '-q');
+			writeFileSync(join(root, '.gitignore'), '*.log\n');
+			mkdirSync(join(root, '[Assets]'));
+			writeFileSync(join(root, '[Assets]', 'Keep.log'), 'tracked\n');
+			writeFileSync(join(root, 'Root.log'), 'tracked\n');
+			git('--literal-pathspecs', 'add', '-f', '--', '[Assets]/Keep.log', 'Root.log');
+			renameSync(join(root, '[Assets]', 'Keep.log'), join(root, '[Assets]', 'keep.log'));
+			const names = ['./[Assets]/keep.log', 'root.log', './[Assets]/New.log'];
+
+			for (const [setting, expected] of [
+				['yes', [names[2]]],
+				['off', names],
+				['2', [names[2]]],
+			] as const) {
+				git('config', 'core.ignorecase', setting);
+				assert.deepStrictEqual(await repo.provider.getIgnoredPaths(root, names), new Set(expected), setting);
+			}
+		} finally {
+			repo.cleanup();
+		}
+	});
+
+	test('delivers tracked edits beneath an ignored directory and at the root while filtering an ignored sibling', async function () {
+		this.timeout(5_000);
+		const repo = createTestRepo();
+		try {
+			const tracked = ['assets/tracked.txt', 'root.log', 'ab.log', 'indexed[1].log'];
+			const generated = ['assets/generated.txt', 'a[b].log', 'indexed1.log'];
+			if (process.platform !== 'win32') {
+				tracked.push('a\\b.log');
+				generated.push('a/b.log', 'a?.log', 'a*.log');
+			}
+			const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+			for (const name of [...tracked, ...generated]) {
+				const file = join(repo.path, name);
+				mkdirSync(dirname(file), { recursive: true });
+				writeFileSync(file, 'before\n');
+			}
+			execFileSync('git', ['--literal-pathspecs', 'add', '-f', '--', ...tracked], {
+				cwd: repo.path,
+				stdio: 'pipe',
+			});
+			execFileSync('git', ['commit', '-m', 'Track assets'], { cwd: repo.path, stdio: 'pipe' });
+			writeFileSync(join(repo.path, '.gitignore'), 'assets/\nempty/\n*.log\n');
+			assert.deepStrictEqual(
+				await repo.provider.getIgnoredPaths(repo.path, [...tracked, ...generated]),
+				new Set(generated),
+			);
+
+			let emit: ((event: FileWatchEvent) => void) | undefined;
+			using service = createCliGitService({
+				context: repo.provider.context,
+				watchingProvider: {
+					createWatcher: (_basePath, pattern, onEvent) => {
+						if (pattern === '**') {
+							emit = onEvent;
+						}
+						return createDisposable(() => {});
+					},
+				},
+			});
+			const handle = service.watchService?.watch(repo.path, gitDir);
+			assert.ok(handle != null);
+			using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+			assert.ok(emit != null);
+
+			const empty = join(repo.path, 'empty');
+			mkdirSync(empty);
+			const expected = new Set(tracked.map(name => join(repo.path, name)));
+			for (const phase of ['startup', 'live']) {
+				const seen = new Set<string>();
+				const delivered = defer<void>();
+				using listener = subscription.onDidChangeWorkingTree(event => {
+					for (const file of event.paths) {
+						seen.add(file);
+					}
+					if ([...expected].every(file => seen.has(file))) {
+						delivered.fulfill();
+					}
+				});
+				emit({ path: empty, reason: 'create' });
+				for (const name of [...generated, ...tracked]) {
+					const file = join(repo.path, name);
+					writeFileSync(file, phase);
+					emit({ path: file, reason: 'change' });
+				}
+				assert.ok(
+					!(await pauseOnCancelOrTimeout(delivered.promise, undefined, 2_000)).paused,
+					`${phase} tracked edits`,
+				);
+				assert.deepStrictEqual(seen, expected);
+			}
+			handle.dispose();
+		} finally {
+			repo.cleanup();
 		}
 	});
 });
