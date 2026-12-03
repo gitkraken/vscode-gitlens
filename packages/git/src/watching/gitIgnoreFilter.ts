@@ -13,6 +13,11 @@ import type { FileSystemProvider } from '../context.js';
  */
 const defaultIgnoreCase = !isLinux;
 
+interface IgnoreFilterConfig {
+	readonly globalExcludesPath?: string;
+	readonly ignoreCase?: boolean;
+}
+
 export interface GitIgnoreFilterOptions {
 	/** Absolute path to the repository root (working tree) */
 	readonly repoPath: string;
@@ -25,6 +30,8 @@ export interface GitIgnoreFilterOptions {
 	 * May return undefined if not configured.
 	 */
 	readonly getGlobalExcludesPath?: () => Promise<string | undefined>;
+	readonly getConfig?: () => Promise<IgnoreFilterConfig>;
+	readonly invalidateConfig?: () => void;
 	/**
 	 * Returns the absolute path to `info/exclude`, which lives in the COMMON git dir for a linked worktree.
 	 * When provided, replaces the `gitDirPath`-based resolution; undefined means there is none to read.
@@ -86,19 +93,31 @@ export class GitIgnoreFilter {
 	private readonly repoPath: string;
 	private readonly gitDirPath: string;
 	private readonly fs: FileSystemProvider;
-	private readonly getGlobalExcludesPath?: () => Promise<string | undefined>;
+	private readonly getConfig: () => Promise<IgnoreFilterConfig>;
+	private readonly invalidateConfig?: () => void;
 	private readonly getInfoExcludePath?: () => Promise<string | undefined>;
 	private readonly getGitIgnorePaths?: () => Promise<readonly string[]>;
-	private readonly getIgnoreCase?: () => Promise<boolean | undefined>;
+
+	get canInvalidateConfig(): boolean {
+		return this.invalidateConfig != null;
+	}
 
 	constructor(options: GitIgnoreFilterOptions) {
 		this.repoPath = options.repoPath;
 		this.gitDirPath = options.gitDirPath;
 		this.fs = options.fs;
-		this.getGlobalExcludesPath = options.getGlobalExcludesPath;
+		this.getConfig = async () => {
+			if (options.getConfig != null) return options.getConfig();
+
+			const [path, ignoreCase] = await Promise.allSettled([
+				Promise.resolve().then(() => options.getGlobalExcludesPath?.()),
+				Promise.resolve().then(() => options.getIgnoreCase?.()),
+			]);
+			return { globalExcludesPath: getSettledValue(path), ignoreCase: getSettledValue(ignoreCase) };
+		};
+		this.invalidateConfig = options.invalidateConfig;
 		this.getInfoExcludePath = options.getInfoExcludePath;
 		this.getGitIgnorePaths = options.getGitIgnorePaths;
-		this.getIgnoreCase = options.getIgnoreCase;
 
 		// Start loading immediately
 		void this.startLoad();
@@ -149,7 +168,10 @@ export class GitIgnoreFilter {
 	 * Single-flight: an idle filter reloads at once, but while a reload runs, every further call shares one reload
 	 * queued behind it — a checkout touching many `.gitignore` files costs two reloads, not one per file.
 	 */
-	refresh(): Promise<void> {
+	refresh(options?: { configChanged?: boolean }): Promise<void> {
+		if (options?.configChanged) {
+			this.invalidateConfig?.();
+		}
 		if (this.inflight == null) return this.startLoad();
 
 		if (this.trailing == null) {
@@ -272,21 +294,22 @@ export class GitIgnoreFilter {
 		const id = this._generation.next();
 		const stamps = new Map<string, string | undefined>();
 
-		const globalExcludesPath = this.resolveGlobalExcludesPath();
+		const config = this.getConfig();
 		const infoExcludePath = this.resolveInfoExcludePath();
-		const [globalResult, infoResult, rootResult, nestedResult, ignoreCaseResult] = await Promise.allSettled([
-			globalExcludesPath.then(path => this.readSource(path, stamps)),
-			infoExcludePath.then(path => this.readSource(path, stamps)),
-			this.readSource(`${this.repoPath}/.gitignore`, stamps),
-			this.loadNested(stamps),
-			this.readIgnoreCase(),
-		]);
-		const [globalPathResult, infoPathResult] = await Promise.allSettled([globalExcludesPath, infoExcludePath]);
+		const [globalResult, infoResult, rootResult, nestedResult, configResult, infoPathResult] =
+			await Promise.allSettled([
+				config.then(({ globalExcludesPath }) => this.readSource(globalExcludesPath, stamps)),
+				infoExcludePath.then(path => this.readSource(path, stamps)),
+				this.readSource(`${this.repoPath}/.gitignore`, stamps),
+				this.loadNested(stamps),
+				config,
+				infoExcludePath,
+			]);
 
 		// Only commit results if no newer refresh has started
 		if (id !== this._generation.current) return;
 
-		const options = { ignorecase: getSettledValue(ignoreCaseResult) ?? defaultIgnoreCase };
+		const options = { ignorecase: getSettledValue(configResult)?.ignoreCase ?? defaultIgnoreCase };
 
 		// Added in git's precedence order (lowest first), since the last matching pattern wins
 		const ig = ignore(options);
@@ -321,7 +344,7 @@ export class GitIgnoreFilter {
 		this.nested = nested?.size ? nested : undefined;
 		this.sources = {
 			ignoreCase: options.ignorecase,
-			globalExcludesPath: getSettledValue(globalPathResult),
+			globalExcludesPath: getSettledValue(configResult)?.globalExcludesPath,
 			infoExcludePath: getSettledValue(infoPathResult),
 			stamps: stamps,
 		};
@@ -329,10 +352,9 @@ export class GitIgnoreFilter {
 
 	/** Whether anything {@link loadPatterns} built `sources` from differs now; a source that can't be stat'ed has */
 	private async sourcesChanged(sources: LoadedSources): Promise<boolean> {
-		const [globalExcludesPath, infoExcludePath, ignoreCase, unchanged] = await Promise.allSettled([
-			this.resolveGlobalExcludesPath(),
+		const [config, infoExcludePath, unchanged] = await Promise.allSettled([
+			this.getConfig(),
 			this.resolveInfoExcludePath(),
-			this.readIgnoreCase(),
 			Promise.allSettled(
 				Array.from(
 					sources.stamps,
@@ -342,9 +364,9 @@ export class GitIgnoreFilter {
 		]);
 
 		return (
-			getSettledValue(globalExcludesPath) !== sources.globalExcludesPath ||
+			getSettledValue(config)?.globalExcludesPath !== sources.globalExcludesPath ||
 			getSettledValue(infoExcludePath) !== sources.infoExcludePath ||
-			(getSettledValue(ignoreCase) ?? defaultIgnoreCase) !== sources.ignoreCase ||
+			(getSettledValue(config)?.ignoreCase ?? defaultIgnoreCase) !== sources.ignoreCase ||
 			getSettledValue(unchanged)?.every(r => getSettledValue(r) === true) !== true
 		);
 	}
@@ -426,28 +448,6 @@ export class GitIgnoreFilter {
 			return await this.getInfoExcludePath();
 		} catch {
 			// The git dir couldn't be resolved
-			return undefined;
-		}
-	}
-
-	private async readIgnoreCase(): Promise<boolean | undefined> {
-		if (this.getIgnoreCase == null) return undefined;
-
-		try {
-			return await this.getIgnoreCase();
-		} catch {
-			// Unreadable — the platform default applies
-			return undefined;
-		}
-	}
-
-	private async resolveGlobalExcludesPath(): Promise<string | undefined> {
-		if (this.getGlobalExcludesPath == null) return undefined;
-
-		try {
-			return await this.getGlobalExcludesPath();
-		} catch {
-			// Global excludes might not be configured
 			return undefined;
 		}
 	}

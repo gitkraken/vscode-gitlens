@@ -26,9 +26,13 @@ export type GitIgnoreRefreshReason = 'initial' | 'worktree' | 'metadata' | 'reco
 export interface GitIgnoreWatchInputs {
 	readonly infoExcludePath: string;
 	readonly excludesFilePath: string | null;
+	/** Absolute system and global Git config candidates, including missing files. An empty array confirms none apply. */
+	readonly configWatchPaths?: readonly string[];
 	readonly ignoreCase: boolean;
 	/** Checkout-relative directories, with `/` separators and no trailing slash. Fixed exclusions take precedence. */
 	readonly protectedDirectories: readonly string[];
+	/** Literal, slash-separated indexed entries matched by Git ignores, relative to this checkout. Absent for legacy inputs. */
+	readonly protectedPaths?: readonly string[];
 }
 
 /** A working-tree watch with provider-managed Git ignore pruning. */
@@ -63,8 +67,8 @@ export interface FileWatcherOptions {
 	 */
 	readonly excludes?: readonly string[];
 	/**
-	 * Reports this watcher's {@link FileWatcherReliability} whenever it changes; passed only when the host opted into
-	 * polling (`WatchServiceOptions.polling`). May be called synchronously inside `createWatcher`, and again later
+	 * Reports this watcher's {@link FileWatcherReliability} whenever it changes; passed for polling and for working-tree and metadata watches
+	 * with tracked pruning support. May be called synchronously inside `createWatcher`, and again later
 	 * (a watch going down, or coming back). Each watcher reports its own state, so one created on a path that is
 	 * already down reports `unwatchable` itself. Going from `unwatchable` to anything else makes core rescan.
 	 */
@@ -73,7 +77,7 @@ export interface FileWatcherOptions {
 	 * Called once, when a watch the provider places asynchronously goes live: whatever changed under `basePath` between
 	 * `createWatcher` and then went unseen, so core rescans. A provider whose watch is live when `createWatcher` returns
 	 * needn't call it, unless it declares `callsOnDidStart`: then it calls it inside `createWatcher`, which costs no
-	 * rescan. Passed only to working-tree watchers, whether or not the host opted into polling.
+	 * rescan. Also passed to metadata watches for providers declaring supportsTrackedGitIgnorePaths.
 	 */
 	readonly onDidStart?: () => void;
 }
@@ -113,6 +117,17 @@ export interface FileWatchingProvider {
 	 * set for a provider that can use it.
 	 */
 	readonly supportsExcludes?: boolean;
+	/**
+	 * Preserves events for protectedPaths and their ancestors (including renames), subject to fixed exclusions.
+	 * Honor ignoreCase and literal path characters. Acknowledge each metadata and delegated watch via onDidStart
+	 * once live, and report each watch’s reliability changes even without polling. Observe configWatchPaths and the
+	 * effective excludesFilePath across creation, removal and atomic replacement before acknowledging a refresh.
+	 * Report external source changes via overflow so Core can refresh both rules and tracked paths. Reject a
+	 * refresh when coverage is incomplete. Report discovered nested `.gitignore` files, including those in moved
+	 * or imported directories and those discovered lazily, or signal overflow. New rules may already have pruned
+	 * events before discovery. Core reconciles the checkout after refreshing its protections.
+	 */
+	readonly supportsTrackedGitIgnorePaths?: boolean;
 	/**
 	 * True when the provider calls `options.onDidStart` for every working-tree watch once it goes live (unless the watch
 	 * reports `unwatchable` first). Core then leaves to that rescan what it would otherwise read at once (a newly

@@ -81,8 +81,9 @@ export interface WatchGroupHooks {
 		configBranches?: ReadonlySet<string>,
 		movedWorktree?: string,
 	) => void;
+	readonly onMetadataCoverageChanged?: (live: boolean) => void;
 	readonly onFetchHeadChanged?: (repoPath: string) => void;
-	readonly onIgnoresChanged?: (repoPath: string) => void;
+	readonly onIgnoresChanged?: (repoPath: string, overflow?: boolean) => void;
 	/** The refs whose loose files a poll stats for this session, read at each poll */
 	readonly getProbeRefs?: () => Iterable<string>;
 	/** A watcher this session hears through went `unwatchable`, or stopped being it (see {@link WatchGroup.isUnwatchable}) */
@@ -102,6 +103,8 @@ interface SessionEntry {
 	/** For a linked session, its `<n>` in `<common>/worktrees/<n>`; otherwise `undefined` */
 	readonly worktreeId: string | undefined;
 	readonly hooks: WatchGroupHooks;
+	metadataLive: boolean;
+	coverage: boolean;
 	reliability: FileWatcherReliability;
 	/** Polls in place of (or beside) the root watcher while it isn't `reliable` */
 	target?: GitDirProbeTarget;
@@ -161,6 +164,7 @@ interface SessionEntry {
  */
 export class WatchGroup implements UnifiedDisposable {
 	private readonly _sessions = new Map<string, SessionEntry>();
+	private _commonLive = false;
 	private _commonWatcher: FileWatcher | undefined;
 	private _commonReliability: FileWatcherReliability = 'reliable';
 	private _commonTarget: GitDirProbeTarget | undefined;
@@ -332,6 +336,7 @@ export class WatchGroup implements UnifiedDisposable {
 
 		// The watcher can report its reliability before `createWatcher` returns, so before the entry exists
 		let entry: SessionEntry | undefined;
+		let metadataLive = false;
 		let initialReliability: FileWatcherReliability = 'reliable';
 		const rootWatcher = this.provider.createWatcher(
 			gitDir.uri.fsPath,
@@ -349,13 +354,23 @@ export class WatchGroup implements UnifiedDisposable {
 					this.onCommonEvent(event, true);
 				}
 			},
-			this.getWatcherOptions(gitDir.uri.fsPath, state => {
-				if (entry == null) {
-					initialReliability = state;
-				} else if (this._sessions.get(repoPath) === entry) {
-					this.setRootReliability(entry, state);
-				}
-			}),
+			this.getWatcherOptions(
+				gitDir.uri.fsPath,
+				state => {
+					if (entry == null) {
+						initialReliability = state;
+					} else if (this._sessions.get(repoPath) === entry) {
+						this.setRootReliability(entry, state);
+					}
+				},
+				live => {
+					metadataLive = live;
+					if (entry != null && this._sessions.get(repoPath) === entry) {
+						entry.metadataLive = live;
+						this.updateMetadataCoverage();
+					}
+				},
+			),
 		);
 
 		const entryGitDirPath = gitDir.uri.fsPath;
@@ -366,6 +381,8 @@ export class WatchGroup implements UnifiedDisposable {
 			coversCommon: isStandard,
 			worktreeId: isStandard ? undefined : this.getWorktreeId(entryGitDirPath),
 			hooks: hooks,
+			metadataLive: metadataLive,
+			coverage: false,
 			reliability: 'reliable',
 		};
 
@@ -381,6 +398,7 @@ export class WatchGroup implements UnifiedDisposable {
 		} else if (!some(this._sessions.values(), e => e.coversCommon)) {
 			this.ensureCommonWatcher();
 		}
+		this.updateMetadataCoverage();
 	}
 
 	/** Remove a session from this group. Disposes its root watcher. */
@@ -409,6 +427,7 @@ export class WatchGroup implements UnifiedDisposable {
 		} else if (commonReliability != null) {
 			this.handOverCommon(commonReliability);
 		}
+		this.updateMetadataCoverage();
 	}
 
 	private getWorktreeId(gitDirPath: string): string | undefined {
@@ -422,13 +441,24 @@ export class WatchGroup implements UnifiedDisposable {
 		// The watcher can report its reliability before `createWatcher` returns
 		let watcher: FileWatcher | undefined;
 		let initialReliability: FileWatcherReliability = 'reliable';
-		const options = this.getWatcherOptions(this.commonGitDir, state => {
-			if (watcher == null) {
-				initialReliability = state;
-			} else if (this._commonWatcher === watcher) {
-				this.setCommonReliability(state);
-			}
-		});
+		let metadataLive = false;
+		const options = this.getWatcherOptions(
+			this.commonGitDir,
+			state => {
+				if (watcher == null) {
+					initialReliability = state;
+				} else if (this._commonWatcher === watcher) {
+					this.setCommonReliability(state);
+				}
+			},
+			live => {
+				metadataLive = live;
+				if (watcher != null && this._commonWatcher === watcher) {
+					this._commonLive = live;
+					this.updateMetadataCoverage();
+				}
+			},
+		);
 
 		watcher = this.provider.createWatcher(
 			this.commonGitDir,
@@ -441,6 +471,7 @@ export class WatchGroup implements UnifiedDisposable {
 			},
 			options,
 		);
+		this._commonLive = metadataLive;
 		this._commonWatcher = watcher;
 		if (initialReliability !== 'reliable') {
 			if (handingOver) {
@@ -512,12 +543,49 @@ export class WatchGroup implements UnifiedDisposable {
 		}
 	}
 
-	/** Hosts that didn't opt into polling get exactly the options they always had */
+	hasLiveMetadataCoverage(repoPath: string): boolean {
+		return this._sessions.get(repoPath)?.coverage === true;
+	}
+
+	private updateMetadataCoverage(): void {
+		if (!this.provider.supportsTrackedGitIgnorePaths) return;
+
+		const commonLive =
+			(this._commonWatcher != null && this._commonLive) ||
+			some(this._sessions.values(), entry => entry.coversCommon && entry.metadataLive);
+		for (const entry of this._sessions.values()) {
+			const covered = entry.metadataLive && commonLive;
+			if (entry.coverage === covered) continue;
+
+			entry.coverage = covered;
+			entry.hooks.onMetadataCoverageChanged?.(covered);
+		}
+	}
+
 	private getWatcherOptions(
 		basePath: string,
 		onDidChangeReliability: (state: FileWatcherReliability) => void,
+		onCoverage: (live: boolean) => void,
 	): FileWatcherOptions {
 		const excludes = this.getExcludes(basePath);
+		if (this.provider.supportsTrackedGitIgnorePaths) {
+			let started = false;
+			let reliable = true;
+			return {
+				excludes: excludes,
+				onDidStart: () => {
+					started = true;
+					onCoverage(reliable);
+				},
+				onDidChangeReliability: state => {
+					reliable = state === 'reliable';
+					onCoverage(started && reliable);
+					if (this.poller != null) {
+						onDidChangeReliability(state);
+					}
+				},
+			};
+		}
 		return this.poller != null
 			? { excludes: excludes, onDidChangeReliability: onDidChangeReliability }
 			: { excludes: excludes };
@@ -763,7 +831,7 @@ export class WatchGroup implements UnifiedDisposable {
 		// Every kind, no ref (ref kinds stay unnamed). Never `'unknown'` — the cache would unregister the path
 		entry.hooks.onRepoChanged(entry.repoPath, [...allWatchedRepositoryChanges], undefined, true);
 		entry.hooks.onFetchHeadChanged?.(entry.repoPath);
-		entry.hooks.onIgnoresChanged?.(entry.repoPath);
+		entry.hooks.onIgnoresChanged?.(entry.repoPath, true);
 	}
 
 	private onRootEvent(event: FileWatchEvent, entry: SessionEntry): void {
