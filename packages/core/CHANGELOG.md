@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-03
+
 ### Added
 
 - Allows a native filesystem watcher to prune ignored files while preserving tracked edits. Providers opt in with `supportsTrackedGitIgnorePaths` and receive checkout-relative `protectedPaths` alongside `protectedDirectories`. Providers observe `configWatchPaths` for changes to system and global Git configuration, including creation of a config file. Providers also report newly discovered nested `.gitignore` files or signal overflow. Core requires live checkout and common metadata watches, verifies delivered ignore matches against the checkout index when a checker is available, delivers potential tracked edits when no checker is available, and rescans when protection changes ([#6454](https://github.com/gitkraken/vscode-gitlens/issues/6454)).
@@ -1578,7 +1580,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.62.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.63.0...core
+[0.63.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.62.0..releases/core/v0.63.0
 [0.62.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.61.1..releases/core/v0.62.0
 [0.61.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.61.0..releases/core/v0.61.1
 [0.61.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.60.1..releases/core/v0.61.0
