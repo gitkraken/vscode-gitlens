@@ -124,6 +124,10 @@ type RestMergeRequest = {
 	updated_at?: unknown;
 	lock_version?: unknown;
 };
+type RestTrainCar = {
+	merge_request?: { id?: unknown; iid?: unknown; project_id?: unknown; state?: unknown } | null;
+	target_branch?: unknown;
+};
 type CreatePermissions = {
 	target?: { id?: string; userPermissions?: { createMergeRequestIn?: unknown } };
 	source?: { id?: string; userPermissions?: { createMergeRequestFrom?: unknown } };
@@ -169,7 +173,10 @@ function isTimestamp(value: unknown): value is string {
 // stored microseconds to milliseconds, so the fence is the last microsecond the reported value can stand for.
 function deleteFence(updatedAt: string | undefined): string | undefined {
 	const match = updatedAt == null ? undefined : timestampPattern.exec(updatedAt);
-	return match == null ? undefined : `${match[1]}.${(match[2] ?? '').padEnd(6, '9')}${match[3]}`;
+	const fraction = match?.[2];
+	return match == null || fraction == null || fraction.length < 3
+		? undefined
+		: `${match[1]}.${fraction.padEnd(6, '9')}${match[3]}`;
 }
 
 function mergeStatusOf(raw: RestMergeRequest): string | undefined {
@@ -183,6 +190,17 @@ function isApprovedMerge(mergeRequest: Receipt, input: MergeOptions): boolean {
 		mergeRequest.sourceBranch === input.expectedSourceBranch &&
 		mergeRequest.targetBranch === input.expectedTargetBranch &&
 		sameSha(mergeRequest.sourceSha, input.expectedSourceSha)
+	);
+}
+
+function isApprovedTrainCar(car: RestTrainCar | undefined, project: Project, input: MergeOptions): boolean {
+	const queued = car?.merge_request;
+	return (
+		restId(queued?.id) === input.expectedMergeRequestId &&
+		restId(queued?.iid) === input.iid &&
+		restId(queued?.project_id) === project.id &&
+		queued?.state === 'opened' &&
+		car?.target_branch === input.expectedTargetBranch
 	);
 }
 
@@ -575,13 +593,24 @@ export class GitLabMergeRequestWriter {
 		const body = { sha: mergeRequest.sourceSha, ...(input.squash && { squash: true }) };
 		const refusal = (response: Response) => this.toMergeRefusal(response, merge.execution, context, input);
 		if (merge.execution === 'train') {
-			// SEE: https://docs.gitlab.com/api/merge_trains/#add-a-merge-request-to-a-merge-train (201 is on the train)
+			const trainPath = `/api/v4/projects/${project.id}/merge_trains/merge_requests/${mergeRequest.iid}`;
+			// SEE: https://docs.gitlab.com/api/merge_trains/#add-a-merge-request-to-a-merge-train (201 is on the train,
+			// answered with a page of the train the merge request joined; its `pipeline.sha` is not the source commit)
 			return this.transport.mutate<GitLabMergeRequestWriteResult>(
 				'POST',
-				`/api/v4/projects/${project.id}/merge_trains/merge_requests/${mergeRequest.iid}`,
+				trainPath,
 				{ ...body, auto_merge: false },
 				201,
-				() => ({ ...context, ok: true, status: 'queued', mergeRequest: mergeRequest }),
+				async response => {
+					const cars: unknown = await response.json();
+					const car =
+						(Array.isArray(cars) ? (cars as RestTrainCar[]) : []).find(
+							c => restId(c?.merge_request?.id) === mergeRequest.id,
+						) ?? (await this.transport.read<RestTrainCar>(trainPath));
+					return isApprovedTrainCar(car, project, input)
+						? { ...context, ok: true, status: 'queued', mergeRequest: mergeRequest }
+						: { ok: false, reason: 'unknown', applied: 'maybe' };
+				},
 				refusal,
 			);
 		}

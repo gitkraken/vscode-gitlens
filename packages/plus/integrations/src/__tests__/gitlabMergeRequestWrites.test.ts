@@ -131,6 +131,37 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 		...fixture.mergeRequest,
 		...overrides,
 	});
+	const trainCar = (project: typeof root, queued?: Record<string, unknown>) => ({
+		id: 267,
+		merge_request: {
+			id: project.id * 10 - 13,
+			iid: Number(iid),
+			project_id: project.id,
+			title: fixture.mergeRequest.title,
+			description: fixture.mergeRequest.description,
+			state: fixture.mergeRequest.state,
+			created_at: '2026-12-03T09:00:00.000Z',
+			updated_at: fixture.mergeRequest.updated_at,
+			web_url: `${scope.baseUrl}/${project.path}/-/merge_requests/${iid}`,
+			...queued,
+		},
+		user: { id: 17, username: 'selected', name: 'Selected', state: 'active' },
+		pipeline: {
+			id: 273,
+			iid: 1,
+			project_id: project.id,
+			sha: movedSha,
+			ref: `refs/merge-requests/${iid}/train`,
+			status: 'pending',
+			source: 'merge_request_event',
+		},
+		created_at: '2026-12-03T10:00:01.000Z',
+		updated_at: '2026-12-03T10:00:01.000Z',
+		target_branch: fixture.mergeRequest.target_branch,
+		status: 'fresh',
+		merged_at: null,
+		duration: null,
+	});
 	runtime.http.fetch = async (input, init) => {
 		const url = new URL(String(input));
 		assert.equal(url.origin, scope.baseUrl);
@@ -219,7 +250,11 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 				? new Response(null, { status: 404 })
 				: Response.json({ name: name, commit: { id: sha } });
 		}
-		if (resource === `/merge_trains/merge_requests/${iid}`) return Response.json([], { status: 201 });
+		if (resource === `/merge_trains/merge_requests/${iid}`) {
+			return call.method === 'GET'
+				? Response.json(trainCar(project))
+				: Response.json([trainCar(project, { id: 998, iid: 8 }), trainCar(project)], { status: 201 });
+		}
 		if (resource === '/merge_requests') {
 			if (call.method === 'GET') return Response.json(fixture.openMergeRequests);
 
@@ -968,6 +1003,78 @@ suite('GitLab.com merge request writes', () => {
 		}
 	});
 
+	test('reports a train entry it cannot tie to the approved merge request as uncertain', async () => {
+		const f = await setup();
+		try {
+			f.projectSettings.merge_trains_enabled = true;
+			f.permissions = { ...f.permissions, strategies: ['merge_train'] };
+			const train = { ...merge, expectedExecution: 'train' } as const;
+			const trainReads = () => f.calls.filter(c => c.method === 'GET' && c.path === trainPath).length;
+			const approved = { ...f.mergeRequest };
+
+			const queued = await f.manager.writeGitLabMergeRequest(train);
+			assert.ok(queued.ok);
+			assert.deepEqual(
+				[queued.status, queued.mergeRequest.sourceSha, queued.mergeRequest.targetBranch],
+				['queued', sourceSha, 'main'],
+			);
+			assert.equal(trainReads(), 0);
+
+			for (const drift of [{ target_branch: 'release' }, { state: 'merged' }, { state: 'closed' }]) {
+				f.respond = call => {
+					if (call.method === 'POST' && call.path === trainPath) {
+						Object.assign(f.mergeRequest, drift);
+					}
+
+					return undefined;
+				};
+				assert.deepEqual(await f.manager.writeGitLabMergeRequest(train), unconfirmed);
+				Object.assign(f.mergeRequest, approved);
+			}
+			assert.equal(trainReads(), 0);
+
+			const page = (body: unknown, status = 201) => {
+				f.respond = call =>
+					call.method === 'POST' && call.path === trainPath
+						? Response.json(body, { status: status })
+						: undefined;
+			};
+			const elsewhere = { id: 267, merge_request: { id: 9999, iid: 7, project_id: 303, state: 'opened' } };
+			for (const body of [[], [{ ...elsewhere, target_branch: 'main' }], { message: 'accepted' }]) {
+				page(body);
+				assert.equal((await f.manager.writeGitLabMergeRequest(train)).ok, true);
+			}
+			assert.equal(trainReads(), 3);
+
+			const missing = (status: number, car?: unknown) => {
+				f.respond = call => {
+					if (call.path !== trainPath) return undefined;
+
+					return call.method === 'POST'
+						? Response.json([], { status: 201 })
+						: Response.json(car ?? { message: '404 Not found' }, { status: status });
+				};
+			};
+			missing(404);
+			assert.deepEqual(await f.manager.writeGitLabMergeRequest(train), unconfirmed);
+			missing(200, {
+				merge_request: { id: 2007, iid: 7, project_id: 202, state: 'opened' },
+				target_branch: 'release',
+			});
+			assert.deepEqual(await f.manager.writeGitLabMergeRequest(train), unconfirmed);
+			missing(200, {
+				merge_request: { id: 2007, iid: 7, project_id: 303, state: 'opened' },
+				target_branch: 'main',
+			});
+			assert.deepEqual(await f.manager.writeGitLabMergeRequest(train), unconfirmed);
+
+			assert.equal(f.mutations().length, 10);
+			assert.ok(f.mutations().every(c => c.method === 'POST' && c.path === trainPath));
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
 	test('reports a merge it cannot tie to the approved refs as uncertain', async () => {
 		const f = await setup();
 		try {
@@ -1013,7 +1120,7 @@ suite('GitLab.com merge request writes', () => {
 			const remove = () => f.manager.deleteGitLabMergeRequest({ ...existing, expectedState: 'opened' });
 			for (const [updatedAt, fence] of [
 				['2026-12-03T10:00:00.123Z', '2026-12-03T10:00:00.123999Z'],
-				['2026-12-03T10:00:00Z', '2026-12-03T10:00:00.999999Z'],
+				['2026-12-03T10:00:00.1234Z', '2026-12-03T10:00:00.123499Z'],
 				['2026-12-03T11:00:00.123456+01:00', '2026-12-03T11:00:00.123456+01:00'],
 			]) {
 				f.mergeRequest.updated_at = updatedAt;
@@ -1033,6 +1140,17 @@ suite('GitLab.com merge request writes', () => {
 				const options = await f.manager.getGitLabMergeRequestWriteOptions(address);
 				assert.ok(options.ok);
 				assert.equal(options.mergeRequest.updatedAt, undefined);
+				assert.deepEqual(await remove(), { ok: false, reason: 'unknown', mutationDispatched: false });
+			}
+			for (const updatedAt of [
+				'2026-12-03T10:00:00Z',
+				'2026-12-03T10:00:00.1Z',
+				'2026-12-03T10:00:00.12+01:00',
+			]) {
+				f.mergeRequest.updated_at = updatedAt;
+				const options = await f.manager.getGitLabMergeRequestWriteOptions(address);
+				assert.ok(options.ok);
+				assert.equal(options.mergeRequest.updatedAt, updatedAt);
 				assert.deepEqual(await remove(), { ok: false, reason: 'unknown', mutationDispatched: false });
 			}
 			assert.equal(f.mutations().length, 3);

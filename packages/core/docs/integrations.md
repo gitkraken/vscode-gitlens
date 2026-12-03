@@ -1044,7 +1044,7 @@ merge request after that read, such as a reopen, an edit or a comment, reports `
 and deletes nothing. GitLab reports `updated_at` to the millisecond, so the fence cannot
 tell apart an update recorded in the same millisecond as the one Core read; past that,
 GitLab's own check at delete time is the last one. Core does not delete a merge request
-whose `updated_at` it could not read as a timestamp.
+whose `updated_at` it could not read as a timestamp with at least millisecond precision.
 
 A merge pins everything the caller approved: `expectedExecution`, `expectedMergeMethod`,
 `expectedRemovesSourceBranch`, `expectedSourceProjectId`, both branch names,
@@ -1069,6 +1069,9 @@ merges around a train, never schedules auto-merge, and never falls back from one
 to the other. A merge request that is already set to auto-merge, or that cannot join its
 train yet, reports merge as unavailable. A train answers the same `409` for a source commit
 that moved and for auto-merge enabled meanwhile, so a refused enqueue reports `conflict`.
+Core reports `queued` only when the train entry GitLab answers with, or the merge request's
+own train status when that page does not hold it, names this open merge request on the
+approved target branch. Anything else is `applied: 'maybe'`, and Core does not enqueue again.
 
 An unavailable or refused merge reports `policy-blocked` with a `blocker` (`conflicts`,
 `pipeline`, `approvals`, `discussions`, `draft`, `rebase`, `status-checks`, `checking`,
