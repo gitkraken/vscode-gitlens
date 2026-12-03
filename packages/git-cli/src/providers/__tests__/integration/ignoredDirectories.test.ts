@@ -137,7 +137,7 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		execFileSync('git', ['config', '--local', ...args], { cwd: repo.path, stdio: 'pipe' });
 	}
 
-	test('shares effective sources and changes protected ancestors when only the index moves', async () => {
+	test('declines delegation when an ignored nested file enters the index', async () => {
 		config('core.ignorecase', 'false');
 		config('core.excludesFile', 'user-ignores');
 		writeFileSync(join(repo.path, 'user-ignores'), '/build/\n');
@@ -158,8 +158,11 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		assert.ok(filter.isIgnored('build/nested/keep.js'));
 
 		execFileSync('git', ['add', '-f', 'build/nested/keep.js'], { cwd: repo.path, stdio: 'pipe' });
-		const after = await provider.getGitIgnoreWatchInputs(repo.path, gitDir);
-		assert.deepStrictEqual(after, { ...before, protectedDirectories: ['build', 'build/nested'] });
+		assert.strictEqual(await provider.getGitIgnoreWatchInputs(repo.path, gitDir), undefined);
+		assert.strictEqual(
+			await provider.getGitIgnoreWatchInputs(repo.path, gitDir, { refreshConfig: true }),
+			undefined,
+		);
 
 		config('core.excludesFile', 'new-user-ignores');
 		const verified = await provider.getGitIgnoreWatchInputs(repo.path, gitDir, { refreshConfig: true });
@@ -167,6 +170,15 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		assert.strictEqual(verified?.excludesFilePath, join(repo.path, 'new-user-ignores'));
 		assert.deepStrictEqual(verified?.protectedDirectories, []);
 		assert.ok(!filter.isIgnored('build/nested/keep.js'));
+	});
+
+	test('declines delegation at startup for a tracked file ignored at the checkout root', async () => {
+		writeFileSync(join(repo.path, '.gitignore'), '/keep.js\n');
+		writeFileSync(join(repo.path, 'keep.js'), 'x\n');
+		execFileSync('git', ['add', '-f', 'keep.js'], { cwd: repo.path, stdio: 'pipe' });
+		const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+
+		assert.strictEqual(await provider.getGitIgnoreWatchInputs(repo.path, gitDir), undefined);
 	});
 
 	test('uses a linked checkout’s common exclude file and its own index', async () => {
@@ -177,16 +189,15 @@ suite('CliGitProvider native Git ignore inputs', () => {
 			const folder = join(linked.path, 'linked-only');
 			mkdirSync(folder);
 			writeFileSync(join(folder, 'keep.js'), 'x\n');
-			execFileSync('git', ['add', '-f', 'linked-only/keep.js'], { cwd: linked.path, stdio: 'pipe' });
 			const gitDir = await provider.config.getGitDir(linked.path);
 			const resolved = await provider.getGitIgnoreWatchInputs(linked.path, gitDir);
-
 			assert.strictEqual(resolved?.infoExcludePath, join(repo.path, '.git', 'info', 'exclude'));
-			assert.deepStrictEqual(resolved?.protectedDirectories, ['linked-only']);
+
+			execFileSync('git', ['add', '-f', 'linked-only/keep.js'], { cwd: linked.path, stdio: 'pipe' });
+			assert.strictEqual(await provider.getGitIgnoreWatchInputs(linked.path, gitDir), undefined);
 			assert.deepStrictEqual(
-				(await provider.getGitIgnoreWatchInputs(repo.path, { uri: fileUri(join(repo.path, '.git')) }))
-					?.protectedDirectories,
-				[],
+				await provider.getGitIgnoreWatchInputs(repo.path, { uri: fileUri(join(repo.path, '.git')) }),
+				resolved,
 			);
 		} finally {
 			linked.cleanup();
@@ -215,7 +226,7 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		assert.strictEqual(await provider.getGitIgnoreWatchInputs(repo.path, gitDir), undefined);
 	});
 
-	test('protects an ignored indexed submodule directory', async () => {
+	test('declines delegation for an ignored indexed gitlink', async () => {
 		const gitDir = { uri: fileUri(join(repo.path, '.git')) };
 		const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo.path, encoding: 'utf8' }).trim();
 		execFileSync('git', ['update-index', '--add', '--cacheinfo', `160000,${commit},submodule`], {
@@ -225,8 +236,6 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		mkdirSync(join(repo.path, 'submodule'));
 		writeFileSync(join(repo.path, '.gitignore'), '/submodule/\n');
 
-		assert.deepStrictEqual((await provider.getGitIgnoreWatchInputs(repo.path, gitDir))?.protectedDirectories, [
-			'submodule',
-		]);
+		assert.strictEqual(await provider.getGitIgnoreWatchInputs(repo.path, gitDir), undefined);
 	});
 });

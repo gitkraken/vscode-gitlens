@@ -1034,7 +1034,7 @@ export class CliGitProvider implements GitProvider {
 			return undefined;
 		}
 
-		const tracked = await this._git.run(
+		const ignoredTracked = await this._git.run(
 			{ cwd: repoPath, errors: 'throw' },
 			'ls-files',
 			'-z',
@@ -1043,33 +1043,13 @@ export class CliGitProvider implements GitProvider {
 			'--exclude-standard',
 			'--stage',
 		);
-		const ancestors = new Set<string>();
-		for (const record of iterateByDelimiter(tracked.stdout, '\0')) {
-			if (!record) continue;
-
-			const separator = record.indexOf('\t');
-			if (separator === -1) return undefined;
-
-			const entry = record.substring(separator + 1);
-			if (record.startsWith('160000 ')) {
-				ancestors.add(`${entry}/`);
-			}
-			for (let slash = entry.indexOf('/'); slash !== -1; slash = entry.indexOf('/', slash + 1)) {
-				ancestors.add(entry.substring(0, slash + 1));
-			}
-		}
-
-		const protectedDirectories = new Set<string>();
-		if (ancestors.size !== 0) {
-			const refused = await this.checkIgnore(repoPath, [...ancestors], protectedDirectories, { noIndex: true });
-			if (refused != null) return undefined;
-		}
+		if (ignoredTracked.stdout.length !== 0) return undefined;
 
 		return {
 			infoExcludePath: path.join(commonGitDirPath, 'info', 'exclude'),
 			excludesFilePath: excludesFilePath ?? null,
 			ignoreCase: parseGitBoolean(config.ignoreCase),
-			protectedDirectories: Array.from(protectedDirectories, directory => directory.slice(0, -1)).sort(),
+			protectedDirectories: [],
 		};
 	}
 
@@ -1315,7 +1295,7 @@ export class CliGitProvider implements GitProvider {
 		repoPath: string,
 		paths: readonly string[],
 		ignored: Set<string>,
-		options?: { priority?: GitCommandPriority; noIndex?: boolean },
+		options?: { priority?: GitCommandPriority },
 		cancellation?: AbortSignal,
 	): Promise<{ index: number; folderWide: boolean } | undefined> {
 		// check-ignore reads each line as a pathspec, so a leading `:` would be parsed as magic; `./` makes it a literal path
@@ -1338,7 +1318,6 @@ export class CliGitProvider implements GitProvider {
 				'-v',
 				'-n',
 				'-z',
-				...(options?.noIndex ? ['--no-index'] : []),
 				'--stdin',
 			);
 			stdout = result.stdout;
