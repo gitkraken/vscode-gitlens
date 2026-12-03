@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises';
 import * as process from 'node:process';
 import type { Locator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
@@ -16,7 +17,20 @@ const remotes = [
 
 let sha: string;
 
-const test = base.extend({
+const createdRepos: string[] = [];
+
+const test = base.extend<object, { removeCreatedRepos: void }>({
+	removeCreatedRepos: [
+		// oxlint-disable-next-line no-empty-pattern -- Playwright fixtures declare their dependencies by destructuring
+		async ({}, use) => {
+			await use();
+			for (const dir of createdRepos.splice(0)) {
+				await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {});
+			}
+		},
+		// KEEP: auto worker fixtures are torn down after `vscode`, so the repository is removed once the editor has exited
+		{ scope: 'worker', auto: true },
+	],
 	vscodeOptions: [
 		{
 			vscodeVersion: process.env.VSCODE_VERSION ?? 'stable',
@@ -26,6 +40,7 @@ const test = base.extend({
 			},
 			setup: async () => {
 				const repoDir = await createTmpDir();
+				createdRepos.push(repoDir);
 				const git = new GitFixture(repoDir);
 				await git.init();
 
