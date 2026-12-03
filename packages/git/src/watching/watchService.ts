@@ -43,8 +43,6 @@ interface IgnoreCheckBatch {
 	timer?: ReturnType<typeof setTimeout>;
 	controller?: AbortController;
 	incomplete: boolean;
-	indexChanged: boolean;
-	ignoredDeletion: boolean;
 }
 
 const ignorePruningRefreshDelayMs = 500;
@@ -145,11 +143,14 @@ export interface WatchServiceOptions {
 	readonly defaultWorkingTreeMaxWaitMs?: number;
 	/** Returns a GitIgnoreFilter for a given repo. When absent or returns undefined, gitignore filtering is skipped. */
 	readonly getIgnoreFilter?: (repoPath: string, gitDirPath: string) => GitIgnoreFilter | undefined;
-	/** Confirms ignore matches using the watched checkout's Git index, including tracked paths. */
+	/**
+	 * Confirms rule matches against the checkout's Git index so tracked paths still produce events.
+	 * Providing a checker selects the ordinary watcher with fixed exclusions so these events reach the checker.
+	 */
 	readonly getIgnorePathChecker?: (repoPath: string) => IgnorePathChecker | undefined;
 	/**
 	 * Returns repo-relative ignored directories for legacy native exclude pruning (`supportsExcludes`).
-	 * A rejection reopens dynamically excluded directories.
+	 * A rejection keeps the existing excludes.
 	 */
 	readonly getIgnoredDirectories?: (repoPath: string) => Promise<readonly string[]>;
 	/** Inputs for a provider-managed watch. Undefined or a rejection selects the legacy pruning path. */
@@ -399,6 +400,10 @@ export class RepositoryWatchService implements UnifiedDisposable {
 					onLastRepoSubscriber: (): void => {
 						const rec = this.sessionMap.get(repoPath);
 						if (rec != null) {
+							const entry = this.wtWatchers.get(repoPath);
+							if (entry?.delegation != null) {
+								this.relinquishIgnoreDelegation(entry);
+							}
 							this.disconnectFromWatchGroup(rec);
 						}
 					},
@@ -422,12 +427,13 @@ export class RepositoryWatchService implements UnifiedDisposable {
 					if (entry == null) return;
 
 					const indexMayHaveChanged = event.changes.has('index') || event.changes.has('head');
-					if (entry.delegation != null) {
-						if (indexMayHaveChanged || (event.changes.has('config') && !event.configConfined)) {
-							this.refreshWorkingTreeFilter(repoPath);
-						}
-					} else if (indexMayHaveChanged && (entry.ignoredDirectories.length !== 0 || entry.reading)) {
-						this.scheduleIgnorePruningRefresh(entry, 'metadata');
+					if (
+						((entry.delegation != null || entry.ignoreCheck != null) &&
+							event.changes.has('config') &&
+							!event.configConfined) ||
+						(indexMayHaveChanged && entry.delegation != null)
+					) {
+						this.refreshWorkingTreeFilter(repoPath);
 					}
 				},
 				onDidFireWorkingTreeChange: (repoPath): void => {
@@ -589,8 +595,6 @@ export class RepositoryWatchService implements UnifiedDisposable {
 					? this.getIgnoredWorktreeRoots?.(repoPath)
 					: undefined,
 				this.getIgnoredWorktreeFolders?.(repoPath),
-				(this.getGitIgnoreWatchInputs != null && this.provider.createGitIgnoringWatcher != null) ||
-					(this.getIgnorePathChecker != null && this.canPruneIgnoredDirectories()),
 			);
 			this.watchGroups.set(commonGitDir, group);
 		}
@@ -624,12 +628,6 @@ export class RepositoryWatchService implements UnifiedDisposable {
 				const entry = this.wtWatchers.get(session.repoPath);
 				const indexMayHaveChanged = overflow || changes.includes('index') || changes.includes('head');
 				if (entry != null && (indexMayHaveChanged || changes.includes('config'))) {
-					const batch = entry.ignoreCheck;
-					if (indexMayHaveChanged && batch != null) {
-						batch.indexChanged = !batch.ignoredDeletion;
-						batch.incomplete ||= batch.ignoredDeletion;
-						batch.ignoredDeletion = false;
-					}
 					this.invalidateIgnoreCheck(entry);
 				}
 				if (overflow) {
@@ -674,13 +672,6 @@ export class RepositoryWatchService implements UnifiedDisposable {
 				return refs;
 			},
 			onUnwatchableChanged: (): void => this.updateWatchMode(record),
-			onMetadataCoverageReady: () => {
-				const entry = this.wtWatchers.get(session.repoPath);
-				if (entry?.ignoreCheck != null && entry.delegation == null) {
-					this.refreshIgnorePruning(entry);
-				}
-			},
-			onMetadataCoverageLost: () => this.loseMetadataCoverage(session.repoPath),
 		};
 
 		const wasConnected = group.sessions.has(session.repoPath);
@@ -699,51 +690,11 @@ export class RepositoryWatchService implements UnifiedDisposable {
 
 		const wasConnected = group.sessions.has(session.repoPath);
 		group.removeSession(session.repoPath);
-		this.loseMetadataCoverage(session.repoPath);
 		this.maybeDisposeWatchGroup(commonGitDir);
 		this.updateWatchMode(record);
 		if (wasConnected) {
 			this.fireRepoWatchedIfConnected(record, false);
 		}
-	}
-
-	private loseMetadataCoverage(repoPath: string): void {
-		const entry = this.wtWatchers.get(repoPath);
-		if (entry == null) return;
-		if (entry.delegation != null) {
-			this.relinquishIgnoreDelegation(entry);
-			return;
-		}
-		if (entry.ignoreCheck == null) return;
-
-		entry.generation++;
-		clearTimeout(entry.refreshTimer);
-		entry.refreshTimer = undefined;
-		entry.unpruned = undefined;
-		entry.unprunable = undefined;
-		if (entry.ignoredDirectories.length) {
-			this.reopenPrunedDirectories(entry);
-		}
-	}
-
-	private reopenPrunedDirectories(entry: WorkingTreeWatcherEntry): void {
-		const previous = entry.watcher;
-		entry.watcher = undefined;
-		entry.ignoredDirectories = [];
-		previous?.dispose();
-		this.placeFallbackWorkingTreeWatcher(entry, true);
-	}
-
-	private canPruneUnderMetadataCoverage(entry: WorkingTreeWatcherEntry): boolean {
-		if (entry.ignoreCheck == null) return true;
-
-		const record = this.sessionMap.get(entry.session.repoPath);
-		return record != null && this.hasLiveMetadataCoverage(record);
-	}
-
-	private hasLiveMetadataCoverage(record: SessionRecord): boolean {
-		const group = this.watchGroups.get((record.gitDir.commonUri ?? record.gitDir.uri).fsPath);
-		return group?.hasLiveMetadataCoverage(record.session.repoPath) === true;
 	}
 
 	private isConnected(record: SessionRecord): boolean {
@@ -912,15 +863,13 @@ export class RepositoryWatchService implements UnifiedDisposable {
 			repoPath,
 			onEvent,
 			kept != null ? [...workingTreeExcludes, ...kept] : workingTreeExcludes,
-			this.getGitIgnoreWatchInputs != null && this.isConnected(record),
+			check == null && this.getGitIgnoreWatchInputs != null && this.isConnected(record),
 		);
 		entry = {
 			ignoreCheck: check && {
 				check: check,
 				paths: new Map(),
 				incomplete: false,
-				indexChanged: false,
-				ignoredDeletion: false,
 			},
 			session: session,
 			onEvent: onEvent,
@@ -1060,22 +1009,10 @@ export class RepositoryWatchService implements UnifiedDisposable {
 					delivered.push(path);
 				} else {
 					ignoredDeletion ||= deleted;
-					if (entry.delegation == null && entry.filter != null && this.canPruneIgnoredDirectories()) {
-						this.onIgnoredEvent(entry, entry.filter, relativePath);
-					}
 				}
 			}
-			const record = this.sessionMap.get(entry.session.repoPath);
-			const reconcile =
-				ignoredDeletion && (batch.indexChanged || record == null || !this.hasLiveMetadataCoverage(record));
-			if (reconcile) {
-				batch.ignoredDeletion = false;
-				batch.indexChanged = false;
-			} else {
-				batch.ignoredDeletion ||= ignoredDeletion;
-			}
-			if (delivered.length || reconcile) {
-				entry.session.pushWorkingTreeChanges(delivered, reconcile);
+			if (delivered.length || ignoredDeletion) {
+				entry.session.pushWorkingTreeChanges(delivered, ignoredDeletion);
 			}
 		}
 		this.scheduleIgnoreCheck(entry, batch);
@@ -1288,7 +1225,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 	 * file in a watched directory (a root `.env`, `src/debug.log`) triggers nothing.
 	 */
 	private onIgnoredEvent(entry: WorkingTreeWatcherEntry, filter: GitIgnoreFilter, relativePath: string): void {
-		if (entry.refreshTimer != null || entry.rereadQueued || !this.canPruneUnderMetadataCoverage(entry)) return;
+		if (entry.refreshTimer != null || entry.rereadQueued) return;
 
 		let ignoredDir: string | undefined;
 		for (let slash = relativePath.indexOf('/'); slash !== -1; slash = relativePath.indexOf('/', slash + 1)) {
@@ -1319,7 +1256,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		if (entry.filter != null) {
 			this.keptIgnoredDirectories.delete(entry.filter);
 		}
-		if (entry.delegation == null && !this.canPruneIgnoredDirectories()) return;
+		if (entry.delegation == null && (entry.ignoreCheck != null || !this.canPruneIgnoredDirectories())) return;
 
 		const delegation = entry.delegation;
 		if (delegation != null) {
@@ -1362,7 +1299,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 			return;
 		}
 
-		if (entry.watcher == null || !this.canPruneIgnoredDirectories() || !this.canPruneUnderMetadataCoverage(entry)) {
+		if (entry.watcher == null || entry.ignoreCheck != null || !this.canPruneIgnoredDirectories()) {
 			return;
 		}
 		if (entry.reading) {
@@ -1390,12 +1327,10 @@ export class RepositoryWatchService implements UnifiedDisposable {
 			}
 
 			if (entry.generation === generation) {
-				const placed = this.swapWorkingTreeWatcher(entry, directories ?? []);
-				if (entry.ignoreCheck == null && entry.filter != null) {
-					if (placed && directories != null) {
+				if (directories != null) {
+					this.swapWorkingTreeWatcher(entry, directories);
+					if (entry.filter != null) {
 						this.keptIgnoredDirectories.set(entry.filter, directories);
-					} else {
-						this.keptIgnoredDirectories.delete(entry.filter);
 					}
 				}
 				if (unpruned != null) {
@@ -1428,11 +1363,6 @@ export class RepositoryWatchService implements UnifiedDisposable {
 
 		try {
 			const record = this.sessionMap.get(repoPath);
-			if (!initial && record != null && !this.hasLiveMetadataCoverage(record)) {
-				this.relinquishIgnoreDelegation(entry);
-				return;
-			}
-
 			const inputs =
 				record == null
 					? undefined
@@ -1534,11 +1464,10 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		}
 	}
 
-	private swapWorkingTreeWatcher(entry: WorkingTreeWatcherEntry, directories: readonly string[]): boolean {
+	private swapWorkingTreeWatcher(entry: WorkingTreeWatcherEntry, directories: readonly string[]): void {
 		const previous = entry.ignoredDirectories;
-		if (previous.length === directories.length && previous.every(d => directories.includes(d))) return true;
+		if (previous.length === directories.length && previous.every(d => directories.includes(d))) return;
 
-		const reopensDirectories = previous.some(d => !directories.some(n => n === d || d.startsWith(`${n}/`)));
 		let created: CreatedWorkingTreeWatcher;
 		try {
 			created = this.createWorkingTreeWatcher(entry.session.repoPath, entry.onEvent, [
@@ -1546,10 +1475,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 				...directories,
 			]);
 		} catch {
-			if (reopensDirectories) {
-				this.reopenPrunedDirectories(entry);
-			}
-			return false;
+			return;
 		}
 
 		const previousWatcher = entry.watcher;
@@ -1559,9 +1485,8 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		entry.ignoredDirectories = directories;
 		previousWatcher?.dispose();
 		this.reconcileWorkingTreeLifecycle(entry, created.reliability, {
-			rescan: reopensDirectories,
+			rescan: previous.some(d => !directories.some(n => n === d || d.startsWith(`${n}/`))),
 		});
-		return true;
 	}
 
 	private refreshWorkingTreeFilter(repoPath: string, reason: 'metadata' | 'recovery' = 'metadata'): void {

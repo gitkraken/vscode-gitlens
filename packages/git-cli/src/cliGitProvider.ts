@@ -1034,7 +1034,7 @@ export class CliGitProvider implements GitProvider {
 			return undefined;
 		}
 
-		const ignoredTracked = await this._git.run(
+		const tracked = await this._git.run(
 			{ cwd: repoPath, errors: 'throw' },
 			'ls-files',
 			'-z',
@@ -1043,13 +1043,33 @@ export class CliGitProvider implements GitProvider {
 			'--exclude-standard',
 			'--stage',
 		);
-		if (ignoredTracked.stdout.length !== 0) return undefined;
+		const ancestors = new Set<string>();
+		for (const record of iterateByDelimiter(tracked.stdout, '\0')) {
+			if (!record) continue;
+
+			const separator = record.indexOf('\t');
+			if (separator === -1) return undefined;
+
+			const entry = record.substring(separator + 1);
+			if (record.startsWith('160000 ')) {
+				ancestors.add(`${entry}/`);
+			}
+			for (let slash = entry.indexOf('/'); slash !== -1; slash = entry.indexOf('/', slash + 1)) {
+				ancestors.add(entry.substring(0, slash + 1));
+			}
+		}
+
+		const protectedDirectories = new Set<string>();
+		if (ancestors.size !== 0) {
+			const refused = await this.checkIgnore(repoPath, [...ancestors], protectedDirectories, { noIndex: true });
+			if (refused != null) return undefined;
+		}
 
 		return {
 			infoExcludePath: path.join(commonGitDirPath, 'info', 'exclude'),
 			excludesFilePath: excludesFilePath ?? null,
 			ignoreCase: parseGitBoolean(config.ignoreCase),
-			protectedDirectories: [],
+			protectedDirectories: Array.from(protectedDirectories, directory => directory.slice(0, -1)).sort(),
 		};
 	}
 
@@ -1269,28 +1289,34 @@ export class CliGitProvider implements GitProvider {
 		const ignored = new Set<string>();
 		const ambiguous = new Set<string>();
 		await this.collectIgnoredPaths(repoPath, paths, ignored, options, cancellation, ambiguous);
-		if (!ambiguous.size) return ignored;
-
-		// KEEP: check-ignore rejects :(literal), and a wildcard matching an unrelated index entry can mask an ignore rule.
-		const ruleMatches = new Set<string>();
-		await this.collectIgnoredPaths(
-			repoPath,
-			[...ambiguous],
-			ruleMatches,
-			{ ...options, noIndex: true },
-			cancellation,
-		);
-		if (!ruleMatches.size) return ignored;
+		if (ambiguous.size) {
+			// KEEP: check-ignore rejects :(literal), and a wildcard matching an unrelated index entry can mask an ignore rule.
+			await this.collectIgnoredPaths(
+				repoPath,
+				[...ambiguous],
+				ignored,
+				{ ...options, noIndex: true },
+				cancellation,
+			);
+		}
+		if (!ignored.size) return ignored;
 
 		const names = new Map<string, string>();
-		for (const match of ruleMatches) {
+		for (const match of ignored) {
 			names.set(match, path.relative(repoPath, path.resolve(repoPath, match)).split(path.sep).join('/'));
 		}
 		const untracked = new Set(names.values());
+		const untrackedIgnoringCase = new Set(Array.from(untracked, foldGitPathCase));
 		const prefix = ['ls-files', '-z', '--cached'];
-		for (const batch of batchLiteralPathspecs([...ruleMatches], prefix)) {
+		const runOptions = {
+			cwd: repoPath,
+			errors: 'throw',
+			cancellation: cancellation,
+			priority: options?.priority,
+		} as const;
+		for (const batch of batchLiteralPathspecs([...ignored], prefix)) {
 			const result = await this._git.run(
-				{ cwd: repoPath, errors: 'throw', cancellation: cancellation, priority: options?.priority },
+				{ ...runOptions, env: { GIT_ICASE_PATHSPECS: '1' } },
 				...prefix,
 				'--',
 				...batch,
@@ -1298,13 +1324,31 @@ export class CliGitProvider implements GitProvider {
 			for (const indexed of iterateByDelimiter(result.stdout, '\0')) {
 				for (let name = indexed; name; name = name.substring(0, name.lastIndexOf('/'))) {
 					untracked.delete(name);
+					untrackedIgnoringCase.delete(foldGitPathCase(name));
 				}
 			}
 		}
 
+		let ignoreCase: boolean | undefined;
 		for (const [original, name] of names) {
-			if (untracked.has(name)) {
-				ignored.add(original);
+			if (!untracked.has(name)) {
+				ignored.delete(original);
+				continue;
+			}
+			if (untrackedIgnoringCase.has(foldGitPathCase(name))) continue;
+
+			if (ignoreCase == null) {
+				const result = await this._git.run(
+					{ ...runOptions, expectedExitCodes: [1] },
+					'config',
+					'--bool',
+					'--get',
+					'core.ignorecase',
+				);
+				ignoreCase = result.stdout.trim() === 'true';
+			}
+			if (ignoreCase) {
+				ignored.delete(original);
 			}
 		}
 		return ignored;
@@ -1496,6 +1540,11 @@ function resolveGitPathConfig(
 	}
 
 	return path.resolve(repoPath, value);
+}
+
+function foldGitPathCase(name: string): string {
+	// KEEP: Git's C-locale pathspec matching folds only ASCII.
+	return name.replace(/[A-Z]/g, c => c.toLowerCase());
 }
 
 /** Where git reads global excludes when `core.excludesFile` is unset: `$XDG_CONFIG_HOME/git/ignore`, else `$HOME/.config/git/ignore` */
