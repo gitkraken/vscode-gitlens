@@ -2,7 +2,11 @@ import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { FileWatchEvent } from '@gitlens/git/watching/provider.js';
+import { createDisposable } from '@gitlens/utils/disposable.js';
+import { defer, pauseOnCancelOrTimeout } from '@gitlens/utils/promise.js';
 import { fileUri } from '@gitlens/utils/uri.js';
+import { createCliGitService } from '../../../service.js';
 import type { TestRepo } from './helpers.js';
 import { createBranch, createProvider, createTestRepo, createWorktree } from './helpers.js';
 
@@ -105,6 +109,88 @@ suite('CliGitProvider getIgnoredDirectories', () => {
 			assert.deepStrictEqual(result, []);
 		} finally {
 			clean.cleanup();
+		}
+	});
+});
+
+suite('CliGitProvider working-tree ignore events', () => {
+	test('delivers tracked edits beneath an ignored directory and at the root while filtering an ignored sibling', async function () {
+		this.timeout(5_000);
+		const repo = createTestRepo();
+		try {
+			const tracked = join(repo.path, 'assets', 'tracked.txt');
+			const generated = join(repo.path, 'assets', 'generated.txt');
+			const rootTracked = join(repo.path, 'root.log');
+			const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+			mkdirSync(dirname(tracked));
+			writeFileSync(tracked, 'before\n');
+			writeFileSync(rootTracked, 'before\n');
+			execFileSync('git', ['add', '-f', 'assets/tracked.txt', 'root.log'], { cwd: repo.path, stdio: 'pipe' });
+			execFileSync('git', ['commit', '-m', 'Track an asset'], { cwd: repo.path, stdio: 'pipe' });
+			writeFileSync(join(repo.path, '.gitignore'), 'assets/\n*.log\n');
+			writeFileSync(generated, 'generated\n');
+			assert.deepStrictEqual(
+				await repo.provider.getIgnoredPaths(repo.path, [
+					'assets/tracked.txt',
+					'assets/generated.txt',
+					'root.log',
+				]),
+				new Set(['assets/generated.txt']),
+			);
+
+			let emit: ((event: FileWatchEvent) => void) | undefined;
+			using service = createCliGitService({
+				context: repo.provider.context,
+				watchingProvider: {
+					createWatcher: (_basePath, pattern, onEvent) => {
+						if (pattern === '**') {
+							emit = onEvent;
+						}
+						return createDisposable(() => {});
+					},
+				},
+			});
+			const handle = service.watchService?.watch(repo.path, gitDir);
+			assert.ok(handle != null);
+			using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+			assert.ok(emit != null);
+
+			const seen = new Set<string>();
+			const trackedChange = defer<void>();
+			const liveChange = defer<void>();
+			using listener = subscription.onDidChangeWorkingTree(event => {
+				for (const path of event.paths) {
+					seen.add(path);
+				}
+				if (seen.has(tracked)) {
+					trackedChange.fulfill();
+				}
+				if (seen.has(rootTracked)) {
+					liveChange.fulfill();
+				}
+			});
+			writeFileSync(tracked, 'after\n');
+			emit({ path: generated, reason: 'create' });
+			emit({ path: tracked, reason: 'change' });
+
+			assert.ok(
+				!(await pauseOnCancelOrTimeout(trackedChange.promise, undefined, 2_000)).paused,
+				'tracked edit was not delivered',
+			);
+			assert.deepStrictEqual([...seen], [tracked]);
+
+			writeFileSync(rootTracked, 'after\n');
+			writeFileSync(generated, 'regenerated\n');
+			emit({ path: generated, reason: 'change' });
+			emit({ path: rootTracked, reason: 'change' });
+			assert.ok(
+				!(await pauseOnCancelOrTimeout(liveChange.promise, undefined, 2_000)).paused,
+				'tracked edit was not delivered',
+			);
+			assert.deepStrictEqual([...seen], [tracked, rootTracked]);
+			handle.dispose();
+		} finally {
+			repo.cleanup();
 		}
 	});
 });

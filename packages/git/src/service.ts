@@ -160,6 +160,10 @@ export class GitService implements UnifiedDisposable {
 				getIgnoreFilter: (repoPath, gitDirPath) => {
 					return this.getProvider(repoPath)?.provider.getIgnoreFilter?.(repoPath, gitDirPath);
 				},
+				getIgnorePathChecker: repoPath => {
+					const provider = this.getProvider(repoPath)?.provider;
+					return provider?.getIgnoredPaths?.bind(provider, repoPath);
+				},
 				getIgnoredDirectories: repoPath =>
 					this.getProvider(repoPath)?.provider.getIgnoredDirectories?.(repoPath) ?? Promise.resolve([]),
 				getGitIgnoreWatchInputs: (repoPath, gitDir, options) =>
