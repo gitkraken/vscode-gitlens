@@ -1094,8 +1094,8 @@ export class CliGitProvider implements GitProvider {
 			return undefined;
 		}
 
-		const configWatchPaths = await this.getConfigWatchPaths(repoPath, gitEnv);
-		if (configWatchPaths == null) return undefined;
+		const systemAndGlobalConfigPaths = await this.getConfigWatchPaths(repoPath, gitEnv);
+		if (systemAndGlobalConfigPaths == null) return undefined;
 
 		const sharedIndex = await this._git.run(
 			{ cwd: repoPath, env: gitEnv, errors: 'throw' },
@@ -1155,7 +1155,7 @@ export class CliGitProvider implements GitProvider {
 			infoExcludePath: path.join(commonGitDirPath, 'info', 'exclude'),
 			excludesFilePath: excludesFilePath ?? null,
 			ignoreCase: ignoreCase ?? false,
-			configWatchPaths: configWatchPaths,
+			configWatchPaths: [...new Set([...systemAndGlobalConfigPaths, path.join(commonGitDirPath, 'config')])],
 			protectedPaths: [...protectedPaths].sort(),
 			protectedDirectories: Array.from(protectedDirectories, directory => directory.slice(0, -1)).sort(),
 		};

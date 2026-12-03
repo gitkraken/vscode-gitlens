@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { mock } from 'node:test';
 import type { FileWatchEvent, GitIgnoreRefreshReason, GitIgnoreWatchInputs } from '@gitlens/git/watching/provider.js';
@@ -263,9 +263,11 @@ suite('CliGitProvider native Git ignore inputs', () => {
 			infoExcludePath: join(repo.path, '.git', 'info', 'exclude'),
 			excludesFilePath: join(repo.path, 'user-ignores'),
 			ignoreCase: false,
-			configWatchPaths: [join(repo.path, '.git', 'git', 'config'), join(repo.path, '.git', '.gitconfig')].map(p =>
-				p.replaceAll('\\', '/'),
-			),
+			configWatchPaths: [
+				join(repo.path, '.git', 'git', 'config').replaceAll('\\', '/'),
+				join(repo.path, '.git', '.gitconfig').replaceAll('\\', '/'),
+				join(repo.path, '.git', 'config'),
+			],
 			protectedPaths: [],
 			protectedDirectories: [],
 		});
@@ -566,7 +568,7 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		}
 	});
 
-	test('returns an empty candidate set when Git has neither system nor global config', async function () {
+	test('returns the shared repository config when Git has neither system nor global config', async function () {
 		if (process.platform === 'win32') return this.skip();
 
 		const isolated = createProvider({
@@ -583,7 +585,7 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		try {
 			const gitDir = { uri: fileUri(join(repo.path, '.git')) };
 			const inputs = await isolated.getGitIgnoreWatchInputs(repo.path, gitDir);
-			assert.deepStrictEqual(inputs?.configWatchPaths, []);
+			assert.deepStrictEqual(inputs?.configWatchPaths, [join(repo.path, '.git', 'config')]);
 			assert.strictEqual(inputs?.excludesFilePath, null);
 
 			config('core.excludesFile', '~/ignores');
@@ -618,7 +620,7 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		}
 	});
 
-	test('uses a linked checkout’s common exclude file and its own index', async () => {
+	test('uses a linked checkout’s common config and exclude file and its own index', async () => {
 		writeFileSync(join(repo.path, '.git', 'info', 'exclude'), 'linked-only/\n');
 		createBranch(repo.path, 'linked');
 		const linked = createWorktree(repo.path, 'linked');
@@ -631,6 +633,7 @@ suite('CliGitProvider native Git ignore inputs', () => {
 			const resolved = await provider.getGitIgnoreWatchInputs(linked.path, gitDir);
 
 			assert.strictEqual(resolved?.infoExcludePath, join(repo.path, '.git', 'info', 'exclude'));
+			assert.ok(resolved?.configWatchPaths?.includes(join(repo.path, '.git', 'config')));
 			assert.deepStrictEqual(resolved?.protectedDirectories, ['linked-only']);
 			assert.deepStrictEqual(resolved?.protectedPaths, ['linked-only/keep.js']);
 			assert.deepStrictEqual(
@@ -638,6 +641,35 @@ suite('CliGitProvider native Git ignore inputs', () => {
 					?.protectedDirectories,
 				[],
 			);
+		} finally {
+			linked.cleanup();
+		}
+	});
+
+	test('supplies the shared config candidate when its symlink target changes effective ignores', async function () {
+		if (process.platform === 'win32') return this.skip();
+
+		createBranch(repo.path, 'linked');
+		const linked = createWorktree(repo.path, 'linked');
+		try {
+			config('core.ignorecase', 'false');
+			const configPath = join(repo.path, '.git', 'config');
+			const target = join(repo.path, 'external-config');
+			renameSync(configPath, target);
+			symlinkSync(target, configPath);
+
+			const gitDir = await provider.config.getGitDir(linked.path);
+			const before = await provider.getGitIgnoreWatchInputs(linked.path, gitDir);
+			assert.ok(before?.configWatchPaths);
+			assert.ok(before.configWatchPaths.includes(configPath));
+			assert.strictEqual(before.ignoreCase, false);
+
+			const originalLink = lstatSync(configPath);
+			execFileSync('git', ['config', '--file', target, 'core.ignorecase', 'true']);
+			assert.strictEqual(lstatSync(configPath).ino, originalLink.ino);
+			const after = await provider.getGitIgnoreWatchInputs(linked.path, gitDir, { refreshConfig: true });
+			assert.deepStrictEqual(after?.configWatchPaths, before.configWatchPaths);
+			assert.strictEqual(after?.ignoreCase, true);
 		} finally {
 			linked.cleanup();
 		}
