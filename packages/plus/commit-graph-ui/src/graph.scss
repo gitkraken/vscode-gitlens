@@ -630,6 +630,8 @@ gl-commit-graph {
 	.gl-graph__virtualizer.is-scrolling .gl-graph__row,
 	.gl-graph__virtualizer.is-scrolling .gl-graph__row .gl-graph__row-actions,
 	.gl-graph__virtualizer.is-scrolling .gl-graph__row-actions::before,
+	.gl-graph__virtualizer.is-scrolling .gl-graph__row .gl-graph__row-marker-connector,
+	.gl-graph__virtualizer.is-scrolling .gl-graph__row .gl-graph__row-marker-hit,
 	.gl-graph__virtualizer.is-scrolling .gl-graph__row .gl-graph__row-marker-rail,
 	.gl-graph__virtualizer.is-scrolling .gl-graph__row .gl-graph__row-marker-rail-pill,
 	.gl-graph__virtualizer.is-scrolling .gl-graph__row .gl-graph__row-marker-rail-pill-inner,
@@ -1106,24 +1108,21 @@ gl-commit-graph {
 	// hover pill/tooltip names the roles, and the refs cell keeps its space for actual ref pills. The
 	// per-row resting TINT (`.is-anchor--*` above) still marks the rows at rest.
 
-	// Muted connector band tying the bar to the row's node dot: a thin horizontal band at the row's vertical
-	// center, from the bar's right edge across to the dot center. Geometry is the row's own STATIC vars — the
-	// dot's x-from-row-left is `--row-graph-left + --row-lane-lead + --row-lane-x` (the same lead+lane math the
-	// lane band uses), so `left` starts just past the bar and `width` reaches the dot. Uses the LOGICAL
-	// `--row-lane-x` (not the h-scroll-tracked `--gutter-node-x`), so it never rewrites on scroll; `z-index:-1`
-	// paints it over the row's state background but behind the lane art (like `.is-graph-band`). Non-interactive.
 	.gl-graph__row-marker-connector {
+		// KEEP: the dot's own x, never `--row-lane-x`; a sideways scroll moves or pins the dot.
+		--gutter-node-x: #{$gutter-node-x};
+
 		position: absolute;
 		top: 0;
-
-		// The bar sits at the LANE ORIGIN (`graph-left + lane-lead` — the lanes' left edge in every
-		// placement: column carries the lead in `graph-left`, grouped carries it in `lane-lead`), so the
-		// connector starts just past it and only `lane-x` remains to reach the dot.
 		left: calc(var(--row-graph-left, 0px) + var(--row-lane-lead, 0px) + 0.3rem);
 		z-index: -1;
-		width: max(0px, var(--row-lane-x, 0px) - 0.3rem);
+		width: max(0px, var(--gutter-node-x) - 0.3rem);
 		height: 100%;
 		pointer-events: none;
+	}
+
+	.gl-graph__row.is-graph-edge .gl-graph__row-marker-connector {
+		display: none;
 	}
 
 	// Lane-colored, unlike every other role. A peer worktree's WIP row is one of N, and "which worktree"
@@ -1227,29 +1226,19 @@ gl-commit-graph {
 		pointer-events: auto;
 	}
 
-	// Stop 1.6rem SHORT of the row's node so neither the node nor its lane-collapse toggle is shadowed: the
-	// largest node is the avatar (r9, ×1.1 = 9.9 while hovered/selected) and its collapse hit-target is
-	// `max(r + 2, 7.5)` = 11 at that size — so 1.6rem leaves ~5px of air. `max()` floors it at the rail's own
-	// width: a lane-0 node sits only ~1.7rem from the lane origin, so those rows have nothing to give. Gated
-	// on `is-graph-band` (i.e. the graph is rendered) — with the graph `hidden` there is no node to reach
-	// toward, so the resting 1.4rem hit stands.
+	// KEEP: 1.1rem is the node's lane-collapse hit radius at avatar size; the zone must stop where it starts.
 	.gl-graph__row.is-graph-band .gl-graph__row-marker-hit {
-		// `max()` is the math context — no `calc()` wrapper, which the minifier's postcss-calc can't tokenize
-		// past one level of nesting (see `--gutter-node-dim` below).
-		// Reaches from the column's left edge to the node's margin. The fold strip is INSIDE this span (this
-		// starts before it, unlike the rail), so it adds back in; the lead drops out (both ends carry it).
-		// Floored at ZERO, never at a resting width: a floor wider than the reach would put the zone back
-		// under the node, which is the whole thing the 1.1rem is buying. 1.1rem is the node's lane-collapse
-		// hit radius at avatar size (`max(r + 2, 7.5)`), so the zone stops exactly where that target starts
-		// — and 1.1px clear of the grown avatar itself (r9 ×1.1).
-		width: max(0px, var(--row-fold-w, 0px) + var(--row-lane-x, 0px) - 1.1rem);
+		--gutter-node-x: #{$gutter-node-x};
+
+		// KEEP: no `calc()` inside `max()`, which the minifier's postcss-calc can't parse; floored at zero, since
+		// any resting width puts the zone back under the node.
+		width: max(0px, var(--row-fold-w, 0px) + var(--gutter-node-x) - 1.1rem);
 	}
 
-	// The rail's own resting box is bound by the SAME reach — its 1.4rem default is wider than the gap on a
-	// lane-0 row, so it would sit on the node even with the hit zone gone. Never narrower than the bar it has
-	// to show, never wider than the default.
 	.gl-graph__row.is-graph-band .gl-graph__row-marker-rail {
-		min-width: clamp(0.3rem, var(--row-lane-x, 0px) - 1.1rem, 1.4rem);
+		--gutter-node-x: #{$gutter-node-x};
+
+		min-width: clamp(0.3rem, var(--gutter-node-x) - 1.1rem, 1.4rem);
 	}
 
 	// The resting bar: a thin vertical stack of role swatches (one when a single role; split equally when the
@@ -1530,6 +1519,17 @@ gl-commit-graph {
 	// only while the reveal class is armed (~180ms), only the visible rows.
 	.gl-graph__virtualizer.is-lane-revealing .gl-graph__gutter-viewport--inline {
 		transition: width 180ms ease-out;
+	}
+
+	.gl-graph__virtualizer.is-lane-revealing .gl-graph__row-marker-connector,
+	.gl-graph__virtualizer.is-lane-revealing .gl-graph__row-marker-hit {
+		transition: width 180ms ease-out;
+	}
+
+	.gl-graph__virtualizer.is-lane-revealing .gl-graph__row-marker-rail {
+		transition:
+			box-shadow 0.24s ease,
+			min-width 180ms ease-out;
 	}
 
 	// Chain-lane highlight (pinned ref pill / Ctrl-hold chain): `[virtualizer-sizer]` elements the host

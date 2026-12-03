@@ -318,24 +318,6 @@ function cachedInitials(name: string): string {
 	return value;
 }
 
-/** The on-row row-marker indicator: a colored VERTICAL BAR pinned at the left edge of the graph column
- *  (`--row-graph-left`), rendered as a direct child of the row (a sibling of the anchor rail), NOT a member
- *  of the row-action strip. One bar carries every role the row plays — so a row that is HEAD *and* its
- *  (in-sync) upstream splits the bar into equal role-colored segments (top→bottom in spec order), not two
- *  stacked pins. Also how a peer worktree's WIP row gets its rail (HEAD / upstream / merge-target rows are
- *  the sha-matched cases; the peer-WIP role is a kind + identity test instead — see `secondaryWipRoles`).
- *  A muted connector band (`gl-graph__row-marker-connector`) runs from the bar across to the row's
- *  node dot to tie the indicator to its commit (see graph.scss for the `--row-lane-lead + --row-lane-x` math).
- *
- *  At REST it's a thin (~0.3rem) colored bar. It EXPANDS rightward over the lanes into a role-COLORED pill
- *  (each segment filled with its role color + knockout text), a bold continuation of the bar, on ONE PURE-CSS
- *  trigger (no JS, nothing on the scroll path — see graph.scss): hovering the indicator, which holds the pill
- *  open. Row hover and selection deliberately do NOT expand it — both are ambient, so expanding on either put
- *  unrequested motion over the lane art on every pass. `gl-graph__row-marker-hit` is a transparent sibling
- *  widening that target across the connector band (stopping short of the node); it's separate from the rail
- *  because the rail must stay shrink-to-fit for the pill to expand. All state is CSS.
- *
- *  Decorative: the roles ride the row's `aria-label`, so this stays out of the a11y tree. */
 function renderRowMarkerRail(
 	roles: number,
 	targetName: string | undefined,

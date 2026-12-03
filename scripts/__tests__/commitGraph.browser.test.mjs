@@ -283,6 +283,48 @@ test('a sideways scroll reaches only the elements that slide with it, in column 
 	assert.deepEqual(errors, []);
 });
 
+test('a row marker reaches its dot, and its hover zone stays short of it, after a sideways scroll', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const rows = [];
+		for (let i = 0; i < 4; i++) {
+			for (let lane = 0; lane < 16; lane++) {
+				const commit = row(`c${lane}_${i}`, i < 3 ? [`c${lane}_${i + 1}`] : []);
+				if (i === 0 && lane === 6) commit.heads = [{ id: 'h6', name: 'main', isCurrentHead: true }];
+				rows.push(commit);
+			}
+		}
+		const graph = await mountGraph(rows, { refs: true, columns: { graph: { grouped: false, width: 160 } } });
+		const measure = () => {
+			const marked = graph.querySelector('.gl-graph__row-marker-connector').closest('.gl-graph__row');
+			const connector = marked.querySelector('.gl-graph__row-marker-connector').getBoundingClientRect();
+			const hit = marked.querySelector('.gl-graph__row-marker-hit').getBoundingClientRect();
+			const node = marked.querySelector('.gl-graph__gutter-node').getBoundingClientRect();
+			const dot = node.left + node.width / 2;
+			return { dot: dot, reachesDot: Math.abs(connector.right - dot) < 1, hitShortOfDot: dot - hit.right >= 10 };
+		};
+		const scroll = async deltaX => {
+			graph
+				.querySelector('.gl-graph__zone--graph')
+				.dispatchEvent(
+					new WheelEvent('wheel', { deltaX: deltaX, bubbles: true, cancelable: true, clientX: 60 }),
+				);
+			await settle(graph);
+			return measure();
+		};
+		const resting = measure();
+		const moved = await scroll(60);
+		const pinned = await scroll(400);
+		return {
+			dotMoved: moved.dot < resting.dot && pinned.dot < moved.dot,
+			marker: [resting, moved, pinned].map(({ reachesDot, hitShortOfDot }) => ({ reachesDot, hitShortOfDot })),
+		};
+	});
+	const reaches = { reachesDot: true, hitShortOfDot: true };
+	assert.deepEqual(actual, { dotMoved: true, marker: [reaches, reaches, reaches] });
+	assert.deepEqual(errors, []);
+});
+
 test('the graph dims its selection from window focus unless the host sets windowFocused', async () => {
 	await load();
 	const dimmed = () =>
