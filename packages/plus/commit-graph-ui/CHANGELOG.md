@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
 ### Added
 
 - Adds a cancelable `gl-graph-announce` event, with a `GraphAnnounceDetail` of `message` and `priority`, so a host can speak the graph's screen-reader announcements itself
@@ -59,7 +61,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release of the host-neutral commit graph engine (`@gitkraken/commit-graph`) and its Lit renderer (`@gitkraken/commit-graph-ui`)
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.2.1...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.3.0...HEAD
+[0.3.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.2.1...gitkraken:releases/commit-graph/v0.3.0
 [0.2.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.2.0...gitkraken:releases/commit-graph/v0.2.1
 [0.2.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.1.0...gitkraken:releases/commit-graph/v0.2.0
 [0.1.0]: https://github.com/gitkraken/vscode-gitlens/releases/tag/releases/commit-graph/v0.1.0
