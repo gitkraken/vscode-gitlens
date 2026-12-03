@@ -1280,12 +1280,6 @@ export class CliGitProvider implements GitProvider {
 		}
 	}
 
-	/**
-	 * `check-ignore` dies on the first path it can't answer (inside a submodule, beyond a symlink, outside the repository,
-	 * or empty), where this repository ignores nothing, having answered every path before it, so the paths after it are
-	 * asked again, less those in the folder of a path refused for a symlink or submodule, which share its fate. Each path
-	 * is answered once, in one run plus one for each refusal. Any other failure is thrown.
-	 */
 	async getIgnoredPaths(
 		repoPath: string,
 		paths: readonly string[],
@@ -1293,9 +1287,84 @@ export class CliGitProvider implements GitProvider {
 		cancellation?: AbortSignal,
 	): Promise<Set<string>> {
 		const ignored = new Set<string>();
+		const ambiguous = new Set<string>();
+		await this.collectIgnoredPaths(repoPath, paths, ignored, options, cancellation, ambiguous);
+		if (ambiguous.size) {
+			// KEEP: check-ignore rejects :(literal), and a wildcard matching an unrelated index entry can mask an ignore rule.
+			await this.collectIgnoredPaths(
+				repoPath,
+				[...ambiguous],
+				ignored,
+				{ ...options, noIndex: true },
+				cancellation,
+			);
+		}
+		if (!ignored.size) return ignored;
+
+		const names = new Map<string, string>();
+		for (const match of ignored) {
+			names.set(match, path.relative(repoPath, path.resolve(repoPath, match)).split(path.sep).join('/'));
+		}
+		const untracked = new Set(names.values());
+		const untrackedIgnoringCase = new Set(Array.from(untracked, foldGitPathCase));
+		const prefix = ['ls-files', '-z', '--cached'];
+		const runOptions = {
+			cwd: repoPath,
+			errors: 'throw',
+			cancellation: cancellation,
+			priority: options?.priority,
+		} as const;
+		for (const batch of batchLiteralPathspecs([...ignored], prefix)) {
+			const result = await this._git.run(
+				{ ...runOptions, env: { GIT_ICASE_PATHSPECS: '1' } },
+				...prefix,
+				'--',
+				...batch,
+			);
+			for (const indexed of iterateByDelimiter(result.stdout, '\0')) {
+				for (let name = indexed; name; name = name.substring(0, name.lastIndexOf('/'))) {
+					untracked.delete(name);
+					untrackedIgnoringCase.delete(foldGitPathCase(name));
+				}
+			}
+		}
+
+		let ignoreCase: boolean | undefined;
+		for (const [original, name] of names) {
+			if (!untracked.has(name)) {
+				ignored.delete(original);
+				continue;
+			}
+			if (untrackedIgnoringCase.has(foldGitPathCase(name))) continue;
+
+			if (ignoreCase == null) {
+				const result = await this._git.run(
+					{ ...runOptions, expectedExitCodes: [1] },
+					'config',
+					'--bool',
+					'--get',
+					'core.ignorecase',
+				);
+				ignoreCase = result.stdout.trim() === 'true';
+			}
+			if (ignoreCase) {
+				ignored.delete(original);
+			}
+		}
+		return ignored;
+	}
+
+	private async collectIgnoredPaths(
+		repoPath: string,
+		paths: readonly string[],
+		ignored: Set<string>,
+		options?: { priority?: GitCommandPriority; noIndex?: boolean },
+		cancellation?: AbortSignal,
+		ambiguous?: Set<string>,
+	): Promise<void> {
 		let pending = paths;
 		while (pending.length) {
-			const refused = await this.checkIgnore(repoPath, pending, ignored, options, cancellation);
+			const refused = await this.checkIgnore(repoPath, pending, ignored, options, cancellation, ambiguous);
 			if (refused == null) break;
 
 			const folder = refused.folderWide ? getRefusedFolder(pending[refused.index]) : undefined;
@@ -1304,7 +1373,6 @@ export class CliGitProvider implements GitProvider {
 				pending = pending.filter(p => !p.startsWith(folder) || hasDotSegment(p));
 			}
 		}
-		return ignored;
 	}
 
 	/**
@@ -1317,8 +1385,8 @@ export class CliGitProvider implements GitProvider {
 		ignored: Set<string>,
 		options?: { priority?: GitCommandPriority; noIndex?: boolean },
 		cancellation?: AbortSignal,
+		ambiguous?: Set<string>,
 	): Promise<{ index: number; folderWide: boolean } | undefined> {
-		// check-ignore reads each line as a pathspec, so a leading `:` would be parsed as magic; `./` makes it a literal path
 		const lines = paths.map(p => (p.startsWith(':') ? `./${p}` : p));
 
 		let stdout: string;
@@ -1335,10 +1403,10 @@ export class CliGitProvider implements GitProvider {
 					expectedExitCodes: [1],
 				},
 				'check-ignore',
+				...(options?.noIndex ? ['--no-index'] : []),
 				'-v',
 				'-n',
 				'-z',
-				...(options?.noIndex ? ['--no-index'] : []),
 				'--stdin',
 			);
 			stdout = result.stdout;
@@ -1353,15 +1421,17 @@ export class CliGitProvider implements GitProvider {
 		// when it re-includes the path
 		let index = 0;
 		let field = 0;
-		let matched = false;
+		let pattern = '';
 		for (const value of iterateByDelimiter(stdout, '\0')) {
 			if (field === 2) {
-				matched = value.length > 0 && !value.startsWith('!');
+				pattern = value;
 			} else if (field === 3) {
-				if (matched && index < paths.length) {
-					ignored.add(paths[index]);
+				const name = paths[index++];
+				if (name != null && pattern && !pattern.startsWith('!')) {
+					ignored.add(name);
+				} else if (name != null && !pattern && ambiguous != null && /[*?[\\]/.test(name)) {
+					ambiguous.add(name);
 				}
-				index++;
 			}
 			field = (field + 1) % 4;
 		}
@@ -1470,6 +1540,11 @@ function resolveGitPathConfig(
 	}
 
 	return path.resolve(repoPath, value);
+}
+
+function foldGitPathCase(name: string): string {
+	// KEEP: Git's C-locale pathspec matching folds only ASCII.
+	return name.replace(/[A-Z]/g, c => c.toLowerCase());
 }
 
 /** Where git reads global excludes when `core.excludesFile` is unset: `$XDG_CONFIG_HOME/git/ignore`, else `$HOME/.config/git/ignore` */

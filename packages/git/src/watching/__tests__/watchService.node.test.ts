@@ -1517,6 +1517,193 @@ describe('RepositoryWatchService', () => {
 		});
 	});
 
+	describe('index-aware working-tree event filtering', () => {
+		function createIgnoredLogFilter(): GitIgnoreFilter {
+			return new GitIgnoreFilter({
+				repoPath: '/repo',
+				gitDirPath: '/repo/.git',
+				fs: {
+					readFile: async uri => {
+						if (uri.path !== '/repo/.gitignore') throw new Error('ENOENT');
+						return new TextEncoder().encode('*.log\n');
+					},
+					stat: async () => undefined,
+					readDirectory: async () => [],
+				},
+			});
+		}
+
+		it(
+			'keeps literal POSIX backslashes in a name resembling a metadata path',
+			{
+				skip: process.platform === 'win32',
+				timeout: 5_000,
+			},
+			async () => {
+				const { factory, watchers } = createMockFactory();
+				const filter = createIgnoredLogFilter();
+				const check = mock.fn(async (_paths: readonly string[]) => new Set<string>());
+				using service = new RepositoryWatchService({
+					watchingProvider: factory,
+					getIgnoreFilter: () => filter,
+					getIgnorePathChecker: () => check,
+				});
+				const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				using tree = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+				const received = defer<WorkingTreeChangeEvent>();
+				using listener = tree.onDidChangeWorkingTree(received.fulfill);
+				const name = 'asset\\.git\\tracked.log';
+				watchers[0].fire({ path: '/repo/.git/ignored.log', reason: 'change' });
+				watchers[0].fire({ path: `/repo/${name}`, reason: 'change' });
+				assert.deepStrictEqual([...(await received.promise).paths], [`/repo/${name}`]);
+				assert.deepStrictEqual(check.mock.calls[0]?.arguments[0], [name]);
+			},
+		);
+
+		it('cancels a pending Git check while suspended and reconciles on resume', { timeout: 5_000 }, async () => {
+			const { factory, watchers } = createMockFactory();
+			const filter = createIgnoredLogFilter();
+			const checking = defer<AbortSignal>();
+			const result = defer<ReadonlySet<string>>();
+			using service = new RepositoryWatchService({
+				watchingProvider: factory,
+				getIgnoreFilter: () => filter,
+				getIgnorePathChecker: () => (_, cancellation) => {
+					checking.fulfill(cancellation);
+					return result.promise;
+				},
+			});
+			const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+			assertHandle(handle);
+			using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+			const watcher = watchers.find(w => w.basePath === '/repo');
+			assert.ok(watcher != null);
+
+			watcher.fire({ path: '/repo/tracked.log', reason: 'change' });
+			const signal = await checking.promise;
+			service.suspendAll();
+			assert.ok(signal.aborted);
+			result.fulfill(new Set<string>());
+
+			const reconciled = defer<WorkingTreeChangeEvent>();
+			using listener = subscription.onDidChangeWorkingTree(reconciled.fulfill);
+			service.resumeAll(() => 0);
+			const event = await reconciled.promise;
+			assert.ok(event.incomplete);
+			assert.strictEqual(event.paths.size, 0);
+			handle.dispose();
+		});
+
+		it(
+			'invalidates a pending ignore check after an announced index write without a metadata watch',
+			{ timeout: 5000 },
+			async () => {
+				const { factory, watchers } = createMockFactory();
+				const filter = createIgnoredLogFilter();
+				const checking = defer<AbortSignal>();
+				const result = defer<ReadonlySet<string>>();
+				using service = new RepositoryWatchService({
+					watchingProvider: factory,
+					getIgnoreFilter: () => filter,
+					getIgnorePathChecker: () => (_, cancellation) => {
+						checking.fulfill(cancellation);
+						return result.promise;
+					},
+				});
+				const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+				assert.strictEqual(watchers.length, 1);
+				watchers[0].fire({ path: '/repo/output.log', reason: 'change' });
+				const signal = await checking.promise;
+				const reconciled = defer<WorkingTreeChangeEvent>();
+				using listener = subscription.onDidChangeWorkingTree(reconciled.fulfill);
+				service.noteSelfWrite('/repo', ['index']);
+				assert.ok(signal.aborted);
+				result.fulfill(new Set(['output.log']));
+				assert.ok((await reconciled.promise).incomplete);
+			},
+		);
+
+		it('invalidates an in-flight ignore check when shared excludes change', { timeout: 5000 }, async () => {
+			const { factory, watchers } = createMockFactory();
+			const filter = createIgnoredLogFilter();
+			const checking = defer<AbortSignal>();
+			const result = defer<ReadonlySet<string>>();
+			using service = new RepositoryWatchService({
+				watchingProvider: factory,
+				getIgnoreFilter: () => filter,
+				getIgnorePathChecker: () => (_, cancellation) => {
+					checking.fulfill(cancellation);
+					return result.promise;
+				},
+			});
+			const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+			assertHandle(handle);
+			using repo = handle.session.subscribe({ delayMs: 0 });
+			using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+			const tree = watchers.find(w => w.basePath === '/repo')!;
+			const gitDir = watchers.find(w => w.basePath === '/repo/.git')!;
+			tree.fire({ path: '/repo/output.log', reason: 'change' });
+			const signal = await checking.promise;
+			const reconciled = defer<WorkingTreeChangeEvent>();
+			using listener = subscription.onDidChangeWorkingTree(reconciled.fulfill);
+			gitDir.fire({ path: '/repo/.git/info/exclude', reason: 'change' });
+			assert.ok(signal.aborted);
+			result.fulfill(new Set(['output.log']));
+			assert.ok((await reconciled.promise).incomplete);
+		});
+
+		for (const indexFirst of [true, false]) {
+			it(
+				`reconciles an ignored rename when the index notification comes ${indexFirst ? 'first' : 'last'}`,
+				{ timeout: 5_000 },
+				async () => {
+					const { factory, watchers } = createMockFactory(true);
+					const filter = createIgnoredLogFilter();
+					using service = new RepositoryWatchService({
+						watchingProvider: factory,
+						getIgnoreFilter: () => filter,
+						getIgnorePathChecker: () => async () => new Set(['old.log']),
+						getIgnoredDirectories: async () => [],
+					});
+					const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+					assertHandle(handle);
+					using repo = handle.session.subscribe({ delayMs: 0 });
+					using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+					const tree = watchers.find(w => w.basePath === '/repo');
+					const gitDir = watchers.find(w => w.basePath === '/repo/.git');
+					assert.ok(tree != null && gitDir != null);
+					gitDir.start();
+
+					const delivered = defer<void>();
+					const reconciled = defer<void>();
+					using listener = subscription.onDidChangeWorkingTree(event => {
+						if (event.paths.has('/repo/new.log')) {
+							delivered.fulfill();
+						}
+						if (event.incomplete) {
+							reconciled.fulfill();
+						}
+					});
+					if (indexFirst) {
+						gitDir.fire({ path: '/repo/.git/index', reason: 'change' });
+					}
+
+					tree.fire({ path: '/repo/old.log', reason: 'delete' });
+					tree.fire({ path: '/repo/new.log', reason: 'create' });
+					await delivered.promise;
+					await reconciled.promise;
+					if (!indexFirst) {
+						gitDir.fire({ path: '/repo/.git/index', reason: 'change' });
+					}
+					handle.dispose();
+				},
+			);
+		}
+	});
+
 	describe('provider-managed Git ignore pruning', () => {
 		const inputs = {
 			infoExcludePath: '/repo/.git/info/exclude',
@@ -2186,6 +2373,61 @@ describe('RepositoryWatchService', () => {
 			wtSub.dispose();
 			handle.dispose();
 			service.dispose();
+		});
+
+		it(
+			'keeps ignored directories open with an index checker, even with a pruning provider',
+			{ timeout: 5000 },
+			async () => {
+				const { factory, watchers } = createMockFactory(true);
+				const filter = {
+					ready: async () => {},
+					isIgnored: (path: string) => path.startsWith('dist/'),
+					refresh: async () => {},
+					revalidate: async () => false,
+				} as unknown as GitIgnoreFilter;
+				const read = mock.fn(async () => ['dist']);
+				const delegate = mock.fn(() => undefined);
+				using service = new RepositoryWatchService({
+					watchingProvider: { ...factory, createGitIgnoringWatcher: delegate },
+					getIgnoreFilter: () => filter,
+					getIgnorePathChecker: () => async () => new Set(),
+					getIgnoredDirectories: read,
+					getGitIgnoreWatchInputs: async () => undefined,
+				});
+				const handle = service.watch(wtPath, standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				using repo = handle.session.subscribe();
+				using tree = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+				const received = defer<WorkingTreeChangeEvent>();
+				using listener = tree.onDidChangeWorkingTree(received.fulfill);
+				const watcher = workingTreeWatchers(watchers)[0];
+				watcher.fire({ path: '/repo/dist/nested/tracked', reason: 'change' });
+				assert.deepStrictEqual([...(await received.promise).paths], ['/repo/dist/nested/tracked']);
+				assert.deepStrictEqual(watcher.options?.excludes, workingTreeExcludes);
+				assert.strictEqual(workingTreeWatchers(watchers).length, 1);
+				assert.strictEqual(read.mock.callCount(), 0);
+				assert.strictEqual(delegate.mock.callCount(), 0);
+			},
+		);
+
+		it('uses fixed exclusions when an index checker is supplied without a rules filter', () => {
+			const { factory, watchers } = createMockFactory(true);
+			const delegate = mock.fn(() => undefined);
+			const read = mock.fn(async () => ['dist']);
+			using service = new RepositoryWatchService({
+				watchingProvider: { ...factory, createGitIgnoringWatcher: delegate },
+				getIgnorePathChecker: () => async () => new Set(),
+				getIgnoredDirectories: read,
+				getGitIgnoreWatchInputs: async () => undefined,
+			});
+			const handle = service.watch(wtPath, standardGitDir('/repo/.git'));
+			assertHandle(handle);
+			using repo = handle.session.subscribe();
+			using tree = handle.session.subscribeToWorkingTree();
+			assert.deepStrictEqual(workingTreeWatchers(watchers)[0].options?.excludes, workingTreeExcludes);
+			assert.strictEqual(delegate.mock.callCount(), 0);
+			assert.strictEqual(read.mock.callCount(), 0);
 		});
 
 		it('never reads the ignored directories for a provider that cannot prune', async () => {

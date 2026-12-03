@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Preserves working-tree change notifications for tracked files that match Git ignore rules. For Git CLI checkouts, watchers keep these paths observable and confirm ignore matches against the index before filtering events ([#6466](https://github.com/gitkraken/vscode-gitlens/issues/6466)).
+
 ## [0.61.1] - 2026-12-03
 
 ### Changed
