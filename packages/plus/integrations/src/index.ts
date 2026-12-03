@@ -28,6 +28,7 @@ import type {
 import { createIntegrationService } from './integrationService.js';
 import type { IntegrationManager } from './manager.js';
 import type { IntegrationCacheDescriptor } from './models/publicIntegration.js';
+import { GitLabMergeRequestWriter } from './providers/gitlab/mergeRequestWrites.js';
 
 export type { Autolink, AutolinkReference, DynamicAutolinkReference, RefSet } from '@gitlens/git/models/autolink.js';
 export type { ProviderReference } from '@gitlens/git/models/remoteProvider.js';
@@ -404,10 +405,18 @@ export type {
  * own VS Code subscriptions.
  */
 export function createIntegrationManager(ctx: IntegrationManagerContext): IntegrationManager {
-	return createIntegrationService({
-		...ctx,
-		cache: toIntegrationCacheProvider(ctx.cache),
-	});
+	return createIntegrationService(
+		{ ...ctx, cache: toIntegrationCacheProvider(ctx.cache) },
+		transport => new GitLabMergeRequestWriter(transport),
+	);
+}
+
+/**
+ * {@link createIntegrationManager} for the GitLens extension, which has no surface for GitLab.com merge request
+ * writes: those methods report `unsupported`, and their implementation stays out of the extension's bundle.
+ */
+export function createExtensionIntegrationManager(ctx: IntegrationManagerContext): IntegrationManager {
+	return createIntegrationService({ ...ctx, cache: toIntegrationCacheProvider(ctx.cache) });
 }
 
 // Re-exports for the public API surface.

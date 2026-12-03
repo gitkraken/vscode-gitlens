@@ -4,7 +4,7 @@ import { ConfiguredIntegrationService } from '../authentication/configuredIntegr
 import type { ProviderAuthenticationSession } from '../authentication/models.js';
 import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
 import type { GitLabMergeRequestWriteOptions, GitLabMergeRequestWriteScope } from '../index.js';
-import { createIntegrationManager } from '../index.js';
+import { createExtensionIntegrationManager, createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
 
 const scope = {
@@ -1248,6 +1248,30 @@ suite('GitLab.com merge request writes', () => {
 			}
 		} finally {
 			f.manager.dispose();
+		}
+	});
+
+	test('reports every merge request write as unsupported from the extension manager', async () => {
+		const runtime = createFakeRuntime();
+		let requests = 0;
+		runtime.http.fetch = () => {
+			requests++;
+			return Promise.resolve(new Response(null, { status: 500 }));
+		};
+		const manager = createExtensionIntegrationManager(runtime);
+		try {
+			for (const result of [
+				await manager.getGitLabMergeRequestCreateOptions({ ...scope, project: nested.path }),
+				await manager.getGitLabMergeRequestWriteOptions(address),
+				await manager.resolveGitLabMergeRequestWriteTarget({ ...address, intent: 'merge' }),
+				await manager.writeGitLabMergeRequest(merge),
+				await manager.deleteGitLabMergeRequest(existing),
+			]) {
+				assert.deepEqual(result, { ok: false, reason: 'unsupported', mutationDispatched: false });
+			}
+			assert.equal(requests, 0);
+		} finally {
+			manager.dispose();
 		}
 	});
 

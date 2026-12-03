@@ -1011,6 +1011,10 @@ A `not-found` response can also mean GitLab hid a resource from the selected acc
 
 ### GitLab.com merge request writes
 
+These methods need a manager from `createIntegrationManager`. `createExtensionIntegrationManager`
+builds the same manager for the GitLens extension without their implementation, and reports
+`unsupported` for each of them.
+
 Use the same scope as GitLab.com issue writes. `project` and `projectId` always name the
 target project. A merge request is addressed by the target project, its project-local `iid`
 and its global `id`, all decimal strings. Writes may also pass `expectedProjectPath`, and

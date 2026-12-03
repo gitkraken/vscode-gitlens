@@ -41,7 +41,6 @@ import { baseUrlFromDomain, matchesInstallationOrigin } from '../utils/domain.ut
 import type { GitLabIntegrationIds } from './gitlab/gitlab.utils.js';
 import { getGitLabPullRequestIdentityFromMaybeUrl, matchesGitLabOrgNamespace } from './gitlab/gitlab.utils.js';
 import { GitLabIssueWriter } from './gitlab/issueWrites.js';
-import { GitLabMergeRequestWriter } from './gitlab/mergeRequestWrites.js';
 import {
 	fromGitLabMergeRequestProvidersApi,
 	gitLabEtagFieldsMaxIids,
@@ -1155,16 +1154,7 @@ export class GitLabIntegration extends GitLabIntegrationBase<GitCloudHostIntegra
 		return selected && { writer: new GitLabIssueWriter(selected.transport), isCurrent: selected.isCurrent };
 	}
 
-	async getMergeRequestWriter(
-		scope: GitLabIssueWriteScope,
-		connection: ConfiguredIntegrationDescriptor,
-		isSelectionCurrent: () => boolean,
-	): Promise<{ writer: GitLabMergeRequestWriter; isCurrent: () => Promise<boolean> } | undefined> {
-		const selected = await this.getWriteTransport(scope, connection, isSelectionCurrent);
-		return selected && { writer: new GitLabMergeRequestWriter(selected.transport), isCurrent: selected.isCurrent };
-	}
-
-	private async getWriteTransport(
+	async getWriteTransport(
 		scope: GitLabIssueWriteScope,
 		connection: ConfiguredIntegrationDescriptor,
 		isSelectionCurrent: () => boolean,
