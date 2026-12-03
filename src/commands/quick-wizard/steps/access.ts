@@ -1,4 +1,5 @@
 import { l10n, ThemeIcon } from 'vscode';
+import { SubscriptionState } from '../../../constants.subscription.js';
 import { Container } from '../../../container.js';
 import type { FeatureAccess, PlusFeatures, RepoFeatureAccess } from '../../../features.js';
 import type { GlRepository } from '../../../git/models/repository.js';
@@ -29,6 +30,45 @@ export async function getAccessGateErrorMessage(
 				return l10n.t('Verify your email address to use Launchpad.');
 			case 'start a review':
 				return l10n.t('Verify your email address to start a review.');
+		}
+	}
+
+	if (access.subscription.current.state === SubscriptionState.TrialExpired) {
+		switch (action) {
+			case 'start work':
+				return l10n.t('Your GitLens Pro trial has ended. Upgrade to GitLens Pro to start work.');
+			case 'use Launchpad':
+				return l10n.t('Your GitLens Pro trial has ended. Upgrade to GitLens Pro to use Launchpad.');
+			case 'start a review':
+				return l10n.t('Your GitLens Pro trial has ended. Upgrade to GitLens Pro to start a review.');
+		}
+	}
+
+	if (access.subscription.current.state === SubscriptionState.TrialReactivationEligible) {
+		switch (action) {
+			case 'start work':
+				return l10n.t(
+					'Your GitLens Pro trial has ended. Reactivate your Pro trial or upgrade to GitLens Pro to start work.',
+				);
+			case 'use Launchpad':
+				return l10n.t(
+					'Your GitLens Pro trial has ended. Reactivate your Pro trial or upgrade to GitLens Pro to use Launchpad.',
+				);
+			case 'start a review':
+				return l10n.t(
+					'Your GitLens Pro trial has ended. Reactivate your Pro trial or upgrade to GitLens Pro to start a review.',
+				);
+		}
+	}
+
+	if (access.subscription.current.state === SubscriptionState.PaidExpired) {
+		switch (action) {
+			case 'start work':
+				return l10n.t('Your paid plan has expired. Renew your plan to start work.');
+			case 'use Launchpad':
+				return l10n.t('Your paid plan has expired. Renew your plan to use Launchpad.');
+			case 'start a review':
+				return l10n.t('Your paid plan has expired. Renew your plan to start a review.');
 		}
 	}
 
@@ -96,29 +136,64 @@ export async function* ensureAccessStep<
 		);
 		const detail = promo?.content?.quickpick.detail;
 
-		switch (feature) {
-			case 'graph':
-			case 'timeline':
-			case 'worktrees':
-				placeholder =
-					isSubscriptionPaidPlan(access.subscription.required) && access.subscription.current.account != null
-						? l10n.t('Unlock this feature for privately hosted repos with GitLens Pro')
-						: l10n.t('Try GitLens Pro to unlock this feature for privately hosted repos');
+		switch (access.subscription.current.state) {
+			case SubscriptionState.TrialExpired:
+				placeholder = l10n.t('Your GitLens Pro trial has ended — upgrade to unlock this feature');
+				break;
+			case SubscriptionState.TrialReactivationEligible:
+				placeholder = l10n.t(
+					'Your GitLens Pro trial has ended — reactivate your Pro trial or upgrade to unlock this feature',
+				);
+				break;
+			case SubscriptionState.PaidExpired:
+				placeholder = l10n.t('Your paid plan has expired — renew your plan to unlock this feature');
 				break;
 			default:
-				placeholder =
-					isSubscriptionPaidPlan(access.subscription.required) && access.subscription.current.account != null
-						? l10n.t('Unlock this feature with GitLens Pro')
-						: l10n.t('Try GitLens Pro to unlock this feature');
+				switch (feature) {
+					case 'graph':
+					case 'timeline':
+					case 'worktrees':
+						placeholder =
+							isSubscriptionPaidPlan(access.subscription.required) &&
+							access.subscription.current.account != null
+								? l10n.t('Unlock this feature for privately hosted repos with GitLens Pro')
+								: l10n.t('Try GitLens Pro to unlock this feature for privately hosted repos');
+						break;
+					default:
+						placeholder =
+							isSubscriptionPaidPlan(access.subscription.required) &&
+							access.subscription.current.account != null
+								? l10n.t('Unlock this feature with GitLens Pro')
+								: l10n.t('Try GitLens Pro to unlock this feature');
+						break;
+				}
 				break;
 		}
 
 		if (isSubscriptionPaidPlan(access.subscription.required) && access.subscription.current.account != null) {
-			directives.push(
-				createDirectiveQuickPickItem(Directive.RequiresPaidSubscription, true, { detail: detail }),
-				createQuickPickSeparator(),
-				createDirectiveQuickPickItem(Directive.Cancel),
-			);
+			if (access.subscription.current.state === SubscriptionState.TrialReactivationEligible) {
+				directives.push(
+					createDirectiveQuickPickItem(Directive.ReactivateProTrial, true),
+					createDirectiveQuickPickItem(Directive.RequiresPaidSubscription, false, { detail: detail }),
+					createQuickPickSeparator(),
+					createDirectiveQuickPickItem(Directive.Cancel),
+				);
+			} else if (access.subscription.current.state === SubscriptionState.PaidExpired) {
+				directives.push(
+					createDirectiveQuickPickItem(Directive.RequiresPaidSubscription, true, {
+						label: l10n.t('Renew Plan'),
+						detail: detail,
+					}),
+					createQuickPickSeparator(),
+					createDirectiveQuickPickItem(Directive.Cancel),
+				);
+			} else {
+				directives.push(
+					createDirectiveQuickPickItem(Directive.RequiresPaidSubscription, true, { detail: detail }),
+					createQuickPickSeparator(),
+					createDirectiveQuickPickItem(Directive.Cancel),
+				);
+			}
 		} else {
 			directives.push(
 				createDirectiveQuickPickItem(Directive.StartProTrial, true),

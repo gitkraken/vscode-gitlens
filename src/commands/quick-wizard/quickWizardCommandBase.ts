@@ -3,7 +3,9 @@ import { InputBoxValidationSeverity, l10n, QuickInputButtons, QuickPickItemKind,
 import { debug } from '@gitlens/utils/decorators/log.js';
 import { isPromise } from '@gitlens/utils/promise.js';
 import type { GlCommands } from '../../constants.commands.js';
+import { SubscriptionState } from '../../constants.subscription.js';
 import { Container } from '../../container.js';
+import { isSubscriptionPaidPlan } from '../../plus/gk/utils/subscription.utils.js';
 import { Directive, isDirective, isDirectiveQuickPickItem } from '../../quickpicks/items/directive.js';
 import { configuration } from '../../system/-webview/configuration.js';
 import type { KeyMapping } from '../../system/-webview/keyboard.js';
@@ -851,6 +853,18 @@ export abstract class QuickWizardCommandBase extends GlCommandBase {
 										return;
 									}
 
+									case Directive.ReactivateProTrial: {
+										await Container.instance.subscription.reactivateProTrial({
+											source: 'quick-wizard',
+											detail: {
+												action: rootStep.command?.key,
+												'step.title': step.title,
+											},
+										});
+										resolve(await rootStep.command?.retry());
+										return;
+									}
+
 									case Directive.RequiresVerification: {
 										const result = await Container.instance.subscription.resendVerification({
 											source: 'quick-wizard',
@@ -863,8 +877,16 @@ export abstract class QuickWizardCommandBase extends GlCommandBase {
 										return;
 									}
 
-									case Directive.RequiresPaidSubscription:
-										void Container.instance.subscription.upgrade('pro', {
+									case Directive.RequiresPaidSubscription: {
+										const subscription =
+											await Container.instance.subscription.getSubscription(true);
+										const plan =
+											subscription.state === SubscriptionState.PaidExpired &&
+											isSubscriptionPaidPlan(subscription.plan.actual.id)
+												? subscription.plan.actual.id
+												: 'pro';
+
+										void Container.instance.subscription.upgrade(plan, {
 											source: 'quick-wizard',
 											detail: {
 												action: rootStep.command?.key,
@@ -873,6 +895,7 @@ export abstract class QuickWizardCommandBase extends GlCommandBase {
 										});
 										resolve(undefined);
 										return;
+									}
 								}
 							}
 						}

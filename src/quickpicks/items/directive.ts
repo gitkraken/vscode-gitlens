@@ -12,6 +12,7 @@ export enum Directive {
 
 	SignIn,
 	StartProTrial,
+	ReactivateProTrial,
 
 	RequiresVerification,
 	RequiresPaidSubscription,
@@ -78,6 +79,9 @@ export function createDirectiveQuickPickItem(
 			case Directive.StartProTrial:
 				label = l10n.t('Try GitLens Pro');
 				detail = getProTrialDetail(proTrialLengthInDays);
+				break;
+			case Directive.ReactivateProTrial:
+				label = l10n.t('Reactivate GitLens Pro Trial');
 				break;
 
 			case Directive.RequiresVerification:
