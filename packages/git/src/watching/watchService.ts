@@ -1448,7 +1448,14 @@ export class RepositoryWatchService implements UnifiedDisposable {
 				return;
 			}
 
-			await delegation.watcher.refreshGitIgnores(reason, inputs);
+			try {
+				await delegation.watcher.refreshGitIgnores(reason, inputs);
+			} catch {
+				if (entry.delegation === delegation && this.wtWatchers.get(repoPath) === entry) {
+					this.relinquishIgnoreDelegation(entry);
+				}
+				return;
+			}
 			if (entry.delegation !== delegation || this.wtWatchers.get(repoPath) !== entry) return;
 			if (initial) {
 				delegation.initialApplied = true;

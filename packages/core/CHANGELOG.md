@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Restores ordinary working-tree watching when the active provider rejects a delegated Git ignore refresh, including when a newer change invalidates the refresh inputs ([#6473](https://github.com/gitkraken/vscode-gitlens/issues/6473)).
+
 ## [0.64.0] - 2026-12-03
 
 ### Added
