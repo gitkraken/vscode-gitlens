@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Retrying a failed load now moves focus to the commit tree instead of dropping it out of the graph
 - Mounting a graph no longer restyles every row three extra times while it measures its scrollbar, header and viewport, and a later change to its header or viewport height no longer restyles the rows
 - Scrolling the graph column sideways restyles only the lanes, dots and scrollbar instead of the whole graph, so a scroll frame takes about a fifth as long and fits in a 60 fps frame
+- A graph no longer asks for one extra page of rows when a page lands within a quarter second of its last ask, which happened on most opens whose first rows didn't fill the view
 
 ## [0.2.1] - 2026-12-01
 
