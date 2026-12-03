@@ -2,7 +2,10 @@ import * as assert from 'assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ProcessSpawner } from '@gitlens/utils/env/node/exec.js';
+import { spawnProcess } from '@gitlens/utils/env/node/exec.js';
 import type { LogChannel } from '@gitlens/utils/logger.js';
+import { defer, pauseOnCancelOrTimeout } from '@gitlens/utils/promise.js';
 import { fileUri } from '@gitlens/utils/uri.js';
 import type { CliGitProvider } from '../../../cliGitProvider.js';
 import type { TestRepo } from './helpers.js';
@@ -98,6 +101,129 @@ suite('Ignore config is read once per repository', () => {
 		completed.filter(
 			m => m.includes(' config --get core.excludesFile') || m.includes(' config --get core.ignorecase'),
 		);
+
+	function holdGitRead(commandArgs: readonly string[]) {
+		const captured = defer<() => void>();
+		const spawn: ProcessSpawner = (command, args, options) => {
+			if (!captured.pending || !commandArgs.every((arg, i) => arg === args.at(i - commandArgs.length))) {
+				return spawnProcess(command, args, options);
+			}
+
+			const output = execFileSync(command, args, { cwd: options.cwd, env: options.env });
+			const child = spawnProcess(process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], {
+				...options,
+				stdio: ['pipe', null, null],
+			});
+			captured.fulfill(() => child.stdin!.end(output));
+			return child;
+		};
+		return { spawn: spawn, captured: captured.promise };
+	}
+
+	test('an ignore fallback bypasses a raw config command still running under the previous environment', async () => {
+		const linked = linkedWorktree('linked');
+		setConfig(repo.path, 'extensions.worktreeConfig', 'true');
+		const before = join(sandbox, 'before');
+		const after = join(sandbox, 'after');
+		for (const file of [before, after]) {
+			execFileSync('git', ['config', '--file', file, 'core.excludesFile', file]);
+		}
+		let environment = { GIT_CONFIG_GLOBAL: before };
+		const held = holdGitRead(['config', '--get', 'core.excludesFile']);
+		const host = createProvider({ gitOptions: { getEnvironment: () => environment, spawn: held.spawn } });
+		try {
+			host.cache.registerRepoPath(fileUri(linked), await host.config.getGitDir(linked));
+			assert.strictEqual(await host.config.getIgnoreConfig(linked, { observableOnly: true }), undefined);
+			const raw = host.config.getConfig(linked, 'core.excludesFile');
+			const release = await held.captured;
+			try {
+				environment = { GIT_CONFIG_GLOBAL: after };
+				const fresh = await pauseOnCancelOrTimeout(host.config.getIgnoreConfig(linked), undefined, 10_000);
+				assert.ok(!fresh.paused, 'fallback joined the previous raw config command');
+				assert.strictEqual(fresh.value.excludesFile, after);
+			} finally {
+				release();
+				assert.strictEqual(await raw, before);
+			}
+		} finally {
+			host.dispose();
+		}
+	});
+
+	async function assertIndependentSnapshot(args: readonly string[]): Promise<void> {
+		const held = holdGitRead(args);
+		const home = join(repo.path, '.git');
+		let environment = { HOME: home, XDG_CONFIG_HOME: home, GIT_CONFIG_GLOBAL: undefined };
+		const host = createProvider({ gitOptions: { spawn: held.spawn, getEnvironment: () => environment } });
+		try {
+			const dir = await host.config.getGitDir(repo.path);
+			const old = host.git.run({ cwd: repo.path }, ...args);
+			const release = await held.captured;
+			try {
+				environment = { ...environment, HOME: sandbox, XDG_CONFIG_HOME: sandbox };
+				writeFileSync(join(repo.path, '.gitignore'), '*.log\n');
+				writeFileSync(join(repo.path, 'promoted.log'), 'tracked');
+				execFileSync('git', ['add', '-f', 'promoted.log'], { cwd: repo.path });
+				const fresh = await pauseOnCancelOrTimeout(
+					host.getGitIgnoreWatchInputs(repo.path, dir),
+					undefined,
+					10_000,
+				);
+				assert.ok(!fresh.paused, 'snapshot joined the pending Git command');
+				assert.ok(fresh.value?.configWatchPaths?.includes(join(sandbox, '.gitconfig').replaceAll('\\', '/')));
+				assert.deepStrictEqual(fresh.value?.protectedPaths, ['promoted.log']);
+			} finally {
+				release();
+				await old;
+			}
+		} finally {
+			host.dispose();
+		}
+	}
+
+	for (const args of [
+		['var', 'GIT_CONFIG_GLOBAL'],
+		['rev-parse', '--shared-index-path'],
+		['ls-files', '-z', '--cached', '--ignored', '--exclude-standard', '--stage'],
+	]) {
+		test(`a fresh snapshot runs its own ${args.join(' ')} across an environment or index change`, () =>
+			assertIndependentSnapshot(args));
+	}
+
+	test('reuses config candidates across checkouts and resolves them again under a new Git environment', async () => {
+		const first = linkedWorktree('first');
+		const home = join(repo.path, '.git');
+		let environment = {
+			HOME: home,
+			XDG_CONFIG_HOME: home,
+			GIT_CONFIG_GLOBAL: undefined,
+			GIT_CONFIG_SYSTEM: undefined,
+		};
+		const host = createProvider({ gitOptions: { logger: logger, getEnvironment: () => environment } });
+		try {
+			const rootDir = await host.config.getGitDir(repo.path);
+			const linkedDir = await host.config.getGitDir(first);
+			const [before, linked] = await Promise.all([
+				host.getGitIgnoreWatchInputs(repo.path, rootDir),
+				host.getGitIgnoreWatchInputs(first, linkedDir),
+			]);
+			assert.ok(before?.configWatchPaths?.includes(join(home, '.gitconfig').replaceAll('\\', '/')));
+			assert.deepStrictEqual(linked?.configWatchPaths, before?.configWatchPaths);
+			const reads = () => completed.filter(line => line.includes(' var GIT_CONFIG_')).length;
+			assert.strictEqual(reads(), 2);
+
+			environment = { ...environment, HOME: sandbox, XDG_CONFIG_HOME: sandbox };
+			const explicit = join(sandbox, 'other ignores');
+			execFileSync('git', ['config', '--file', join(sandbox, '.gitconfig'), 'core.excludesFile', explicit]);
+			const after = await host.getGitIgnoreWatchInputs(first, linkedDir);
+			assert.ok(after?.configWatchPaths?.includes(join(sandbox, '.gitconfig').replaceAll('\\', '/')));
+			assert.strictEqual(after?.excludesFilePath, explicit);
+			assert.strictEqual((await host.getGitIgnoreWatchInputs(repo.path, rootDir))?.excludesFilePath, explicit);
+			assert.strictEqual(reads(), 4);
+		} finally {
+			host.dispose();
+		}
+	});
 
 	test('two checkouts load their filters from one listing and spawn no read of their own', async () => {
 		const excludes = writeExcludes('shared-excludes', '*.shared\n');

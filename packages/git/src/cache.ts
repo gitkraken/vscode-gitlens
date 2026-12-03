@@ -2436,6 +2436,19 @@ export class Cache implements Disposable {
 		return factoryPromise;
 	}
 
+	deleteIgnoreConfig(repoPath?: string): void {
+		if (repoPath == null) {
+			this._caches.ignoreConfigListing?.clear();
+			this._caches.configKeys?.clear();
+			this._caches.configPatterns?.clear();
+			return;
+		}
+
+		this._caches.ignoreConfigListing?.delete(this.getCommonPath(repoPath));
+		this.deleteConfig(repoPath, 'core.excludesFile');
+		this.deleteConfig(repoPath, 'core.ignorecase');
+	}
+
 	deleteConfig(repoPath: string | undefined, key: string): void {
 		if (repoPath == null) {
 			this._caches.configKeys?.delete(Cache.globalConfigKey, key);
