@@ -11,8 +11,8 @@ import {
 	getSupportedWorkspacesStorageProvider,
 	setTelemetryService,
 } from '@env/providers.js';
+import { createExtensionIntegrationManager } from '@gitlens/integrations/extensionManager.js';
 import type { IntegrationManager } from '@gitlens/integrations/index.js';
-import { createExtensionIntegrationManager } from '@gitlens/integrations/index.js';
 import { debug } from '@gitlens/utils/decorators/log.js';
 import { memoize } from '@gitlens/utils/decorators/memoize.js';
 import { once } from '@gitlens/utils/event.js';

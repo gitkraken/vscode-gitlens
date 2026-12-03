@@ -3,8 +3,9 @@ import { suite, test } from 'mocha';
 import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
 import type { ProviderAuthenticationSession } from '../authentication/models.js';
 import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
+import { createExtensionIntegrationManager } from '../extensionManager.js';
 import type { GitLabMergeRequestWriteOptions, GitLabMergeRequestWriteScope } from '../index.js';
-import { createExtensionIntegrationManager, createIntegrationManager } from '../index.js';
+import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
 
 const scope = {
