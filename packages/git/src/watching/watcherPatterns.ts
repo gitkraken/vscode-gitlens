@@ -51,8 +51,8 @@ export function isGitDirCommonPath(relativePath: string): boolean {
 }
 
 /**
- * Directories to leave unwatched under the `.git` directory (relative to it), for a provider that prunes natively.
- * Only directories nothing in the globs above reads: never anything under `refs`, `worktrees/*` itself, `gk`, `info`,
+ * Paths to leave unwatched under the `.git` directory (relative to it), for a provider that prunes natively.
+ * Only paths nothing in the globs above reads: never anything under `refs`, `worktrees/*` itself, `gk`, `info`,
  * or the rebase/sequencer directories.
  */
 export const gitDirExcludes: readonly string[] = [
@@ -62,7 +62,7 @@ export const gitDirExcludes: readonly string[] = [
 	'lfs',
 	'modules',
 	'rr-cache',
-	'fsmonitor--daemon',
+	'fsmonitor--daemon*',
 	'worktrees/*/logs',
 ];
 
@@ -206,10 +206,10 @@ export function getIgnoredWorktreeFolderExcludes(folders: readonly string[] | un
 }
 
 /**
- * Directories to leave unwatched in the working tree (relative to it), for a provider that prunes natively —
+ * Paths to leave unwatched in the working tree (relative to it), for a provider that prunes natively —
  * the same ones {@link shouldIgnoreWorkingTreePath} drops from events.
  */
-export const workingTreeExcludes: readonly string[] = ['**/node_modules', '**/.git'];
+export const workingTreeExcludes: readonly string[] = ['**/node_modules', '**/.git', '**/.watchman-cookie-*'];
 
 /** Glob for watching .gitignore files in the working tree */
 export const gitIgnoreGlob = '.gitignore';

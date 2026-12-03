@@ -927,9 +927,11 @@ describe('RepositoryWatchService', () => {
 					`${root}/vendor/lib/.git/HEAD`,
 					`${root}/vendor/lib/.git/index.lock`,
 					`${root}/.watchman-cookie-host-1-2`,
+					`${root}/src/.watchman-cookie-host-1-3`,
 					`${root}/src/a.ts`,
+					`${root}/src/my.watchman-cookie-host-1-4`,
 				]),
-				[`${root}/src/a.ts`],
+				[`${root}/src/a.ts`, `${root}/src/my.watchman-cookie-host-1-4`],
 			);
 		});
 
@@ -2179,7 +2181,7 @@ describe('RepositoryWatchService', () => {
 
 			const [watcher, ...rest] = workingTreeWatchers(watchers);
 			assert.strictEqual(rest.length, 0);
-			assert.deepStrictEqual(watcher.options?.excludes, workingTreeExcludes);
+			assert.deepStrictEqual(watcher.options?.excludes, ['**/node_modules', '**/.git', '**/.watchman-cookie-*']);
 
 			wtSub.dispose();
 			handle.dispose();

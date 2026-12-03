@@ -55,7 +55,7 @@ export type FileWatcherReliability = 'reliable' | 'unreliable' | 'unwatchable';
 
 export interface FileWatcherOptions {
 	/**
-	 * Directories to leave unwatched, each with everything beneath it. Entries are `/`-separated and relative to
+	 * Paths to leave unwatched, including anything beneath a matching directory. Entries are `/`-separated and relative to
 	 * `basePath`: a glob when it contains glob syntax (`build-*`), otherwise a literal path (`dist`,
 	 * `packages/app/out`) — core never emits a literal containing glob metacharacters. A provider that can prune
 	 * natively should (no OS watch, no events); one that can't may ignore this, since core filters events itself.
@@ -80,7 +80,7 @@ export interface FileWatcherOptions {
 
 /**
  * Factory for creating filesystem watchers. The library calls this
- * with a base path + glob pattern (plus, optionally, directories to prune);
+ * with a base path + glob pattern (plus, optionally, paths to prune);
  * the caller creates platform-specific watchers (e.g., VS Code's
  * `workspace.createFileSystemWatcher`, or a native watcher such as `@parcel/watcher`).
  *

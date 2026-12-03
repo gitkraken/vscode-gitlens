@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- Reduces native repository watcher traffic from Git fsmonitor daemon artifacts and Watchman cookies (git) ([#6453](https://github.com/gitkraken/vscode-gitlens/issues/6453))
+
 ## [0.61.0] - 2026-12-02
 
 ### Added
