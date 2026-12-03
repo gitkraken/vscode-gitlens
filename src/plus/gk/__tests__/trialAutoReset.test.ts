@@ -121,6 +121,17 @@ suite('Trial Auto Reset Test Suite', () => {
 			assert.strictEqual(world.stored.get('plus:trialReset:paid-1:attempted'), true);
 		});
 
+		test('settles expired paid accounts without any requests', async () => {
+			const { world, run } = createWorld({
+				subscription: fakeSubscription('paid-expired-1', SubscriptionState.PaidExpired, 'pro'),
+			});
+
+			await run();
+			assert.deepStrictEqual(world.calls, []);
+			assert.deepStrictEqual(world.events, []);
+			assert.strictEqual(world.stored.get('plus:trialReset:paid-expired-1:attempted'), true);
+		});
+
 		test('waits out an active trial, then resets once it lapses', async () => {
 			const { world, run } = createWorld({
 				subscription: fakeSubscription('waiter-1', SubscriptionState.Trial),

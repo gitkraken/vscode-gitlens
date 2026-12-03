@@ -20,6 +20,7 @@ const triedProStates: Readonly<SubscriptionState[]> = [
 	SubscriptionState.TrialExpired,
 	SubscriptionState.TrialReactivationEligible,
 	SubscriptionState.Paid,
+	SubscriptionState.PaidExpired,
 ];
 
 const tryProCommands: Readonly<TrackedUsageKeys[]> = ['command:gitlens.plus.reactivateProTrial:executed'];

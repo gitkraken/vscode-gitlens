@@ -61,7 +61,8 @@ export function computeSubscriptionState(subscription: Optional<Subscription, 's
 	if (account?.verified === false) return SubscriptionState.VerificationRequired;
 
 	if (actual.id === effective.id || compareSubscriptionPlans(actual.id, effective.id) > 0) {
-		switch (actual.id === effective.id ? effective.id : actual.id) {
+		const plan = actual.id === effective.id ? effective : actual;
+		switch (plan.id) {
 			case 'community':
 				return SubscriptionState.Community;
 
@@ -77,7 +78,7 @@ export function computeSubscriptionState(subscription: Optional<Subscription, 's
 			case 'advanced':
 			case 'teams':
 			case 'enterprise':
-				return SubscriptionState.Paid;
+				return isSubscriptionPlanExpired(plan) ? SubscriptionState.PaidExpired : SubscriptionState.Paid;
 		}
 	}
 
@@ -224,6 +225,7 @@ export function getSubscriptionProductPlanNameFromState(
 		case SubscriptionState.TrialExpired:
 			return getSubscriptionProductPlanName('community-with-account');
 		case SubscriptionState.TrialReactivationEligible:
+		case SubscriptionState.PaidExpired:
 			return getSubscriptionProductPlanName('community-with-account');
 		case SubscriptionState.VerificationRequired:
 			return `${getSubscriptionProductPlanName(planId ?? 'pro')} (Unverified)`;
@@ -302,6 +304,8 @@ export function getSubscriptionStateString(state: SubscriptionState | undefined)
 			return 'trial-reactivation-eligible';
 		case SubscriptionState.Paid:
 			return 'paid';
+		case SubscriptionState.PaidExpired:
+			return 'paid-expired';
 		default:
 			return 'unknown';
 	}
@@ -335,11 +339,19 @@ export function getSubscriptionTimeRemaining(
 }
 
 export function isSubscriptionPaid(subscription: Optional<Subscription, 'state'>): boolean {
-	return isSubscriptionPaidPlan(subscription.plan.actual.id);
+	if (!isSubscriptionPaidPlan(subscription.plan.actual.id)) return false;
+	if (subscription.state != null) return subscription.state === SubscriptionState.Paid;
+
+	return !isSubscriptionPlanExpired(subscription.plan.actual);
 }
 
 export function isSubscriptionPaidPlan(id: SubscriptionPlanIds): id is PaidSubscriptionPlanIds {
 	return orderedPaidPlans.includes(id as PaidSubscriptionPlanIds);
+}
+
+function isSubscriptionPlanExpired(plan: SubscriptionPlan): boolean {
+	const expiresOn = plan.expiresOn != null ? new Date(plan.expiresOn).getTime() : undefined;
+	return expiresOn != null && !Number.isNaN(expiresOn) && expiresOn <= Date.now();
 }
 
 export function isSubscriptionExpired(subscription: Optional<Subscription, 'state'>): boolean {

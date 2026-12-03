@@ -66,4 +66,5 @@ export type SubscriptionStateString =
 	| 'trial-expired'
 	| 'trial-reactivation-eligible'
 	| 'paid'
+	| 'paid-expired'
 	| 'unknown';

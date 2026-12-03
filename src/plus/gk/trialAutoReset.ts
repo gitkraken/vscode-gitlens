@@ -15,6 +15,7 @@ import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import { urls } from '../../constants.js';
+import { SubscriptionState } from '../../constants.subscription.js';
 import type { Source } from '../../constants.telemetry.js';
 import type { Container } from '../../container.js';
 import { AuthenticationRequiredError, RequestsAreBlockedTemporarilyError } from '../../errors.js';
@@ -87,7 +88,7 @@ export async function autoResetTrialIfEligible(
 	const accountId = subscription.account.id;
 	if (container.storage.get(`plus:trialReset:${accountId}:attempted`, false)) return;
 
-	if (isSubscriptionPaid(subscription)) {
+	if (isSubscriptionPaid(subscription) || subscription.state === SubscriptionState.PaidExpired) {
 		await settle(container, source, accountId, 'paid');
 		return;
 	}
