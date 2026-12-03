@@ -1533,54 +1533,86 @@ describe('RepositoryWatchService', () => {
 			});
 		}
 
-		it(
-			'delivers protected ignore matches without a checker and filters unprotected siblings',
-			{ timeout: 5000 },
-			async () => {
-				const { factory, watchers } = createMockFactory();
-				const filter = createIgnoredLogFilter();
-				using service = new RepositoryWatchService({
-					watchingProvider: {
-						...factory,
-						supportsTrackedGitIgnorePaths: true,
-						createGitIgnoringWatcher: (basePath, emit, options) => {
-							options.onDidStart?.();
-							return Object.assign(factory.createWatcher(basePath, '**', emit, options), {
-								refreshGitIgnores: async () => {},
-							});
-						},
+		it('delivers native matches and keeps them after metadata coverage is lost', { timeout: 5000 }, async () => {
+			const { factory, watchers } = createMockFactory();
+			const filter = createIgnoredLogFilter();
+			using service = new RepositoryWatchService({
+				watchingProvider: {
+					...factory,
+					supportsTrackedGitIgnorePaths: true,
+					createGitIgnoringWatcher: (basePath, emit, options) => {
+						options.onDidStart?.();
+						return Object.assign(factory.createWatcher(basePath, '**', emit, options), {
+							refreshGitIgnores: async () => {},
+						});
 					},
-					getIgnoreFilter: () => filter,
-					getGitIgnoreWatchInputs: async () => ({
-						infoExcludePath: '/repo/.git/info/exclude',
-						excludesFilePath: null,
-						configWatchPaths: [],
-						ignoreCase: true,
-						protectedDirectories: [],
-						protectedPaths: ['protected.log'],
-					}),
-				});
-				const handle = service.watch('/repo', standardGitDir('/repo/.git'));
-				assertHandle(handle);
-				using repo = handle.session.subscribe();
-				watchers[0].start();
-				using tree = handle.session.subscribeToWorkingTree({ delayMs: 0 });
-				const ready = defer<void>();
-				const delivered = defer<WorkingTreeChangeEvent>();
-				using listener = tree.onDidChangeWorkingTree(event => {
-					if (event.incomplete) {
-						ready.fulfill();
-					} else {
-						delivered.fulfill(event);
-					}
-				});
-				await ready.promise;
-				const watcher = watchers.at(-1)!;
-				watcher.fire({ path: '/repo/untracked.log', reason: 'change' });
-				watcher.fire({ path: '/repo/Protected.log', reason: 'change' });
-				assert.deepStrictEqual((await delivered.promise).paths, new Set(['/repo/Protected.log']));
-			},
-		);
+				},
+				getIgnoreFilter: () => filter,
+				getGitIgnoreWatchInputs: async () => ({
+					infoExcludePath: '/repo/.git/info/exclude',
+					excludesFilePath: null,
+					configWatchPaths: [],
+					ignoreCase: false,
+					protectedDirectories: [],
+					protectedPaths: ['protected.log'],
+				}),
+			});
+			const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+			assertHandle(handle);
+			using repo = handle.session.subscribe();
+			watchers[0].start();
+			using tree = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+			let ready = defer<void>();
+			let delivered = defer<WorkingTreeChangeEvent>();
+			using listener = tree.onDidChangeWorkingTree(event => {
+				if (event.incomplete) {
+					ready.fulfill();
+				} else {
+					delivered.fulfill(event);
+				}
+			});
+			await ready.promise;
+			const delegate = watchers.at(-1)!;
+			delegate.fire({ path: '/repo/promoted.log', reason: 'change' });
+			assert.deepStrictEqual((await delivered.promise).paths, new Set(['/repo/promoted.log']));
+
+			ready = defer<void>();
+			watchers[0].report('unwatchable');
+			await ready.promise;
+			assert.ok(delegate.disposed);
+			delivered = defer<WorkingTreeChangeEvent>();
+			const fallback = watchers.at(-1)!;
+			fallback.fire({ path: '/repo/.git/index', reason: 'change' });
+			fallback.fire({ path: '/repo/protected.log', reason: 'change' });
+			assert.deepStrictEqual((await delivered.promise).paths, new Set(['/repo/protected.log']));
+		});
+
+		for (const tracked of [true, false]) {
+			it(
+				`handles startup ignore matches without metadata coverage for tracked protection ${tracked}`,
+				{ timeout: 5000 },
+				async () => {
+					const { factory, watchers } = createMockFactory();
+					const filter = createIgnoredLogFilter();
+					using service = new RepositoryWatchService({
+						watchingProvider: { ...factory, supportsTrackedGitIgnorePaths: tracked },
+						getIgnoreFilter: () => filter,
+					});
+					const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+					assertHandle(handle);
+					using tree = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+					const received = defer<WorkingTreeChangeEvent>();
+					using listener = tree.onDidChangeWorkingTree(event => received.fulfill(event));
+					const watcher = watchers.at(-1)!;
+					watcher.fire({ path: '/repo/protected.log', reason: 'change' });
+					watcher.fire({ path: '/repo/visible', reason: 'change' });
+					assert.deepStrictEqual(
+						(await received.promise).paths,
+						new Set(tracked ? ['/repo/protected.log', '/repo/visible'] : ['/repo/visible']),
+					);
+				},
+			);
+		}
 
 		it(
 			'keeps literal POSIX backslashes in a name resembling a metadata path',

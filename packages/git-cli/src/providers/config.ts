@@ -322,7 +322,13 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 	private async getConfigCore(
 		repoPath: string | undefined,
 		key: string,
-		options?: { file?: string; global?: boolean; runGitLocally?: boolean; type?: GitConfigType },
+		options?: {
+			env?: Readonly<Record<string, string | undefined>>;
+			file?: string;
+			global?: boolean;
+			runGitLocally?: boolean;
+			type?: GitConfigType;
+		},
 	): Promise<string | undefined> {
 		const args = ['config', '--get'];
 		if (options?.file) {
@@ -336,7 +342,7 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 		args.push(key);
 
 		const result = await this.git.run(
-			{ cwd: repoPath ?? '', errors: 'ignore', runLocally: options?.runGitLocally },
+			{ cwd: repoPath ?? '', env: options?.env, errors: 'ignore', runLocally: options?.runGitLocally },
 			...args,
 		);
 		return result.stdout.trim() || undefined;
@@ -358,7 +364,7 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 		this.ignoreConfigEnvironment = env;
 		const commonPath = this.cache.getCommonPath(repoPath);
 		const listing = await this.cache.getIgnoreConfigListing(repoPath, (path, cacheable, signal) =>
-			this.readIgnoreConfigListing(path, cacheable, signal),
+			this.readIgnoreConfigListing(path, env, cacheable, signal),
 		);
 		if (options?.observableOnly && (listing == null || mayConfigDifferByCheckout(listing))) return undefined;
 
@@ -385,21 +391,28 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 		}
 
 		const [excludesFileResult, ignoreCaseResult] = await Promise.allSettled([
-			this.getConfig(repoPath, 'core.excludesFile'),
-			this.getConfig(repoPath, 'core.ignorecase'),
+			this.getConfigCore(repoPath, 'core.excludesFile', { env: env }),
+			this.getConfigCore(repoPath, 'core.ignorecase', { env: env }),
 		]);
 		return { excludesFile: getSettledValue(excludesFileResult), ignoreCase: getSettledValue(ignoreCaseResult) };
 	}
 
 	private async readIgnoreConfigListing(
 		cwd: string,
+		env: Readonly<Record<string, string | undefined>>,
 		cacheable: CacheController,
 		cancellation: AbortSignal | undefined,
 	): Promise<string | undefined> {
+		// KEEP: cache validation may defer this factory past an environment change.
+		if (env !== this.git.getRunEnvironment()) {
+			cacheable.invalidate();
+			return undefined;
+		}
+
 		// Conditional includes and `extensions.worktreeConfig` tell whether one checkout's listing holds for the others.
 		// Exit 1 is nothing set, a real answer; a failure must not reject, as the filter's per-checkout reads never did
 		const result = await this.git.run(
-			{ cwd: cwd, cancellation: cancellation, errors: 'ignore' },
+			{ cwd: cwd, env: env, cancellation: cancellation, errors: 'ignore' },
 			'config',
 			'--null',
 			'--get-regexp',

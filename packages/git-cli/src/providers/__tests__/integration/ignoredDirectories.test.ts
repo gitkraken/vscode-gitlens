@@ -534,6 +534,38 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		}
 	});
 
+	test('expands configured ~/ paths with an empty HOME and declines one Git cannot expand', async function () {
+		if (process.platform === 'win32') return this.skip();
+
+		const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+		const environment = {
+			HOME: '',
+			XDG_CONFIG_HOME: undefined,
+			GIT_CONFIG_NOSYSTEM: '1',
+			GIT_CONFIG_GLOBAL: undefined,
+			GIT_CONFIG_SYSTEM: undefined,
+		};
+		const isolated = createProvider({ gitOptions: { env: environment } });
+		try {
+			config('core.excludesFile', '~/ignores');
+			const actual = execFileSync('git', ['config', '--path', '--get', 'core.excludesFile'], {
+				cwd: repo.path,
+				env: { ...process.env, ...environment },
+				encoding: 'utf8',
+			}).trimEnd();
+			assert.strictEqual(actual, '/ignores');
+			assert.strictEqual((await isolated.getGitIgnoreWatchInputs(repo.path, gitDir))?.excludesFilePath, actual);
+
+			config('core.excludesFile', '~');
+			assert.strictEqual(
+				await isolated.getGitIgnoreWatchInputs(repo.path, gitDir, { refreshConfig: true }),
+				undefined,
+			);
+		} finally {
+			isolated.dispose();
+		}
+	});
+
 	test('returns an empty candidate set when Git has neither system nor global config', async function () {
 		if (process.platform === 'win32') return this.skip();
 
@@ -549,9 +581,16 @@ suite('CliGitProvider native Git ignore inputs', () => {
 			},
 		});
 		try {
-			const inputs = await isolated.getGitIgnoreWatchInputs(repo.path, { uri: fileUri(join(repo.path, '.git')) });
+			const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+			const inputs = await isolated.getGitIgnoreWatchInputs(repo.path, gitDir);
 			assert.deepStrictEqual(inputs?.configWatchPaths, []);
 			assert.strictEqual(inputs?.excludesFilePath, null);
+
+			config('core.excludesFile', '~/ignores');
+			assert.strictEqual(
+				await isolated.getGitIgnoreWatchInputs(repo.path, gitDir, { refreshConfig: true }),
+				undefined,
+			);
 		} finally {
 			isolated.dispose();
 		}

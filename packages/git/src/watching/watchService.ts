@@ -52,7 +52,6 @@ interface GitIgnoreDelegation {
 	initialApplied: boolean;
 	refreshing: boolean;
 	verified: boolean;
-	protectedEntries?: { paths: ReadonlySet<string>; ignoreCase: boolean };
 	pendingRefresh?: Exclude<GitIgnoreRefreshReason, 'initial'>;
 }
 
@@ -788,8 +787,10 @@ export class RepositoryWatchService implements UnifiedDisposable {
 			filter = this.getIgnoreFilter(repoPath, gitDir.uri.fsPath);
 		}
 
-		let filterReady = filter == null;
-		let buffered: FileWatchEvent[] | undefined = filter != null ? [] : undefined;
+		const check = this.getIgnorePathChecker?.(repoPath);
+		const deliverUnchecked = this.trackedPruning && check == null;
+		let filterReady = filter == null || deliverUnchecked;
+		let buffered: FileWatchEvent[] | undefined = filterReady ? undefined : [];
 		let bufferIncomplete = false;
 
 		const rootPrefix = repoPath.endsWith('/') ? repoPath : `${repoPath}/`;
@@ -806,7 +807,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 			return isDescendant(path, repoPath) ? relative(repoPath, path) : undefined;
 		};
 		const revalidated = filter?.revalidate();
-		if (filter != null) {
+		if (!filterReady && filter != null) {
 			const replay = (): void => {
 				const pending = buffered;
 				const incomplete = bufferIncomplete;
@@ -872,7 +873,8 @@ export class RepositoryWatchService implements UnifiedDisposable {
 
 			if (
 				relativePath?.endsWith('/.gitignore') &&
-				(entry?.delegation != null ||
+				(deliverUnchecked ||
+					entry?.delegation != null ||
 					!(filterReady && filter?.isIgnored(relativePath.slice(0, -'.gitignore'.length))))
 			) {
 				onIgnoreRulesChanged(true);
@@ -893,6 +895,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 			if (entry != null && this.wtWatchers.get(repoPath) !== entry) return;
 
 			if (
+				deliverUnchecked ||
 				entry == null ||
 				this.shouldDeliverWorkingTreePath(entry, event.path, relativePath, event.reason === 'delete')
 			) {
@@ -900,7 +903,6 @@ export class RepositoryWatchService implements UnifiedDisposable {
 			}
 		};
 
-		const check = this.getIgnorePathChecker?.(repoPath);
 		const kept = check == null && canPrune && filter != null ? this.keptIgnoredDirectories.get(filter) : undefined;
 		const eligible =
 			this.getGitIgnoreWatchInputs != null &&
@@ -975,13 +977,6 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		if (!filter.isIgnored(relativePath) && !(batch != null && filter.isIgnored(`${relativePath}/`))) return true;
 
 		if (batch == null) {
-			const protectedEntries = entry.delegation?.protectedEntries;
-			if (protectedEntries != null) {
-				return protectedEntries.paths.has(
-					protectedEntries.ignoreCase ? relativePath.toLowerCase() : relativePath,
-				);
-			}
-
 			if (entry.delegation == null && this.canPruneIgnoredDirectories()) {
 				this.onIgnoredEvent(entry, filter, relativePath);
 			}
@@ -1463,13 +1458,6 @@ export class RepositoryWatchService implements UnifiedDisposable {
 			await entry.filter?.ready().catch(() => undefined);
 			if (entry.generation !== generation || entry.delegation !== delegation) return;
 
-			if (this.trackedPruning && entry.ignoreCheck == null && inputs.protectedPaths != null) {
-				const paths = [...inputs.protectedPaths, ...inputs.protectedDirectories];
-				delegation.protectedEntries = {
-					paths: new Set(inputs.ignoreCase ? paths.map(path => path.toLowerCase()) : paths),
-					ignoreCase: inputs.ignoreCase,
-				};
-			}
 			delegation.verified = true;
 			this.reconcileWorkingTreeLifecycle(entry, entry.reliability, {
 				rescan: !verifyingStartup && !entry.starting,

@@ -953,23 +953,21 @@ export class CliGitProvider implements GitProvider {
 		if (filter == null) {
 			const gitDir = this._cache.gitDir.get(repoPath);
 			const gitDirPath = gitDir?.uri.fsPath ?? `${repoPath}/.git`;
-			// The watch service asks for the filter directly, not through the per-repository sub-providers, and its
-			// config listing is shared by the repository's checkouts once this one is registered
-			const getIgnoreConfig = async () => {
-				await this._cache.ensureRegistered(repoPath);
-				return this.config.getIgnoreConfig(repoPath);
-			};
 			filter = new GitIgnoreFilter({
 				repoPath: repoPath,
 				gitDirPath: gitDirPath,
 				fs: this.context.fs,
-				// Resolved the way git resolves it; unset, git reads its default location instead
-				getGlobalExcludesPath: async () => {
-					const { excludesFile: configured } = await getIgnoreConfig();
-					const gitEnv = this._git.getRunEnvironment();
-					return configured != null
-						? resolveGitPathConfig(configured, repoPath, gitEnv)
-						: getDefaultGlobalExcludesPath(gitEnv);
+				getConfig: async () => {
+					await this._cache.ensureRegistered(repoPath);
+					const env = this._git.getRunEnvironment();
+					const { excludesFile, ignoreCase } = await this.config.getIgnoreConfig(repoPath);
+					return {
+						globalExcludesPath:
+							excludesFile == null
+								? getDefaultGlobalExcludesPath(env)
+								: resolveGitPathConfig(excludesFile, repoPath, env),
+						ignoreCase: parseIgnoreCase(ignoreCase),
+					};
 				},
 				// `info/exclude` lives in the COMMON git dir — a linked worktree's own git dir has none
 				getInfoExcludePath: async () => {
@@ -980,13 +978,6 @@ export class CliGitProvider implements GitProvider {
 				},
 				invalidateConfig: () => this._cache.deleteIgnoreConfig(repoPath),
 				getGitIgnorePaths: () => this.getGitIgnorePaths(repoPath),
-				getIgnoreCase: async () => {
-					const { ignoreCase: value } = await getIgnoreConfig();
-					if (value == null) return undefined;
-					if (parseGitBoolean(value)) return true;
-
-					return isGitBooleanFalse(value) ? false : undefined;
-				},
 			});
 			this._cache.gitIgnore.set(repoPath, filter);
 		}
@@ -1014,7 +1005,7 @@ export class CliGitProvider implements GitProvider {
 			limit: number,
 		): Promise<string[] | undefined> => {
 			const result = await this._git.run(
-				{ cwd: repoPath, errors: 'ignore', expectedExitCodes: [1] },
+				{ cwd: repoPath, env: env, errors: 'ignore', expectedExitCodes: [1] },
 				'var',
 				name,
 			);
@@ -1077,9 +1068,10 @@ export class CliGitProvider implements GitProvider {
 
 		const config = await this.config.getIgnoreConfig(repoPath, { observableOnly: true });
 		if (config == null) return undefined;
-		if (config.ignoreCase != null && !parseGitBoolean(config.ignoreCase) && !isGitBooleanFalse(config.ignoreCase)) {
-			return undefined;
-		}
+
+		const ignoreCase = parseIgnoreCase(config.ignoreCase);
+		if (config.ignoreCase != null && ignoreCase == null) return undefined;
+
 		if (
 			config.excludesFile?.startsWith('%(prefix)/') ||
 			(config.excludesFile?.startsWith('~') &&
@@ -1094,20 +1086,28 @@ export class CliGitProvider implements GitProvider {
 			config.excludesFile == null
 				? getDefaultGlobalExcludesPath(gitEnv)
 				: resolveGitPathConfig(config.excludesFile, repoPath, gitEnv);
-		if (!path.isAbsolute(commonGitDirPath) || (excludesFilePath != null && !path.isAbsolute(excludesFilePath))) {
+		if (
+			!path.isAbsolute(commonGitDirPath) ||
+			(config.excludesFile != null && excludesFilePath == null) ||
+			(excludesFilePath != null && !path.isAbsolute(excludesFilePath))
+		) {
 			return undefined;
 		}
 
 		const configWatchPaths = await this.getConfigWatchPaths(repoPath, gitEnv);
 		if (configWatchPaths == null) return undefined;
 
-		const sharedIndex = await this._git.run({ cwd: repoPath, errors: 'throw' }, 'rev-parse', '--shared-index-path');
+		const sharedIndex = await this._git.run(
+			{ cwd: repoPath, env: gitEnv, errors: 'throw' },
+			'rev-parse',
+			'--shared-index-path',
+		);
 		if (sharedIndex.completion.status !== 'exited' || sharedIndex.exitCode !== 0 || sharedIndex.stdout.trim()) {
 			return undefined;
 		}
 
 		const tracked = await this._git.run(
-			{ cwd: repoPath, errors: 'throw', maxBuffer: maxProtectedWatchListingBytes },
+			{ cwd: repoPath, env: gitEnv, errors: 'throw', maxBuffer: maxProtectedWatchListingBytes },
 			'ls-files',
 			'-z',
 			'--cached',
@@ -1154,7 +1154,7 @@ export class CliGitProvider implements GitProvider {
 		return {
 			infoExcludePath: path.join(commonGitDirPath, 'info', 'exclude'),
 			excludesFilePath: excludesFilePath ?? null,
-			ignoreCase: parseGitBoolean(config.ignoreCase),
+			ignoreCase: ignoreCase ?? false,
 			configWatchPaths: configWatchPaths,
 			protectedPaths: [...protectedPaths].sort(),
 			protectedDirectories: Array.from(protectedDirectories, directory => directory.slice(0, -1)).sort(),
@@ -1622,12 +1622,23 @@ function resolveGitPathConfig(
 	value: string,
 	repoPath: string,
 	gitEnv: Readonly<Record<string, string | undefined>>,
-): string {
+): string | undefined {
 	if (value === '~' || value.startsWith('~/')) {
-		return path.join(gitEnv.HOME || homedir(), value.substring(1));
+		const home = gitEnv.HOME;
+		if (home == null) return undefined;
+		if (value === '~') return home || undefined;
+
+		return path.join(home || path.sep, value.substring(2));
 	}
 
 	return path.resolve(repoPath, value);
+}
+
+function parseIgnoreCase(value: string | undefined): boolean | undefined {
+	if (value == null) return undefined;
+	if (parseGitBoolean(value)) return true;
+
+	return isGitBooleanFalse(value) ? false : undefined;
 }
 
 function foldGitPathCase(name: string): string {
