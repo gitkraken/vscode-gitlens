@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- A row marker's band now ends at the row's dot when the graph's lanes are scrolled sideways, instead of running past it, and its hover zone no longer covers the dot, so pointing at the dot no longer expands the marker and a click on the dot reaches the dot again
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

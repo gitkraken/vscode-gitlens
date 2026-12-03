@@ -5234,7 +5234,7 @@ export class GlCommitGraph extends LitElement {
 		}
 
 		const lanes = `#${CSS.escape(this.lanesId)}`;
-		return `${lanes} .gl-graph__gutter-surface, ${lanes} .gl-graph__gutter-node, ${lanes} .gl-graph__row.is-graph-band::before, ${lanes} .gl-graph__chain-lane-rule, ${lanes} .gl-graph__chain-lane-elbow { --graph-gutter-scroll: ${value} }`;
+		return `${lanes} .gl-graph__gutter-surface, ${lanes} .gl-graph__gutter-node, ${lanes} .gl-graph__row.is-graph-band::before, ${lanes} .gl-graph__chain-lane-rule, ${lanes} .gl-graph__chain-lane-elbow, ${lanes} .gl-graph__row-marker-connector, ${lanes} .gl-graph__row-marker-hit, ${lanes} .gl-graph__row-marker-rail { --graph-gutter-scroll: ${value} }`;
 	}
 
 	// KEEP: a rule in its own sheet restyles only what it matches; a host write restyles every element.
