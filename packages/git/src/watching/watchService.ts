@@ -920,9 +920,11 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		deleted = false,
 	): boolean {
 		const filter = entry.filter;
-		if (relativePath == null || !filter?.isIgnored(relativePath)) return true;
+		if (relativePath == null || filter == null) return true;
 
 		const batch = entry.ignoreCheck;
+		if (!filter.isIgnored(relativePath) && !(batch != null && filter.isIgnored(`${relativePath}/`))) return true;
+
 		if (batch == null) {
 			if (entry.delegation == null && this.canPruneIgnoredDirectories()) {
 				this.onIgnoredEvent(entry, filter, relativePath);
@@ -1493,6 +1495,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		const entry = this.wtWatchers.get(repoPath);
 		if (entry == null) return;
 
+		this.invalidateIgnoreCheck(entry);
 		if (entry.filter != null) {
 			void entry.filter.refresh();
 		}

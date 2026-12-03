@@ -163,7 +163,7 @@ suite('CliGitProvider working-tree ignore events', () => {
 				stdio: 'pipe',
 			});
 			execFileSync('git', ['commit', '-m', 'Track assets'], { cwd: repo.path, stdio: 'pipe' });
-			writeFileSync(join(repo.path, '.gitignore'), 'assets/\n*.log\n');
+			writeFileSync(join(repo.path, '.gitignore'), 'assets/\nempty/\n*.log\n');
 			assert.deepStrictEqual(
 				await repo.provider.getIgnoredPaths(repo.path, [...tracked, ...generated]),
 				new Set(generated),
@@ -186,6 +186,8 @@ suite('CliGitProvider working-tree ignore events', () => {
 			using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
 			assert.ok(emit != null);
 
+			const empty = join(repo.path, 'empty');
+			mkdirSync(empty);
 			const expected = new Set(tracked.map(name => join(repo.path, name)));
 			for (const phase of ['startup', 'live']) {
 				const seen = new Set<string>();
@@ -198,6 +200,7 @@ suite('CliGitProvider working-tree ignore events', () => {
 						delivered.fulfill();
 					}
 				});
+				emit({ path: empty, reason: 'create' });
 				for (const name of [...generated, ...tracked]) {
 					const file = join(repo.path, name);
 					writeFileSync(file, phase);

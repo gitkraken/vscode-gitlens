@@ -1595,6 +1595,35 @@ describe('RepositoryWatchService', () => {
 			handle.dispose();
 		});
 
+		it('invalidates an in-flight ignore check when shared excludes change', { timeout: 5000 }, async () => {
+			const { factory, watchers } = createMockFactory();
+			const filter = createIgnoredLogFilter();
+			const checking = defer<AbortSignal>();
+			const result = defer<ReadonlySet<string>>();
+			using service = new RepositoryWatchService({
+				watchingProvider: factory,
+				getIgnoreFilter: () => filter,
+				getIgnorePathChecker: () => (_, cancellation) => {
+					checking.fulfill(cancellation);
+					return result.promise;
+				},
+			});
+			const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+			assertHandle(handle);
+			using repo = handle.session.subscribe({ delayMs: 0 });
+			using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+			const tree = watchers.find(w => w.basePath === '/repo')!;
+			const gitDir = watchers.find(w => w.basePath === '/repo/.git')!;
+			tree.fire({ path: '/repo/output.log', reason: 'change' });
+			const signal = await checking.promise;
+			const reconciled = defer<WorkingTreeChangeEvent>();
+			using listener = subscription.onDidChangeWorkingTree(reconciled.fulfill);
+			gitDir.fire({ path: '/repo/.git/info/exclude', reason: 'change' });
+			assert.ok(signal.aborted);
+			result.fulfill(new Set(['output.log']));
+			assert.ok((await reconciled.promise).incomplete);
+		});
+
 		for (const indexFirst of [true, false]) {
 			it(
 				`reconciles an ignored rename when the index notification comes ${indexFirst ? 'first' : 'last'}`,
