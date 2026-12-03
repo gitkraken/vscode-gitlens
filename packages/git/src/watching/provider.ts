@@ -26,6 +26,8 @@ export type GitIgnoreRefreshReason = 'initial' | 'worktree' | 'metadata' | 'reco
 export interface GitIgnoreWatchInputs {
 	readonly infoExcludePath: string;
 	readonly excludesFilePath: string | null;
+	/** Absolute system and global Git config candidates, including missing files. An empty array confirms none apply. */
+	readonly configWatchPaths?: readonly string[];
 	readonly ignoreCase: boolean;
 	/** Checkout-relative directories, with `/` separators and no trailing slash. Fixed exclusions take precedence. */
 	readonly protectedDirectories: readonly string[];
@@ -118,9 +120,10 @@ export interface FileWatchingProvider {
 	/**
 	 * Preserves events for protectedPaths and their ancestors (including renames), subject to fixed exclusions.
 	 * Honor ignoreCase and literal path characters. Acknowledge each metadata and delegated watch via onDidStart
-	 * once live, and report metadata reliability changes even without polling. Report rule changes, including
-	 * external excludes, to Core (overflow if necessary) so it can recompute the protected paths. Reject a refresh
-	 * when coverage is incomplete.
+	 * once live, and report metadata reliability changes even without polling. Observe configWatchPaths and the
+	 * effective excludesFilePath across creation, removal and atomic replacement before acknowledging a refresh.
+	 * Report external source changes via overflow so Core can refresh both rules and tracked paths. Reject a
+	 * refresh when coverage is incomplete.
 	 */
 	readonly supportsTrackedGitIgnorePaths?: boolean;
 	/**

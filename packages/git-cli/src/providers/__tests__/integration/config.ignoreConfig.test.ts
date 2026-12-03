@@ -99,6 +99,41 @@ suite('Ignore config is read once per repository', () => {
 			m => m.includes(' config --get core.excludesFile') || m.includes(' config --get core.ignorecase'),
 		);
 
+	test('reuses config candidates across checkouts and resolves them again under a new Git environment', async () => {
+		const first = linkedWorktree('first');
+		const home = join(repo.path, '.git');
+		let environment = {
+			HOME: home,
+			XDG_CONFIG_HOME: home,
+			GIT_CONFIG_GLOBAL: undefined,
+			GIT_CONFIG_SYSTEM: undefined,
+		};
+		const host = createProvider({ gitOptions: { logger: logger, getEnvironment: () => environment } });
+		try {
+			const rootDir = await host.config.getGitDir(repo.path);
+			const linkedDir = await host.config.getGitDir(first);
+			const [before, linked] = await Promise.all([
+				host.getGitIgnoreWatchInputs(repo.path, rootDir),
+				host.getGitIgnoreWatchInputs(first, linkedDir),
+			]);
+			assert.ok(before?.configWatchPaths?.includes(join(home, '.gitconfig').replaceAll('\\', '/')));
+			assert.deepStrictEqual(linked?.configWatchPaths, before?.configWatchPaths);
+			const reads = () => completed.filter(line => line.includes(' var GIT_CONFIG_')).length;
+			assert.strictEqual(reads(), 2);
+
+			environment = { ...environment, HOME: sandbox, XDG_CONFIG_HOME: sandbox };
+			const explicit = join(sandbox, 'other ignores');
+			execFileSync('git', ['config', '--file', join(sandbox, '.gitconfig'), 'core.excludesFile', explicit]);
+			const after = await host.getGitIgnoreWatchInputs(first, linkedDir);
+			assert.ok(after?.configWatchPaths?.includes(join(sandbox, '.gitconfig').replaceAll('\\', '/')));
+			assert.strictEqual(after?.excludesFilePath, explicit);
+			assert.strictEqual((await host.getGitIgnoreWatchInputs(repo.path, rootDir))?.excludesFilePath, explicit);
+			assert.strictEqual(reads(), 4);
+		} finally {
+			host.dispose();
+		}
+	});
+
 	test('two checkouts load their filters from one listing and spawn no read of their own', async () => {
 		const excludes = writeExcludes('shared-excludes', '*.shared\n');
 		setConfig(repo.path, 'core.excludesFile', excludes);

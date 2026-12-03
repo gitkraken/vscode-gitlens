@@ -266,6 +266,8 @@ export function mayConfigDifferByCheckout(listing: string): boolean {
 }
 
 export class ConfigGitSubProvider implements GitConfigSubProvider {
+	private ignoreConfigEnvironment?: Readonly<Record<string, string | undefined>>;
+
 	constructor(
 		private readonly context: GitServiceContext,
 		private readonly git: Git,
@@ -349,6 +351,11 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 	getIgnoreConfig(repoPath: string): Promise<IgnoreConfig>;
 	@trace({ quiet: true })
 	async getIgnoreConfig(repoPath: string, options?: { observableOnly: true }): Promise<IgnoreConfig | undefined> {
+		const env = this.git.getRunEnvironment();
+		if (this.ignoreConfigEnvironment != null && env !== this.ignoreConfigEnvironment) {
+			this.cache.ignoreConfigListing.clear();
+		}
+		this.ignoreConfigEnvironment = env;
 		const commonPath = this.cache.getCommonPath(repoPath);
 		const listing = await this.cache.getIgnoreConfigListing(repoPath, (path, cacheable, signal) =>
 			this.readIgnoreConfigListing(path, cacheable, signal),

@@ -25,6 +25,7 @@ export interface GitIgnoreFilterOptions {
 	 * May return undefined if not configured.
 	 */
 	readonly getGlobalExcludesPath?: () => Promise<string | undefined>;
+	readonly invalidateConfig?: () => void;
 	/**
 	 * Returns the absolute path to `info/exclude`, which lives in the COMMON git dir for a linked worktree.
 	 * When provided, replaces the `gitDirPath`-based resolution; undefined means there is none to read.
@@ -87,6 +88,7 @@ export class GitIgnoreFilter {
 	private readonly gitDirPath: string;
 	private readonly fs: FileSystemProvider;
 	private readonly getGlobalExcludesPath?: () => Promise<string | undefined>;
+	private readonly invalidateConfig?: () => void;
 	private readonly getInfoExcludePath?: () => Promise<string | undefined>;
 	private readonly getGitIgnorePaths?: () => Promise<readonly string[]>;
 	private readonly getIgnoreCase?: () => Promise<boolean | undefined>;
@@ -96,6 +98,7 @@ export class GitIgnoreFilter {
 		this.gitDirPath = options.gitDirPath;
 		this.fs = options.fs;
 		this.getGlobalExcludesPath = options.getGlobalExcludesPath;
+		this.invalidateConfig = options.invalidateConfig;
 		this.getInfoExcludePath = options.getInfoExcludePath;
 		this.getGitIgnorePaths = options.getGitIgnorePaths;
 		this.getIgnoreCase = options.getIgnoreCase;
@@ -149,7 +152,10 @@ export class GitIgnoreFilter {
 	 * Single-flight: an idle filter reloads at once, but while a reload runs, every further call shares one reload
 	 * queued behind it — a checkout touching many `.gitignore` files costs two reloads, not one per file.
 	 */
-	refresh(): Promise<void> {
+	refresh(options?: { configChanged?: boolean }): Promise<void> {
+		if (options?.configChanged) {
+			this.invalidateConfig?.();
+		}
 		if (this.inflight == null) return this.startLoad();
 
 		if (this.trailing == null) {

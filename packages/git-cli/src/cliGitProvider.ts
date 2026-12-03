@@ -25,6 +25,7 @@ import type { Event } from '@gitlens/utils/event.js';
 import { Emitter } from '@gitlens/utils/event.js';
 import { getScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { joinPaths, maybeUri, normalizePath, splitPath, trimTrailingSlashes } from '@gitlens/utils/path.js';
+import { isWindows } from '@gitlens/utils/platform.js';
 import { cancellable } from '@gitlens/utils/promise.js';
 import { iterateByDelimiter } from '@gitlens/utils/string.js';
 import type { Uri } from '@gitlens/utils/uri.js';
@@ -147,6 +148,10 @@ export class CliGitProvider implements GitProvider {
 	private readonly _ignoredWorktreeFolders: readonly string[];
 	/** By common git dir, the folders whose worktrees are ignored there: a common git dir never moves while it is open */
 	private readonly _ignoredWorktreeRoots = new Map<string, Promise<readonly string[]>>();
+	private readonly _configWatchPaths = new WeakMap<
+		Readonly<Record<string, string | undefined>>,
+		Promise<readonly string[] | undefined>
+	>();
 	private readonly _indexRefresher: IndexRefresher;
 	private readonly _unregisterListener: { dispose(): void };
 	private readonly _resetListener: { dispose(): void };
@@ -973,6 +978,7 @@ export class CliGitProvider implements GitProvider {
 
 					return `${(gitDir.commonUri ?? gitDir.uri).fsPath}/info/exclude`;
 				},
+				invalidateConfig: () => this._cache.ignoreConfigListing.delete(this._cache.getCommonPath(repoPath)),
 				getGitIgnorePaths: () => this.getGitIgnorePaths(repoPath),
 				getIgnoreCase: async () => {
 					const { ignoreCase: value } = await getIgnoreConfig();
@@ -987,6 +993,62 @@ export class CliGitProvider implements GitProvider {
 		return filter;
 	}
 
+	private async getConfigWatchPaths(
+		repoPath: string,
+		env: Readonly<Record<string, string | undefined>>,
+	): Promise<readonly string[] | undefined> {
+		const cached = this._configWatchPaths.get(env);
+		if (cached != null) return cached;
+
+		// KEEP: git var separates global candidates with LF and has no NUL-delimited output.
+		if (
+			[env.HOME, env.XDG_CONFIG_HOME, env.USERPROFILE, env.HOMEPATH, env.HOMEDRIVE].some(
+				value => value != null && (/[\r\n]/.test(value) || value.split(path.sep).includes('..')),
+			)
+		) {
+			return undefined;
+		}
+
+		const read = async (
+			name: 'GIT_CONFIG_SYSTEM' | 'GIT_CONFIG_GLOBAL',
+			limit: number,
+		): Promise<string[] | undefined> => {
+			const result = await this._git.run(
+				{ cwd: repoPath, errors: 'ignore', expectedExitCodes: [1] },
+				'var',
+				name,
+			);
+			if (result.completion.status !== 'exited' || result.stderr) return undefined;
+
+			if (result.exitCode === 1 && !result.stdout) {
+				const disabled =
+					name === 'GIT_CONFIG_SYSTEM'
+						? parseGitBoolean(env.GIT_CONFIG_NOSYSTEM)
+						: env.HOME == null && !env.XDG_CONFIG_HOME;
+				return disabled ? [] : undefined;
+			}
+
+			const output = isWindows ? result.stdout.replaceAll('\r\n', '\n') : result.stdout;
+			if (result.exitCode !== 0 || !output.endsWith('\n') || /[\r\0\ufffd]/.test(output)) return undefined;
+
+			const paths = output.slice(0, -1).split('\n');
+			return paths.length <= limit && paths.every(candidate => path.isAbsolute(candidate)) ? paths : undefined;
+		};
+		const pending = Promise.all([read('GIT_CONFIG_SYSTEM', 1), read('GIT_CONFIG_GLOBAL', 2)]).then(
+			([system, global]) => (system != null && global != null ? [...new Set([...system, ...global])] : undefined),
+		);
+		this._configWatchPaths.set(env, pending);
+		let paths: readonly string[] | undefined;
+		try {
+			paths = await pending;
+			return paths;
+		} finally {
+			if (paths == null) {
+				this._configWatchPaths.delete(env);
+			}
+		}
+	}
+
 	async getGitIgnoreWatchInputs(
 		repoPath: string,
 		gitDir: GitDir,
@@ -994,6 +1056,10 @@ export class CliGitProvider implements GitProvider {
 	): Promise<GitIgnoreWatchInputs | undefined> {
 		if (!this._localRepositories) return undefined;
 
+		await this._cache.ensureRegistered(repoPath);
+		if (options?.refreshConfig) {
+			this._cache.ignoreConfigListing.delete(this._cache.getCommonPath(repoPath));
+		}
 		const gitEnv = this._git.getRunEnvironment();
 		if (
 			isGitDirMovedByEnv(gitEnv) ||
@@ -1009,10 +1075,6 @@ export class CliGitProvider implements GitProvider {
 			return undefined;
 		}
 
-		await this._cache.ensureRegistered(repoPath);
-		if (options?.refreshConfig) {
-			this._cache.ignoreConfigListing.delete(this._cache.getCommonPath(repoPath));
-		}
 		const config = await this.config.getIgnoreConfig(repoPath, { observableOnly: true });
 		if (config == null) return undefined;
 		if (config.ignoreCase != null && !parseGitBoolean(config.ignoreCase) && !isGitBooleanFalse(config.ignoreCase)) {
@@ -1035,6 +1097,9 @@ export class CliGitProvider implements GitProvider {
 		if (!path.isAbsolute(commonGitDirPath) || (excludesFilePath != null && !path.isAbsolute(excludesFilePath))) {
 			return undefined;
 		}
+
+		const configWatchPaths = await this.getConfigWatchPaths(repoPath, gitEnv);
+		if (configWatchPaths == null) return undefined;
 
 		const sharedIndex = await this._git.run({ cwd: repoPath, errors: 'throw' }, 'rev-parse', '--shared-index-path');
 		if (sharedIndex.completion.status !== 'exited' || sharedIndex.exitCode !== 0 || sharedIndex.stdout.trim()) {
@@ -1084,10 +1149,13 @@ export class CliGitProvider implements GitProvider {
 			if (refused != null) return undefined;
 		}
 
+		if (gitEnv !== this._git.getRunEnvironment()) return undefined;
+
 		return {
 			infoExcludePath: path.join(commonGitDirPath, 'info', 'exclude'),
 			excludesFilePath: excludesFilePath ?? null,
 			ignoreCase: parseGitBoolean(config.ignoreCase),
+			configWatchPaths: configWatchPaths,
 			protectedPaths: [...protectedPaths].sort(),
 			protectedDirectories: Array.from(protectedDirectories, directory => directory.slice(0, -1)).sort(),
 		};
@@ -1572,8 +1640,8 @@ function getDefaultGlobalExcludesPath(gitEnv: Readonly<Record<string, string | u
 	const xdgConfigHome = gitEnv.XDG_CONFIG_HOME;
 	if (xdgConfigHome) return path.join(xdgConfigHome, 'git', 'ignore');
 
-	const home = gitEnv.HOME || homedir();
-	return home ? path.join(home, '.config', 'git', 'ignore') : undefined;
+	const home = gitEnv.HOME ?? (isWindows ? homedir() : undefined);
+	return home == null ? undefined : path.join(home || path.sep, '.config', 'git', 'ignore');
 }
 
 /**

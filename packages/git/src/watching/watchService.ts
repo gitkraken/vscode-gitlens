@@ -837,7 +837,12 @@ export class RepositoryWatchService implements UnifiedDisposable {
 
 		const onIgnoreRulesChanged = (refreshFilter: boolean, reason: 'worktree' | 'recovery' = 'worktree'): void => {
 			if (refreshFilter && filter != null) {
-				void filter.refresh();
+				void filter.refresh({
+					configChanged:
+						reason === 'recovery' &&
+						entry?.delegation != null &&
+						this.provider.supportsTrackedGitIgnorePaths === true,
+				});
 			}
 			if (entry != null) {
 				this.invalidateIgnoreCheck(entry);
@@ -854,8 +859,10 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		const onEvent = (event: FileWatchEvent): void => {
 			const startingDelegation = entry?.starting === true && entry.delegation != null;
 			if (event.reason === 'overflow') {
-				session.pushWorkingTreeChanges([], true);
 				onIgnoreRulesChanged(true, 'recovery');
+				if (entry?.delegation == null || !this.provider.supportsTrackedGitIgnorePaths) {
+					session.pushWorkingTreeChanges([], true);
+				}
 				return;
 			}
 
@@ -1436,24 +1443,27 @@ export class RepositoryWatchService implements UnifiedDisposable {
 
 		try {
 			const record = this.sessionMap.get(repoPath);
-			const inputs =
-				record == null
-					? undefined
-					: await this.getGitIgnoreWatchInputs?.(repoPath, record.gitDir, {
-							refreshConfig: verifyingStartup || (entry.ignoreCheck != null && reason !== 'worktree'),
-						});
+			const tracked = this.provider.supportsTrackedGitIgnorePaths === true;
+			const refreshConfig = verifyingStartup || (tracked && reason !== 'worktree');
+			let inputs: GitIgnoreWatchInputs | undefined;
+			try {
+				if (record != null) {
+					inputs = await this.getGitIgnoreWatchInputs?.(repoPath, record.gitDir, {
+						refreshConfig: refreshConfig,
+					});
+				}
+			} finally {
+				if (refreshConfig && this.wtWatchers.get(repoPath) === entry) {
+					await entry.filter?.refresh();
+				}
+			}
 			if (entry.generation !== generation || entry.delegation !== delegation) return;
 			if (
 				inputs == null ||
-				(this.provider.supportsTrackedGitIgnorePaths === true && !Array.isArray(inputs.protectedPaths))
+				(tracked && (!Array.isArray(inputs.protectedPaths) || !Array.isArray(inputs.configWatchPaths)))
 			) {
 				this.relinquishIgnoreDelegation(entry);
 				return;
-			}
-
-			if (verifyingStartup) {
-				await entry.filter?.refresh();
-				if (entry.generation !== generation || entry.delegation !== delegation) return;
 			}
 
 			await delegation.watcher.refreshGitIgnores(reason, inputs);
@@ -1571,7 +1581,12 @@ export class RepositoryWatchService implements UnifiedDisposable {
 
 		this.invalidateIgnoreCheck(entry);
 		if (entry.filter != null) {
-			void entry.filter.refresh();
+			void entry.filter.refresh({
+				configChanged:
+					reason === 'recovery' &&
+					entry.delegation != null &&
+					this.provider.supportsTrackedGitIgnorePaths === true,
+			});
 		}
 		this.scheduleIgnorePruningRefresh(entry, reason);
 	}
