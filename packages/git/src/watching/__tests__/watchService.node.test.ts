@@ -1957,6 +1957,76 @@ describe('RepositoryWatchService', () => {
 			},
 		);
 
+		for (const invalidator of ['unwatchable', 'index'] as const) {
+			it(
+				`restores ordinary watching when a delegated refresh rejects after ${invalidator}`,
+				{ timeout: 5000 },
+				async () => {
+					const { factory, watchers } = createMockFactory();
+					const refreshStarted = defer<void>();
+					const refresh = defer<void>();
+					using service = new RepositoryWatchService({
+						watchingProvider: {
+							...factory,
+							supportsTrackedGitIgnorePaths: true,
+							createGitIgnoringWatcher: (basePath, emit, options) =>
+								Object.assign(factory.createWatcher(basePath, '**', emit, options), {
+									refreshGitIgnores: async (reason: GitIgnoreRefreshReason) => {
+										if (reason === 'worktree') {
+											refreshStarted.fulfill();
+											await refresh.promise;
+										}
+									},
+								}),
+						},
+						getGitIgnoreWatchInputs: async () => ({ ...inputs, protectedPaths: [], configWatchPaths: [] }),
+					});
+					const checkoutGitDir = '/main/.git/worktrees/linked';
+					const handle = service.watch('/linked', worktreeGitDir(checkoutGitDir, '/main/.git'));
+					assertHandle(handle);
+					using repo = handle.session.subscribe();
+					const checkout = watchers.find(w => w.basePath === checkoutGitDir)!;
+					const common = watchers.find(w => w.basePath === '/main/.git')!;
+					checkout.start();
+					common.start();
+					using tree = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+					const ready = defer<void>();
+					const edited = defer<WorkingTreeChangeEvent>();
+					using listener = tree.onDidChangeWorkingTree(event => {
+						if (event.incomplete) {
+							ready.fulfill();
+						}
+						if (event.paths.has('/linked/visible.js')) {
+							edited.fulfill(event);
+						}
+					});
+					const delegate = watchers.findLast(w => w.basePath === '/linked')!;
+					delegate.start();
+					await ready.promise;
+					delegate.fire({ path: '/linked/.gitignore', reason: 'change' });
+					await refreshStarted.promise;
+
+					if (invalidator === 'unwatchable') {
+						delegate.report('unwatchable');
+					} else {
+						checkout.fire({ path: `${checkoutGitDir}/index`, reason: 'change' });
+					}
+					assert.strictEqual(delegate.disposed, false);
+					refresh.cancel(new Error('provider gave up delegation'));
+					await new Promise<void>(resolve => setImmediate(resolve));
+
+					assert.ok(delegate.disposed);
+					assert.ok(!checkout.disposed && !common.disposed);
+					const ordinary = watchers.findLast(w => w.basePath === '/linked')!;
+					assert.notStrictEqual(ordinary, delegate);
+					ordinary.start();
+					assert.strictEqual(service.isWorkingTreeStarting('/linked'), false);
+					ordinary.fire({ path: '/linked/visible.js', reason: 'change' });
+					assert.strictEqual((await edited.promise).repoPath, '/linked');
+				},
+			);
+		}
+
 		it(
 			're-reads new nested rules and tracked protections after native coverage starts',
 			{ timeout: 5000 },
