@@ -456,6 +456,32 @@ suite('GitLab.com issue writes', () => {
 		}
 	});
 
+	test('bounds and redacts REST rejection text', async () => {
+		const f = await setup();
+		try {
+			f.respond = call =>
+				call.method === 'POST' && call.path.endsWith('/issues')
+					? Response.json(
+							{
+								message: {
+									title: [`rejected Bearer selected-token\u0000 ${'x'.repeat(5000)}`],
+									base: ['<script>alert(1)</script>', 'one', 'two', 'three', 'four'],
+								},
+							},
+							{ status: 400 },
+						)
+					: undefined;
+			assert.deepEqual(await f.manager.writeGitLabIssue(create), {
+				ok: false,
+				reason: 'invalid-input',
+				fieldErrors: { title: `rejected Bearer [redacted] ${'x'.repeat(5000)}`.slice(0, 300) },
+				messages: ['one', 'two', 'three'],
+			});
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
 	test('reports a contradictory transition receipt as uncertain without dispatching again', async () => {
 		const f = await setup();
 		try {

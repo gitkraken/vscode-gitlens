@@ -19,6 +19,9 @@
 		"./index.js": "./src/index.ts",
 		"./lite.js": "./src/lite.ts"
 	},
+	"workspaceExports": [
+		"./extensionManager.js"
+	],
 	"dependencies": {
 		"@gitkraken/provider-apis": "catalog:",
 		"@gitlens/git": "workspace:*",
