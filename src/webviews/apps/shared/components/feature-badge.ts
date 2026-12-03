@@ -16,6 +16,7 @@ import {
 	getSubscriptionProductPlanName,
 	getSubscriptionTimeRemaining,
 	isSubscriptionPaid,
+	isSubscriptionPaidPlan,
 	isSubscriptionTrial,
 } from '../../../../plus/gk/utils/subscription.utils.js';
 import { createCommandLink } from '../../../../system/commands.js';
@@ -275,6 +276,26 @@ export class GlFeatureBadge extends LitElement {
 						}
 					</p>
 					${this.renderUpgradeActions()}`;
+				break;
+			}
+
+			case SubscriptionState.PaidExpired: {
+				const plan = isSubscriptionPaidPlan(this.subscription.plan.actual.id)
+					? this.subscription.plan.actual.id
+					: 'pro';
+				content = html`<p>
+						${l10n.t('Your paid plan has expired. Renew your plan to restore access to Pro features.')}
+					</p>
+					<div class="actions center">
+						<gl-button
+							density="tight"
+							href="${createCommandLink<SubscriptionUpgradeCommandArgs>('gitlens.plus.upgrade', {
+								plan: plan,
+								...(this.source ?? { source: 'feature-badge' }),
+							})}"
+							>${l10n.t('Renew Plan')}</gl-button
+						>
+					</div>`;
 				break;
 			}
 

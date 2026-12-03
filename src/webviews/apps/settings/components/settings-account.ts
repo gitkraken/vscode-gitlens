@@ -17,6 +17,7 @@ import type { PlansContent } from '../../../../plus/gk/models/plans.js';
 import { defaultPlansContent } from '../../../../plus/gk/models/plans.js';
 import type { PromoPlans } from '../../../../plus/gk/models/promo.js';
 import type {
+	PaidSubscriptionPlanIds,
 	Subscription,
 	SubscriptionPlanIds,
 	SubscriptionUpgradeCommandArgs,
@@ -30,6 +31,7 @@ import {
 	getSubscriptionPlanFeatures,
 	getSubscriptionPlanName,
 	isSubscriptionPaid,
+	isSubscriptionPaidPlan,
 } from '../../../../plus/gk/utils/subscription.utils.js';
 import { createCommandLink } from '../../../../system/commands.js';
 import type { AiUsageInfo } from '../../../rpc/services/types.js';
@@ -1428,6 +1430,21 @@ export class GlSettingsAccount extends SignalWatcher(LitElement) {
 				};
 			}
 
+			case SubscriptionState.PaidExpired: {
+				const plan = isSubscriptionPaidPlan(this.planId) ? this.planId : 'pro';
+				return {
+					title: 'GitLens Community',
+					meta: l10n.t('Your paid plan has expired. Renew your plan to restore access to Pro features.'),
+					cta: {
+						label: l10n.t('Renew Plan'),
+						href: this.createUpgradeLink(plan, organizationId),
+						promo: 'pro',
+					},
+					featuresHeading: l10n.t('What GitLens Pro unlocks'),
+					locked: true,
+				};
+			}
+
 			case SubscriptionState.TrialExpired:
 				return {
 					title: 'GitLens Community',
@@ -1502,7 +1519,7 @@ export class GlSettingsAccount extends SignalWatcher(LitElement) {
 		}
 	}
 
-	private createUpgradeLink(plan: 'pro' | 'advanced', organizationId: string | undefined): string {
+	private createUpgradeLink(plan: PaidSubscriptionPlanIds, organizationId: string | undefined): string {
 		return createCommandLink<SubscriptionUpgradeCommandArgs>('gitlens.plus.upgrade', {
 			plan: plan,
 			source: 'account',
@@ -1604,6 +1621,11 @@ export class GlSettingsAccount extends SignalWatcher(LitElement) {
 
 				return l10n.t('Trial ends {date}', { date: formatDate(expires, planDateFormat) });
 			}
+
+			case SubscriptionState.PaidExpired:
+				return sub.activeOrganization?.name
+					? l10n.t('Managed by your organization')
+					: l10n.t('Plan managed on gitkraken.dev');
 
 			case SubscriptionState.TrialExpired:
 			case SubscriptionState.TrialReactivationEligible:
