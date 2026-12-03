@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
+- Allows a native filesystem watcher to prune ignored files while preserving tracked edits. Providers opt in with `supportsTrackedGitIgnorePaths` and receive checkout-relative `protectedPaths` alongside `protectedDirectories`. Core verifies delivered ignore matches against the checkout index and rescans when protection changes ([#6454](https://github.com/gitkraken/vscode-gitlens/issues/6454)).
+
 - Adds `PullRequestStackInfo.mergedLayers` — how many of a stack's layers have already merged, since GitHub keeps merged layers in the stack's `size` at their positions. `getStackedMergeCount` now subtracts it, so a layer whose lower layers merged counts only what its merge still lands. The repository stacks read always sets it; GitHub.com GraphQL reads set it only for a host that opts in with `getPullRequestReadOptions()` answering `stackMergedLayers: true` (one more connection per pull request read, a rate-limit point per 100 rows), and with it the pull request etag includes the merged layers, so a held row whose lower layers merge reads as changed; otherwise it is `undefined` and counts are as before (git, plus/git-github, plus/integrations)
 - Adds `indexLockWait: 'extended'` to `GitRunOptions` and `GitOperationRunOptions`, which keeps retrying a write that finds `index.lock` held by another process for about 3s instead of 0.7s, for a write the user started and is waiting on. The staging writes (`stageFile`, `stageFiles`, `stageDirectory`, `unstageFile`, `unstageFiles`, `unstageDirectory`, `stageAll`, `unstageAll`) now take run options (git, git-cli) ([#6352](https://github.com/gitkraken/vscode-gitlens/issues/6352))
 

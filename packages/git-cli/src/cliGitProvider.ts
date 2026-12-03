@@ -62,6 +62,8 @@ import { WorktreesGitSubProvider } from './providers/worktrees.js';
 
 /** How long reading the folders whose worktrees are ignored may take before it counts as failed (a hung mount) */
 const ignoredWorktreeRootsTimeoutMs = 5000;
+const maxProtectedWatchPaths = 4096;
+const maxProtectedWatchListingBytes = 1024 * 1024;
 const ignoreConfigOverrideRegex = /core\.(?:excludesfile|ignorecase)/i;
 
 export interface CliGitProviderOptions {
@@ -1034,8 +1036,13 @@ export class CliGitProvider implements GitProvider {
 			return undefined;
 		}
 
+		const sharedIndex = await this._git.run({ cwd: repoPath, errors: 'throw' }, 'rev-parse', '--shared-index-path');
+		if (sharedIndex.completion.status !== 'exited' || sharedIndex.exitCode !== 0 || sharedIndex.stdout.trim()) {
+			return undefined;
+		}
+
 		const tracked = await this._git.run(
-			{ cwd: repoPath, errors: 'throw' },
+			{ cwd: repoPath, errors: 'throw', maxBuffer: maxProtectedWatchListingBytes },
 			'ls-files',
 			'-z',
 			'--cached',
@@ -1043,6 +1050,16 @@ export class CliGitProvider implements GitProvider {
 			'--exclude-standard',
 			'--stage',
 		);
+		if (
+			tracked.completion.status !== 'exited' ||
+			tracked.exitCode !== 0 ||
+			tracked.stderr ||
+			tracked.stdout.includes('\ufffd')
+		) {
+			return undefined;
+		}
+
+		const protectedPaths = new Set<string>();
 		const ancestors = new Set<string>();
 		for (const record of iterateByDelimiter(tracked.stdout, '\0')) {
 			if (!record) continue;
@@ -1051,12 +1068,14 @@ export class CliGitProvider implements GitProvider {
 			if (separator === -1) return undefined;
 
 			const entry = record.substring(separator + 1);
+			protectedPaths.add(entry);
 			if (record.startsWith('160000 ')) {
 				ancestors.add(`${entry}/`);
 			}
 			for (let slash = entry.indexOf('/'); slash !== -1; slash = entry.indexOf('/', slash + 1)) {
 				ancestors.add(entry.substring(0, slash + 1));
 			}
+			if (protectedPaths.size + ancestors.size > maxProtectedWatchPaths) return undefined;
 		}
 
 		const protectedDirectories = new Set<string>();
@@ -1069,6 +1088,7 @@ export class CliGitProvider implements GitProvider {
 			infoExcludePath: path.join(commonGitDirPath, 'info', 'exclude'),
 			excludesFilePath: excludesFilePath ?? null,
 			ignoreCase: parseGitBoolean(config.ignoreCase),
+			protectedPaths: [...protectedPaths].sort(),
 			protectedDirectories: Array.from(protectedDirectories, directory => directory.slice(0, -1)).sort(),
 		};
 	}

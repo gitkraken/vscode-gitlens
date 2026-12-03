@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { FileWatchEvent } from '@gitlens/git/watching/provider.js';
+import type { FileWatchEvent, GitIgnoreRefreshReason, GitIgnoreWatchInputs } from '@gitlens/git/watching/provider.js';
 import { createDisposable } from '@gitlens/utils/disposable.js';
 import { defer, pauseOnCancelOrTimeout } from '@gitlens/utils/promise.js';
 import { fileUri } from '@gitlens/utils/uri.js';
@@ -261,6 +261,7 @@ suite('CliGitProvider native Git ignore inputs', () => {
 			infoExcludePath: join(repo.path, '.git', 'info', 'exclude'),
 			excludesFilePath: join(repo.path, 'user-ignores'),
 			ignoreCase: false,
+			protectedPaths: [],
 			protectedDirectories: [],
 		});
 		const filter = provider.getIgnoreFilter(repo.path);
@@ -269,7 +270,11 @@ suite('CliGitProvider native Git ignore inputs', () => {
 
 		execFileSync('git', ['add', '-f', 'build/nested/keep.js'], { cwd: repo.path, stdio: 'pipe' });
 		const after = await provider.getGitIgnoreWatchInputs(repo.path, gitDir);
-		assert.deepStrictEqual(after, { ...before, protectedDirectories: ['build', 'build/nested'] });
+		assert.deepStrictEqual(after, {
+			...before,
+			protectedDirectories: ['build', 'build/nested'],
+			protectedPaths: ['build/nested/keep.js'],
+		});
 
 		config('core.excludesFile', 'new-user-ignores');
 		const verified = await provider.getGitIgnoreWatchInputs(repo.path, gitDir, { refreshConfig: true });
@@ -277,6 +282,112 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		assert.strictEqual(verified?.excludesFilePath, join(repo.path, 'new-user-ignores'));
 		assert.deepStrictEqual(verified?.protectedDirectories, []);
 		assert.ok(!filter.isIgnored('build/nested/keep.js'));
+	});
+
+	test('reconciles an ignored file promoted before native readiness and falls back on a failed overflow refresh', async () => {
+		const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+		writeFileSync(join(repo.path, '.gitignore'), 'out/\n*.log\n');
+		mkdirSync(join(repo.path, 'out'));
+		const promoted = join(repo.path, 'out', 'promoted.log');
+		writeFileSync(promoted, 'before');
+		const initial = defer<void>();
+		const verified = defer<GitIgnoreWatchInputs>();
+		const refreshed = defer<GitIgnoreWatchInputs>();
+		const fallback = defer<(event: FileWatchEvent) => void>();
+		let metadata: ((event: FileWatchEvent) => void) | undefined;
+		let delegated: ((event: FileWatchEvent) => void) | undefined;
+		let start: (() => void) | undefined;
+		let fail = false;
+		using service = createCliGitService({
+			context: provider.context,
+			gitOptions: {
+				env: {
+					HOME: join(repo.path, '.git'),
+					XDG_CONFIG_HOME: join(repo.path, '.git'),
+					GIT_CONFIG_GLOBAL: undefined,
+					GIT_CONFIG_SYSTEM: undefined,
+					GIT_CONFIG_NOSYSTEM: '1',
+				},
+			},
+			watchingProvider: {
+				supportsTrackedGitIgnorePaths: true,
+				createWatcher: (_path, pattern, emit, options) => {
+					if (pattern === '**') {
+						fallback.fulfill(emit);
+					} else {
+						metadata = emit;
+					}
+					options?.onDidStart?.();
+					return createDisposable(() => {});
+				},
+				createGitIgnoringWatcher: (_, emit, options) => {
+					delegated = emit;
+					start = options.onDidStart;
+					return Object.assign(
+						createDisposable(() => {}),
+						{
+							refreshGitIgnores: async (reason: GitIgnoreRefreshReason, inputs: GitIgnoreWatchInputs) => {
+								if (fail) throw new Error('reload failed');
+
+								if (reason === 'initial') {
+									assert.deepStrictEqual(inputs.protectedPaths, []);
+									initial.fulfill();
+								} else if (reason === 'recovery') {
+									verified.fulfill(inputs);
+								} else {
+									refreshed.fulfill(inputs);
+								}
+							},
+						},
+					);
+				},
+			},
+		});
+		const handle = service.watchService?.watch(repo.path, gitDir);
+		assert.ok(handle != null);
+		using repoSubscription = handle.session.subscribe({ delayMs: 0 });
+		using tree = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+		const ready = defer<void>();
+		using readyListener = tree.onDidChangeWorkingTree(event => {
+			if (event.incomplete) {
+				ready.fulfill();
+			}
+		});
+		await initial.promise;
+		execFileSync('git', ['add', '-f', 'out/promoted.log'], { cwd: repo.path });
+		assert.ok(start != null && metadata != null);
+		start();
+		assert.deepStrictEqual((await verified.promise).protectedPaths, ['out/promoted.log']);
+		await ready.promise;
+		assert.ok(delegated != null);
+		const checked = defer<ReadonlySet<string>>();
+		using checkedListener = tree.onDidChangeWorkingTree(event => {
+			if (event.paths.size) {
+				checked.fulfill(event.paths);
+			}
+		});
+		const generated = join(repo.path, 'out', 'generated.log');
+		writeFileSync(generated, 'generated');
+		delegated({ path: generated, reason: 'create' });
+		delegated({ path: promoted, reason: 'change' });
+		assert.deepStrictEqual(await checked.promise, new Set([promoted]));
+		writeFileSync(join(repo.path, 'root.log'), 'tracked');
+		execFileSync('git', ['add', '-f', 'root.log'], { cwd: repo.path });
+		metadata({ path: join(repo.path, '.git', 'index'), reason: 'create' });
+		assert.deepStrictEqual((await refreshed.promise).protectedPaths, ['out/promoted.log', 'root.log']);
+
+		fail = true;
+		metadata({ path: join(repo.path, '.git'), reason: 'overflow' });
+		const emit = await fallback.promise;
+		const delivered = defer<void>();
+		using listener = tree.onDidChangeWorkingTree(event => {
+			if (event.paths.has(promoted)) {
+				delivered.fulfill();
+			}
+		});
+		writeFileSync(promoted, 'after');
+		emit({ path: promoted, reason: 'change' });
+		await delivered.promise;
 	});
 
 	test('uses a linked checkout’s common exclude file and its own index', async () => {
@@ -293,6 +404,7 @@ suite('CliGitProvider native Git ignore inputs', () => {
 
 			assert.strictEqual(resolved?.infoExcludePath, join(repo.path, '.git', 'info', 'exclude'));
 			assert.deepStrictEqual(resolved?.protectedDirectories, ['linked-only']);
+			assert.deepStrictEqual(resolved?.protectedPaths, ['linked-only/keep.js']);
 			assert.deepStrictEqual(
 				(await provider.getGitIgnoreWatchInputs(repo.path, { uri: fileUri(join(repo.path, '.git')) }))
 					?.protectedDirectories,
@@ -301,6 +413,33 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		} finally {
 			linked.cleanup();
 		}
+	});
+
+	test('protects directly ignored indexed files and declines a split index', async () => {
+		const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+		writeFileSync(join(repo.path, '.gitignore'), '*.log\n');
+		writeFileSync(join(repo.path, 'tracked.log'), 'tracked');
+		execFileSync('git', ['add', '-f', 'tracked.log'], { cwd: repo.path });
+		const inputs = await provider.getGitIgnoreWatchInputs(repo.path, gitDir);
+		assert.deepStrictEqual(inputs?.protectedDirectories, []);
+		assert.deepStrictEqual(inputs?.protectedPaths, ['tracked.log']);
+		execFileSync('git', ['update-index', '--split-index'], { cwd: repo.path });
+		assert.strictEqual(await provider.getGitIgnoreWatchInputs(repo.path, gitDir), undefined);
+	});
+
+	test('declines an oversized indexed protection set without truncating it', async () => {
+		const oid = execFileSync('git', ['hash-object', '-w', '--stdin'], {
+			cwd: repo.path,
+			input: 'x',
+			encoding: 'utf8',
+		}).trim();
+		writeFileSync(join(repo.path, '.gitignore'), '*.log\n');
+		const records = Array.from({ length: 4097 }, (_, index) => `100644 ${oid}\t${index}.log\n`);
+		execFileSync('git', ['update-index', '--index-info'], { cwd: repo.path, input: records.join('') });
+		assert.strictEqual(
+			await provider.getGitIgnoreWatchInputs(repo.path, { uri: fileUri(join(repo.path, '.git')) }),
+			undefined,
+		);
 	});
 
 	test('declines included config and checkout-local config sources', async () => {

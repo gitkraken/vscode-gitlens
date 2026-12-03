@@ -1712,6 +1712,66 @@ describe('RepositoryWatchService', () => {
 			protectedDirectories: [],
 		};
 
+		it('withdraws an opted-in watcher when Git supplies only legacy directory protections', async () => {
+			const { factory, watchers } = createMockFactory();
+			const refresh = mock.fn(async () => {});
+			const withdrawn = defer<void>();
+			using service = new RepositoryWatchService({
+				watchingProvider: {
+					...factory,
+					supportsTrackedGitIgnorePaths: true,
+					createGitIgnoringWatcher: () => mixinDisposable({ refreshGitIgnores: refresh }, withdrawn.fulfill),
+				},
+				getGitIgnoreWatchInputs: async () => inputs,
+			});
+			const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+			assertHandle(handle);
+			using repo = handle.session.subscribe();
+			watchers[0].start();
+			using tree = handle.session.subscribeToWorkingTree();
+			await withdrawn.promise;
+			assert.strictEqual(refresh.mock.callCount(), 0);
+			assert.deepStrictEqual(watchers.at(-1)?.options?.excludes, workingTreeExcludes);
+		});
+
+		for (const supported of [true, false]) {
+			it(`requires live linked and common metadata coverage with tracked protection support ${supported}`, async () => {
+				const { factory, watchers } = createMockFactory();
+				const create = mock.fn<FileWatchingProvider['createWatcher']>(factory.createWatcher);
+				using service = new RepositoryWatchService({
+					watchingProvider: {
+						...factory,
+						supportsTrackedGitIgnorePaths: supported,
+						createGitIgnoringWatcher: (basePath, emit, options) =>
+							Object.assign(create(basePath, '**', emit, options), { refreshGitIgnores: async () => {} }),
+					},
+					getIgnorePathChecker: () => async () => new Set(),
+					getGitIgnoreWatchInputs: async () => ({ ...inputs, protectedPaths: [] }),
+				});
+				const handle = service.watch('/linked', worktreeGitDir('/main/.git/worktrees/linked', '/main/.git'));
+				assertHandle(handle);
+				using tree = handle.session.subscribeToWorkingTree();
+				using repo = handle.session.subscribe();
+				const checkout = watchers.find(w => w.basePath === '/main/.git/worktrees/linked')!;
+				const common = watchers.find(w => w.basePath === '/main/.git')!;
+				checkout.report('unwatchable');
+				common.start();
+				checkout.report('reliable');
+				assert.strictEqual(create.mock.callCount(), 0);
+				checkout.start();
+				assert.strictEqual(create.mock.callCount(), supported ? 1 : 0);
+				const delegated = watchers.at(-1)!;
+				common.report('unreliable');
+				if (supported) {
+					assert.ok(delegated.disposed);
+					assert.deepStrictEqual(watchers.at(-1)?.options?.excludes, workingTreeExcludes);
+				}
+
+				common.report('reliable');
+				assert.strictEqual(create.mock.callCount(), supported ? 2 : 0);
+			});
+		}
+
 		it(
 			're-reads new nested rules and tracked protections after native coverage starts',
 			{ timeout: 5000 },
