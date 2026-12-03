@@ -3,6 +3,10 @@ import { isRateLimitResponse, RequestRateLimitError } from '../../errors.js';
 import type { GitLabIssueWriteFailure } from '../../models/gitlabIssueWrites.js';
 import { getProviderResponseBodyMessage } from '../providerErrors.js';
 
+const maxProviderMessages = 3;
+const maxProviderMessageLength = 300;
+const redacted = '[redacted]';
+
 export function gitLabWriteFailure(
 	reason: GitLabIssueWriteFailure['reason'],
 	fieldErrors?: GitLabIssueWriteFailure['fieldErrors'],
@@ -44,7 +48,11 @@ export function toGitLabPreflightFailure(ex: unknown): GitLabIssueWriteFailure {
 	return gitLabWriteFailure(RequestRateLimitError.is(ex) ? 'rate-limit' : 'unknown');
 }
 
-export async function toGitLabHttpFailure(response: Response, dispatched: boolean): Promise<GitLabIssueWriteFailure> {
+export async function toGitLabHttpFailure(
+	response: Response,
+	dispatched: boolean,
+	secrets: readonly string[],
+): Promise<GitLabIssueWriteFailure> {
 	const body = (await response.json().catch(() => undefined)) as
 		| { message?: unknown; error?: unknown; needs_captcha_response?: boolean }
 		| undefined;
@@ -81,38 +89,65 @@ export async function toGitLabHttpFailure(response: Response, dispatched: boolea
 	}
 
 	if (reason === 'invalid-input') {
-		const fieldErrors = readFieldErrors(body?.message);
+		const fieldErrors = readFieldErrors(body?.message, secrets);
 		if (Object.keys(fieldErrors).length !== 0) {
 			failure.fieldErrors = fieldErrors;
 		}
+
+		let details: unknown[] = [];
 		if (typeof body?.message === 'string') {
-			failure.messages = [body.message];
+			details = [body.message];
 		} else if (body?.message != null && typeof body.message === 'object') {
-			const details = body.message as { base?: unknown; error?: unknown };
-			const messages = [details.base, details.error]
-				.flat()
-				.filter((value): value is string => typeof value === 'string');
-			if (messages.length !== 0) {
-				failure.messages = messages;
-			}
+			const { base, error } = body.message as { base?: unknown; error?: unknown };
+			details = [base, error].flat();
+		}
+
+		const messages: string[] = [];
+		for (const detail of details) {
+			const message = typeof detail === 'string' ? toSafeProviderText(detail, secrets) : undefined;
+			if (message == null) continue;
+
+			messages.push(message);
+			if (messages.length === maxProviderMessages) break;
+		}
+		if (messages.length !== 0) {
+			failure.messages = messages;
 		}
 	}
 
 	return failure;
 }
 
-function readFieldErrors(value: unknown): Record<string, string> {
+function readFieldErrors(value: unknown, secrets: readonly string[]): Record<string, string> {
 	const fields: Record<string, string> = {};
 	if (typeof value !== 'object' || value == null) return fields;
 
 	for (const field of ['title', 'description'] as const) {
-		const message = (value as Record<string, unknown>)[field];
-		if (typeof message === 'string') {
-			fields[field] = message;
-		} else if (Array.isArray(message) && message.every(s => typeof s === 'string')) {
-			fields[field] = message.join(' ');
+		const raw = (value as Record<string, unknown>)[field];
+		const message = Array.isArray(raw) && raw.every(s => typeof s === 'string') ? raw.join(' ') : raw;
+		const text = typeof message === 'string' ? toSafeProviderText(message, secrets) : undefined;
+		if (text != null) {
+			fields[field] = text;
 		}
 	}
 
 	return fields;
+}
+
+function toSafeProviderText(value: string, secrets: readonly string[]): string | undefined {
+	let text = value;
+	for (const secret of secrets) {
+		if (!secret) continue;
+
+		text = text.replaceAll(secret, redacted).replaceAll(encodeURIComponent(secret), redacted);
+	}
+
+	text = text
+		.replace(/\b(?:Bearer|Basic)\s+[\w.~+/=-]+/gi, redacted)
+		.replace(/\bgl[a-z]{2,8}-[\w.-]{10,}/g, redacted)
+		.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ')
+		.trim();
+	if (!text || /<[a-z!/][^>]*>/i.test(text)) return undefined;
+
+	return text.slice(0, maxProviderMessageLength).replace(/[\uD800-\uDBFF]$/, '');
 }

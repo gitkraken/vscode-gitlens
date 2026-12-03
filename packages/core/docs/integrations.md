@@ -1026,11 +1026,25 @@ a moved or renamed project then reports `conflict`.
 
 A create is posted to the source project and names the target, verifies that both branches
 exist, and reports `conflict` with the open merge request GitLab already has between the
-two branches. GitLab enforces that uniqueness, so a create that ended with `applied: 'maybe'`
-can be checked by reading again. GitLab marks a draft by its title: `draft: true` adds the
+two branches. Core looks for it among the first 100 open merge requests with those branch
+names; past that, GitLab's own refusal still reports `conflict`, without the merge request.
+GitLab enforces that uniqueness, so a create that ended with `applied: 'maybe'` can be
+checked by reading again. GitLab marks a draft by its title: `draft: true` adds the
 `Draft:` prefix, a title edit keeps the merge request's current draft state, and a title
-that would change it is refused as `invalid-input`. A delete may pass `expectedState`, and a
-merge request in another state reports `conflict`.
+that would change it is refused as `invalid-input`.
+
+A title or description edit sends the `lock_version` GitLab reported with the merge request
+(GitLab 19.7 and later). An edit that raced another title, description or draft change
+reports `conflict`, and Core does not send it again. A response without `lock_version` is
+edited without that fence.
+
+A delete may pass `expectedState`, and a merge request in another state reports `conflict`.
+Core deletes conditionally on the `updated_at` it read. Anything GitLab records on the
+merge request after that read, such as a reopen, an edit or a comment, reports `conflict`
+and deletes nothing. GitLab reports `updated_at` to the millisecond, so the fence cannot
+tell apart an update recorded in the same millisecond as the one Core read; past that,
+GitLab's own check at delete time is the last one. Core does not delete a merge request
+whose `updated_at` it could not read as a timestamp.
 
 A merge pins everything the caller approved: `expectedExecution`, `expectedMergeMethod`,
 `expectedRemovesSourceBranch`, `expectedSourceProjectId`, both branch names,
@@ -1041,20 +1055,33 @@ guard for them. The capability's `squash` says what the merge may pass: `require
 `squash: true`, `unavailable` takes `false`, and `optional` takes either. A merge request
 already set to squash is `required`, because GitLab's merge endpoints cannot turn squashing
 off. A drifted source or target reports `source-changed` or `target-changed`, and any other
-drift reports `conflict`.
+drift reports `conflict`. `removesSourceBranch` is what the merge asks for: GitLab may keep
+a protected source branch, or one the merging user cannot delete.
+
+Core reports `merged` only when GitLab's receipt still names the approved source project,
+both branches and the source commit. A merge it cannot tie to them, including one it
+observes after GitLab answered `422`, is `applied: 'maybe'`.
 
 `execution: 'merge'` merges directly and returns `status: 'merged'`. On a project with
 merge trains, `execution` is `'train'`: Core adds the merge request to the train without
 auto-merge and returns `status: 'queued'` while the merge request stays open. Core never
 merges around a train, never schedules auto-merge, and never falls back from one execution
 to the other. A merge request that is already set to auto-merge, or that cannot join its
-train yet, reports merge as unavailable.
+train yet, reports merge as unavailable. A train answers the same `409` for a source commit
+that moved and for auto-merge enabled meanwhile, so a refused enqueue reports `conflict`.
 
 An unavailable or refused merge reports `policy-blocked` with a `blocker` (`conflicts`,
 `pipeline`, `approvals`, `discussions`, `draft`, `rebase`, `status-checks`, `checking`,
 `merge-train`, `auto-merge` or `other`) and GitLab's `mergeStatus`. `checking` means
 GitLab is still computing mergeability, so read again. The other failure rules of
 GitLab.com issue writes apply.
+
+What GitLab says about a rejected issue or merge request write is bounded before it reaches
+the caller. `fieldErrors` from GitLab name only `title` and `description`, and `messages`
+holds at most three entries. Each text is cut to 300 characters, loses control and format
+characters, has the connection's token and other credentials replaced with `[redacted]`,
+and is dropped when it carries markup. `mergeStatus` is present only when it is a GitLab
+status identifier.
 
 ### Jira Cloud and Data Center issue writes
 

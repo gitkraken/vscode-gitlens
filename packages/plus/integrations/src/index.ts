@@ -281,6 +281,7 @@ export type {
 	GitLabMergeRequestWriteScope,
 	GitLabMergeRequestWriteTargetOptions,
 	GitLabMergeRequestWriteTargetResult,
+	GitLabMergeSquash,
 } from './models/gitlabMergeRequestWrites.js';
 export type {
 	IssueTrackerCreateOptions,

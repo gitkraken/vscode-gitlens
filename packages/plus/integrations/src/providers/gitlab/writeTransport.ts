@@ -22,6 +22,8 @@ export type GitLabRestProject = {
 	marked_for_deletion_on?: string | null;
 };
 
+type WriteRequest = { method?: string; body?: string; headers?: Record<string, string> };
+
 function unconfirmed(): GitLabIssueWriteFailure {
 	return { ok: false, reason: 'unknown', applied: 'maybe' };
 }
@@ -131,12 +133,12 @@ export class GitLabWriteTransport {
 		return reply.data;
 	}
 
-	async read<T>(path: string, init?: RequestInit): Promise<T> {
+	async read<T>(path: string, init?: WriteRequest): Promise<T> {
 		if (!this.canUseSession()) throw new GitLabWriteError('no-connection');
 
 		const response = await this.request(path, init);
 		if (!response.ok) {
-			const failure = await toGitLabHttpFailure(response, false);
+			const failure = await toGitLabHttpFailure(response, false, [this.session.accessToken]);
 			throw new GitLabWriteError(failure.reason);
 		}
 
@@ -150,6 +152,7 @@ export class GitLabWriteTransport {
 		status: number,
 		receipt: (response: Response) => T | Promise<T>,
 		refusal?: (response: Response) => T | undefined | Promise<T | undefined>,
+		headers?: Record<string, string>,
 	): Promise<T | GitLabIssueWriteFailure> {
 		if (!(await this.isCurrent()) || !this.canUseSession()) return gitLabWriteFailure('no-connection');
 
@@ -157,8 +160,14 @@ export class GitLabWriteTransport {
 			const response = await this.request(path, {
 				method: method,
 				body: body == null ? undefined : JSON.stringify(body),
+				headers: headers,
 			});
-			if (!response.ok) return (await refusal?.(response)) ?? (await toGitLabHttpFailure(response, true));
+			if (!response.ok) {
+				return (
+					(await refusal?.(response)) ??
+					(await toGitLabHttpFailure(response, true, [this.session.accessToken]))
+				);
+			}
 			if (response.status === status) return await receipt(response);
 		} catch {
 			return unconfirmed();
@@ -171,10 +180,11 @@ export class GitLabWriteTransport {
 		return !this.isRetired() && sessionExpiry(this.session.expiresAt) > Date.now();
 	}
 
-	private request(path: string, init?: RequestInit): Promise<Response> {
+	private request(path: string, init?: WriteRequest): Promise<Response> {
 		const request: RequestInit & { cache: 'no-store' } = {
 			...init,
 			headers: {
+				...init?.headers,
 				Authorization: `Bearer ${this.session.accessToken}`,
 				...(init?.body != null && { 'Content-Type': 'application/json' }),
 			},

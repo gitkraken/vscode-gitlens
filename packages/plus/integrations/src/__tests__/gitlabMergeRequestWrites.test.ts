@@ -48,7 +48,13 @@ const mergePath = '/api/v4/projects/202/merge_requests/7/merge';
 const trainPath = '/api/v4/projects/202/merge_trains/merge_requests/7';
 const unconfirmed = { ok: false, reason: 'unknown', applied: 'maybe' };
 
-type Call = { method: string; path: string; search: string; body: Record<string, unknown> };
+type Call = {
+	method: string;
+	path: string;
+	search: string;
+	body: Record<string, unknown>;
+	ifUnmodifiedSince?: string;
+};
 
 async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) {
 	const runtime = createFakeRuntime();
@@ -100,7 +106,8 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 			detailed_merge_status: 'mergeable',
 			should_remove_source_branch: null as boolean | null,
 			force_remove_source_branch: false,
-			updated_at: '2026-12-03T10:00:00.000Z',
+			updated_at: '2026-12-03T10:00:00.000Z' as unknown,
+			lock_version: undefined as unknown,
 		},
 		permissions: {
 			createMergeRequestIn: true,
@@ -130,11 +137,13 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 		assert.equal(init?.redirect, 'error');
 		assert.equal(init?.credentials, 'omit');
 		assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer selected-token');
-		const call = {
+		const fence = new Headers(init?.headers).get('if-unmodified-since');
+		const call: Call = {
 			method: init?.method ?? 'GET',
 			path: url.pathname,
 			search: url.search,
 			body: typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {},
+			...(fence != null && { ifUnmodifiedSince: fence }),
 		};
 		calls.push(call);
 		const overridden = await fixture.respond?.(call);
@@ -380,7 +389,7 @@ suite('GitLab.com merge request writes', () => {
 			const taken = await f.manager.writeGitLabMergeRequest(create);
 			assert.equal(!taken.ok && taken.reason, 'conflict');
 			assert.equal(!taken.ok && taken.mergeRequest?.id, '2007');
-			assert.match(f.calls.at(-1)!.search, /source_branch=feature&target_branch=main&source_project_id=202/);
+			assert.equal(f.calls.at(-1)!.search, '?state=opened&source_branch=feature&target_branch=main&per_page=100');
 			assert.deepEqual(f.mutations(), []);
 		} finally {
 			f.manager.dispose();
@@ -928,8 +937,13 @@ suite('GitLab.com merge request writes', () => {
 			assert.deepEqual(await f.manager.writeGitLabMergeRequest(train), unconfirmed);
 			answer(new Response(null, { status: 500 }));
 			assert.deepEqual(await f.manager.writeGitLabMergeRequest(train), unconfirmed);
-			answer(Response.json({ message: 'SHA does not match' }, { status: 409 }));
-			assert.deepEqual(await f.manager.writeGitLabMergeRequest(train), { ok: false, reason: 'source-changed' });
+			for (const message of [
+				'SHA does not match HEAD of source branch',
+				'Merge request is already set to Auto-Merge',
+			]) {
+				answer(Response.json({ message: message }, { status: 409 }));
+				assert.deepEqual(await f.manager.writeGitLabMergeRequest(train), { ok: false, reason: 'conflict' });
+			}
 			answer(Response.json({ message: '401 Unauthorized' }, { status: 401 }));
 			assert.deepEqual(await f.manager.writeGitLabMergeRequest(train), { ok: false, reason: 'forbidden' });
 			answer(Response.json({ message: 'Failed to merge' }, { status: 400 }));
@@ -948,7 +962,172 @@ suite('GitLab.com merge request writes', () => {
 				reason: 'conflict',
 				mutationDispatched: false,
 			});
+			assert.equal(f.mutations().length, 7);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('reports a merge it cannot tie to the approved refs as uncertain', async () => {
+		const f = await setup();
+		try {
+			const approved = { ...f.mergeRequest };
+			for (const drift of [
+				{ sha: movedSha },
+				{ source_branch: 'other' },
+				{ target_branch: 'release' },
+				{ source_project_id: 303 },
+			]) {
+				f.respond = call => {
+					if (call.path === mergePath) {
+						Object.assign(f.mergeRequest, drift);
+					}
+
+					return undefined;
+				};
+				assert.deepEqual(await f.manager.writeGitLabMergeRequest(merge), unconfirmed);
+				Object.assign(f.mergeRequest, approved);
+			}
+
+			for (const state of ['merged', 'opened']) {
+				f.respond = call => {
+					if (call.path !== mergePath) return undefined;
+
+					f.respond = undefined;
+					Object.assign(f.mergeRequest, { state: state, sha: movedSha });
+					return Response.json({ message: 'Branch cannot be merged' }, { status: 422 });
+				};
+				assert.deepEqual(await f.manager.writeGitLabMergeRequest(merge), unconfirmed);
+				Object.assign(f.mergeRequest, approved);
+			}
 			assert.equal(f.mutations().length, 6);
+			assert.ok(f.mutations().every(c => c.path === mergePath));
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('deletes only the merge request it read, fenced by its last update', async () => {
+		const f = await setup();
+		try {
+			const remove = () => f.manager.deleteGitLabMergeRequest({ ...existing, expectedState: 'opened' });
+			for (const [updatedAt, fence] of [
+				['2026-12-03T10:00:00.123Z', '2026-12-03T10:00:00.123999Z'],
+				['2026-12-03T10:00:00Z', '2026-12-03T10:00:00.999999Z'],
+				['2026-12-03T11:00:00.123456+01:00', '2026-12-03T11:00:00.123456+01:00'],
+			]) {
+				f.mergeRequest.updated_at = updatedAt;
+				assert.ok((await remove()).ok);
+				assert.equal(f.mutations().at(-1)?.ifUnmodifiedSince, fence);
+			}
+
+			for (const updatedAt of [
+				undefined,
+				null,
+				1764756000,
+				'yesterday',
+				'2026-13-40T10:00:00.000Z',
+				'2026-12-03T10:00:00.000Z\r\nX-Injected: 1',
+			]) {
+				f.mergeRequest.updated_at = updatedAt;
+				const options = await f.manager.getGitLabMergeRequestWriteOptions(address);
+				assert.ok(options.ok);
+				assert.equal(options.mergeRequest.updatedAt, undefined);
+				assert.deepEqual(await remove(), { ok: false, reason: 'unknown', mutationDispatched: false });
+			}
+			assert.equal(f.mutations().length, 3);
+
+			f.mergeRequest.updated_at = '2026-12-03T10:00:00.123Z';
+			f.respond = call =>
+				call.method === 'DELETE'
+					? Response.json({ message: '412 Precondition Failed' }, { status: 412 })
+					: undefined;
+			assert.deepEqual(await remove(), { ok: false, reason: 'conflict' });
+			assert.equal(f.mutations().length, 4);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('fences a title or description edit with the lock version GitLab reported', async () => {
+		const f = await setup();
+		try {
+			const edit = (title: string) =>
+				f.manager.writeGitLabMergeRequest({ ...existing, action: 'edit', title: title });
+			f.mergeRequest.lock_version = 4;
+			assert.ok((await edit('Renamed')).ok);
+			assert.ok((await f.manager.writeGitLabMergeRequest({ ...existing, action: 'close' })).ok);
+			assert.ok((await f.manager.writeGitLabMergeRequest({ ...existing, action: 'reopen' })).ok);
+			for (const version of ['4', -1, 1.5, null]) {
+				f.mergeRequest.lock_version = version;
+				assert.ok((await edit('Unfenced')).ok);
+			}
+			assert.deepEqual(
+				f.mutations().map(c => c.body),
+				[
+					{ title: 'Renamed', lock_version: 4 },
+					{ state_event: 'close' },
+					{ state_event: 'reopen' },
+					...Array.from({ length: 4 }, () => ({ title: 'Unfenced' })),
+				],
+			);
+
+			f.mergeRequest.lock_version = 5;
+			f.respond = call =>
+				call.method === 'PUT' ? Response.json({ message: '409 Conflict' }, { status: 409 }) : undefined;
+			assert.deepEqual(await edit('Raced a draft toggle'), { ok: false, reason: 'conflict' });
+			assert.equal(f.mutations().length, 8);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('bounds and redacts what GitLab says about a rejected write', async () => {
+		const f = await setup();
+		try {
+			const reject = (message: unknown) => {
+				f.respond = call =>
+					call.method === 'POST' && call.path.endsWith('/merge_requests')
+						? Response.json({ message: message }, { status: 422 })
+						: undefined;
+				return f.manager.writeGitLabMergeRequest(create);
+			};
+			assert.deepEqual(await reject({ title: ['is too long'], base: ['Validate branches failed'] }), {
+				ok: false,
+				reason: 'invalid-input',
+				fieldErrors: { title: 'is too long' },
+				messages: ['Validate branches failed'],
+			});
+			assert.deepEqual(
+				await reject({
+					title: ['sent Authorization: Bearer selected-token', 'and selected-token again'],
+					description: `glpat-${'a'.repeat(20)} \u202Ereversed\u0000\u001B[31m\nnext line`,
+					source_branch: ['is not a field Core reports'],
+					base: ['<img src=x onerror=alert(1)>', 'x'.repeat(5000), 'used Bearer abc.def-123', 'two', 'three'],
+					error: 'four',
+				}),
+				{
+					ok: false,
+					reason: 'invalid-input',
+					fieldErrors: {
+						title: 'sent Authorization: Bearer [redacted] and [redacted] again',
+						description: '[redacted] reversed [31m next line',
+					},
+					messages: ['x'.repeat(300), 'used [redacted]', 'two'],
+				},
+			);
+			assert.deepEqual(await reject('<b>selected-token</b>'), { ok: false, reason: 'invalid-input' });
+
+			f.respond = undefined;
+			for (const status of ['Bearer selected-token', 'x'.repeat(65), 'ci_must_pass\n']) {
+				f.mergeRequest.detailed_merge_status = status;
+				assert.deepEqual(await f.manager.writeGitLabMergeRequest(merge), {
+					ok: false,
+					reason: 'policy-blocked',
+					mutationDispatched: false,
+					blocker: 'other',
+				});
+			}
 		} finally {
 			f.manager.dispose();
 		}

@@ -56,6 +56,7 @@ type GitLabMergeRequestMutationScope = GitLabMergeRequestWriteScope & {
 type GitLabExistingMergeRequest = GitLabMergeRequestMutationScope & { iid: string; expectedMergeRequestId: string };
 
 export type GitLabMergeRequestDeleteOptions = GitLabExistingMergeRequest & {
+	/** The state the delete was approved for; Core also deletes only if GitLab recorded no update since its read. */
 	expectedState?: GitLabMergeRequestReceipt['state'];
 };
 
