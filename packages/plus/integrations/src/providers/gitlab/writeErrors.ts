@@ -1,29 +1,50 @@
+import * as l10n from '@vscode/l10n';
 import { isRateLimitResponse, RequestRateLimitError } from '../../errors.js';
 import type { GitLabIssueWriteFailure } from '../../models/gitlabIssueWrites.js';
 import { getProviderResponseBodyMessage } from '../providerErrors.js';
 
-export function gitLabIssueWriteFailure(
+export function gitLabWriteFailure(
 	reason: GitLabIssueWriteFailure['reason'],
 	fieldErrors?: GitLabIssueWriteFailure['fieldErrors'],
 ): GitLabIssueWriteFailure {
 	return { ok: false, reason: reason, mutationDispatched: false, ...(fieldErrors && { fieldErrors: fieldErrors }) };
 }
 
-export class GitLabIssueWriteError extends Error {
+export function validateGitLabWriteFields(
+	action: 'create' | 'edit',
+	title: string | undefined,
+	description: string | undefined,
+	quickActionsRefusal: string,
+): GitLabIssueWriteFailure | undefined {
+	if ((action === 'create' || title !== undefined) && (typeof title !== 'string' || !title.trim())) {
+		return gitLabWriteFailure('invalid-input', { title: l10n.t('Title is required') });
+	}
+	if (
+		(description !== undefined && typeof description !== 'string') ||
+		(title === undefined && description === undefined)
+	) {
+		return gitLabWriteFailure('invalid-input');
+	}
+	// SEE: GitLab REST interprets slash commands in descriptions, including commands that modify other fields or merge.
+	if (description != null && /^\/[\w+-]+(?=\s|$)/m.test(description.replaceAll('\r', ''))) {
+		return gitLabWriteFailure('provider-policy', { description: quickActionsRefusal });
+	}
+
+	return undefined;
+}
+
+export class GitLabWriteError extends Error {
 	constructor(readonly reason: GitLabIssueWriteFailure['reason']) {
 		super(reason);
 	}
 }
 
-export function toGitLabIssuePreflightFailure(ex: unknown): GitLabIssueWriteFailure {
-	if (ex instanceof GitLabIssueWriteError) return gitLabIssueWriteFailure(ex.reason);
-	return gitLabIssueWriteFailure(RequestRateLimitError.is(ex) ? 'rate-limit' : 'unknown');
+export function toGitLabPreflightFailure(ex: unknown): GitLabIssueWriteFailure {
+	if (ex instanceof GitLabWriteError) return gitLabWriteFailure(ex.reason);
+	return gitLabWriteFailure(RequestRateLimitError.is(ex) ? 'rate-limit' : 'unknown');
 }
 
-export async function toGitLabIssueHttpFailure(
-	response: Response,
-	dispatched: boolean,
-): Promise<GitLabIssueWriteFailure> {
+export async function toGitLabHttpFailure(response: Response, dispatched: boolean): Promise<GitLabIssueWriteFailure> {
 	const body = (await response.json().catch(() => undefined)) as
 		| { message?: unknown; error?: unknown; needs_captcha_response?: boolean }
 		| undefined;

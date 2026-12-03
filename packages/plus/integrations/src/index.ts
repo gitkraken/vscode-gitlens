@@ -261,6 +261,28 @@ export type {
 	GitLabIssueWriteTargetResult,
 } from './models/gitlabIssueWrites.js';
 export type {
+	GitLabMergeBlocker,
+	GitLabMergeExecution,
+	GitLabMergeMethod,
+	GitLabMergeRequestCreateOptions,
+	GitLabMergeRequestCreateOptionsResult,
+	GitLabMergeRequestDeleteOptions,
+	GitLabMergeRequestMergeCapability,
+	GitLabMergeRequestProject,
+	GitLabMergeRequestReceipt,
+	GitLabMergeRequestWriteAddress,
+	GitLabMergeRequestWriteCapability,
+	GitLabMergeRequestWriteContext,
+	GitLabMergeRequestWriteFailure,
+	GitLabMergeRequestWriteField,
+	GitLabMergeRequestWriteOptions,
+	GitLabMergeRequestWriteOptionsResult,
+	GitLabMergeRequestWriteResult,
+	GitLabMergeRequestWriteScope,
+	GitLabMergeRequestWriteTargetOptions,
+	GitLabMergeRequestWriteTargetResult,
+} from './models/gitlabMergeRequestWrites.js';
+export type {
 	IssueTrackerCreateOptions,
 	IssueTrackerCreateOptionsResult,
 	IssueTrackerDeleteOptions,
