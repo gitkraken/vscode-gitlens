@@ -443,7 +443,7 @@ export class LaunchpadCommand extends QuickCommand<State> {
 
 					const startWorkResult = yield* getSteps(
 						this.container,
-						{ command: 'startWork', source: 'launchpad' },
+						{ command: 'startWork', source: { source: 'launchpad', detail: this.source.source } },
 						context,
 						this.startedFrom,
 					);
