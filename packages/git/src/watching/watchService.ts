@@ -144,7 +144,7 @@ export interface WatchServiceOptions {
 	/** Returns a GitIgnoreFilter for a given repo. When absent or returns undefined, gitignore filtering is skipped. */
 	readonly getIgnoreFilter?: (repoPath: string, gitDirPath: string) => GitIgnoreFilter | undefined;
 	/**
-	 * Confirms rule matches against the checkout's Git index so tracked paths still produce events.
+	 * Confirms rule matches against the checkout's current Git index when processing a batch of events.
 	 * Providing a checker selects the ordinary watcher with fixed exclusions so these events reach the checker.
 	 */
 	readonly getIgnorePathChecker?: (repoPath: string) => IgnorePathChecker | undefined;
@@ -857,7 +857,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 			}
 		};
 
-		const check = filter != null ? this.getIgnorePathChecker?.(repoPath) : undefined;
+		const check = this.getIgnorePathChecker?.(repoPath);
 		const kept = check == null && canPrune && filter != null ? this.keptIgnoredDirectories.get(filter) : undefined;
 		const created = this.createWorkingTreeWatcher(
 			repoPath,

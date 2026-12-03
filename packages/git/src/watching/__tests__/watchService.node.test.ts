@@ -2380,6 +2380,25 @@ describe('RepositoryWatchService', () => {
 			},
 		);
 
+		it('uses fixed exclusions when an index checker is supplied without a rules filter', () => {
+			const { factory, watchers } = createMockFactory(true);
+			const delegate = mock.fn(() => undefined);
+			const read = mock.fn(async () => ['dist']);
+			using service = new RepositoryWatchService({
+				watchingProvider: { ...factory, createGitIgnoringWatcher: delegate },
+				getIgnorePathChecker: () => async () => new Set(),
+				getIgnoredDirectories: read,
+				getGitIgnoreWatchInputs: async () => undefined,
+			});
+			const handle = service.watch(wtPath, standardGitDir('/repo/.git'));
+			assertHandle(handle);
+			using repo = handle.session.subscribe();
+			using tree = handle.session.subscribeToWorkingTree();
+			assert.deepStrictEqual(workingTreeWatchers(watchers)[0].options?.excludes, workingTreeExcludes);
+			assert.strictEqual(delegate.mock.callCount(), 0);
+			assert.strictEqual(read.mock.callCount(), 0);
+		});
+
 		it('never reads the ignored directories for a provider that cannot prune', async () => {
 			let reads = 0;
 			const { service, handle, watchers } = startService(undefined, async () => {
