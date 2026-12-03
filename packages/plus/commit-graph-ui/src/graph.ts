@@ -1821,7 +1821,8 @@ export class GlCommitGraph extends LitElement {
 			this.refsMetadataRetryTimer = undefined;
 		}
 		this.refsMetadataRetryDelayMs = refsMetadataRetryBaseDelayMs;
-		this.emitMoreRows.cancel();
+		this.emitMoreRowsDebounced.cancel();
+		this.moreRowsAskIndex = -1;
 		this.announceLoadingMore.cancel();
 		if (this.alertRef.value != null) {
 			this.alertRef.value.textContent = '';
@@ -8266,7 +8267,7 @@ export class GlCommitGraph extends LitElement {
 	// collapses into one ask, and so a held key can't outpace the debounce.
 	private requestMoreRowsForNavigation(index: number): void {
 		if (this.needsMoreRows(index)) {
-			this.emitMoreRows();
+			this.emitMoreRows(index);
 		}
 	}
 
@@ -8409,11 +8410,25 @@ export class GlCommitGraph extends LitElement {
 		this.announceLoadingMore();
 	}
 
-	// Scroll-driven prefetch trigger. Fires immediately on entering the prefetch zone (leading edge) and,
-	// so a trailing-only debounce can't be starved by continuous scroll events, re-checks at least every
-	// `maxWait` while the user keeps scrolling within it. Steady-state pipelining is driven by the
-	// per-applied-page continuation in `recomputeDisplayRows`; this (re)starts the pipeline from scroll.
-	private emitMoreRows = debounce((): void => this.dispatchMoreRows(), 250, { edges: 'both', maxWait: 250 });
+	private moreRowsAskIndex = -1;
+
+	private emitMoreRows(index = -1): void {
+		this.moreRowsAskIndex = Math.max(this.moreRowsAskIndex, index);
+		this.emitMoreRowsDebounced();
+	}
+
+	// KEEP: re-check when it fires; a trailing edge can land after a page that already filled the runway.
+	private readonly emitMoreRowsDebounced = debounce(
+		(): void => {
+			const asked = this.moreRowsAskIndex < this.displayRows.length ? this.moreRowsAskIndex : -1;
+			this.moreRowsAskIndex = -1;
+			if (this._pendingEdgeNav != null || this.needsMoreRows(Math.max(asked, this.furthestKnownRowIndex()))) {
+				this.dispatchMoreRows();
+			}
+		},
+		250,
+		{ edges: 'both', maxWait: 250 },
+	);
 
 	// A11y: announce "loading" at most once per burst (leading edge) so continuous prefetch doesn't spam
 	// the screen reader with a running commentary.
@@ -8446,7 +8461,7 @@ export class GlCommitGraph extends LitElement {
 		// but the projection is inactive — e.g. the merge-base isn't loaded yet — paging still runs so it
 		// can be found.)
 		if (this.needsMoreRows(last)) {
-			this.emitMoreRows();
+			this.emitMoreRows(last);
 		}
 
 		this.pendingRangeFirst = first;
