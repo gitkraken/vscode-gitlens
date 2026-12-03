@@ -118,24 +118,27 @@ suite('CliGitProvider working-tree ignore events', () => {
 		this.timeout(5_000);
 		const repo = createTestRepo();
 		try {
-			const tracked = join(repo.path, 'assets', 'tracked.txt');
-			const generated = join(repo.path, 'assets', 'generated.txt');
-			const rootTracked = join(repo.path, 'root.log');
+			const tracked = ['assets/tracked.txt', 'root.log', 'ab.log', 'indexed[1].log'];
+			const generated = ['assets/generated.txt', 'a[b].log', 'indexed1.log'];
+			if (process.platform !== 'win32') {
+				tracked.push('a\\b.log');
+				generated.push('a/b.log', 'a?.log', 'a*.log');
+			}
 			const gitDir = { uri: fileUri(join(repo.path, '.git')) };
-			mkdirSync(dirname(tracked));
-			writeFileSync(tracked, 'before\n');
-			writeFileSync(rootTracked, 'before\n');
-			execFileSync('git', ['add', '-f', 'assets/tracked.txt', 'root.log'], { cwd: repo.path, stdio: 'pipe' });
-			execFileSync('git', ['commit', '-m', 'Track an asset'], { cwd: repo.path, stdio: 'pipe' });
+			for (const name of [...tracked, ...generated]) {
+				const file = join(repo.path, name);
+				mkdirSync(dirname(file), { recursive: true });
+				writeFileSync(file, 'before\n');
+			}
+			execFileSync('git', ['--literal-pathspecs', 'add', '-f', '--', ...tracked], {
+				cwd: repo.path,
+				stdio: 'pipe',
+			});
+			execFileSync('git', ['commit', '-m', 'Track assets'], { cwd: repo.path, stdio: 'pipe' });
 			writeFileSync(join(repo.path, '.gitignore'), 'assets/\n*.log\n');
-			writeFileSync(generated, 'generated\n');
 			assert.deepStrictEqual(
-				await repo.provider.getIgnoredPaths(repo.path, [
-					'assets/tracked.txt',
-					'assets/generated.txt',
-					'root.log',
-				]),
-				new Set(['assets/generated.txt']),
+				await repo.provider.getIgnoredPaths(repo.path, [...tracked, ...generated]),
+				new Set(generated),
 			);
 
 			let emit: ((event: FileWatchEvent) => void) | undefined;
@@ -155,39 +158,29 @@ suite('CliGitProvider working-tree ignore events', () => {
 			using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
 			assert.ok(emit != null);
 
-			const seen = new Set<string>();
-			const trackedChange = defer<void>();
-			const liveChange = defer<void>();
-			using listener = subscription.onDidChangeWorkingTree(event => {
-				for (const path of event.paths) {
-					seen.add(path);
+			const expected = new Set(tracked.map(name => join(repo.path, name)));
+			for (const phase of ['startup', 'live']) {
+				const seen = new Set<string>();
+				const delivered = defer<void>();
+				using listener = subscription.onDidChangeWorkingTree(event => {
+					for (const file of event.paths) {
+						seen.add(file);
+					}
+					if ([...expected].every(file => seen.has(file))) {
+						delivered.fulfill();
+					}
+				});
+				for (const name of [...generated, ...tracked]) {
+					const file = join(repo.path, name);
+					writeFileSync(file, phase);
+					emit({ path: file, reason: 'change' });
 				}
-				if (seen.has(tracked)) {
-					trackedChange.fulfill();
-				}
-				if (seen.has(rootTracked)) {
-					liveChange.fulfill();
-				}
-			});
-			writeFileSync(tracked, 'after\n');
-			emit({ path: generated, reason: 'create' });
-			emit({ path: tracked, reason: 'change' });
-
-			assert.ok(
-				!(await pauseOnCancelOrTimeout(trackedChange.promise, undefined, 2_000)).paused,
-				'tracked edit was not delivered',
-			);
-			assert.deepStrictEqual([...seen], [tracked]);
-
-			writeFileSync(rootTracked, 'after\n');
-			writeFileSync(generated, 'regenerated\n');
-			emit({ path: generated, reason: 'change' });
-			emit({ path: rootTracked, reason: 'change' });
-			assert.ok(
-				!(await pauseOnCancelOrTimeout(liveChange.promise, undefined, 2_000)).paused,
-				'tracked edit was not delivered',
-			);
-			assert.deepStrictEqual([...seen], [tracked, rootTracked]);
+				assert.ok(
+					!(await pauseOnCancelOrTimeout(delivered.promise, undefined, 2_000)).paused,
+					`${phase} tracked edits`,
+				);
+				assert.deepStrictEqual(seen, expected);
+			}
 			handle.dispose();
 		} finally {
 			repo.cleanup();

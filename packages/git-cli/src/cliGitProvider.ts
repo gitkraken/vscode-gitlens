@@ -1260,12 +1260,6 @@ export class CliGitProvider implements GitProvider {
 		}
 	}
 
-	/**
-	 * `check-ignore` dies on the first path it can't answer (inside a submodule, beyond a symlink, outside the repository,
-	 * or empty), where this repository ignores nothing, having answered every path before it, so the paths after it are
-	 * asked again, less those in the folder of a path refused for a symlink or submodule, which share its fate. Each path
-	 * is answered once, in one run plus one for each refusal. Any other failure is thrown.
-	 */
 	async getIgnoredPaths(
 		repoPath: string,
 		paths: readonly string[],
@@ -1273,9 +1267,60 @@ export class CliGitProvider implements GitProvider {
 		cancellation?: AbortSignal,
 	): Promise<Set<string>> {
 		const ignored = new Set<string>();
+		const ambiguous = new Set<string>();
+		await this.collectIgnoredPaths(repoPath, paths, ignored, options, cancellation, ambiguous);
+		if (!ambiguous.size) return ignored;
+
+		// KEEP: check-ignore rejects :(literal), and a wildcard matching an unrelated index entry can mask an ignore rule.
+		const ruleMatches = new Set<string>();
+		await this.collectIgnoredPaths(
+			repoPath,
+			[...ambiguous],
+			ruleMatches,
+			{ ...options, noIndex: true },
+			cancellation,
+		);
+		if (!ruleMatches.size) return ignored;
+
+		const names = new Map<string, string>();
+		for (const match of ruleMatches) {
+			names.set(match, path.relative(repoPath, path.resolve(repoPath, match)).split(path.sep).join('/'));
+		}
+		const untracked = new Set(names.values());
+		const prefix = ['ls-files', '-z', '--cached'];
+		for (const batch of batchLiteralPathspecs([...ruleMatches], prefix)) {
+			const result = await this._git.run(
+				{ cwd: repoPath, errors: 'throw', cancellation: cancellation, priority: options?.priority },
+				...prefix,
+				'--',
+				...batch,
+			);
+			for (const indexed of iterateByDelimiter(result.stdout, '\0')) {
+				for (let name = indexed; name; name = name.substring(0, name.lastIndexOf('/'))) {
+					untracked.delete(name);
+				}
+			}
+		}
+
+		for (const [original, name] of names) {
+			if (untracked.has(name)) {
+				ignored.add(original);
+			}
+		}
+		return ignored;
+	}
+
+	private async collectIgnoredPaths(
+		repoPath: string,
+		paths: readonly string[],
+		ignored: Set<string>,
+		options?: { priority?: GitCommandPriority; noIndex?: boolean },
+		cancellation?: AbortSignal,
+		ambiguous?: Set<string>,
+	): Promise<void> {
 		let pending = paths;
 		while (pending.length) {
-			const refused = await this.checkIgnore(repoPath, pending, ignored, options, cancellation);
+			const refused = await this.checkIgnore(repoPath, pending, ignored, options, cancellation, ambiguous);
 			if (refused == null) break;
 
 			const folder = refused.folderWide ? getRefusedFolder(pending[refused.index]) : undefined;
@@ -1284,7 +1329,6 @@ export class CliGitProvider implements GitProvider {
 				pending = pending.filter(p => !p.startsWith(folder) || hasDotSegment(p));
 			}
 		}
-		return ignored;
 	}
 
 	/**
@@ -1295,10 +1339,10 @@ export class CliGitProvider implements GitProvider {
 		repoPath: string,
 		paths: readonly string[],
 		ignored: Set<string>,
-		options?: { priority?: GitCommandPriority },
+		options?: { priority?: GitCommandPriority; noIndex?: boolean },
 		cancellation?: AbortSignal,
+		ambiguous?: Set<string>,
 	): Promise<{ index: number; folderWide: boolean } | undefined> {
-		// check-ignore reads each line as a pathspec, so a leading `:` would be parsed as magic; `./` makes it a literal path
 		const lines = paths.map(p => (p.startsWith(':') ? `./${p}` : p));
 
 		let stdout: string;
@@ -1315,6 +1359,7 @@ export class CliGitProvider implements GitProvider {
 					expectedExitCodes: [1],
 				},
 				'check-ignore',
+				...(options?.noIndex ? ['--no-index'] : []),
 				'-v',
 				'-n',
 				'-z',
@@ -1332,15 +1377,17 @@ export class CliGitProvider implements GitProvider {
 		// when it re-includes the path
 		let index = 0;
 		let field = 0;
-		let matched = false;
+		let pattern = '';
 		for (const value of iterateByDelimiter(stdout, '\0')) {
 			if (field === 2) {
-				matched = value.length > 0 && !value.startsWith('!');
+				pattern = value;
 			} else if (field === 3) {
-				if (matched && index < paths.length) {
-					ignored.add(paths[index]);
+				const name = paths[index++];
+				if (name != null && pattern && !pattern.startsWith('!')) {
+					ignored.add(name);
+				} else if (name != null && !pattern && ambiguous != null && /[*?[\\]/.test(name)) {
+					ambiguous.add(name);
 				}
-				index++;
 			}
 			field = (field + 1) % 4;
 		}

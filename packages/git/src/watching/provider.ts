@@ -63,18 +63,19 @@ export interface FileWatcherOptions {
 	 */
 	readonly excludes?: readonly string[];
 	/**
-	 * Reports this watcher's {@link FileWatcherReliability} whenever it changes. Requested for polling and for metadata watches
-	 * used to verify provider-managed Git ignore pruning. May be called synchronously inside `createWatcher`, and again later
-	 * (a watch going down, or coming back). Each watcher reports its own state, so one created on a path that is
-	 * already down reports `unwatchable` itself. Going from `unwatchable` to anything else makes core rescan.
+	 * Reports this watcher's {@link FileWatcherReliability} whenever it changes. Requested for polling and for metadata
+	 * watches that must cover the index and rules before pruning ignored directories. May be called synchronously
+	 * inside `createWatcher` and again later as the watcher goes down or comes back. Each watcher reports its own
+	 * state, including `unwatchable` when its path is already down. Going from `unwatchable` to anything else
+	 * makes core rescan.
 	 */
 	readonly onDidChangeReliability?: (state: FileWatcherReliability) => void;
 	/**
 	 * Called once, when a watch the provider places asynchronously goes live: whatever changed under `basePath` between
 	 * `createWatcher` and then went unseen, so core rescans. A provider whose watch is live when `createWatcher` returns
 	 * needn't call it, unless it declares `callsOnDidStart`: then it calls it inside `createWatcher`, which costs no
-	 * rescan. A provider offering Git ignore pruning also receives this callback on metadata watches: acknowledge each
-	 * live watch so Core can verify the rule sources under coverage. Missing acknowledgements select legacy pruning.
+	 * rescan. Core can also request this callback on metadata watches to verify the index and rule sources before
+	 * pruning. Without that coverage, Core keeps directories open when their exclusion depends on the index.
 	 */
 	readonly onDidStart?: () => void;
 }
