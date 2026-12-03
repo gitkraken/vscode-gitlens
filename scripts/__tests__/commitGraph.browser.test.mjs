@@ -711,6 +711,53 @@ test('rows appended while the focused row is still near the end ask for more onc
 	assert.deepEqual(errors, []);
 });
 
+test('a page that lands while a paging ask is debounced does not ask for another', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+		const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		const rows = chain('p', 311);
+		const graph = await mountGraph(rows.slice(0, 2), { hasMore: true });
+		await pause(400);
+
+		graph.seen.moreRows = 0;
+		graph.style.height = '4px';
+		await frame();
+		graph.style.height = '200px';
+		await frame();
+		graph.rows = rows;
+		await settle(graph);
+		await pause(400);
+		return graph.seen.moreRows;
+	});
+	assert.equal(actual, 1);
+	assert.deepEqual(errors, []);
+});
+
+test('a debounced paging ask still goes out when the rows are replaced by fewer rows that need more', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+		const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		const graph = await mountGraph(chain('p', 300), { hasMore: true });
+		await pause(400);
+		const scroller = graph.querySelector('lit-virtualizer');
+
+		graph.seen.moreRows = 0;
+		scroller.scrollTop = scroller.scrollHeight;
+		await frame();
+		scroller.scrollTop -= 100;
+		await frame();
+		graph.rows = chain('q', 2);
+		await graph.updateComplete;
+		await frame();
+		await pause(400);
+		return graph.seen.moreRows;
+	});
+	assert.equal(actual, 2);
+	assert.deepEqual(errors, []);
+});
+
 test('an announcement goes to the polite or alert region unless the host cancels gl-graph-announce and speaks it', async () => {
 	await load();
 	const actual = await page.evaluate(async () => {
