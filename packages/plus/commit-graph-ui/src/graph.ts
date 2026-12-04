@@ -114,6 +114,7 @@ import type {
 	GraphSelectedRows,
 	GraphWipStateById,
 } from './contracts/state.js';
+import { includeNoRefsKey } from './contracts/state.js';
 import type { CommitGraphStickyTimelineController, StickyTimelineHost } from './contracts/stickyTimeline.js';
 import { createGraphDebugSnapshot, getGraphDebugDiagnostics } from './debug.js';
 import type { LaneCollapseChipContext } from './extensions/laneCollapse/adornmentProvider.js';
@@ -612,6 +613,49 @@ function hasShallowChanged(
 	return keys.some(key => value[key] !== old[key]);
 }
 
+function refOptEntriesEqual(a: object, b: object): boolean {
+	const left = a as Readonly<Record<string, unknown>>;
+	const right = b as Readonly<Record<string, unknown>>;
+	const keys = Object.keys(left);
+	if (keys.length !== Object.keys(right).length) return false;
+
+	for (const key of keys) {
+		if (!Object.hasOwn(right, key)) return false;
+
+		const x = left[key];
+		const y = right[key];
+		if (Array.isArray(x) && Array.isArray(y)) {
+			if (x.length !== y.length || x.some((item, i) => item !== y[i])) return false;
+		} else if (x !== y) {
+			return false;
+		}
+	}
+	return true;
+}
+
+function refOptMapsEqual(
+	a: Readonly<Record<string, unknown>> | undefined,
+	b: Readonly<Record<string, unknown>> | undefined,
+): boolean {
+	if (a === b) return true;
+	if (a == null || b == null) return false;
+
+	const keys = Object.keys(a);
+	if (keys.length !== Object.keys(b).length) return false;
+
+	for (const key of keys) {
+		if (!Object.hasOwn(b, key)) return false;
+		if (key === includeNoRefsKey) continue;
+
+		const x = a[key];
+		const y = b[key];
+		if (x === y) continue;
+		if (typeof x !== 'object' || typeof y !== 'object' || x == null || y == null) return false;
+		if (!refOptEntriesEqual(x, y)) return false;
+	}
+	return true;
+}
+
 let nextGraphInstanceId = 0;
 
 // First HTMLElement on the event's composed path (crossing any shadow roots) matching `match`, else
@@ -784,22 +828,41 @@ export class GlCommitGraph extends LitElement {
 	/** The header settings button for a host with its own menu, drawn whenever this is set; `open` is reported as
 	 *  `aria-expanded`. Activating it, or a right-click in the header, dispatches `gl-graph-headermenu`. */
 	@property({ attribute: false, hasChanged: hasShallowChanged }) headerMenu?: { label?: string; open?: boolean };
-	// Ref-visibility filters (Hide branch / Hide Remotes·Tags·Stashes). Applied client-side: hidden
-	// heads/remotes/tags drop from the ref pills + scroll-rail markers (the current HEAD is always
-	// kept), and `excludeTypes.stashes` drops stash rows from the engine input.
-	// The host re-pushes these via DidChangeRefsVisibility WITHOUT re-querying rows, so the filtering is
-	// the webview's responsibility.
-	@property({ type: Object }) excludeRefs?: GraphExcludeRefs;
+	@property({ type: Object })
+	get excludeRefs(): GraphExcludeRefs | undefined {
+		return this._excludeRefs;
+	}
+	set excludeRefs(value: GraphExcludeRefs | undefined) {
+		// KEEP: return on the last value offered, not only the kept one, or each host render re-walks an equal map.
+		if (value === this._offeredExcludeRefs) return;
+
+		this._offeredExcludeRefs = value;
+		if (refOptMapsEqual(this._excludeRefs, value)) return;
+
+		this._excludeRefs = value;
+	}
+	private _excludeRefs?: GraphExcludeRefs;
+	private _offeredExcludeRefs?: GraphExcludeRefs;
 	@property({ type: Object }) excludeTypes?: GraphExcludeTypes;
 	// Per-upstream-name → tracking local branch names (packages/git-cli's `downstreamMap`, keyed
 	// `${remoteOwner}/${branchName}`). Lets a tracked remote survive the "Hide Remote Branches" toggle
 	// (isRefHidden). It no longer feeds the `upstream` scroll-rail marker — that follows HEAD's own upstream
 	// (`ref.current`), not every remote some local branch happens to track.
 	@property({ type: Object }) downstreams?: GraphDownstreams;
-	// Branches-visibility narrowing (Current/Smart/Favorited). When set, only commits reachable from an
-	// included ref tip stay visible; empty/undefined means "all branches". Applied client-side (the host
-	// ships the full `--all` row set and re-pushes this without re-querying), so it's the webview's job.
-	@property({ type: Object }) includeOnlyRefs?: GraphIncludeOnlyRefs;
+	@property({ type: Object })
+	get includeOnlyRefs(): GraphIncludeOnlyRefs | undefined {
+		return this._includeOnlyRefs;
+	}
+	set includeOnlyRefs(value: GraphIncludeOnlyRefs | undefined) {
+		if (value === this._offeredIncludeOnlyRefs) return;
+
+		this._offeredIncludeOnlyRefs = value;
+		if (refOptMapsEqual(this._includeOnlyRefs, value)) return;
+
+		this._includeOnlyRefs = value;
+	}
+	private _includeOnlyRefs?: GraphIncludeOnlyRefs;
+	private _offeredIncludeOnlyRefs?: GraphIncludeOnlyRefs;
 	// Branch pinned to the leftmost lane(s) (the host's pin-branch-to-edge option). Resolved to a sha and fed
 	// to the engine as `pinnedShas`; a floating "Jump to Pinned Branch" pill scrolls to it when off-screen.
 	@property({ type: Object }) pinnedRef?: GraphPinnedRef;
@@ -3887,6 +3950,7 @@ export class GlCommitGraph extends LitElement {
 		scroller.scrollTop = target;
 		const landed = scroller.scrollTop;
 		if (landed !== from) {
+			this._lastScrollTop += landed - from;
 			this._heldScrollTop = landed;
 		}
 		return landed;

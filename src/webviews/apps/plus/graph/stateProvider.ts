@@ -2279,14 +2279,6 @@ export class GraphStateProvider implements Disposable {
 		};
 	}
 
-	/**
-	 * Reconstructs the full row set from a splice-delta (changed head + a reused span of the rows we
-	 * already hold + optional grown tail), applying the flags/reachabilityIndex patch in place —
-	 * reused rows keep their identity (consumers read both lazily), only the two patchable ints move
-	 * (`null` = unchanged, `-1` = now absent). The host only sends a splice against the base its ledger
-	 * says we hold, so a guard failure means the mirror diverged — returns undefined (caller keeps its
-	 * rows) after driving the same {@link resyncRows} recovery a channel gap would.
-	 */
 	private applyRowsSplice(splice: GraphRowsSplice): GitGraphRow[] | undefined {
 		const current = this.rows;
 		const spanEnd = splice.reusedStart + splice.reusedCount;
@@ -2302,6 +2294,17 @@ export class GraphStateProvider implements Disposable {
 			);
 			this.resyncRows();
 			return undefined;
+		}
+
+		// KEEP: hand back the held array for a no-op splice; a new one rebuilds the WIP row and re-runs the graph.
+		if (
+			splice.head.length === 0 &&
+			splice.reusedStart === 0 &&
+			splice.reusedCount === current.length &&
+			!splice.tail?.length &&
+			splice.patch == null
+		) {
+			return current;
 		}
 
 		const span = current.slice(splice.reusedStart, spanEnd);
