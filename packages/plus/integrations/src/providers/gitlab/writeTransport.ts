@@ -71,6 +71,25 @@ export function isGitLabUrl(url: unknown): url is string {
 	return parsed?.origin === gitLabIssueWriteBaseUrl && !parsed.username && !parsed.password;
 }
 
+export function gitLabWriteUrlKey(value: string): string | undefined {
+	const url = URL.parse(value);
+	if (
+		(url?.protocol !== 'https:' && url?.protocol !== 'http:') ||
+		url.username ||
+		url.password ||
+		url.search ||
+		url.hash
+	) {
+		return undefined;
+	}
+
+	const path = url.pathname.replace(/\/$/, '').replace(/%[\da-f]{2}/gi, escaped => {
+		const character = String.fromCharCode(Number.parseInt(escaped.slice(1), 16));
+		return /[\w.~-]/.test(character) ? character : escaped;
+	});
+	return `${url.origin}${path}`;
+}
+
 function isProjectPath(value: unknown): value is string {
 	return (
 		typeof value === 'string' &&
@@ -236,5 +255,6 @@ export class GitLabWriteTransport {
 function isGitLabProjectUrl(value: unknown, baseUrl: string, fullPath: string): value is string {
 	if (typeof value !== 'string') return false;
 
-	return URL.parse(value)?.href.replace(/\/$/, '') === `${baseUrl}/${fullPath}`;
+	const expected = gitLabWriteUrlKey(`${baseUrl}/${fullPath}`);
+	return expected != null && gitLabWriteUrlKey(value) === expected;
 }

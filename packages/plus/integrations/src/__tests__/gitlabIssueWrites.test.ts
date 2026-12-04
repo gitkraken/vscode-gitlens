@@ -81,6 +81,7 @@ async function setup(
 		scopes: ['api', 'read_user'],
 		accountId: 17,
 		projectSettings: { archived: false, issues_access_level: 'enabled' },
+		webBaseUrl: undefined as string | undefined,
 		state: 'opened',
 		alternateState: 'opened',
 		respond: undefined as ((call: Call) => Response | undefined | Promise<Response | undefined>) | undefined,
@@ -186,7 +187,7 @@ async function setup(
 		const project = [root, nested].find(p => String(p.id) === ref || p.path === ref);
 		if (project == null) return new Response(null, { status: 404 });
 
-		const webUrl = `${baseUrl}/${project.path}`;
+		const webUrl = `${alternate ? baseUrl : (fixture.webBaseUrl ?? baseUrl)}/${project.path}`;
 		if (match[2] == null) {
 			return Response.json({
 				id: project.id,
@@ -226,6 +227,38 @@ async function setup(
 suite('GitLab Self-Managed issue writes', () => {
 	const selectedIssue = { ...existing, ...selfManaged, expectedProjectPath: nested.path };
 	const selectedAddress = { ...address, ...selfManaged };
+
+	test('accepts canonical receipt URLs while sending requests to the configured path spelling', async () => {
+		const encoded = { ...selfManaged, baseUrl: selfManaged.baseUrl.replace('/services/', '/%73ervices/') };
+		const f = await setup(undefined, encoded);
+		try {
+			f.webBaseUrl = selfManaged.baseUrl;
+			const options = await f.manager.getGitLabIssueWriteOptions({ ...selectedAddress, ...encoded });
+			assert.ok(options.ok);
+			assert.equal(options.baseUrl, encoded.baseUrl);
+			assert.equal(options.project.url, `${selfManaged.baseUrl}/${nested.path}`);
+			assert.equal(options.issue.url, `${selfManaged.baseUrl}/${nested.path}/-/issues/${iid}`);
+
+			const updated = await f.manager.writeGitLabIssue({
+				...selectedIssue,
+				...encoded,
+				action: 'edit',
+				title: 'Edited',
+			});
+			assert.ok(updated.ok);
+			assert.equal(updated.issue.url, options.issue.url);
+			assert.deepEqual(f.mutations(), [
+				{
+					method: 'PUT',
+					path: '/api/v4/projects/202/issues/7',
+					body: { title: 'Edited' },
+					baseUrl: encoded.baseUrl,
+				},
+			]);
+		} finally {
+			f.manager.dispose();
+		}
+	});
 
 	test('keeps canonical project and issue IDs scoped to the selected installation through every operation', async () => {
 		const f = await setup(undefined, selfManaged);

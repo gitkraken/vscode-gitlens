@@ -23,7 +23,7 @@ import type {
 	GitLabWriteProject,
 	GitLabWriteTransport,
 } from './writeTransport.js';
-import { isGitLabProjectRef, isGitLabUrl, restId } from './writeTransport.js';
+import { gitLabWriteUrlKey, isGitLabProjectRef, isGitLabUrl, restId } from './writeTransport.js';
 
 const issueGidPrefix = 'gid://gitlab/Issue/';
 const createFields = [
@@ -105,11 +105,12 @@ function issueReceipt(
 	if (raw.issue_type !== 'issue') throw new GitLabWriteError('unsupported');
 
 	if (selfManaged) {
-		const issueUrl = URL.parse(raw.web_url)?.href.replace(/\/$/, '');
-		const projectUrl = URL.parse(project.url)?.href.replace(/\/$/, '');
+		const issueUrl = gitLabWriteUrlKey(raw.web_url);
+		const projectUrl = gitLabWriteUrlKey(project.url);
 		if (
-			issueUrl !== `${projectUrl}/-/issues/${actualIid}` &&
-			issueUrl !== `${projectUrl}/-/work_items/${actualIid}`
+			projectUrl == null ||
+			(issueUrl !== `${projectUrl}/-/issues/${actualIid}` &&
+				issueUrl !== `${projectUrl}/-/work_items/${actualIid}`)
 		) {
 			throw new GitLabWriteError('conflict');
 		}
