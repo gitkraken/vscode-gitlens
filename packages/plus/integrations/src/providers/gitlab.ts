@@ -29,7 +29,6 @@ import { IntegrationReadUnavailableError } from '../errors.js';
 import type { IntegrationConnectionChangeEvent } from '../integrationService.js';
 import { GitHostIntegration } from '../models/gitHostIntegration.js';
 import type { GitLabIssueWriteScope } from '../models/gitlabIssueWrites.js';
-import { gitLabIssueWriteBaseUrl } from '../models/gitlabIssueWrites.js';
 import type { AccountWideIssuesResult, SearchMyIssuesOptions } from '../models/integration.js';
 import type { SearchMyPullRequestsOptions, SearchPullRequestsOptions } from '../models/publicIntegration.js';
 import type {
@@ -95,8 +94,7 @@ function matchesGitLabWriteInstallation(
 	return [connection.baseUrl, connection.domain].every(
 		value =>
 			value == null ||
-			(matchesInstallationOrigin(value, gitLabIssueWriteBaseUrl) &&
-				baseUrlFromDomain(value, protocol) === gitLabIssueWriteBaseUrl),
+			(matchesInstallationOrigin(value, baseUrl) && baseUrlFromDomain(value, protocol) === baseUrl),
 	);
 }
 

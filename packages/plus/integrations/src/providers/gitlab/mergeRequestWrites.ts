@@ -1,5 +1,4 @@
 import * as l10n from '@vscode/l10n';
-import { GitCloudHostIntegrationId } from '../../constants.js';
 import { isGitLabDecimalId } from '../../models/gitlabIssueWrites.js';
 import type {
 	GitLabMergeBlocker,
@@ -751,7 +750,7 @@ export class GitLabMergeRequestWriter {
 
 	private getContext(account: GitLabWriteAccount, project: Project): Context {
 		const context = this.transport.context(account, project);
-		if (context.providerId !== GitCloudHostIntegrationId.GitLab) throw new GitLabWriteError('unsupported');
+		if (context.providerId !== 'gitlab') throw new GitLabWriteError('unsupported');
 
 		return context;
 	}

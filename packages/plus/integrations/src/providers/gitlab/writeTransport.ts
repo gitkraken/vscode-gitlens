@@ -1,6 +1,5 @@
 import type { ProviderAuthenticationSession } from '../../authentication/models.js';
 import { sessionExpiry } from '../../authentication/models.js';
-import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../../constants.js';
 import type {
 	GitLabIssueWriteContext,
 	GitLabIssueWriteFailure,
@@ -62,13 +61,13 @@ export class GitLabWriteTransport {
 	) {}
 
 	get selfManaged(): boolean {
-		return this.scope.providerId === GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted;
+		return this.scope.providerId !== 'gitlab';
 	}
 
 	context(account: GitLabWriteAccount, project: GitLabWriteProject): GitLabIssueWriteContext {
 		const { providerId, baseUrl, connectionId } = this.scope;
 		const context = { connectionId: connectionId, accountId: account.id, project: project };
-		return providerId === GitCloudHostIntegrationId.GitLab
+		return providerId === 'gitlab'
 			? { ...context, providerId: providerId, baseUrl: gitLabIssueWriteBaseUrl }
 			: { ...context, providerId: providerId, baseUrl: baseUrl };
 	}

@@ -82,10 +82,15 @@ export async function readSelfManagedDeleteCapability(
 	if (reply?.data == null || reply.errors?.length) return { allowed: false, reason: 'unknown' };
 
 	const { workItem, input, payload } = reply.data;
-	const fields = payload?.fields?.map(field => field.name);
+	if (input == null || payload == null) return { allowed: false, reason: 'unsupported' };
+	if (!Array.isArray(input.inputFields) || !Array.isArray(payload.fields)) {
+		return { allowed: false, reason: 'unknown' };
+	}
+
+	const fields = payload.fields.map(field => field?.name);
 	if (
-		!input?.inputFields?.some(field => field.name === 'id') ||
-		!fields?.includes('errors') ||
+		!input.inputFields.some(field => field?.name === 'id') ||
+		!fields.includes('errors') ||
 		!fields.includes('project')
 	) {
 		return { allowed: false, reason: 'unsupported' };

@@ -400,27 +400,30 @@ suite('GitLab Self-Managed issue writes', () => {
 		}
 	});
 
-	test('keeps state changes available when delete discovery is temporarily unavailable', async () => {
-		const f = await setup(undefined, selfManaged);
-		try {
-			f.respond = call =>
-				String(call.body.query).startsWith('query IssueDeletePermission')
-					? new Response(null, { status: 503 })
-					: undefined;
-			const options = await f.manager.getGitLabIssueWriteOptions(selectedAddress);
-			assert.ok(options.ok);
-			assert.deepEqual(options.capabilities.delete, { allowed: false, reason: 'unknown' });
-			assert.deepEqual(options.capabilities.close, { allowed: true });
+	for (const [problem, reply] of [
+		['unavailable', () => new Response(null, { status: 503 })],
+		['malformed', () => Response.json({ data: { input: { inputFields: true }, payload: { fields: true } } })],
+	] as const) {
+		test(`keeps state changes available when delete discovery is ${problem}`, async () => {
+			const f = await setup(undefined, selfManaged);
+			try {
+				f.respond = call =>
+					String(call.body.query).startsWith('query IssueDeletePermission') ? reply() : undefined;
+				const options = await f.manager.getGitLabIssueWriteOptions(selectedAddress);
+				assert.ok(options.ok);
+				assert.deepEqual(options.capabilities.delete, { allowed: false, reason: 'unknown' });
+				assert.deepEqual(options.capabilities.close, { allowed: true });
 
-			assert.ok((await f.manager.writeGitLabIssue({ ...selectedIssue, action: 'close' })).ok);
-			assert.deepEqual(
-				f.mutations().map(call => call.method),
-				['PUT'],
-			);
-		} finally {
-			f.manager.dispose();
-		}
-	});
+				assert.ok((await f.manager.writeGitLabIssue({ ...selectedIssue, action: 'close' })).ok);
+				assert.deepEqual(
+					f.mutations().map(call => call.method),
+					['PUT'],
+				);
+			} finally {
+				f.manager.dispose();
+			}
+		});
+	}
 
 	test('does not advertise deletion without an acknowledgement that identifies the project', async () => {
 		const f = await setup(undefined, selfManaged);
