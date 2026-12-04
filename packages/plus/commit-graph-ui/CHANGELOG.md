@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-04
+
 ### Fixed
 
 - Rows that arrive above a scrolled graph, and lanes that fold or unfold above it, no longer count as a scroll: keeping the view in place no longer restyles every rendered row twice, reveals the sticky timeline or dismisses an open hover card
@@ -84,7 +86,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release of the host-neutral commit graph engine (`@gitkraken/commit-graph`) and its Lit renderer (`@gitkraken/commit-graph-ui`)
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.1...HEAD
+[0.5.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.0...gitkraken:releases/commit-graph/v0.5.1
 [0.5.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.4.0...gitkraken:releases/commit-graph/v0.5.0
 [0.4.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.3.1...gitkraken:releases/commit-graph/v0.4.0
 [0.3.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.3.0...gitkraken:releases/commit-graph/v0.3.1
