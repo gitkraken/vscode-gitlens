@@ -20,7 +20,7 @@ import type {
 	StoredGraphState,
 } from '../../../constants.storage.js';
 import type { GlRepository } from '../../../git/models/repository.js';
-import { remoteSupportsIntegration } from '../../../git/utils/-webview/remote.utils.js';
+import { getUnrecognizedRemotes, remoteSupportsIntegration } from '../../../git/utils/-webview/remote.utils.js';
 import { toRepositoryShape, toRepositoryShapeWithProvider } from '../../../git/utils/-webview/repository.utils.js';
 import { isWebviewItemContext, isWebviewItemGroupContext } from '../../../system/webview.js';
 import type {
@@ -44,6 +44,7 @@ import type {
 	GraphRepository,
 	GraphStashContextValue,
 	GraphTagContextValue,
+	GraphUnrecognizedRemote,
 	GraphUpstreamStatusContextValue,
 } from './protocol.js';
 
@@ -208,19 +209,33 @@ export async function formatRepositories(repositories: GlRepository[]): Promise<
 
 	const result = await Promise.allSettled(
 		repositories.map<Promise<GraphRepository>>(async repo => {
+			let shape: GraphRepository;
 			try {
 				const remotes = await repo.git.remotes.getBestRemotesWithProviders();
 				const remote = remotes.find(r => remoteSupportsIntegration(r)) ?? remotes[0];
 
-				return await toRepositoryShapeWithProvider(repo, remote);
+				shape = await toRepositoryShapeWithProvider(repo, remote);
 			} catch {
-				// If provider info fails (e.g. during integration reconnection),
-				// still return the repo shape without provider details
-				return toRepositoryShape(repo);
+				shape = toRepositoryShape(repo);
 			}
+
+			const unrecognizedRemotes = await getGraphUnrecognizedRemotes(repo);
+			return unrecognizedRemotes != null ? { ...shape, unrecognizedRemotes: unrecognizedRemotes } : shape;
 		}),
 	);
 	return result.map(r => getSettledValue(r)).filter(r => r != null);
+}
+
+async function getGraphUnrecognizedRemotes(repo: GlRepository): Promise<GraphUnrecognizedRemote[] | undefined> {
+	let unrecognized;
+	try {
+		unrecognized = await getUnrecognizedRemotes(repo);
+	} catch {
+		return undefined;
+	}
+	if (!unrecognized.length) return undefined;
+
+	return unrecognized.map(r => ({ name: r.remote.name, domain: r.domain, primary: r.primary }));
 }
 
 /**
