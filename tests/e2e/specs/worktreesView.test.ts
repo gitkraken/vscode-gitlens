@@ -152,7 +152,7 @@ async function readContextMenu(vscode: VSCodeInstance, row: Locator): Promise<st
 		await vscode.page.keyboard.press('Escape');
 		const items = await openContextMenu(vscode, row);
 		const read = (await items.allInnerTexts()).map(t => t.trim()).filter(Boolean);
-		await expect(items.first()).toBeVisible({ timeout: 0 });
+		expect(await items.first().isVisible(), 'the menu stayed open for the read').toBe(true);
 		return read;
 	}, MaxTimeout * 3);
 	await vscode.page.keyboard.press('Escape');
