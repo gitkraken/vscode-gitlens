@@ -4,7 +4,7 @@ import type { ResourceDescriptor } from '@gitlens/git/models/resourceDescriptor.
 import { mapBounded } from '@gitlens/utils/promise.js';
 import { assessCollectionMetadata, mergeAssessmentInto } from '../collectionMetadata.js';
 import type { IntegrationIds } from '../constants.js';
-import { IssuesCloudHostIntegrationId } from '../constants.js';
+import { IssuesCloudHostIntegrationId, IssuesSelfManagedHostIntegrationId } from '../constants.js';
 import { toError } from '../errors.js';
 import type { ProjectIssuesDrain, ProjectIssuesRecovery } from '../models/issueReads.js';
 import { isLinearIntegration } from '../models/issuesIntegration.js';
@@ -333,7 +333,12 @@ async function readIssueTrackerIssuesPage(
 		}
 	}
 
-	await integration.getCurrentAccount({ connectionId: options.connectionId }).catch(() => undefined);
+	const warmCurrentAccount = () =>
+		integration.getCurrentAccount({ connectionId: options.connectionId }).catch(() => undefined);
+	const jiraServer = options.providerId === IssuesSelfManagedHostIntegrationId.JiraServer;
+	if (!jiraServer) {
+		await warmCurrentAccount();
+	}
 
 	const {
 		value: resources,
@@ -853,6 +858,10 @@ async function readIssueTrackerIssuesPage(
 		state: options.state,
 		linearProjects: linearProjects,
 	});
+	if (jiraServer && !fetchFailed) {
+		await warmCurrentAccount();
+	}
+
 	return {
 		items: orderedItems,
 		warnings: warnings,

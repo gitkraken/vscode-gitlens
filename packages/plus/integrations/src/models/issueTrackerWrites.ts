@@ -1,14 +1,19 @@
-import type { IssuesCloudHostIntegrationId } from '../constants.js';
+import type { IssuesCloudHostIntegrationId, IssuesSelfManagedHostIntegrationId } from '../constants.js';
 
-export type IssueTrackerWriteConnection = {
-	providerId: IssuesCloudHostIntegrationId.Jira;
+export type IssueTrackerWriteConnection = (
+	| { providerId: IssuesCloudHostIntegrationId.Jira }
+	| { providerId: IssuesSelfManagedHostIntegrationId.JiraServer; siteUrl: string }
+) & {
 	connectionId: string;
 	resourceId: string;
 	expectedAccountId?: string;
 };
 
 type IssueTrackerIssueAddress = IssueTrackerWriteConnection & { issue: string; expectedIssueId?: string };
-type IssueTrackerExistingIssue = IssueTrackerIssueAddress & { expectedIssueId: string };
+type IssueTrackerExistingIssue = IssueTrackerIssueAddress & { expectedIssueId: string } & (
+		| { providerId: IssuesCloudHostIntegrationId.Jira }
+		| { providerId: IssuesSelfManagedHostIntegrationId.JiraServer; expectedProjectId: string }
+	);
 type IssueTrackerEditableFields = {
 	description?: string;
 	fields?: Readonly<Record<string, unknown>>;

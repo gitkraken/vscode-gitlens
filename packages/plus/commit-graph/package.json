@@ -1,6 +1,6 @@
 {
 	"name": "@gitkraken/commit-graph",
-	"version": "0.1.0",
+	"version": "0.3.0",
 	"description": "High-performance, rendering-agnostic commit-graph engine and view model.",
 	"author": {
 		"name": "GitKraken",

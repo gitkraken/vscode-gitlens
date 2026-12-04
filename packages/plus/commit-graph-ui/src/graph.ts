@@ -77,6 +77,7 @@ import type {
 } from './contracts/contributions.js';
 import type {
 	CommitGraphEventMap,
+	GraphAnnounceDetail,
 	GraphRowHoverDetail,
 	GraphRowHoverZone,
 	GraphRowPeekRequest,
@@ -580,6 +581,8 @@ const changesModeGlyphs: Record<ChangesColumnMode, TemplateResult> = {
 // the pill containing them, so each is its own stop.
 const rowControlSelector = '.gl-graph__row-action, [data-ref-metadata-type], .gl-graph__ref-pill, [data-row-control]';
 
+type GraphStatusState = 'error' | 'loading' | 'empty' | 'no-match';
+
 type RowControlGroup = 'refs' | 'adornments' | 'actions';
 const rowControlGroups: readonly RowControlGroup[] = ['refs', 'adornments', 'actions'];
 
@@ -617,8 +620,16 @@ const elWithRefName = (el: HTMLElement): boolean => el.dataset.refName != null;
 const elWithRefMetadataType = (el: HTMLElement): boolean =>
 	el.dataset.refMetadataType === 'upstream' ||
 	el.dataset.refMetadataType === 'pullRequest' ||
-	el.dataset.refMetadataType === 'issue';
+	el.dataset.refMetadataType === 'issue' ||
+	el.dataset.refMetadataType === 'associated';
 const elIsRefPill = (el: HTMLElement): boolean => el.classList.contains('gl-graph__ref-pill');
+const isChipMetadataType = (type: string | undefined): boolean =>
+	type === 'pullRequest' || type === 'issue' || type === 'associated';
+const elIsMetadataChip = (el: HTMLElement): boolean => isChipMetadataType(el.dataset.refMetadataType);
+
+function mouseModifiers(event: MouseEvent): { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean } {
+	return { altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey };
+}
 
 // Shared scaffold for the pointer-driven drags (column-boundary resize, graph-column resize, h-scroll
 // thumb): captures the pointer (best-effort — capture can throw for a non-active pointer, and only the
@@ -740,6 +751,7 @@ export class GlCommitGraph extends LitElement {
 	// the conflated flag it would hide the button in precisely the case the user needs it.
 	@property({ type: Boolean }) pagingHasMore?: boolean;
 	@property({ type: Boolean }) windowFocused?: boolean;
+	@property() label?: string;
 	private trackedWindowFocused = true;
 
 	private get isWindowFocused(): boolean {
@@ -989,9 +1001,7 @@ export class GlCommitGraph extends LitElement {
 	// fit the lanes. Narrower than the lane content → the gutter scrolls horizontally (graphScrollX)
 	// instead of the lanes re-spacing. Session-scoped, matching `graphPlacement`.
 	@state() private graphViewportWidth?: number;
-	// Horizontal scroll offset (px) of the gutter content within the viewport. NOT a reactive prop:
-	// h-scroll is one CSS-var write (`--graph-gutter-scroll`) — the compositor slides the translated
-	// surfaces and the CSS pin repositions the dots, with no Lit render.
+	// KEEP: not reactive; a sideways scroll must not render.
 	private graphScrollX = 0;
 	// GROUPED placement's lane offset (px, lane-grid aligned) — SELECTION-driven, never scroll-driven:
 	// `revealFocusedLane` shifts it the minimum amount that brings the focused row's lane inside the
@@ -1058,6 +1068,7 @@ export class GlCommitGraph extends LitElement {
 	private readonly instanceIdPrefix = `gl-graph-${++nextGraphInstanceId}-`;
 	private readonly rowIdPrefix = `${this.instanceIdPrefix}row-`;
 	private readonly lanesId = `${this.instanceIdPrefix}lanes`;
+	private readonly statusId = `${this.instanceIdPrefix}status`;
 
 	private renderRowItem(row: ProcessedGraphRow, index: number): TemplateResult {
 		const c = this._renderCtx;
@@ -1135,20 +1146,11 @@ export class GlCommitGraph extends LitElement {
 		}
 		const ghostRef: RowRenderContext['ghostRef'] =
 			ghostRefSource != null ? { name: ghostRefSource.name, kind: ghostRefSource.kind } : undefined;
-		// Sticky-timeline hairline: a 1px separator overlay where this row's group differs from the row
-		// ABOVE it in display order (never row 0 — no "previous" to differ from). Gated on its OWN option
-		// (the host's `config.timelineSeparators`), independent of the pill's `stickyTimeline` — this is the
-		// FIRST condition in the `&&` chain, so it's a real short-circuit: disabled means zero
-		// sticky-timeline group-key calls, not just a discarded result. Compares raw row dates (NOT
-		// workdir-anchor-normalized like the pill's topmost-row read) — a WIP row's own "now" stamp
-		// legitimately reading as a different (newer) group than its anchor below it is the correct
-		// visual: it says "this is uncommitted, everything below is history". The extension's group-key
-		// function is allocation-free — no object/label/lo/hi built — and uses pure
-		// arithmetic off the per-render-cached `nowMs`; the full group is built ONLY in
-		// the sticky-timeline controller's `update`, which runs far less often than
-		// once-per-visible-row-per-render.
-		const prevRowDate = index > 0 ? this.displayRows[index - 1]?.date : undefined;
+		const prevRow = index > 0 ? this.displayRows[index - 1] : undefined;
+		const prevRowDate = prevRow?.date;
+		const isSelected = c.selected.has(row.sha);
 		const stickyTimelineGroupKey = this.profile.stickyTimeline?.groupKey;
+		// KEEP: raw row dates, not workdir-normalized; a WIP row grouping newer than its anchor is intended.
 		const isBucketBoundary =
 			stickyTimelineGroupKey != null &&
 			this.config?.timelineSeparators !== false &&
@@ -1186,7 +1188,8 @@ export class GlCommitGraph extends LitElement {
 			gutterCache: this.gutterCache,
 			nodeMode: c.nodeMode,
 			avatars: c.nodeAvatars,
-			isSelected: c.selected.has(row.sha),
+			isSelected: isSelected,
+			isSelectionContinued: isSelected && prevRow != null && c.selected.has(prevRow.sha),
 			isLandingFlash: c.landingFlashSha != null && row.sha === c.landingFlashSha,
 			isFocused: row.sha === c.focusedSha,
 			isAnchor: isAnchor,
@@ -1595,6 +1598,8 @@ export class GlCommitGraph extends LitElement {
 		onJumpToRef: sha => this.jumpToRefRow(sha),
 		getPullRequests: ref => (ref.id != null ? (this.refsMetadata?.[ref.id]?.pullRequest ?? undefined) : undefined),
 		getIssues: ref => (ref.id != null ? (this.refsMetadata?.[ref.id]?.issue ?? undefined) : undefined),
+		getAssociatedItems: ref =>
+			ref.id != null ? (this.refsMetadata?.[ref.id]?.associated ?? undefined) : undefined,
 		getUpstreamMetadataId: ref => this.getUpstreamMetadataId(ref),
 		getShowRemoteNames: () => this.config?.showRemoteNamesOnRefs === true,
 		// Returns caps `updateRenderState` already resolved this pass, not live getters — re-running
@@ -1617,6 +1622,7 @@ export class GlCommitGraph extends LitElement {
 	private refsProvider?: RowAdornmentProvider<TemplateResult, ParsedRef[]>;
 	private wipStatsProvider?: RowAdornmentProvider<TemplateResult, WipStats>;
 	private lastProfile?: CommitGraphProfile;
+	private lastStatusState?: GraphStatusState;
 	private providerDisposers: (() => void)[] = [];
 	private invalidateUnsubs: (() => void)[] = [];
 	// sha → resolved adornments (null = row has none) for rows that have RENDERED since the last
@@ -1650,6 +1656,7 @@ export class GlCommitGraph extends LitElement {
 	// Cached scroller clientHeight (the viewport height). Only changes on resize, so it's read in the
 	// ResizeObserver + firstUpdated rather than per scroll frame (reading clientHeight forces layout).
 	private scrollerClientHeight = 0;
+	private viewportHeightPx = 0;
 	private headerHeight?: number;
 	private nowMs = Date.now();
 	// Teardown for an in-flight column-resize drag (window listeners + RAF live outside the
@@ -1671,6 +1678,9 @@ export class GlCommitGraph extends LitElement {
 	override connectedCallback(): void {
 		super.connectedCallback?.();
 		connectedGraphs.add(this);
+		if (this.scrollSheet != null) {
+			this.adoptScrollSheet(this.scrollSheet);
+		}
 		this.registerKeymap(this.hasUpdated);
 		this.trackedWindowFocused = document.hasFocus();
 		window.addEventListener('focus', this.onWindowFocusChange);
@@ -1759,6 +1769,11 @@ export class GlCommitGraph extends LitElement {
 				// moved, so snap and let the scroller's own entry re-confirm on the next delivery.
 				this.snapVirtualizerToPixelGrid();
 			}
+			if (this._revealsAwaitResizeAfterReconnect) {
+				this._revealsAwaitResizeAfterReconnect = false;
+				this.retargetTravellingReveal(true);
+				this.requestUpdate();
+			}
 		});
 		this.resizeObserver.observe(this);
 		this.observeVirtualizerResize();
@@ -1766,6 +1781,8 @@ export class GlCommitGraph extends LitElement {
 		// re-attach the (passive) scroll listener here. First connect is handled by firstUpdated.
 		if (this.hasUpdated) {
 			this.attachScrollListener();
+			// KEEP: geometry stays the old parent's until the observer re-measures, so reveals wait for it.
+			this._revealsAwaitResizeAfterReconnect = true;
 		}
 		window.addEventListener('gl-graph-lane-palette-changed', this.onLanePaletteChanged);
 		this.scheduleRelativeTimeTick();
@@ -1774,6 +1791,7 @@ export class GlCommitGraph extends LitElement {
 
 	override disconnectedCallback(): void {
 		connectedGraphs.delete(this);
+		this.releaseScrollSheet();
 		if (debugBuild) {
 			getGraphDebugDiagnostics().disconnect(this);
 		}
@@ -1813,8 +1831,12 @@ export class GlCommitGraph extends LitElement {
 			this.refsMetadataRetryTimer = undefined;
 		}
 		this.refsMetadataRetryDelayMs = refsMetadataRetryBaseDelayMs;
-		this.emitMoreRows.cancel();
+		this.emitMoreRowsDebounced.cancel();
+		this.moreRowsAskIndex = -1;
 		this.announceLoadingMore.cancel();
+		if (this.alertRef.value != null) {
+			this.alertRef.value.textContent = '';
+		}
 		// Settles (not just clears) so a persisting toast host hears the cancel — the graph element can be
 		// torn down (engine swap) while the app shell lives on.
 		this.settleEdgeNavigation('cancelled');
@@ -2869,25 +2891,11 @@ export class GlCommitGraph extends LitElement {
 			},
 		);
 		this.style.setProperty('--graph-hscroll-thumb', `${thumb}px`);
-		this.style.setProperty('--graph-hscroll-left', `${graphHScrollLeftPx(this.graphScrollX, max, travel)}px`);
-		// Pass-through raster layer's h-scroll translate + edge-fade mask gates — set on the render path too so
-		// freshly rendered / recycled rows position + fade their raster before the first clamp overlay pass paints.
+		this.writeScrollRule(1, `${graphHScrollLeftPx(this.graphScrollX, max, travel)}px`);
 		this.updateGutterScrollVars();
-		// Full GRAPH height (header + scroller) so the column resize-line dividers, anchored at the header
-		// cells' top (the graph's top), span all the way to the bottom edge (VS Code sash look) instead of
-		// stopping a header's-height short. `scrollerClientHeight` excludes the header, so add it back.
-		// Use the ResizeObserver-maintained cache — reading the live `clientHeight` here would force a
-		// synchronous layout on every render (`updateRenderState` runs each willUpdate); it only changes
-		// on resize, which the observer already tracks.
-		this.style.setProperty(
-			'--gl-graph-viewport-height',
-			`${this.scrollerClientHeight + (this.headerHeight ?? headerHeightPx)}px`,
-		);
-		// The CSS pin's two bounds, one owner each for every row's `--gutter-node-x`:
-		// LEFT pins to the FIRST-LANE position (where a lane-0 dot sits at rest) — pinned dots then land
-		// exactly ON the lane grid, so the at-offset lane river threads through the pinned-dot column the
-		// same way a rest-state river threads through its own dots (an off-grid pin reads as a stray line
-		// beside the dots). RIGHT trails by just the node clearance (radius + a hair).
+		// KEEP: the observer's cached height; reading `clientHeight` here forces a layout on every render.
+		this.viewportHeightPx = this.scrollerClientHeight + (this.headerHeight ?? headerHeightPx);
+		// KEEP: the left pin is the first-lane x, so a pinned dot lands on the lane grid instead of beside it.
 		this.style.setProperty('--gutter-pin-x', `${xForColumn(0, this.columnWidth)}px`);
 		this.style.setProperty('--gutter-inset', `${nodeRadiusFor(this.nodeSizingMode, this.rowHeight) + 2}px`);
 	}
@@ -3899,12 +3907,15 @@ export class GlCommitGraph extends LitElement {
 	 *  the viewport correction's rebind branch for why the two can't be checked together. */
 	private _retrackViewportOnRebind = false;
 
-	// Visually-hidden polite live region for screen-reader announcements (lane collapse, paging).
-	// Written via the cached element ref (CSSOM textContent — no host re-render).
 	private liveRef = createRef<HTMLElement>();
+	private alertRef = createRef<HTMLElement>();
 	/** @internal */
-	announce(message: string): void {
-		const el = this.liveRef.value;
+	announce(message: string, priority: GraphAnnounceDetail['priority'] = 'polite'): void {
+		const request = graphEvent('gl-graph-announce', { message: message, priority: priority }, true);
+		this.dispatchEvent(request);
+		if (request.defaultPrevented) return;
+
+		const el = priority === 'assertive' ? this.alertRef.value : this.liveRef.value;
 		if (el != null) {
 			el.textContent = message;
 		}
@@ -3925,6 +3936,10 @@ export class GlCommitGraph extends LitElement {
 			if (type === 'pullRequest') {
 				const pullRequest = metadata.pullRequest?.[0];
 				return pullRequest != null ? extension.renderPullRequestTooltip(pullRequest) : undefined;
+			}
+			if (type === 'associated') {
+				const item = metadata.associated?.[0];
+				return item != null ? extension.renderAssociatedItemTooltip?.(item) : undefined;
 			}
 
 			const issue = metadata.issue?.[0];
@@ -5172,39 +5187,81 @@ export class GlCommitGraph extends LitElement {
 	// `disconnectedCallback` like the class's other cached element refs.
 	private hScrollEl?: HTMLElement;
 
-	// Drive the pass-through raster layer's h-scroll translate + edge-fade mask gates (one owner, called from
-	// both the render path and the imperative h-scroll pass). `--graph-gutter-scroll` slides every row's raster
-	// `<image>` together on h-scroll — one var write, no per-row work, no re-decode (see `.gl-graph__gutter-raster`
-	// in graph.scss). `--gutter-fade-left-on`/`--gutter-fade-right-on` (0/1) gate the raster-layer edge mask so
-	// mid-image lanes DISSOLVE toward the visible edges instead of hard-clipping — but NOT at an edge where
-	// nothing is hidden (scrollX 0 → no left fade; scrollX max → no right fade). Active for column placement
-	// (h-scrolls) AND grouped-capped (selection-driven offset — either edge can dissolve); fit/hidden gate
-	// everything off so a stale offset can't slide/fade the rasters when the gutter isn't overflowing.
 	private updateGutterScrollVars(): void {
-		// Scrollable = the gutter overflows its viewport: column placement (h-scrolls) OR grouped-capped
-		// (the raster overflows the uniform cap → the hidden edges must fade). Grouped's `scroll` is the
-		// selection-driven lane offset: at 0 only the right edge dissolves; once a reveal shifts it, the
-		// right-edge dissolve gate lights up. Fit / hidden gate everything off (nothing hidden either way).
 		const scrollable = this.graphPlacement === 'column' || this.inlineGutterCapped;
 		const scroll = scrollable ? this.graphScrollX : 0;
 		const max = scrollable ? this.maxGraphScrollX : 0;
-		this.style.setProperty('--graph-gutter-scroll', `${scroll}px`);
+		this.writeScrollRule(0, `${scroll}px`);
 		const fadeLeft = scroll > 0;
 		const fadeRight = max > 0 && scroll < max;
-		this.style.setProperty('--gutter-fade-left-on', fadeLeft ? '1' : '0');
-		this.style.setProperty('--gutter-fade-right-on', fadeRight ? '1' : '0');
-		// A mask with fully-opaque stops is STILL a mask to the compositor — every raster layer would pay an
-		// isolated offscreen group even with both fades off. Only class the virtualizer as fading when a fade
-		// is genuinely active; unfaded states drop mask-image entirely so rasters composite flat.
-		this.virtualizerRef.value?.classList.toggle('is-gutter-fading', fadeLeft || fadeRight);
+		const virtualizer = this.virtualizerRef.value;
+		virtualizer?.classList.toggle('is-gutter-fade-left', fadeLeft);
+		virtualizer?.classList.toggle('is-gutter-fade-right', fadeRight);
+		// KEEP: classed only while a fade is active; a mask with opaque stops still costs each row an offscreen group.
+		virtualizer?.classList.toggle('is-gutter-fading', fadeLeft || fadeRight);
 	}
 
-	// Sync the horizontal-scrollbar thumb offset (CSS var) + its `aria-valuenow` to the current scroll,
-	// without a render — the h-scroll path skips Lit but the scrollbar must still track the position.
+	private scrollSheet: CSSStyleSheet | undefined;
+	private scrollSheetRoot: Document | ShadowRoot | undefined;
+	private readonly scrollRuleValues: [string, string] = ['0px', '0px'];
+
+	private adoptScrollSheet(sheet: CSSStyleSheet): void {
+		const root = this.getRootNode();
+		if (!(root instanceof Document || root instanceof ShadowRoot)) return;
+
+		if (!root.adoptedStyleSheets.includes(sheet)) {
+			root.adoptedStyleSheets.push(sheet);
+		}
+		this.scrollSheetRoot = root;
+	}
+
+	private releaseScrollSheet(): void {
+		const root = this.scrollSheetRoot;
+		const sheet = this.scrollSheet;
+		this.scrollSheetRoot = undefined;
+		if (root == null || sheet == null) return;
+
+		const index = root.adoptedStyleSheets.indexOf(sheet);
+		if (index !== -1) {
+			root.adoptedStyleSheets.splice(index, 1);
+		}
+	}
+
+	private scrollRuleText(index: 0 | 1): string {
+		const value = this.scrollRuleValues[index];
+		if (index === 1) {
+			return `.gl-graph__hscroll[aria-controls="${this.lanesId}"] { --graph-hscroll-left: ${value} }`;
+		}
+
+		const lanes = `#${CSS.escape(this.lanesId)}`;
+		return `${lanes} .gl-graph__gutter-surface, ${lanes} .gl-graph__gutter-node, ${lanes} .gl-graph__row.is-graph-band::before, ${lanes} .gl-graph__chain-lane-rule, ${lanes} .gl-graph__chain-lane-elbow { --graph-gutter-scroll: ${value} }`;
+	}
+
+	// KEEP: a rule in its own sheet restyles only what it matches; a host write restyles every element.
+	// KEEP: adopt on the first non-zero offset; adopting at connect slows every remount.
+	private writeScrollRule(index: 0 | 1, value: string): void {
+		if (this.scrollRuleValues[index] === value) return;
+
+		this.scrollRuleValues[index] = value;
+		let sheet = this.scrollSheet;
+		if (sheet == null) {
+			sheet = new CSSStyleSheet();
+			sheet.insertRule(this.scrollRuleText(0), 0);
+			sheet.insertRule(this.scrollRuleText(1), 1);
+			this.scrollSheet = sheet;
+			this.adoptScrollSheet(sheet);
+			return;
+		}
+
+		// KEEP: replace the rule; changing it through its `style` slows every later vertical scroll.
+		sheet.deleteRule(index);
+		sheet.insertRule(this.scrollRuleText(index), index);
+	}
+
 	private updateHScrollPosition(): void {
 		const max = this.maxGraphScrollX;
 		const { travel } = this.graphHScrollTravel();
-		this.style.setProperty('--graph-hscroll-left', `${graphHScrollLeftPx(this.graphScrollX, max, travel)}px`);
+		this.writeScrollRule(1, `${graphHScrollLeftPx(this.graphScrollX, max, travel)}px`);
 		this.updateGutterScrollVars();
 		let hscroll = this.hScrollEl;
 		if (hscroll == null || !hscroll.isConnected) {
@@ -5303,34 +5360,36 @@ export class GlCommitGraph extends LitElement {
 		this.onRelativeTimeTick();
 	};
 
-	// Loading / error / empty overlay shown over the (empty) lane area. State discrimination is deliberate
-	// to avoid the sticky "No commits" cold-load trap: while `loading` OR before the host's first row push
-	// (`rows === undefined`) we show a spinner, NEVER "No commits". "No commits" appears only when the
-	// host has authoritatively shipped an empty array; a non-empty `rows` that filters/searches down to
-	// nothing reads as "No matching commits". `rowsError` outranks the spinner: it's the one state where
-	// no push is ever coming, so the overlay has to offer a retry rather than spin.
-	private renderStatusOverlay(): unknown {
-		if (this.displayRows.length > 0) return nothing;
+	// KEEP: never 'empty' before the host's first rows push; `rowsError` outranks loading, as no push is coming.
+	private get statusState(): GraphStatusState | undefined {
+		if (this.displayRows.length > 0) return undefined;
 
-		// A walk that died before shipping anything leaves `rows` undefined forever, so the spinner branch
-		// below would spin with no recovery — offer the failure and a way out instead.
-		if (this.rowsError && this.rows == null) {
-			return html`<div class="gl-graph__status gl-graph__status--error" role="status">
-				<span>${l10n.t('Unable to load commits')}</span>
+		if (this.rowsError && this.rows == null) return 'error';
+		if (this.loading || this.rows == null) return 'loading';
+		return this.rows.length === 0 ? 'empty' : 'no-match';
+	}
+
+	private renderStatusOverlay(state: GraphStatusState | undefined): unknown {
+		if (state === 'error') {
+			return html`<div class="gl-graph__status gl-graph__status--error">
+				<span id=${this.statusId}>${l10n.t('Unable to load commits')}</span>
 				<button type="button" class="gl-graph__status-action" @click=${this.onRetryLoadClick}>
 					${l10n.t('Retry')}
 				</button>
 			</div>`;
 		}
 
-		if (this.loading || this.rows == null) {
-			return html`<div class="gl-graph__status" role="status">
-				<code-icon icon="loading" modifier="spin"></code-icon><span>${l10n.t('Loading commits…')}</span>
+		if (state === 'loading') {
+			return html`<div class="gl-graph__status">
+				<code-icon icon="loading" modifier="spin"></code-icon
+				><span id=${this.statusId}>${l10n.t('Loading commits…')}</span>
 			</div>`;
 		}
 
-		const message = this.rows.length === 0 ? l10n.t('No commits') : l10n.t('No matching commits');
-		return html`<div class="gl-graph__status" role="status"><span>${message}</span></div>`;
+		if (state == null) return nothing;
+
+		const message = state === 'empty' ? l10n.t('No commits') : l10n.t('No matching commits');
+		return html`<div class="gl-graph__status"><span id=${this.statusId}>${message}</span></div>`;
 	}
 
 	// One-time opt-in overlay for the dormant Changes column — covers ONLY its rows area (top offset =
@@ -5400,8 +5459,10 @@ export class GlCommitGraph extends LitElement {
 		</div>`;
 	}
 
-	/** Retry a failed rows walk — the app owns the refresh; this only asks for it. */
-	private onRetryLoadClick = (): void => {
+	private onRetryLoadClick = (e: MouseEvent): void => {
+		if (e.currentTarget instanceof HTMLElement && e.currentTarget.matches(':focus')) {
+			this.treeRef.value?.focus();
+		}
 		this.dispatchEvent(graphEvent('gl-graph-retryload', undefined));
 	};
 
@@ -5575,10 +5636,11 @@ export class GlCommitGraph extends LitElement {
 		//    explicit bump: `settleSkeletonScroll` (its `requestUpdate` relies on this closure being
 		//    recreated — see its comment), `invalidateAdornments`, the in-place `failedAvatarUrls` add,
 		//    the payload-only `commits` swap, the palette epoch, and the relative-date minute tick.
-		//  • Selection/focus would move to an imperative reconcile — they reach the row as two class
-		//    tokens plus `aria-selected`/`data-focused` and nothing else, and hover already works this way
-		//    (it triggers no render at all). The template must KEEP stamping them from the context so a
-		//    later re-render self-heals.
+		//  • Selection/focus would move to an imperative reconcile — they reach the row as three class
+		//    tokens plus `aria-selected`/`data-focused` and nothing else, but `is-selected-continued` reads
+		//    the row ABOVE's selection, so a selection change restamps the row below it too. Hover already
+		//    works this way (it triggers no render at all). The template must KEEP stamping them from the
+		//    context so a later re-render self-heals.
 		// Note the scroll path is unaffected either way: the virtualize directive re-runs `renderItem` over
 		// the whole range on every `rangeChanged`, independent of this identity.
 		//
@@ -5597,6 +5659,7 @@ export class GlCommitGraph extends LitElement {
 				: this.renderListHeader();
 		// Rendered once, then tested below: its presence also decides the row tree's height cap.
 		const resultsBar = this.renderResultsBar();
+		const status = this.statusState;
 
 		return html`
 			${renderWavyFilterDefs()}
@@ -5636,7 +5699,9 @@ export class GlCommitGraph extends LitElement {
 						maxHeight: resultsBar === nothing ? 'none' : `${this.rowsContentHeight}px`,
 					})}
 					role="tree"
-					aria-label=${l10n.t('Commit graph')}
+					aria-label=${this.label != null && this.label.trim() !== '' ? this.label : l10n.t('Commit graph')}
+					aria-busy=${status === 'loading' ? 'true' : nothing}
+					aria-describedby=${status != null ? this.statusId : nothing}
 					aria-multiselectable="true"
 					aria-activedescendant=${this._activeRowId ?? nothing}
 					tabindex="0"
@@ -5672,7 +5737,7 @@ export class GlCommitGraph extends LitElement {
 						}
 					></lit-virtualizer>
 				</div>
-				${resultsBar}${this.renderStatusOverlay()}${this.renderChangesOptInOverlay()}${this._scrollMarkers?.render()}${this.renderWaypoints()}${this._stickyTimeline?.render()}${this.renderHScrollbar()}${this.renderChangesModePopover()}${this.renderRefFind()}
+				${resultsBar}${this.renderStatusOverlay(status)}${this.renderChangesOptInOverlay()}${this._scrollMarkers?.render()}${this.renderWaypoints()}${this._stickyTimeline?.render()}${this.renderHScrollbar()}${this.renderChangesModePopover()}${this.renderRefFind()}
 			</div>
 			<span
 				${ref(this.liveRef)}
@@ -5681,6 +5746,7 @@ export class GlCommitGraph extends LitElement {
 				aria-live="polite"
 				aria-atomic="true"
 			></span>
+			<span ${ref(this.alertRef)} class="gl-graph__sr-live" role="alert"></span>
 			${this._tooltip.render()}
 		`;
 	}
@@ -5826,16 +5892,16 @@ export class GlCommitGraph extends LitElement {
 		return sha != null ? { key: ref.key, sha: sha } : undefined;
 	}
 
-	// Resolve a PR/issue chip or upstream segment double-click into its full metadata object (walking
-	// the SAME composedPath as resolveRef, but for the nearer `data-ref-metadata-type` surface). Returns
-	// undefined when the click didn't land on a metadata surface, or its data isn't loaded/resolved yet
-	// (falls through to a plain ref double-click in that case).
 	private resolveRefMetadata(event: Event): GraphRefMetadataItem | undefined {
 		const el = composedPathElement(event, elWithRefMetadataType);
-		if (el == null) return undefined;
+		return el != null ? this.refMetadataForElement(el) : undefined;
+	}
 
+	private refMetadataForElement(el: HTMLElement): GraphRefMetadataItem | undefined {
 		const type = el.dataset.refMetadataType;
-		if (type !== 'upstream' && type !== 'pullRequest' && type !== 'issue') return undefined;
+		if (type !== 'upstream' && type !== 'pullRequest' && type !== 'issue' && type !== 'associated') {
+			return undefined;
+		}
 
 		const id = el.dataset.refId;
 		if (id == null) return undefined;
@@ -5847,6 +5913,10 @@ export class GlCommitGraph extends LitElement {
 		if (type === 'pullRequest') {
 			const pr = entry?.pullRequest?.[0];
 			return pr != null ? { refId: id, type: 'pullRequest', data: pr } : undefined;
+		}
+		if (type === 'associated') {
+			const item = entry?.associated?.[0];
+			return item != null ? { refId: id, type: 'associated', data: item } : undefined;
 		}
 
 		const issue = entry?.issue?.[0];
@@ -6055,14 +6125,20 @@ export class GlCommitGraph extends LitElement {
 			}
 		}
 
-		// A PR/issue chip opens its PR/issue on a SINGLE click (its own action) — resolve the metadata surface
-		// first and route it to the host's open (the same detail the dblclick path builds), then stop before
-		// the ref-pill branch handling below. (A double-click on the chip is inert — see `onDblClick`.)
-		const clickedMetadata = this.resolveRefMetadata(event);
-		if (clickedMetadata != null && (clickedMetadata.type === 'pullRequest' || clickedMetadata.type === 'issue')) {
+		const chip = composedPathElement(event, elIsMetadataChip);
+		if (chip != null) {
 			const metaRef = this.resolveRef(event);
 			if (metaRef != null) {
-				this.dispatchEvent(graphEvent('gl-graph-refdoubleclick', { ...metaRef, metadata: clickedMetadata }));
+				const clickedMetadata = this.refMetadataForElement(chip);
+				if (clickedMetadata != null && event.detail < 2) {
+					this.dispatchEvent(
+						graphEvent('gl-graph-refdoubleclick', {
+							...metaRef,
+							metadata: clickedMetadata,
+							...mouseModifiers(event),
+						}),
+					);
+				}
 				event.stopPropagation();
 				return;
 			}
@@ -6148,19 +6224,11 @@ export class GlCommitGraph extends LitElement {
 	private onDblClick = (event: MouseEvent): void => {
 		if (event.composedPath().some(el => el instanceof Element && el.hasAttribute('data-row-control'))) return;
 
-		// A ref-pill double-click is a ref interaction (e.g. checkout), not a row open — resolve
-		// it first and route to the ref event, matching the React shell's delegated handler. A
-		// PR/issue chip or the upstream segment ALSO resolves a ref (they nest inside the pill/row
-		// that carries `data-ref-name`), plus — when the click landed on one of those metadata
-		// surfaces — the full metadata object, so the host can route pull/push/open-PR/open-issue.
 		const ref = this.resolveRef(event);
 		if (ref != null) {
 			event.stopPropagation();
-			// A pill double-click is a ref action (checkout), not a "focus" select. Cancel this gesture's
-			// still-pending deferred activation (a fast double-click — the second click's `onClick` usually
-			// beat us to it), and drop any ref that IS pinned + close its sheet — whether pinned by an earlier
-			// click or by this gesture's own timer having already fired (a slower double-click). Idempotent
-			// when nothing is pinned, and it deliberately leaves the details panel's visibility untouched.
+			if (composedPathElement(event, elIsMetadataChip) != null) return;
+
 			if (ref.kind === 'head' || ref.kind === 'tag' || ref.kind === 'remote') {
 				this.cancelPendingPillActivation();
 				if (this._pinnedRefKey != null) {
@@ -6168,12 +6236,13 @@ export class GlCommitGraph extends LitElement {
 					this.dispatchEvent(graphEvent('gl-graph-openbranch', { open: false }));
 				}
 			}
-			const metadata = this.resolveRefMetadata(event);
-			// PR/issue chips open on a SINGLE click (see `onClick`); don't also fire the open on double-click. A
-			// plain ref double-click (metadata == null) still routes here — the checkout / pull-push path.
-			if (metadata?.type !== 'pullRequest' && metadata?.type !== 'issue') {
-				this.dispatchEvent(graphEvent('gl-graph-refdoubleclick', { ...ref, metadata: metadata }));
-			}
+			this.dispatchEvent(
+				graphEvent('gl-graph-refdoubleclick', {
+					...ref,
+					metadata: this.resolveRefMetadata(event),
+					...mouseModifiers(event),
+				}),
+			);
 			return;
 		}
 
@@ -6469,13 +6538,6 @@ export class GlCommitGraph extends LitElement {
 		return this.querySelector<HTMLElement>(`#${CSS.escape(`${this.rowIdPrefix}${sha}`)}`);
 	}
 
-	/** A row's visible, interactive controls for a group, in visual (left→right = DOM) order. Refs = each
-	 *  pill PLUS its inline sub-chips (upstream-jump / PR / issue, which all carry `data-ref-metadata-type`),
-	 *  so Left/Right roves the whole refs row: pill → jump → PR → issue → next pill. Actions = the row-action
-	 *  buttons. Excluded: controls hidden at rest (display:none / visibility:hidden); those in an aria-hidden
-	 *  subtree (the hover-expand overlay's duplicate chips, ghost anchor pills); and a grouped pill's open
-	 *  popover CONTENT rows (`.gl-graph__ref-popover-list`) — those are the Up/Down menu, not Left/Right
-	 *  stops — while keeping the anchor pill + its inline sub-chips. */
 	private rowGroupControls(rowEl: Element, group: RowControlGroup): HTMLElement[] {
 		const selector =
 			group === 'refs'
@@ -6485,9 +6547,7 @@ export class GlCommitGraph extends LitElement {
 					: '.gl-graph__row-action';
 		return [...rowEl.querySelectorAll<HTMLElement>(selector)].filter(
 			el =>
-				// Focusable only: `[data-ref-metadata-type]` also matches the NON-jump upstream status span
-				// (no tabindex), which would wedge the rove — `.focus()` no-ops on it, so Left/Right can't
-				// step past it to the PR/issue chips that follow.
+				// KEEP: focusable only; the non-jump upstream span also matches and would wedge the rove.
 				el.matches('button, [tabindex]') &&
 				el.offsetParent != null &&
 				getComputedStyle(el).visibility !== 'hidden' &&
@@ -7182,6 +7242,31 @@ export class GlCommitGraph extends LitElement {
 
 					this.clearPillCursorFor(control);
 					control.click();
+					return true;
+				},
+			},
+			{
+				id: 'graph.activateChipModified',
+				keys: ['mod+Enter'],
+				scope: 'rowControl',
+				sheet: 'hidden',
+				run: e => {
+					const control = this.rowControlFor(e);
+					if (control == null || !isChipMetadataType(this.refMetadataForElement(control)?.type)) {
+						return false;
+					}
+
+					this.suppressModifierChainUntilRelease();
+					control.dispatchEvent(
+						new MouseEvent('click', {
+							bubbles: true,
+							composed: true,
+							cancelable: true,
+							detail: 0,
+							ctrlKey: e.ctrlKey || (!e.metaKey && !isMac),
+							metaKey: e.metaKey || (!e.ctrlKey && isMac),
+						}),
+					);
 					return true;
 				},
 			},
@@ -8215,7 +8300,7 @@ export class GlCommitGraph extends LitElement {
 	// collapses into one ask, and so a held key can't outpace the debounce.
 	private requestMoreRowsForNavigation(index: number): void {
 		if (this.needsMoreRows(index)) {
-			this.emitMoreRows();
+			this.emitMoreRows(index);
 		}
 	}
 
@@ -8358,11 +8443,25 @@ export class GlCommitGraph extends LitElement {
 		this.announceLoadingMore();
 	}
 
-	// Scroll-driven prefetch trigger. Fires immediately on entering the prefetch zone (leading edge) and,
-	// so a trailing-only debounce can't be starved by continuous scroll events, re-checks at least every
-	// `maxWait` while the user keeps scrolling within it. Steady-state pipelining is driven by the
-	// per-applied-page continuation in `recomputeDisplayRows`; this (re)starts the pipeline from scroll.
-	private emitMoreRows = debounce((): void => this.dispatchMoreRows(), 250, { edges: 'both', maxWait: 250 });
+	private moreRowsAskIndex = -1;
+
+	private emitMoreRows(index = -1): void {
+		this.moreRowsAskIndex = Math.max(this.moreRowsAskIndex, index);
+		this.emitMoreRowsDebounced();
+	}
+
+	// KEEP: re-check when it fires; a trailing edge can land after a page that already filled the runway.
+	private readonly emitMoreRowsDebounced = debounce(
+		(): void => {
+			const asked = this.moreRowsAskIndex < this.displayRows.length ? this.moreRowsAskIndex : -1;
+			this.moreRowsAskIndex = -1;
+			if (this._pendingEdgeNav != null || this.needsMoreRows(Math.max(asked, this.furthestKnownRowIndex()))) {
+				this.dispatchMoreRows();
+			}
+		},
+		250,
+		{ edges: 'both', maxWait: 250 },
+	);
 
 	// A11y: announce "loading" at most once per burst (leading edge) so continuous prefetch doesn't spam
 	// the screen reader with a running commentary.
@@ -8395,7 +8494,7 @@ export class GlCommitGraph extends LitElement {
 		// but the projection is inactive — e.g. the merge-base isn't loaded yet — paging still runs so it
 		// can be found.)
 		if (this.needsMoreRows(last)) {
-			this.emitMoreRows();
+			this.emitMoreRows(last);
 		}
 
 		this.pendingRangeFirst = first;
@@ -8600,6 +8699,21 @@ export class GlCommitGraph extends LitElement {
 
 	protected override updated(changed: PropertyValues): void {
 		super.updated(changed);
+		const status = this.statusState;
+		if (status !== this.lastStatusState) {
+			const previous = this.lastStatusState;
+			this.lastStatusState = status;
+			if (status === 'error') {
+				this.announce(l10n.t('Unable to load commits'), 'assertive');
+			} else {
+				if (previous === 'error' && this.alertRef.value != null) {
+					this.alertRef.value.textContent = '';
+				}
+				if (status === 'no-match') {
+					this.announce(l10n.t('No matching commits'));
+				}
+			}
+		}
 		this.retargetTravellingReveal();
 		// KEEP: scroll corrections run before the reveal flush, so an armed reveal wins over them.
 		this.applyPendingScrollAnchor();
@@ -8855,17 +8969,38 @@ export class GlCommitGraph extends LitElement {
 	 *  newer reveal or cancel bumps `_revealGeneration`, which invalidates this record implicitly. */
 	private _revealInFlight?: { sha: string; generation: number; rows: readonly ProcessedGraphRow[] };
 	private _revealEndedGeneration = -1;
+	private _revealReassertGeneration = -1;
+	private _revealsAwaitResizeAfterReconnect = false;
 
-	/** Sha of a reveal still queued OR still travelling (animation, or a long-jump settle window). A
-	 *  same-target follow-up navigation (a selection-sync trailing the host reveal it mirrors) must
-	 *  not cancel a reveal it could never re-issue — its `'if-changed'` repeat no-ops against
-	 *  `_lastRevealedSha`, which banks at evaluation, so the cancel would strand the viewport
-	 *  mid-travel (deterministically at the approach point, for a long jump). */
+	private get hasCurrentGeometry(): boolean {
+		return this.isConnected && !this._revealsAwaitResizeAfterReconnect;
+	}
+
+	/** Sha of the reveal still queued, travelling or re-asserting its landing; `undefined` once it has landed
+	 *  or been cancelled. A navigation to this same sha should leave it running: cancelling strands the
+	 *  viewport mid-travel, and an `'if-changed'` repeat of a reveal already issued never re-issues it. */
 	get activeRevealSha(): string | undefined {
+		const travelling = this.travellingRevealSha;
+		if (travelling != null) return travelling;
+
+		// KEEP: a landing still re-asserting counts, so a trailing same-target navigation can't cancel it.
+		const inflight = this._revealInFlight;
+		return inflight != null &&
+			inflight.generation === this._revealGeneration &&
+			inflight.generation === this._revealReassertGeneration
+			? inflight.sha
+			: undefined;
+	}
+
+	private get travellingRevealSha(): string | undefined {
 		if (this._pendingRevealSha != null) return this._pendingRevealSha;
 
 		const inflight = this._revealInFlight;
-		return inflight != null && inflight.generation === this._revealGeneration ? inflight.sha : undefined;
+		return inflight != null &&
+			inflight.generation === this._revealGeneration &&
+			inflight.generation !== this._revealEndedGeneration
+			? inflight.sha
+			: undefined;
 	}
 
 	/**
@@ -9020,6 +9155,8 @@ export class GlCommitGraph extends LitElement {
 	}
 
 	private flushPendingReveal(landingDeferred = false): void {
+		if (!this.hasCurrentGeometry) return;
+
 		const sha = this._pendingRevealSha;
 		if (sha == null) return;
 
@@ -9098,9 +9235,12 @@ export class GlCommitGraph extends LitElement {
 		// where it is; everything else — off screen, or crammed into the bottom third — is scrolled to the
 		// landing. No caller gets a say, because no caller can know where its target currently sits.
 		if (this.isIndexComfortablyPlaced(idx)) {
-			// Nothing to move, so nothing to wait for. Still deferred a tick: this method also runs from
-			// `updated()`, and arming drops the flash class synchronously to restart the animation, which is a
-			// reactive write mid-update that Lit flags in dev.
+			// KEEP: stop a reveal still heading for another row, or it carries the viewport off this one.
+			const active = this.activeRevealSha;
+			if (active != null && active !== sha) {
+				this.stopRevealInFlight();
+			}
+			// KEEP: deferred a tick; arming drops the flash class, a reactive write Lit flags inside `updated()`.
 			if (flash) {
 				void this.updateComplete.then(() => this.armLandingFlash(sha));
 			}
@@ -9131,9 +9271,9 @@ export class GlCommitGraph extends LitElement {
 		});
 	}
 
-	private retargetTravellingReveal(): void {
+	private retargetTravellingReveal(interrupted = false): void {
 		const inflight = this._revealInFlight;
-		if (inflight == null || inflight.rows === this.displayRows) return;
+		if (inflight == null || (!interrupted && inflight.rows === this.displayRows)) return;
 		if (inflight.generation !== this._revealGeneration || inflight.generation === this._revealEndedGeneration) {
 			return;
 		}
@@ -9141,19 +9281,31 @@ export class GlCommitGraph extends LitElement {
 		if (this._pendingRevealSha != null && this._pendingRevealSha !== inflight.sha) return;
 
 		if (!this.indexBySha.has(inflight.sha)) {
-			this.cancelPendingReveal();
+			if (this._pendingRevealSha === inflight.sha) {
+				this.stopRevealInFlight();
+			} else {
+				this.cancelPendingReveal();
+			}
 			return;
 		}
+		// KEEP: re-queue only once a flush can run; a queued reveal is never cancelled when its row drops.
+		if (!this.hasCurrentGeometry) return;
 
-		const flash = this._flashOnRevealSettled === inflight.sha;
-		this._flashOnRevealSettled = undefined;
-		this._revealInFlight = undefined;
-		this._revealGeneration++;
-		this.cancelRevealAnimation();
+		const flash =
+			this._flashOnRevealSettled === inflight.sha ||
+			(this._pendingRevealSha === inflight.sha && this._pendingRevealFlash);
+		this.stopRevealInFlight();
 
 		this._pendingRevealSha = inflight.sha;
 		this._pendingRevealMode = 'always';
 		this._pendingRevealFlash = flash;
+	}
+
+	private stopRevealInFlight(): void {
+		this._flashOnRevealSettled = undefined;
+		this._revealInFlight = undefined;
+		this._revealGeneration++;
+		this.cancelRevealAnimation();
 	}
 
 	/**
@@ -9265,6 +9417,17 @@ export class GlCommitGraph extends LitElement {
 
 		if (landed === target) return;
 
+		// KEEP: a final end clamp (no rows to come, spacer exactly the rows) arms no re-assert; nothing would settle it.
+		const scrollHeight = scroller.scrollHeight;
+		if (
+			!this.hasMore &&
+			landed >= scrollHeight - scroller.clientHeight &&
+			scrollHeight >= this._rowUnits.totalUnits(this.displayRows.length) * this.rowHeight &&
+			scrollHeight <= this.rowsContentHeight
+		) {
+			return;
+		}
+
 		// The write didn't take: a row that just paged in (displayRows GREW this same update — e.g.
 		// jumpToRefRow's row-load round-trip) can sit past the child virtualizer's PRE-growth spacer height,
 		// because updated() fires before that child resizes its spacer (the same race
@@ -9281,33 +9444,31 @@ export class GlCommitGraph extends LitElement {
 		// clamps short a second time and is then re-anchored back to where the viewport started. That is the
 		// whole failure for a row paged in by a host walk: the write "succeeds", then gets corrected away, and
 		// the reveal has already been consumed so nothing tries again. `layoutComplete` is the settle point.
+		this._revealReassertGeneration = generation;
+		const endReassert = (): void => {
+			if (this._revealReassertGeneration === generation) {
+				this._revealReassertGeneration = -1;
+			}
+		};
 		const settled = scroller.layoutComplete ?? scroller.updateComplete;
-		void settled.then(
-			() => {
-				if (this._revealGeneration !== generation || this._pendingRevealSha != null) return;
+		void settled.then(() => {
+			endReassert();
+			if (this._revealGeneration !== generation || this._pendingRevealSha != null) return;
 
-				const el = this.virtualizerRef.value;
-				if (el == null || el.scrollTop === target) return;
+			const el = this.virtualizerRef.value;
+			if (el == null || el.scrollTop === target) return;
 
-				// A scroll that moved since our write is the user's, not the layout's — theirs wins.
-				if (this._viewportScrollTop !== landed) return;
+			// KEEP: a scroll since our write is the user's; theirs wins.
+			if (this._viewportScrollTop !== landed) return;
 
-				// End-of-content clamping is not a failed write: the browser won't scroll past the last screenful,
-				// so a row in the final viewport necessarily lands lower than `ratio` asked for, and re-writing
-				// achieves nothing. Checked HERE rather than by clamping `target` up front, because before this
-				// point the spacer can still be PRE-growth for a row that just paged in — clamping to that stale
-				// height would make the bad write look successful and cancel the very retry this exists to be.
-				// Matters more at a third than at a half: the shallower offset puts more rows in that final band.
-				if (el.scrollTop >= el.scrollHeight - el.clientHeight) return;
+			// KEEP: re-checked after layout; when armed, the spacer can still be pre-growth for a row just paged in.
+			if (el.scrollTop >= el.scrollHeight - el.clientHeight) return;
 
-				// Same reason the initial write bumps it: this is a deliberate reveal, and a lane-collapse anchor
-				// retry armed in between must not land after it and undo it.
-				this._scrollAnchorGeneration++;
-				el.scrollTop = target;
-				this.trackViewportTop(el.scrollTop);
-			},
-			() => {},
-		);
+			// KEEP: bumped so a lane-collapse anchor retry armed meanwhile can't land after this and undo it.
+			this._scrollAnchorGeneration++;
+			el.scrollTop = target;
+			this.trackViewportTop(el.scrollTop);
+		}, endReassert);
 	}
 
 	private _revealAnimationFrame?: number;
@@ -9590,14 +9751,14 @@ export class GlCommitGraph extends LitElement {
 		const state = this._pendingScrollRestore;
 		if (state == null) return;
 
-		if (this._pendingRevealSha != null || this.activeRevealSha != null) {
+		if (this.travellingRevealSha != null) {
 			this._pendingScrollRestore = undefined;
 			return;
 		}
 
 		const scroller = this.virtualizerRef.value;
 		if (scroller == null || this.displayRows.length === 0 || this.rowHeight <= 0) return;
-		if (this.scrollerClientHeight <= 0 || this.containerWidth <= 0) return;
+		if (!this.hasCurrentGeometry || this.scrollerClientHeight <= 0 || this.containerWidth <= 0) return;
 
 		this._pendingScrollRestore = undefined;
 		const idx = this.indexBySha.get(state.sha);
@@ -9611,7 +9772,7 @@ export class GlCommitGraph extends LitElement {
 		void settled.then(
 			() => {
 				if (this._scrollAnchorGeneration !== generation || this._viewportScrollTop !== landed) return;
-				if (this._pendingRevealSha != null || this.activeRevealSha != null) return;
+				if (this.travellingRevealSha != null) return;
 
 				const el = this.virtualizerRef.value;
 				if (el == null || el.scrollTop === target) return;
@@ -10184,6 +10345,7 @@ export class GlCommitGraph extends LitElement {
 			class="gl-graph__header"
 			role="toolbar"
 			aria-label=${l10n.t('Graph columns')}
+			style=${cspStyleMap({ '--gl-graph-viewport-height': `${this.viewportHeightPx}px` })}
 			@keydown=${this.headerRoving.onKeydown}
 			@focusin=${this.headerRoving.onFocusin}
 			@contextmenu=${this.onHeaderContextMenu}
@@ -10778,6 +10940,7 @@ export class GlCommitGraph extends LitElement {
 			class="gl-graph__header gl-graph__header--list"
 			role="toolbar"
 			aria-label=${l10n.t('Graph columns')}
+			style=${cspStyleMap({ '--gl-graph-viewport-height': `${this.viewportHeightPx}px` })}
 			@keydown=${this.headerRoving.onKeydown}
 			@focusin=${this.headerRoving.onFocusin}
 			@contextmenu=${this.onHeaderContextMenu}
@@ -11898,10 +12061,6 @@ export class GlCommitGraph extends LitElement {
 	// initialization order). Stable identity so re-renders don't re-add the listener.
 	private readonly graphWheelListener = { handleEvent: this.onGraphWheel, passive: true };
 
-	// Horizontal scrollbar for the graph column: a bottom overlay spanning the lane viewport, shown when
-	// the lanes overflow it (column placement only). Track left/width + thumb size/offset are inherited
-	// CSS vars (recomputed each render). H-scroll no longer renders, so the thumb offset (`--graph-hscroll-
-	// left`) + `aria-valuenow` are re-synced imperatively by `updateHScrollPosition` inside the overlay pass.
 	private renderHScrollbar(): TemplateResult | typeof nothing {
 		if (this.graphPlacement !== 'column' || this.maxGraphScrollX <= 0) return nothing;
 

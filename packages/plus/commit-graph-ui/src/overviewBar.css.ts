@@ -219,6 +219,13 @@ export const overviewBarStyles: CSSResult = css`
 		opacity: 0.8;
 	}
 
+	svg.pill__icon {
+		flex-shrink: 0;
+		inline-size: 1em;
+		block-size: 1em;
+		translate: 0 0.09em;
+	}
+
 	.pill__unpushed-icon {
 		color: var(--gl-tracking-ahead);
 	}

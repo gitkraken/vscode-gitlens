@@ -1,9 +1,14 @@
 import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { FileWatchEvent } from '@gitlens/git/watching/provider.js';
+import { createDisposable } from '@gitlens/utils/disposable.js';
+import { defer, pauseOnCancelOrTimeout } from '@gitlens/utils/promise.js';
+import { fileUri } from '@gitlens/utils/uri.js';
+import { createCliGitService } from '../../../service.js';
 import type { TestRepo } from './helpers.js';
-import { createTestRepo } from './helpers.js';
+import { createBranch, createProvider, createTestRepo, createWorktree } from './helpers.js';
 
 suite('CliGitProvider getIgnoredDirectories', () => {
 	let repo: TestRepo;
@@ -26,9 +31,11 @@ suite('CliGitProvider getIgnoredDirectories', () => {
 		writeFileSync(excludesFile, '');
 		git('config', 'core.excludesFile', excludesFile);
 
-		write('.gitignore', '/dist/\n*.log\nbuild/\n/\\[id\\]/\n');
+		write('.gitignore', '/dist/\n*.log\nbuild/\n/\\[id\\]/\n/tracked/\n');
 		write('pkg/.gitignore', '/out\n');
 		git('add', '.gitignore', 'pkg/.gitignore');
+		write('tracked/sub/keep.js');
+		git('add', '-f', 'tracked/sub/keep.js');
 		git('commit', '-m', 'Add ignore files');
 
 		// Matched by a rule
@@ -37,6 +44,7 @@ suite('CliGitProvider getIgnoredDirectories', () => {
 		write('build/x.js');
 		write('build/cache/y.js');
 		write('[id]/z.js');
+		write('tracked/untracked.js');
 		// Contents all ignored, but no rule matches the directory itself
 		write('logs/a.log');
 		write('logs/b.log');
@@ -61,6 +69,16 @@ suite('CliGitProvider getIgnoredDirectories', () => {
 
 		assert.ok(!result.includes('logs'), 'logs');
 		assert.ok(!result.includes('src'), 'src');
+	});
+
+	test('keeps a directory with tracked content out of the pruning set even if its rule matches', async () => {
+		const filter = repo.provider.getIgnoreFilter(repo.path);
+		await filter.ready();
+		assert.ok(filter.isIgnored('tracked/sub/keep.js'));
+		assert.ok(
+			!(await repo.provider.getIgnoredPaths(repo.path, ['tracked/sub/keep.js'])).has('tracked/sub/keep.js'),
+		);
+		assert.ok(!(await repo.provider.getIgnoredDirectories(repo.path)).includes('tracked'));
 	});
 
 	test('collapses nested entries into the outermost ignored directory', async () => {
@@ -92,5 +110,233 @@ suite('CliGitProvider getIgnoredDirectories', () => {
 		} finally {
 			clean.cleanup();
 		}
+	});
+});
+
+suite('CliGitProvider working-tree ignore events', () => {
+	test('uses the effective core.ignoreCase for tracked aliases and returns ignored paths in their original spelling', async () => {
+		const repo = createTestRepo();
+		try {
+			const root = join(repo.path, process.platform === 'win32' ? '[checkout]' : '[checkout]\\literal');
+			mkdirSync(root);
+			const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+			git('init', '-q');
+			writeFileSync(join(root, '.gitignore'), '*.log\n');
+			mkdirSync(join(root, '[Assets]'));
+			writeFileSync(join(root, '[Assets]', 'Keep.log'), 'tracked\n');
+			writeFileSync(join(root, 'Root.log'), 'tracked\n');
+			git('--literal-pathspecs', 'add', '-f', '--', '[Assets]/Keep.log', 'Root.log');
+			renameSync(join(root, '[Assets]', 'Keep.log'), join(root, '[Assets]', 'keep.log'));
+			const names = ['./[Assets]/keep.log', 'root.log', './[Assets]/New.log'];
+
+			for (const [setting, expected] of [
+				['yes', [names[2]]],
+				['off', names],
+				['2', [names[2]]],
+			] as const) {
+				git('config', 'core.ignorecase', setting);
+				assert.deepStrictEqual(await repo.provider.getIgnoredPaths(root, names), new Set(expected), setting);
+			}
+		} finally {
+			repo.cleanup();
+		}
+	});
+
+	test('delivers tracked edits beneath an ignored directory and at the root while filtering an ignored sibling', async function () {
+		this.timeout(5_000);
+		const repo = createTestRepo();
+		try {
+			const tracked = ['assets/tracked.txt', 'root.log', 'ab.log', 'indexed[1].log'];
+			const generated = ['assets/generated.txt', 'a[b].log', 'indexed1.log'];
+			if (process.platform !== 'win32') {
+				tracked.push('a\\b.log');
+				generated.push('a/b.log', 'a?.log', 'a*.log');
+			}
+			const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+			for (const name of [...tracked, ...generated]) {
+				const file = join(repo.path, name);
+				mkdirSync(dirname(file), { recursive: true });
+				writeFileSync(file, 'before\n');
+			}
+			execFileSync('git', ['--literal-pathspecs', 'add', '-f', '--', ...tracked], {
+				cwd: repo.path,
+				stdio: 'pipe',
+			});
+			execFileSync('git', ['commit', '-m', 'Track assets'], { cwd: repo.path, stdio: 'pipe' });
+			writeFileSync(join(repo.path, '.gitignore'), 'assets/\nempty/\n*.log\n');
+			assert.deepStrictEqual(
+				await repo.provider.getIgnoredPaths(repo.path, [...tracked, ...generated]),
+				new Set(generated),
+			);
+
+			let emit: ((event: FileWatchEvent) => void) | undefined;
+			using service = createCliGitService({
+				context: repo.provider.context,
+				watchingProvider: {
+					createWatcher: (_basePath, pattern, onEvent) => {
+						if (pattern === '**') {
+							emit = onEvent;
+						}
+						return createDisposable(() => {});
+					},
+				},
+			});
+			const handle = service.watchService?.watch(repo.path, gitDir);
+			assert.ok(handle != null);
+			using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+			assert.ok(emit != null);
+
+			const empty = join(repo.path, 'empty');
+			mkdirSync(empty);
+			const expected = new Set(tracked.map(name => join(repo.path, name)));
+			for (const phase of ['startup', 'live']) {
+				const seen = new Set<string>();
+				const delivered = defer<void>();
+				using listener = subscription.onDidChangeWorkingTree(event => {
+					for (const file of event.paths) {
+						seen.add(file);
+					}
+					if ([...expected].every(file => seen.has(file))) {
+						delivered.fulfill();
+					}
+				});
+				emit({ path: empty, reason: 'create' });
+				for (const name of [...generated, ...tracked]) {
+					const file = join(repo.path, name);
+					writeFileSync(file, phase);
+					emit({ path: file, reason: 'change' });
+				}
+				assert.ok(
+					!(await pauseOnCancelOrTimeout(delivered.promise, undefined, 2_000)).paused,
+					`${phase} tracked edits`,
+				);
+				assert.deepStrictEqual(seen, expected);
+			}
+			handle.dispose();
+		} finally {
+			repo.cleanup();
+		}
+	});
+});
+
+suite('CliGitProvider native Git ignore inputs', () => {
+	let repo: TestRepo;
+	let provider: ReturnType<typeof createProvider>;
+
+	setup(() => {
+		repo = createTestRepo();
+		provider = createProvider({
+			gitOptions: {
+				env: {
+					HOME: join(repo.path, '.git'),
+					XDG_CONFIG_HOME: join(repo.path, '.git'),
+					GIT_CONFIG_GLOBAL: undefined,
+					GIT_CONFIG_SYSTEM: undefined,
+					GIT_CONFIG_NOSYSTEM: '1',
+				},
+			},
+		});
+	});
+
+	teardown(() => {
+		provider.dispose();
+		repo.cleanup();
+	});
+
+	function config(...args: string[]): void {
+		execFileSync('git', ['config', '--local', ...args], { cwd: repo.path, stdio: 'pipe' });
+	}
+
+	test('shares effective sources and changes protected ancestors when only the index moves', async () => {
+		config('core.ignorecase', 'false');
+		config('core.excludesFile', 'user-ignores');
+		writeFileSync(join(repo.path, 'user-ignores'), '/build/\n');
+		const nested = join(repo.path, 'build', 'nested');
+		mkdirSync(nested, { recursive: true });
+		writeFileSync(join(nested, 'keep.js'), 'x\n');
+		const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+
+		const before = await provider.getGitIgnoreWatchInputs(repo.path, gitDir);
+		assert.deepStrictEqual(before, {
+			infoExcludePath: join(repo.path, '.git', 'info', 'exclude'),
+			excludesFilePath: join(repo.path, 'user-ignores'),
+			ignoreCase: false,
+			protectedDirectories: [],
+		});
+		const filter = provider.getIgnoreFilter(repo.path);
+		await filter.ready();
+		assert.ok(filter.isIgnored('build/nested/keep.js'));
+
+		execFileSync('git', ['add', '-f', 'build/nested/keep.js'], { cwd: repo.path, stdio: 'pipe' });
+		const after = await provider.getGitIgnoreWatchInputs(repo.path, gitDir);
+		assert.deepStrictEqual(after, { ...before, protectedDirectories: ['build', 'build/nested'] });
+
+		config('core.excludesFile', 'new-user-ignores');
+		const verified = await provider.getGitIgnoreWatchInputs(repo.path, gitDir, { refreshConfig: true });
+		await filter.refresh();
+		assert.strictEqual(verified?.excludesFilePath, join(repo.path, 'new-user-ignores'));
+		assert.deepStrictEqual(verified?.protectedDirectories, []);
+		assert.ok(!filter.isIgnored('build/nested/keep.js'));
+	});
+
+	test('uses a linked checkout’s common exclude file and its own index', async () => {
+		writeFileSync(join(repo.path, '.git', 'info', 'exclude'), 'linked-only/\n');
+		createBranch(repo.path, 'linked');
+		const linked = createWorktree(repo.path, 'linked');
+		try {
+			const folder = join(linked.path, 'linked-only');
+			mkdirSync(folder);
+			writeFileSync(join(folder, 'keep.js'), 'x\n');
+			execFileSync('git', ['add', '-f', 'linked-only/keep.js'], { cwd: linked.path, stdio: 'pipe' });
+			const gitDir = await provider.config.getGitDir(linked.path);
+			const resolved = await provider.getGitIgnoreWatchInputs(linked.path, gitDir);
+
+			assert.strictEqual(resolved?.infoExcludePath, join(repo.path, '.git', 'info', 'exclude'));
+			assert.deepStrictEqual(resolved?.protectedDirectories, ['linked-only']);
+			assert.deepStrictEqual(
+				(await provider.getGitIgnoreWatchInputs(repo.path, { uri: fileUri(join(repo.path, '.git')) }))
+					?.protectedDirectories,
+				[],
+			);
+		} finally {
+			linked.cleanup();
+		}
+	});
+
+	test('declines included config and checkout-local config sources', async () => {
+		const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+		config('include.path', 'unwatched-config');
+		assert.strictEqual(await provider.getGitIgnoreWatchInputs(repo.path, gitDir), undefined);
+
+		config('--unset', 'include.path');
+		config('extensions.worktreeConfig', 'true');
+		provider.cache.onRepositoryChanged(repo.path, ['config']);
+		assert.strictEqual(await provider.getGitIgnoreWatchInputs(repo.path, gitDir), undefined);
+	});
+
+	test('distinguishes an unreadable config from unset ignore settings', async () => {
+		const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+		config('core.ignorecase', 'false');
+		config('--unset', 'core.ignorecase');
+		assert.strictEqual((await provider.getGitIgnoreWatchInputs(repo.path, gitDir))?.ignoreCase, false);
+
+		writeFileSync(join(repo.path, '.git', 'config'), '[core\n');
+		provider.cache.onRepositoryChanged(repo.path, ['config']);
+		assert.strictEqual(await provider.getGitIgnoreWatchInputs(repo.path, gitDir), undefined);
+	});
+
+	test('protects an ignored indexed submodule directory', async () => {
+		const gitDir = { uri: fileUri(join(repo.path, '.git')) };
+		const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo.path, encoding: 'utf8' }).trim();
+		execFileSync('git', ['update-index', '--add', '--cacheinfo', `160000,${commit},submodule`], {
+			cwd: repo.path,
+			stdio: 'pipe',
+		});
+		mkdirSync(join(repo.path, 'submodule'));
+		writeFileSync(join(repo.path, '.gitignore'), '/submodule/\n');
+
+		assert.deepStrictEqual((await provider.getGitIgnoreWatchInputs(repo.path, gitDir))?.protectedDirectories, [
+			'submodule',
+		]);
 	});
 });

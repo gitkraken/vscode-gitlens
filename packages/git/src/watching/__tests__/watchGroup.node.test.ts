@@ -384,7 +384,7 @@ describe('WatchGroup', () => {
 			assert.strictEqual(onRepoChanged.mock.callCount(), 0);
 		});
 
-		it('filters out noise (index.lock)', () => {
+		it('reports the index replacement after filtering out index.lock', () => {
 			const { factory, watchers } = createMockFactory();
 			const group = new WatchGroup('/repo/.git', factory);
 			const gitDir = standardGitDir('/repo/.git');
@@ -392,9 +392,16 @@ describe('WatchGroup', () => {
 			const onRepoChanged = mock.fn();
 			group.addSession('/repo', gitDir, makeCallbacks({ onRepoChanged: onRepoChanged }));
 
-			watchers[0].fire({ path: '/repo/.git/index.lock', reason: 'change' });
+			watchers[0].fire({ path: '/repo/.git/index.lock', reason: 'create' });
 
 			assert.strictEqual(onRepoChanged.mock.callCount(), 0);
+
+			watchers[0].fire({ path: '/repo/.git/index', reason: 'create' });
+			watchers[0].fire({ path: '/repo/.git/index.lock', reason: 'delete' });
+
+			assert.strictEqual(onRepoChanged.mock.callCount(), 1);
+			assert.deepStrictEqual(onRepoChanged.mock.calls[0].arguments, ['/repo', ['index'], undefined]);
+			group.dispose();
 		});
 
 		it('filters out noise (fsmonitor--daemon)', () => {
@@ -405,9 +412,13 @@ describe('WatchGroup', () => {
 			const onRepoChanged = mock.fn();
 			group.addSession('/repo', gitDir, makeCallbacks({ onRepoChanged: onRepoChanged }));
 
+			assert.ok(watchers[0].options?.excludes?.includes('fsmonitor--daemon*'));
+			watchers[0].fire({ path: '/repo/.git/fsmonitor--daemon', reason: 'create' });
 			watchers[0].fire({ path: '/repo/.git/fsmonitor--daemon/cookie', reason: 'change' });
+			watchers[0].fire({ path: '/repo/.git/fsmonitor--daemon.ipc', reason: 'create' });
 
 			assert.strictEqual(onRepoChanged.mock.callCount(), 0);
+			group.dispose();
 		});
 
 		it('ignores events with paths outside the git dir', () => {
@@ -436,15 +447,17 @@ describe('WatchGroup', () => {
 			group.addSession('/worktrees/A', gitDirA, callbacksA);
 			group.addSession('/worktrees/B', gitDirB, callbacksB);
 
-			// Find the common watcher
 			const common = watchers.find(w => w.pattern === dotGitGlobCommon);
 			assert.ok(common);
 
-			// Fire a refs/heads/main change (common event)
-			common.fire({ path: '/repo/.git/refs/heads/main', reason: 'change' });
+			const ref = 'refs/heads/fsmonitor--daemon-topic';
+			common.fire({ path: `/repo/.git/${ref}`, reason: 'change' });
 
 			assert.strictEqual(callCount(callbacksA.onRepoChanged), 1);
 			assert.strictEqual(callCount(callbacksB.onRepoChanged), 1);
+			assert.deepStrictEqual(callArgs(callbacksA.onRepoChanged, 0), ['/worktrees/A', ['heads'], ref]);
+			assert.deepStrictEqual(callArgs(callbacksB.onRepoChanged, 0), ['/worktrees/B', ['heads'], ref]);
+			group.dispose();
 		});
 
 		for (const reason of ['create', 'change', 'delete'] as const) {

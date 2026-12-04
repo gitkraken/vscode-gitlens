@@ -114,6 +114,20 @@ import type {
 	BitbucketServerPullRequestWriteTargetResult,
 } from './models/bitbucketServerPullRequestWrites.js';
 import type { GitHostIntegration } from './models/gitHostIntegration.js';
+import type {
+	GitLabIssueCreateOptions,
+	GitLabIssueCreateOptionsResult,
+	GitLabIssueDeleteOptions,
+	GitLabIssueWriteAddress,
+	GitLabIssueWriteFailure,
+	GitLabIssueWriteOptions,
+	GitLabIssueWriteOptionsResult,
+	GitLabIssueWriteResult,
+	GitLabIssueWriteScope,
+	GitLabIssueWriteTargetOptions,
+	GitLabIssueWriteTargetResult,
+} from './models/gitlabIssueWrites.js';
+import { gitLabIssueWriteBaseUrl, isGitLabDecimalId } from './models/gitlabIssueWrites.js';
 import type { Integration, IntegrationBase, IntegrationById } from './models/integration.js';
 import type {
 	CaptureRelationshipCurrency,
@@ -178,6 +192,10 @@ import {
 	isBitbucketServerPullRequestWrite,
 } from './providers/bitbucketServerPullRequestWrites.js';
 import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
+import type { GitLabIntegration } from './providers/gitlab.js';
+import { gitLabIssueWriteFailure, toGitLabIssuePreflightFailure } from './providers/gitlab/issueWriteErrors.js';
+import type { GitLabIssueWriter } from './providers/gitlab/issueWrites.js';
+import type { JiraServerIntegration } from './providers/jira-server.js';
 import { toJiraIssueWriteFailure } from './providers/jiraIssueWriteErrors.js';
 import type { JiraIssueWriter } from './providers/jiraIssueWrites.js';
 import { isJiraWriteIdentifier } from './providers/jiraIssueWrites.js';
@@ -1989,45 +2007,117 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			: undefined;
 	}
 
+	getGitLabIssueCreateOptions(options: GitLabIssueCreateOptions): Promise<GitLabIssueCreateOptionsResult> {
+		const input = { ...options };
+		return this.withGitLabIssueWriter(input, 'read', writer => writer.getCreateOptions(input));
+	}
+
+	getGitLabIssueWriteOptions(options: GitLabIssueWriteAddress): Promise<GitLabIssueWriteOptionsResult> {
+		const input = { ...options };
+		return this.withGitLabIssueWriter(input, 'read', writer => writer.getIssueOptions(input));
+	}
+
+	resolveGitLabIssueWriteTarget(options: GitLabIssueWriteTargetOptions): Promise<GitLabIssueWriteTargetResult> {
+		const input = { ...options };
+		return this.withGitLabIssueWriter(input, 'read', writer => writer.resolveTarget(input));
+	}
+
+	writeGitLabIssue(options: GitLabIssueWriteOptions): Promise<GitLabIssueWriteResult> {
+		const input = { ...options };
+		return this.withGitLabIssueWriter(input, 'write', writer => writer.write(input));
+	}
+
+	deleteGitLabIssue(options: GitLabIssueDeleteOptions): Promise<GitLabIssueWriteResult> {
+		const input = { ...options };
+		return this.withGitLabIssueWriter(input, 'write', writer => writer.delete(input));
+	}
+
+	private async withGitLabIssueWriter<T>(
+		scope: GitLabIssueWriteScope,
+		access: 'read' | 'write',
+		run: (writer: GitLabIssueWriter) => Promise<T>,
+	): Promise<T | GitLabIssueWriteFailure> {
+		if (scope.providerId !== GitCloudHostIntegrationId.GitLab) return gitLabIssueWriteFailure('unsupported');
+		if (
+			typeof scope.connectionId !== 'string' ||
+			!scope.connectionId ||
+			scope.connectionId.trim() !== scope.connectionId ||
+			scope.baseUrl !== gitLabIssueWriteBaseUrl ||
+			(scope.expectedAccountId !== undefined && !isGitLabDecimalId(scope.expectedAccountId))
+		) {
+			return gitLabIssueWriteFailure('invalid-input');
+		}
+
+		try {
+			const selection = await this.configuredIntegrationService.captureConnectionSelection(
+				scope.providerId,
+				scope.connectionId,
+			);
+			if (!selection?.isCurrent()) return gitLabIssueWriteFailure('no-connection');
+
+			const integration = (await this.get(scope.providerId)) as GitLabIntegration;
+			const selected = await integration.getIssueWriter(scope, selection.connection, selection.isCurrent);
+			if (selected == null) return gitLabIssueWriteFailure('no-connection');
+
+			const result = await run(selected.writer);
+			return access === 'read' && !(await selected.isCurrent())
+				? gitLabIssueWriteFailure('no-connection')
+				: result;
+		} catch (ex) {
+			return toGitLabIssuePreflightFailure(ex);
+		}
+	}
+
 	getIssueTrackerCreateOptions(options: IssueTrackerCreateOptions): Promise<IssueTrackerCreateOptionsResult> {
 		const input = { ...options };
-		return this.withJiraIssueWriter(input, writer => writer.getCreateOptions(input));
+		return this.withJiraIssueWriter(input, 'read', writer => writer.getCreateOptions(input));
 	}
 
 	getIssueTrackerIssueWriteOptions(
 		options: IssueTrackerIssueWriteOptions,
 	): Promise<IssueTrackerIssueWriteOptionsResult> {
 		const input = { ...options };
-		return this.withJiraIssueWriter(input, writer => writer.getIssueOptions(input));
+		return this.withJiraIssueWriter(input, 'read', writer => writer.getIssueOptions(input));
 	}
 
 	writeIssueTrackerIssue(options: IssueTrackerWriteOptions): Promise<IssueTrackerWriteResult> {
 		const input = { ...options };
-		return this.withJiraIssueWriter(input, writer => writer.write(input));
+		return this.withJiraIssueWriter(input, 'write', writer => writer.write(input));
 	}
 
 	deleteIssueTrackerIssue(options: IssueTrackerDeleteOptions): Promise<IssueTrackerWriteResult> {
 		const input = { ...options };
-		return this.withJiraIssueWriter(input, writer => writer.delete(input));
+		return this.withJiraIssueWriter(input, 'write', writer => writer.delete(input));
 	}
 
 	resolveIssueTrackerIssueWriteTarget(
 		options: IssueTrackerWriteTargetOptions,
 	): Promise<IssueTrackerWriteTargetResult> {
 		const input = { ...options };
-		return this.withJiraIssueWriter(input, writer => writer.resolveTarget(input));
+		return this.withJiraIssueWriter(input, 'read', writer => writer.resolveTarget(input));
 	}
 
 	private async withJiraIssueWriter<T>(
 		options: IssueTrackerWriteConnection,
+		access: 'read' | 'write',
 		callback: (writer: JiraIssueWriter) => Promise<T>,
 	): Promise<T | IssueTrackerWriteFailure> {
 		if (options.providerId == null) return { ok: false, reason: 'invalid-input', mutationDispatched: false };
-		if (options.providerId !== IssuesCloudHostIntegrationId.Jira) {
+		if (
+			options.providerId !== IssuesCloudHostIntegrationId.Jira &&
+			options.providerId !== IssuesSelfManagedHostIntegrationId.JiraServer
+		) {
 			return { ok: false, reason: 'unsupported', mutationDispatched: false };
 		}
+
+		const validConnectionId =
+			options.providerId === IssuesSelfManagedHostIntegrationId.JiraServer
+				? typeof options.connectionId === 'string' &&
+					options.connectionId.length !== 0 &&
+					options.connectionId.trim() === options.connectionId
+				: isJiraWriteIdentifier(options.connectionId);
 		if (
-			!isJiraWriteIdentifier(options.connectionId) ||
+			!validConnectionId ||
 			!isJiraWriteIdentifier(options.resourceId) ||
 			(options.expectedAccountId !== undefined && !isJiraWriteIdentifier(options.expectedAccountId))
 		) {
@@ -2035,6 +2125,39 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		}
 
 		try {
+			if (options.providerId === IssuesSelfManagedHostIntegrationId.JiraServer) {
+				const selection = await this.configuredIntegrationService.captureConnectionSelection(
+					options.providerId,
+					options.connectionId,
+				);
+				if (selection?.connection.domain !== options.resourceId) {
+					return { ok: false, reason: 'no-connection', mutationDispatched: false };
+				}
+
+				const integration = (await this.get(options.providerId, options.resourceId)) as
+					| JiraServerIntegration
+					| undefined;
+				if (integration == null || !selection.isCurrent()) {
+					return { ok: false, reason: 'no-connection', mutationDispatched: false };
+				}
+
+				const session = await this.configuredIntegrationService.peekStoredSession(
+					options.providerId,
+					options.connectionId,
+					selection.connection.cloud,
+					options.resourceId,
+				);
+				if (session == null || session.cloud !== selection.connection.cloud) {
+					return { ok: false, reason: 'no-connection', mutationDispatched: false };
+				}
+
+				const { writer, isCurrent } = await integration.getIssueWriter(options, session, selection.isCurrent);
+				const result = await callback(writer);
+				return access === 'read' && !isCurrent()
+					? { ok: false, reason: 'no-connection', mutationDispatched: false }
+					: result;
+			}
+
 			if (
 				this.getConfigured(options.providerId, { cloud: true }).some(
 					connection => connection.id === options.connectionId,

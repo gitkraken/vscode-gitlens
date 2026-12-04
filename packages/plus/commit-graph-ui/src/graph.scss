@@ -10,6 +10,40 @@
 	@return #{'oklab(from #{$color} min(l, #{$cap}) calc(a * min(1, #{$cap} / l)) calc(b * min(1, #{$cap} / l)))'};
 }
 
+// KEEP: one expression for the dot and the band origin, so the band always starts at the dot, pinned or free.
+$gutter-node-x: clamp(
+	var(--gutter-pin-x, 21px),
+	calc(var(--row-lane-x, 0px) - var(--graph-gutter-scroll, 0px)),
+	calc(var(--row-gutter-w, 0px) - var(--gutter-inset, 7px))
+);
+
+// KEEP: non-inherited, so a scroll frame restyles only the elements the host's scroll rule names.
+@property --graph-gutter-scroll {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --gutter-node-x {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --gutter-node-free-x {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --gutter-node-over {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --gutter-node-dim {
+	syntax: '<number>';
+	inherits: true;
+	initial-value: 1;
+}
+
 gl-commit-graph {
 	// Column layout: the viewport takes all available space. The results bar (when shown) lives INSIDE it,
 	// as a flex sibling after the row tree, so it trails the last row rather than docking to the panel foot.
@@ -34,11 +68,10 @@ gl-commit-graph {
 		// list model. A viewport ring here + the row ring produced two nested rectangles.
 	}
 
-	// The role=tree / tabindex=0 keyboard-nav focus host, wrapping ONLY the rows (`<lit-virtualizer>`).
-	// A flex child that fills the space below the header (a preceding sibling in the viewport, so it tabs
-	// first). Its `[tabindex]` bump suppresses the shared `[tabindex]:focus-visible` outline; keyboard
-	// focus is shown by the active ROW's ring instead (see the viewport comment above).
 	.gl-graph__tree {
+		// KEEP: rows must not inherit it, or its measured change restyles every row.
+		--gl-graph-header-height: initial;
+
 		display: flex;
 		flex: 1 1 auto;
 		flex-direction: column;
@@ -567,31 +600,26 @@ gl-commit-graph {
 		background-color: var(--gl-graph-sash-hover-border, var(--gl-graph-focus));
 	}
 
-	// lit-virtualizer owns the scrollbar (scroller attr); kill its estimated min-height so
-	// scroll stays inside it instead of spilling to the wrapper (mirrors tree-view.ts).
-	// `width: 100%` is required because the flow layout positions items absolutely and does
-	// not force their width — without it rows shrink to content and the columns collapse.
-	// `flex: 1 1 auto`, not `height: 100%`, which ignored the header's height and overflowed by it.
 	.gl-graph__virtualizer {
 		display: block;
+
+		// KEEP: not `height: 100%`, which ignores the header's height and overflows by it.
 		flex: 1 1 auto;
+
+		// KEEP: rows are positioned absolutely, so without it they shrink to their content.
 		width: 100%;
+
+		// KEEP: overrides the virtualizer's inline 150px estimate so scrolling stays inside it.
 		min-height: 0 !important;
 		contain: layout;
 
-		// Always reserve the scrollbar lane, even when the rows don't overflow — the scroll-marker rail
-		// and the "Scroll to HEAD" pill are positioned against `--gl-graph-scrollbar-width` (measured as
-		// `offsetWidth - clientWidth`), so without this a short list gives the lane back to the rows and
-		// the rail draws over them. It also pins that measurement to a constant, so a list that crosses
-		// the overflow threshold without a resize (scoping, filtering, paging in) can't leave a stale
-		// width behind and misalign the header from the rows.
+		// KEEP: must scroll from the first layout, or the first scrollbar-width measure reads 0.
+		overflow: auto;
+
+		// KEEP: the lane must exist without overflow, or the measured scrollbar width goes stale.
 		scrollbar-gutter: stable;
 
-		// Never ring the scroller: it's tabindex=-1 purely as a scroll container, but a row-BODY
-		// mousedown natively focuses it (nearest click-focusable ancestor) and a MODIFIER-held click
-		// (shift/ctrl+click selection) defeats Chromium's pointer heuristic for :focus-visible — the
-		// shared `[tabindex]:focus-visible` outline then boxes the whole graph until the click handler
-		// re-homes focus onto the tree. The `[tabindex]` bump outranks the shared rule.
+		// KEEP: a modifier-click focuses this scroller and Chromium then rings it as :focus-visible.
 		&[tabindex] {
 			outline: none;
 		}
@@ -627,18 +655,6 @@ gl-commit-graph {
 
 	.gl-graph__row {
 		--row-background: transparent;
-
-		// The dot's screen x: its absolute lane x, slid by the scroll offset, pinned inside
-		// [inset, viewport-width - inset] — the same expression the band origin consumes, so the band
-		// always emanates from wherever the dot actually is (pinned or free), and both animate together
-		// when a reveal transitions the offset var.
-		// Left pin = the FIRST-LANE x (`--gutter-pin-x`): a pinned dot lands on the lane grid, exactly
-		// where a lane-0 dot sits at rest. Right pin trails by the node clearance (`--gutter-inset`).
-		--gutter-node-x: clamp(
-			var(--gutter-pin-x, 21px),
-			calc(var(--row-lane-x, 0px) - var(--graph-gutter-scroll, 0px)),
-			calc(var(--row-gutter-w, 0px) - var(--gutter-inset, 7px))
-		);
 
 		position: relative;
 		box-sizing: border-box;
@@ -778,6 +794,8 @@ gl-commit-graph {
 		// would otherwise paint OVER the in-flow cells), but over the row's state background. Vertically
 		// inset so adjacent rows' bands leave a thin gap.
 		&.is-graph-band::before {
+			--gutter-node-x: #{$gutter-node-x};
+
 			position: absolute;
 			inset: 0.1rem 0;
 			z-index: -1;
@@ -798,9 +816,6 @@ gl-commit-graph {
 					transparent var(--row-band-edge)
 				);
 
-			// Gradient origin (the dot): the CSS-pinned node x (`--gutter-node-x`, see the row rule) plus
-			// the zones rendered before the lanes — the band always emanates from wherever the dot
-			// actually is (pinned or free) and animates with it during reveals.
 			--band-origin: calc(var(--row-lane-lead, 0px) + var(--gutter-node-x));
 		}
 
@@ -918,9 +933,8 @@ gl-commit-graph {
 		outline-color: var(--gl-graph-focus-outline);
 	}
 
-	// Graph (tree) unfocused within the window → inactive list-selection colors (same token swap as the
-	// window-unfocused override above, but for the graph losing keyboard focus while the window keeps it).
-	.gl-graph__viewport:not(:has(.gl-graph__tree:focus-within)) .gl-graph__row.is-selected {
+	// KEEP: no `:has()` on an ancestor of the rows; Chrome then re-checks it for every row the virtualizer inserts.
+	.gl-graph__viewport .gl-graph__tree:not(:focus-within) .gl-graph__row.is-selected {
 		--row-selection-bg: var(--gl-graph-selection-inactive);
 		--row-selection-fg: var(--gl-graph-selection-inactive-foreground);
 	}
@@ -1451,10 +1465,9 @@ gl-commit-graph {
 		pointer-events: none;
 	}
 
-	// The commit node + its hit-target, PINNED into the viewport by pure CSS: the clamp keeps the dot at
-	// the fade inset when its lane scrolls past either edge — zero per-frame JS. `--gutter-node-x` is the
-	// dot's screen x (see the row rule below); the element is centered on it by shifting half its width.
 	.gl-graph__gutter-node {
+		--gutter-node-x: #{$gutter-node-x};
+
 		position: absolute;
 		top: 0;
 		left: 0;
@@ -1462,11 +1475,8 @@ gl-commit-graph {
 		pointer-events: none;
 		translate: calc(var(--gutter-node-x, 0px) - 2.2rem) 0;
 
-		// Pinned dots dim: how far the dot's free position sits past either pin bound (0 when free),
-		// ramped over the fade width to 0.4 — `tan(atan2(y, x))` is exact y/x division, turning the px
-		// overshoot into the unitless ratio opacity needs. Derived from the same vars as the pin, so it
-		// tracks scroll and reveals with zero JS. `clamp()` is the math context — no `calc()` wrapper, which
-		// the minifier's postcss-calc can't tokenize past one level of nesting.
+		// KEEP: `tan(atan2(y, x))` divides two lengths, which `calc()` can't; and no `calc()` around the
+		// `clamp()`, since the minifier's postcss-calc can't tokenize past one level of nesting.
 		--gutter-node-free-x: calc(var(--row-lane-x, 0px) - var(--graph-gutter-scroll, 0px));
 		--gutter-node-over: max(
 			0px,
@@ -1611,19 +1621,7 @@ gl-commit-graph {
 		}
 	}
 
-	// The pass-through raster's own viewport-anchored svg (column placement + scrolling; see
-	// `renderGutterRasterLayer`). Absolute over the gutter viewport, BEHIND the live overlay svg. Its edge-fade
-	// mask DISSOLVES the outer graphEdgeFadePx (2.4rem) of the raster at each visible edge instead of the hard
-	// overflow clip — the `<image>` inside slides beneath this static mask via `--graph-gutter-scroll`, so the
-	// fade stays anchored to the viewport edges (not the moving image) and never touches the sibling overlay svg
-	// (pinned dots/stubs stay full-strength). Each edge's fade is gated OFF when nothing is hidden that way
-	// (scrollX 0 → left, scrollX max → right) via the `--gutter-fade-*-on` (0/1) vars the host maintains
-	// alongside `--graph-gutter-scroll`. Alpha gradient (transparent → opaque), no-repeat.
-	// Mask ONLY while a fade is genuinely active (host toggles `is-gutter-fading`) AND on rows wide
-	// enough to have hidden content (`is-row-fadeable`, the narrow-row guard — set by the ROW template so
-	// the cached gutter fragment stays width/offset-agnostic; see `rowFadeable` in graphRow.ts): a mask
-	// with fully-opaque stops is still a mask to the compositor — 60 rendered rows would each pay an
-	// isolated offscreen group even when nothing fades.
+	// KEEP: only fading, fadeable rows get the mask; one with opaque stops still costs each row an offscreen group.
 	.gl-graph__virtualizer.is-gutter-fading .gl-graph__row.is-row-fadeable .gl-graph__gutter-fade {
 		--gl-gutter-mask: linear-gradient(
 			to right,
@@ -1637,6 +1635,14 @@ gl-commit-graph {
 		mask-image: var(--gl-gutter-mask);
 		-webkit-mask-repeat: no-repeat;
 		mask-repeat: no-repeat;
+	}
+
+	.gl-graph__virtualizer.is-gutter-fade-left .gl-graph__gutter-viewport {
+		--gutter-fade-left-on: 1;
+	}
+
+	.gl-graph__virtualizer.is-gutter-fade-right .gl-graph__gutter-viewport {
+		--gutter-fade-right-on: 1;
 	}
 
 	.lane-hit-target {
@@ -3388,14 +3394,12 @@ gl-commit-graph {
 			color: var(--gl-graph-background);
 		}
 
-		// The split-segment divider (`border-left` = `--ref-border` = the lane color) vanishes into the inverted
-		// pill's solid fill — knock it out in the editor background so the separator between name and the
-		// merge-target / upstream / PR / issue / +N segment reads. Every segment that draws a divider has to
-		// be listed — a missing one reads as a divider that only exists on hover.
+		// KEEP: list every segment that draws a divider; a missing one shows its divider only on hover.
 		.gl-graph__ref-pill-upstream,
 		.gl-graph__ref-pill-more-group,
 		.gl-graph__ref-pill-pr,
-		.gl-graph__ref-pill-issue {
+		.gl-graph__ref-pill-issue,
+		.gl-graph__ref-pill-associated {
 			border-left-color: color-mix(in srgb, var(--gl-graph-background) 50%, transparent);
 		}
 	}
@@ -3956,17 +3960,12 @@ gl-commit-graph {
 		transform: translateY(-0.1rem) rotateX(180deg);
 	}
 
-	// PR / issue chips: same divider treatment as the upstream segment — a compact, same-height
-	// addendum to the pill (icon + short label; the graph's shared delegated tooltip renders the
-	// details card on hover). Rendered ONLY on the inline primary pill, never in the +N popover rows.
 	.gl-graph__ref-pill-pr,
-	.gl-graph__ref-pill-issue {
+	.gl-graph__ref-pill-issue,
+	.gl-graph__ref-pill-associated {
 		position: relative;
 		display: inline-flex;
 		flex-shrink: 0;
-
-		// Spaces the chip's own icon / id / count — it used to sit on the popover's anchor span, which the
-		// chip no longer has now that its card is rendered by the graph's shared delegated tooltip.
 		gap: 0.4rem;
 		align-items: center;
 		padding: 0 0 0 0.5rem;
@@ -3975,26 +3974,21 @@ gl-commit-graph {
 		cursor: pointer;
 		border-left: 1px solid var(--ref-border, currentColor);
 
-		// Contain the band's `z-index: -1` (below the icon/label, above the pill fill) — matches the jump.
+		// KEEP: isolates the band's `z-index: -1` so it paints above the pill fill, not behind it.
 		isolation: isolate;
 		opacity: 0.85;
 		--code-icon-size: 1.1rem;
 	}
 
-	// Full-pill-height band (parity with the upstream jump/status): the focus rect AND the hover highlight
-	// both ride it, bleeding into the pill's vertical padding so they hug the pill's top/bottom edges rather
-	// than a tight inner box on the icon. `z-index: -1` keeps it behind the icon/label, above the pill fill.
 	.gl-graph__ref-pill-pr::before,
-	.gl-graph__ref-pill-issue::before {
+	.gl-graph__ref-pill-issue::before,
+	.gl-graph__ref-pill-associated::before {
 		position: absolute;
 
-		// Reach the pill's top/bottom FILL edges (not just the chip's short content box) so the hover highlight
-		// + focus rect span the full pill height like the jump — the chip's icon is shorter than the fill, so
-		// -0.5rem clears the 0.4rem pill padding with 1px to spare each side.
+		// KEEP: clears the pill's 0.4rem vertical padding, so the band spans the full pill height.
 		inset-block: -0.5rem;
 
-		// The chip has no padding-right, so the band always extends past its own box: by default onto the next
-		// section's divider (0.6rem flex gap + that section's 0.1rem margin), same run the jump segments cross.
+		// KEEP: reaches the next section's divider (its 0.6rem flex gap plus 0.1rem margin).
 		inset-inline: 0 -0.7rem;
 		z-index: -1;
 		pointer-events: none;
@@ -4002,20 +3996,22 @@ gl-commit-graph {
 		border-radius: 0.3rem;
 	}
 
-	// Last section in the pill: there's no divider to meet, so reach the pill's 0.9rem padding instead and stop
-	// 0.1rem inside the ring — the same landing the trailing jump segment takes.
-	.gl-graph__ref-pill :is(.gl-graph__ref-pill-pr, .gl-graph__ref-pill-issue):last-child::before,
 	.gl-graph__ref-pill
-		:is(.gl-graph__ref-pill-pr, .gl-graph__ref-pill-issue):has(+ .gl-graph__ref-pill-expand)::before {
+		:is(.gl-graph__ref-pill-pr, .gl-graph__ref-pill-issue, .gl-graph__ref-pill-associated):last-child::before,
+	.gl-graph__ref-pill
+		:is(.gl-graph__ref-pill-pr, .gl-graph__ref-pill-issue, .gl-graph__ref-pill-associated):has(
+			+ .gl-graph__ref-pill-expand
+		)::before {
+		// KEEP: the last section reaches into the pill's 0.9rem padding and stops 0.1rem inside its ring.
 		inset-inline-end: -0.8rem;
 	}
 
-	// Hover highlight — parity with the upstream jump (a contrast tint marking the interactive sub-zone).
 	.gl-graph__ref-pill-main--jump:hover::before,
 	.gl-graph__ref-pill-icon--pin:hover::before,
 	.gl-graph__ref-pill-upstream--jump:hover::before,
 	.gl-graph__ref-pill-pr:hover::before,
-	.gl-graph__ref-pill-issue:hover::before {
+	.gl-graph__ref-pill-issue:hover::before,
+	.gl-graph__ref-pill-associated:hover::before {
 		background: color-mix(in srgb, var(--ref-on-color, #fff) 16%, transparent);
 	}
 
@@ -4031,6 +4027,23 @@ gl-commit-graph {
 	.gl-graph__ref-pill-chip-id {
 		display: inline-flex;
 		align-items: center;
+	}
+
+	.gl-graph__ref-pill-chip-title {
+		display: block;
+		min-width: 0;
+		max-width: 32rem;
+		padding-block: 0.3rem;
+		margin-block: -0.3rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	svg:is(.gl-graph__ref-pill-associated-icon, .gl-graph__ref-metadata-card-icon) {
+		flex-shrink: 0;
+		inline-size: var(--code-icon-size, 1.6rem);
+		block-size: var(--code-icon-size, 1.6rem);
 	}
 
 	.gl-graph__ref-pill-stack {
@@ -4058,29 +4071,22 @@ gl-commit-graph {
 		background: color-mix(in srgb, var(--ref-on-color, #fff) 24%, transparent);
 	}
 
-	// On the FILLED pill (hover, the expand overlay, and popover-row hover) the lane-color border-left
-	// blends into the lane fill → the split divider vanishes. Switch it to the contrast color so it stays
-	// visible against the fill.
-	// NOT `--pill-on-fill` here, deliberately: this selector also matches a HOVERED role pill's segments (the
-	// role divider rule above it in the file is lower-specificity and loses to this one on hover), where
-	// `--pill-on-fill` resolves to the role knockout (`--gl-graph-background`) rather than the LANE's own
-	// contrast color — a different value than `--ref-on-color` gives today. Converting would change the
-	// divider color on a hovered/expanded role pill's segments; kept literal to preserve that.
+	// KEEP: `--ref-on-color`, not `--pill-on-fill`; this rule also matches a hovered role pill's segments.
 	.gl-graph__ref-pill:is(:hover, :focus-within) .gl-graph__ref-pill-upstream,
 	.gl-graph__ref-pill:is(:hover, :focus-within) .gl-graph__ref-pill-more-group,
 	.gl-graph__ref-pill:is(:hover, :focus-within) .gl-graph__ref-pill-pr,
 	.gl-graph__ref-pill:is(:hover, :focus-within) .gl-graph__ref-pill-issue,
+	.gl-graph__ref-pill:is(:hover, :focus-within) .gl-graph__ref-pill-associated,
 	.gl-graph__ref-pill-expand .gl-graph__ref-pill-upstream,
 	.gl-graph__ref-pill-expand .gl-graph__ref-pill-more-group,
 	.gl-graph__ref-pill-expand .gl-graph__ref-pill-pr,
 	.gl-graph__ref-pill-expand .gl-graph__ref-pill-issue,
+	.gl-graph__ref-pill-expand .gl-graph__ref-pill-associated,
 	.gl-graph__ref-popover-row:is(:hover, .is-active, .gl-graph__ref-popover-row--find-hit)
 		.gl-graph__ref-pill-upstream {
 		border-left-color: color-mix(in srgb, var(--ref-on-color, #fff) 35%, transparent);
 	}
 
-	// Hover-card body for the PR/issue chips — a plain gl-popover card (no override, unlike the +N ref
-	// popover's transparent list style); just enough layout for the title to wrap.
 	.gl-graph__ref-metadata-card {
 		display: flex;
 		flex-direction: column;
@@ -4244,15 +4250,11 @@ gl-commit-graph {
 			inset 0 0 0 2px var(--gl-graph-focus);
 	}
 
-	// A focused sub-chip is covered by the fill overlay, so mirror its focus ring onto the matching expanded
-	// twin inside the overlay — the copy actually visible on the fill. (The in-flow copy still holds real
-	// focus; drop its UA outline since it sits hidden behind the fill.)
-	// The PR / issue chips ARE the focusable element now (they were the popover's anchor span before), so
-	// these match the chip itself — a descendant selector matches nothing and left the in-flow copy showing
-	// a UA outline from behind the fill with no ring on the visible twin.
+	// KEEP: match the focused chip itself, not a descendant; its ring is drawn on the expanded twin below.
 	.gl-graph__ref-pill-upstream--jump:focus-visible,
 	.gl-graph__ref-pill-pr:focus-visible,
-	.gl-graph__ref-pill-issue:focus-visible {
+	.gl-graph__ref-pill-issue:focus-visible,
+	.gl-graph__ref-pill-associated:focus-visible {
 		outline: none;
 	}
 
@@ -4268,7 +4270,10 @@ gl-commit-graph {
 		.gl-graph__ref-pill-pr::before,
 	.gl-graph__ref-pill:has(.gl-graph__ref-pill-issue:focus-visible)
 		.gl-graph__ref-pill-expand
-		.gl-graph__ref-pill-issue::before {
+		.gl-graph__ref-pill-issue::before,
+	.gl-graph__ref-pill:has(.gl-graph__ref-pill-associated:focus-visible)
+		.gl-graph__ref-pill-expand
+		.gl-graph__ref-pill-associated::before {
 		box-shadow: inset 0 0 0 1px var(--gl-graph-focus);
 	}
 

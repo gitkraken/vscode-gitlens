@@ -36,6 +36,25 @@ suite('collectMissingRefsMetadata', () => {
 	});
 });
 
+suite('collectMissingRefsMetadata associated items', () => {
+	test('asks for associated items only when the host enables the type', () => {
+		const scan = (types: GraphRefMetadataType[]) =>
+			collectMissingRefsMetadata({
+				rows: rows,
+				first: 0,
+				last: 0,
+				refsOf: refsOf,
+				types: types,
+				metadata: {},
+				requested: new Map(),
+				trackingLocalId: () => undefined,
+			});
+
+		assert.deepStrictEqual(scan(['pullRequest', 'issue']), { branch0: ['pullRequest', 'issue'] });
+		assert.deepStrictEqual(scan(['pullRequest', 'associated']), { branch0: ['pullRequest', 'associated'] });
+	});
+});
+
 suite('collectMissingRefsMetadata pull request rows', () => {
 	test('the loaded range asks for pull requests on off-screen refs; the rendered range does not', () => {
 		const scan = (pullRequestRows: readonly { sha: string }[] | undefined) =>

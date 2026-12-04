@@ -6,10 +6,54 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
+### Added
+
+- Adds a cancelable `gl-graph-announce` event, with a `GraphAnnounceDetail` of `message` and `priority`, so a host can speak the graph's screen-reader announcements itself
+- Adds a `label` property that sets the commit tree's accessible name
+- Adds associated items to ref pills (`GraphRefMetadata.associated`, `AssociatedItemMetadata`) &mdash; a host's own item, such as a task, drawn and activated like the pull request and issue chips, with a codicon or SVG `GraphHostIcon`
+- Adds `altKey`, `ctrlKey`, `metaKey` and `shiftKey` to `gl-graph-refdoubleclick`'s detail, so a host can tell a modified click (or Ctrl/Cmd+Enter on a chip) from a plain one
+- Adds an `icon` to `OverviewBarItem`, drawn before the pill's label
+
+### Changed
+
+- `--gl-graph-header-height` no longer reaches the rows, so row content, `rowAdornments` included, can't read it
+- The first time its lanes shift sideways, a graph adds a stylesheet to its document's (or shadow root's) `adoptedStyleSheets`, so host code that sets that list must add to it, not replace it
+
+### Fixed
+
+- A screen reader now reads why the graph is empty (still loading, no commits, no matching commits, or a failed load) when you land on it, and a failed load or a search filter that matches nothing is announced
+- Retrying a failed load now moves focus to the commit tree instead of dropping it out of the graph
+- Mounting a graph no longer restyles every row three extra times while it measures its scrollbar, header and viewport, and a later change to its header or viewport height no longer restyles the rows
+- Scrolling the graph column sideways restyles only the lanes, dots and scrollbar instead of the whole graph, so a scroll frame takes about a fifth as long and fits in a 60 fps frame
+- A graph no longer asks for one extra page of rows when a page lands within a quarter second of its last ask, which happened on most opens whose first rows didn't fill the view
+- Double-clicking a pull request or issue chip now opens it once instead of twice, and no longer unpins the branch you pinned
+- A ref pill's accessible name now includes the pull request and issue its chips show when they come from the paired upstream branch
+
+## [0.2.1] - 2026-12-01
+
+### Added
+
+- Adds an `is-selected-continued` class to a selected row whose row above is also selected, so a host can style the seam between consecutive selected rows without a sibling selector
+
+### Fixed
+
+- Scrolling after a row has been selected no longer re-styles the graph for every row it adds, which made scrolling slow until a reload
+
+## [0.2.0] - 2026-12-01
+
 ### Changed
 
 - Changes `@gitkraken/commit-graph-ui` to position its tooltips and popovers with `@floating-ui/dom` instead of Web Awesome's popup &mdash; `@awesome.me/webawesome` is no longer a dependency ([#6326](https://github.com/gitkraken/vscode-gitlens/issues/6326))
 - Changes the tooltip and popover custom properties from `--wa-tooltip-*` to `--gl-tooltip-*`, each now with a built-in default &mdash; a host that set the old names renames them ([#6326](https://github.com/gitkraken/vscode-gitlens/issues/6326))
+
+### Fixed
+
+- A jump to a commit that is interrupted by moving the graph elsewhere in the page now finishes once the graph is back in the page
+- A scroll restore after a jump has landed is now applied instead of dropped, and `activeRevealSha` stops reporting a jump once it has landed
+- A jump to a commit already in view now stops a jump still sliding toward another commit
+- A scroll restore issued as the graph moves elsewhere in the page now lands on its commit in the new container
 
 ## [0.1.0] - 2026-11-25
 
@@ -17,5 +61,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release of the host-neutral commit graph engine (`@gitkraken/commit-graph`) and its Lit renderer (`@gitkraken/commit-graph-ui`)
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.1.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.3.0...HEAD
+[0.3.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.2.1...gitkraken:releases/commit-graph/v0.3.0
+[0.2.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.2.0...gitkraken:releases/commit-graph/v0.2.1
+[0.2.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.1.0...gitkraken:releases/commit-graph/v0.2.0
 [0.1.0]: https://github.com/gitkraken/vscode-gitlens/releases/tag/releases/commit-graph/v0.1.0

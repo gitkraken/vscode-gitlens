@@ -81,9 +81,22 @@ export async function parseFetchResponseForApi<T>(
 
 		const header = response.status === 401 ? 'x-ausername' : 'retry-after';
 		const value = response.status === 401 || response.status === 403 ? response.headers.get(header) : null;
+		const insufficientScope =
+			(response.status === 401 || response.status === 403) &&
+			/\binsufficient[_ -]scope\b|scope does not match|does not have (?:the )?required scope/i.test(
+				response.headers.get('www-authenticate') ?? '',
+			);
 		throw Object.assign(new Error(`(${response.status}) Unable to decode the provider response.`), {
 			statusCode: response.status,
-			...(value != null && { response: { status: response.status, headers: { [header]: value } } }),
+			...((value != null || insufficientScope) && {
+				response: {
+					status: response.status,
+					headers: {
+						...(value != null && { [header]: value }),
+						...(insufficientScope && { 'www-authenticate': 'Bearer error="insufficient_scope"' }),
+					},
+				},
+			}),
 		});
 	}
 

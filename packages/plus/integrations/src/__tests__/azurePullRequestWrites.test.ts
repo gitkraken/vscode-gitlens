@@ -340,7 +340,7 @@ suite('IntegrationManager Azure DevOps Services pull request writes', () => {
 		}
 	});
 
-	test('blocks current preview conflicts and queued merges while deferring stale previews to Azure', async () => {
+	test('blocks current preview conflicts while deferring stale previews to Azure', async () => {
 		const fixture = await setup();
 		try {
 			fixture.current = { ...pr, mergeStatus: 'conflicts' };
@@ -359,13 +359,58 @@ suite('IntegrationManager Azure DevOps Services pull request writes', () => {
 			const approved = { ...complete, expectedTargetSha: fixture.targetTip };
 			assert.deepEqual(await fixture.manager.writeAzurePullRequest(approved), { ok: false, reason: 'conflict' });
 			assert.equal(fixture.mutations().length, 1);
+		} finally {
+			fixture.dispose();
+		}
+	});
 
-			fixture.current = { ...pr, mergeStatus: 'queued' };
-			const queued = await fixture.manager.resolveAzurePullRequestWriteTarget({ ...scope, number: 42 });
+	test('only allows completion after a reactivated pull request has a successful merge evaluation', async () => {
+		const fixture = await setup();
+		try {
+			fixture.current = { ...pr, status: 'abandoned' };
+			fixture.respond = ({ method, body }) => {
+				if (method !== 'PATCH' || body.status !== 'active') return undefined;
+
+				fixture.current = { ...pr, mergeStatus: 'queued' };
+				return Response.json(fixture.current);
+			};
+			const target = { ...scope, number: pr.pullRequestId };
+			const reactivated = await fixture.manager.writeAzurePullRequest({
+				...address,
+				action: 'reactivate',
+				number: pr.pullRequestId,
+			});
+			assert.ok(reactivated.ok && reactivated.status === 'reactivated');
+			const queued = await fixture.manager.resolveAzurePullRequestWriteTarget(target);
 			assert.ok(queued.ok);
-			assert.deepEqual(queued.capabilities.complete, { kind: 'unavailable', reason: 'conflict' });
-			assert.deepEqual(await fixture.manager.writeAzurePullRequest(approved), { ok: false, reason: 'conflict' });
+			assert.deepEqual(queued.capabilities.complete, { kind: 'unavailable', reason: 'unknown' });
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(complete), { ok: false, reason: 'unknown' });
 			assert.equal(fixture.mutations().length, 1);
+
+			fixture.current.mergeStatus = 'succeeded';
+			const ready = await fixture.manager.resolveAzurePullRequestWriteTarget(target);
+			assert.ok(ready.ok && ready.capabilities.complete.kind === 'available');
+			const completed = await fixture.manager.writeAzurePullRequest(complete);
+			assert.ok(completed.ok && completed.status === 'completed');
+			assert.equal(fixture.mutations().length, 2);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('blocks completion if merge evaluation becomes queued on the final pull request read', async () => {
+		const fixture = await setup();
+		try {
+			let prReads = 0;
+			fixture.respond = ({ method, url }) => {
+				if (method === 'GET' && url.pathname.endsWith('/pullrequests/42') && ++prReads === 2) {
+					fixture.current.mergeStatus = 'queued';
+				}
+				return undefined;
+			};
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(complete), { ok: false, reason: 'unknown' });
+			assert.equal(prReads, 2);
+			assert.equal(fixture.mutations().length, 0);
 		} finally {
 			fixture.dispose();
 		}
@@ -500,10 +545,145 @@ suite('IntegrationManager Azure DevOps Services pull request writes', () => {
 		}
 	});
 
+	for (const action of [
+		create,
+		{ ...address, action: 'edit', number: 42, title: 'Edited' },
+		complete,
+	] satisfies AzurePullRequestWriteOptions[]) {
+		test(`preserves Azure validation detail for ${action.action} without retrying`, async () => {
+			const fixture = await setup();
+			try {
+				const message = 'TF401398: The source branch does not exist.';
+				fixture.respond = ({ method }) =>
+					method !== 'GET' ? Response.json({ message: message }, { status: 400 }) : undefined;
+				assert.deepEqual(await fixture.manager.writeAzurePullRequest(action), {
+					ok: false,
+					reason: 'invalid-input',
+					messages: [message],
+				});
+				assert.equal(fixture.mutations().length, 1);
+			} finally {
+				fixture.dispose();
+			}
+		});
+	}
+
+	for (const state of ['active', 'completed']) {
+		test(`preserves required-reviewer detail in an HTTP 200 ${state} completion refusal and subsequent read`, async () => {
+			const fixture = await setup();
+			try {
+				const message = 'Required reviewers have not been approved';
+				const expected = {
+					ok: false,
+					reason: 'policy-blocked',
+					policy: 'required-reviewers',
+					messages: [message],
+				};
+				fixture.respond = ({ method }) =>
+					method === 'PATCH'
+						? Response.json({
+								...pr,
+								status: state,
+								mergeStatus: 'rejectedByPolicy',
+								mergeFailureMessage: message,
+							})
+						: undefined;
+				assert.deepEqual(await fixture.manager.writeAzurePullRequest(complete), expected);
+				fixture.respond = ({ url }) =>
+					url.pathname.endsWith('/pullrequests/42')
+						? Response.json({
+								...pr,
+								status: 'completed',
+								mergeStatus: 'rejectedByPolicy',
+								mergeFailureMessage: message,
+							})
+						: undefined;
+				assert.deepEqual(
+					await fixture.manager.resolveAzurePullRequestWriteTarget({ ...scope, number: 42 }),
+					expected,
+				);
+				assert.equal(fixture.mutations().length, 1);
+			} finally {
+				fixture.dispose();
+			}
+		});
+	}
+
+	test('redacts the selected credential and live account from validation errors', async () => {
+		const fixture = await setup();
+		try {
+			fixture.respond = ({ method }) =>
+				method === 'POST'
+					? Response.json(
+							{ message: `TF401398: Invalid branch. selected-token ${accountId}` },
+							{ status: 400 },
+						)
+					: undefined;
+			const result = await fixture.manager.writeAzurePullRequest(create);
+			assert.deepEqual(result, {
+				ok: false,
+				reason: 'invalid-input',
+				messages: ['TF401398: Invalid branch. [redacted] [redacted]'],
+			});
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	for (const preflight of [true, false]) {
+		test(`reports an explicit missing code scope (preflight: ${preflight})`, async () => {
+			const fixture = await setup();
+			try {
+				fixture.respond = ({ method }) =>
+					(preflight ? method === 'GET' : method === 'POST')
+						? Response.json(
+								{},
+								{ status: 403, headers: { 'WWW-Authenticate': 'Bearer error="insufficient_scope"' } },
+							)
+						: undefined;
+				assert.deepEqual(await fixture.manager.writeAzurePullRequest(create), {
+					ok: false,
+					reason: 'insufficient-scope',
+				});
+				assert.equal(fixture.mutations().length, preflight ? 0 : 1);
+			} finally {
+				fixture.dispose();
+			}
+		});
+	}
+
+	for (const contentType of ['application/json', 'application/problem+json']) {
+		for (const preflight of [true, false]) {
+			test(`keeps an explicit scope refusal with an undecodable ${contentType} body (preflight: ${preflight})`, async () => {
+				const fixture = await setup();
+				try {
+					fixture.respond = ({ method }) =>
+						(preflight ? method === 'GET' : method === 'POST')
+							? new Response('sensitive malformed body', {
+									status: 403,
+									headers: {
+										'content-type': contentType,
+										'www-authenticate':
+											'Bearer error="insufficient_scope", private="selected-token"',
+									},
+								})
+							: undefined;
+					assert.deepEqual(await fixture.manager.writeAzurePullRequest(create), {
+						ok: false,
+						reason: 'insufficient-scope',
+					});
+					assert.equal(fixture.mutations().length, preflight ? 0 : 1);
+				} finally {
+					fixture.dispose();
+				}
+			});
+		}
+	}
+
 	test('distinguishes provider rejection, pending completion, and ambiguous writes without retrying', async () => {
 		const fixture = await setup();
 		try {
-			const cases: [number, object, string][] = [
+			const cases: [number, object, string, { messages: string[]; policy: 'required-reviewers' }?][] = [
 				[400, {}, 'invalid-input'],
 				[401, {}, 'forbidden'],
 				[403, {}, 'forbidden'],
@@ -517,14 +697,23 @@ suite('IntegrationManager Azure DevOps Services pull request writes', () => {
 				[200, { ...pr, status: 'completed', mergeStatus: 'rejectedByPolicy' }, 'policy-blocked'],
 				[200, { ...pr, status: 'completed', mergeStatus: 'notSet' }, 'outcome-unknown'],
 				[200, { ...pr, status: 'abandoned', mergeStatus: 'queued' }, 'outcome-unknown'],
-				[400, { message: 'Required reviewers have not been approved' }, 'policy-blocked'],
+				[
+					400,
+					{ message: 'Required reviewers have not been approved' },
+					'policy-blocked',
+					{ messages: ['Required reviewers have not been approved'], policy: 'required-reviewers' },
+				],
 				[409, { message: 'The source branch has changed' }, 'source-changed'],
 			];
-			for (const [status, body, reason] of cases) {
+			for (const [status, body, reason, details] of cases) {
 				fixture.respond = ({ method }) =>
 					method === 'PATCH' ? Response.json(body, { status: status }) : undefined;
 				const before = fixture.mutations().length;
-				assert.deepEqual(await fixture.manager.writeAzurePullRequest(complete), { ok: false, reason: reason });
+				assert.deepEqual(await fixture.manager.writeAzurePullRequest(complete), {
+					ok: false,
+					reason: reason,
+					...details,
+				});
 				assert.equal(fixture.mutations().length, before + 1);
 			}
 			fixture.respond = ({ method }) => {

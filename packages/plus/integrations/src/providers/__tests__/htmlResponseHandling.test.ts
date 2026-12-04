@@ -45,6 +45,30 @@ test('an undecodable 403 preserves its status and only the throttle header', asy
 	});
 });
 
+for (const status of [401, 403]) {
+	test(`an undecodable ${status} preserves only a normalized scope challenge`, async () => {
+		const response = new Response('sensitive malformed JSON', {
+			status: status,
+			headers: {
+				'content-type': 'application/json',
+				'www-authenticate': 'Bearer error="insufficient_scope", authorization_uri="private"',
+				'set-cookie': 'private',
+			},
+		});
+		await assert.rejects(parseFetchResponseForApi(response), (ex: Error) => {
+			assert.deepEqual(
+				{ ...ex },
+				{
+					statusCode: status,
+					response: { status: status, headers: { 'www-authenticate': 'Bearer error="insufficient_scope"' } },
+				},
+			);
+			assert.doesNotMatch(String(ex), /sensitive|private/);
+			return true;
+		});
+	});
+}
+
 test('an undecodable 401 preserves its status and only the authenticated user header', async () => {
 	const response = new Response('sensitive malformed JSON', {
 		status: 401,

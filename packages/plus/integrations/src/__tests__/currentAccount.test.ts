@@ -3,11 +3,13 @@ import { suite, test } from 'mocha';
 import { RequestRateLimitError } from '@gitlens/git/errors.js';
 import type { Account } from '@gitlens/git/models/author.js';
 import { CacheController } from '@gitlens/utils/promiseCache.js';
+import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
 import type { ProviderAuthenticationSession } from '../authentication/models.js';
 import {
 	GitCloudHostIntegrationId,
 	GitSelfManagedHostIntegrationId,
 	IssuesCloudHostIntegrationId,
+	IssuesSelfManagedHostIntegrationId,
 } from '../constants.js';
 import type { IntegrationIds } from '../constants.js';
 import { createIntegrationManager as createPublicIntegrationManager } from '../index.js';
@@ -23,8 +25,7 @@ import { connectedGitHub, primarySession } from './sweepHelpers.js';
  * tracker alike, going through the same host-supplied cache as {@link IntegrationBase.getCurrentAccount}.
  *
  * What these pin: an absent account is NEVER reported without a warning — unlike a list/batch read, there is no
- * benign empty answer here — and a provider that can't answer at all (Jira Data Center has no current-account
- * lookup) is told apart from one that simply has no session.
+ * benign empty answer here — and an unsupported lookup is distinct from a missing session.
  */
 
 type Manager = ReturnType<typeof createIntegrationManager>;
@@ -119,6 +120,61 @@ suite('IntegrationManager.getCurrentAccount', () => {
 		assert.equal(result.warnings.length, 1);
 
 		manager.dispose();
+	});
+
+	test('Jira Data Center reads the account key for each connection on a shared host', async () => {
+		const providerId = IssuesSelfManagedHostIntegrationId.JiraServer;
+		const host = 'jira.example';
+		const runtime = createFakeRuntime();
+		const storeConnection = async (id: string, site: string) => {
+			const configured = new ConfiguredIntegrationService(runtime);
+			try {
+				await configured.storeSession(providerId, {
+					...trackerSession(host),
+					id: id,
+					accessToken: `test-token-${id}`,
+					baseUrl: `https://${host}/${site}/jira`,
+				});
+			} finally {
+				configured.dispose();
+			}
+		};
+		await storeConnection('west', 'west');
+		await storeConnection('east', 'east');
+		const requested: { path: string; auth: string | null }[] = [];
+		runtime.http.fetch = async (input, init) => {
+			const url = new URL(String(input));
+			assert.equal(url.origin, `https://${host}`);
+			assert.match(url.pathname, /^\/(west|east)\/jira\/rest\/api\/2\/myself$/);
+			const site = url.pathname.split('/')[1];
+			requested.push({ path: url.pathname, auth: new Headers(init?.headers).get('authorization') });
+			return Response.json({
+				key: `account-${site}`,
+				name: 'same-username',
+				displayName: 'User',
+				avatarUrls: {},
+			});
+		};
+		const manager = createPublicIntegrationManager(runtime);
+		try {
+			const east = await manager.getCurrentAccount({ providerId: providerId, connectionId: 'east' });
+			const west = await manager.getCurrentAccount({ providerId: providerId, connectionId: 'west' });
+			assert.equal(east.account?.id, 'account-east');
+			assert.equal(west.account?.id, 'account-west');
+			assert.deepEqual(east.warnings, []);
+			assert.deepEqual(west.warnings, []);
+
+			await storeConnection('east', 'west');
+			const moved = await manager.getCurrentAccount({ providerId: providerId, connectionId: 'east' });
+			assert.equal(moved.account?.id, 'account-west');
+			assert.deepEqual(requested, [
+				{ path: '/east/jira/rest/api/2/myself', auth: 'Bearer test-token-east' },
+				{ path: '/west/jira/rest/api/2/myself', auth: 'Bearer test-token-west' },
+				{ path: '/west/jira/rest/api/2/myself', auth: 'Bearer test-token-east' },
+			]);
+		} finally {
+			manager.dispose();
+		}
 	});
 
 	test('connectionId reads that connection account, not the primary', async () => {

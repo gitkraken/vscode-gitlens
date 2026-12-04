@@ -13,12 +13,14 @@ import { cspStyleMap } from '@gitlens/components/cspStyleMap.directive.js';
 import { getBranchNameWithoutRemote, getRemoteNameFromBranchName } from '@gitlens/utils/gitRefs.js';
 import type { CommitGraphHostingServiceType } from '../../contracts/rows.js';
 import type {
+	AssociatedItemMetadata,
 	GraphDownstreams,
 	GraphExcludeRefs,
 	GraphExcludeTypes,
 	IssueMetadata,
 	PullRequestMetadata,
 } from '../../contracts/state.js';
+import { renderHostIcon } from '../../hostIcon.js';
 import type { GraphCommitRef, GraphCommitView, RowRefOrder } from '../../rows/commit.js';
 import { isRefHidden, isUpstreamRemoteOf, sortRowRefs } from '../../rows/commit.js';
 import type { RowMarkerRole, RowMarkerTips } from '../../rows/markers.js';
@@ -75,6 +77,7 @@ export interface RefPillHooks {
 	getPullRequests: (ref: ParsedRef) => PullRequestMetadata[] | undefined;
 	/** The ref's associated issues (from the lazily-fetched metadata), keyed by the ref's own id. */
 	getIssues: (ref: ParsedRef) => IssueMetadata[] | undefined;
+	getAssociatedItems: (ref: ParsedRef) => AssociatedItemMetadata[] | undefined;
 	/** The id whose `refsMetadata` entry carries this ref's ahead/behind (a head's own id, or — for a
 	 *  remote — its tracking local's id). Same id `getUpstream` resolves against; drives the upstream
 	 *  segment's `data-ref-id` so a double-click there can look the raw metadata object back up. */
@@ -303,11 +306,6 @@ function pullRequestGlyph(pr: PullRequestMetadata): { icon: string; modifier: st
 	return getAutolinkIcon('pr', (pr.state?.toLowerCase() as AutolinkIconStatus) ?? 'opened', pr.isDraft);
 }
 
-/**
- * First PR/issue metadata item for a pill, resolved from whichever ref actually carries it: the
- * primary ref, or — mirroring `renderUpstreamSegment`'s pairing — its in-sync upstream counterpart
- * on this row (a remote-only branch's PR/issue metadata is keyed on the remote's own id).
- */
 function firstRefMetadata<T>(
 	hooks: RefPillHooks | undefined,
 	getList: (hooks: RefPillHooks, ref: ParsedRef) => T[] | undefined,
@@ -325,14 +323,6 @@ function firstRefMetadata<T>(
 	}
 	return undefined;
 }
-
-// PR/issue chips: a compact, same-height addendum to the pill (mirrors `.gl-graph__ref-pill-upstream`'s
-// divider treatment). `expanded` false (resting pill) renders icon-only — the id/label text only shows
-// in the hover-expand overlay copy (`expanded: true`) — but the aria-label and ALL data attributes stay
-// on both copies (double-click routing + a11y never depend on which copy is on screen). Data attributes
-// match the pill's own (`data-ref-name`/`-kind`/`-remote`/`-is-head`/`-vscode-context`) plus a
-// `data-ref-metadata-type` discriminator, so a later double-click-routing pass can resolve both the
-// metadata item AND the owning ref (host guard needs `ref.context`) from this chip.
 
 /**
  * The pull-request hover card. Rendered by the graph's ONE delegated tooltip rather than by a popover per
@@ -397,6 +387,15 @@ export function renderIssueTooltipCard(issue: IssueMetadata): TemplateResult {
 	</div>`;
 }
 
+export function renderAssociatedItemTooltipCard(item: AssociatedItemMetadata): TemplateResult {
+	return html`<div class="gl-graph__ref-metadata-card">
+		<div class="gl-graph__ref-metadata-card-head">
+			${renderHostIcon(item.icon || 'link', 'gl-graph__ref-metadata-card-icon')}
+			<span class="gl-graph__ref-metadata-card-title">${item.title}</span>
+		</div>
+	</div>`;
+}
+
 function renderPrChip(pr: PullRequestMetadata, ref: ParsedRef, expanded: boolean): TemplateResult {
 	const label = `#${pr.id}`;
 	return html`<span
@@ -453,6 +452,32 @@ function renderIssueChip(issue: IssueMetadata, ref: ParsedRef, expanded: boolean
 	>
 		<code-icon icon="issues"></code-icon>${
 			expanded ? html`<span class="gl-graph__ref-pill-chip-id">${label}</span>` : nothing
+		}
+	</span>`;
+}
+
+function associatedItemName(item: AssociatedItemMetadata): string {
+	return item.label != null && item.label.trim().length > 0 ? item.label : item.title;
+}
+
+function renderAssociatedChip(item: AssociatedItemMetadata, ref: ParsedRef, expanded: boolean): TemplateResult {
+	return html`<span
+		class="gl-graph__ref-pill-associated"
+		role="button"
+		tabindex=${expanded ? nothing : '-1'}
+		aria-label=${associatedItemName(item)}
+		data-ref-metadata-type="associated"
+		data-ref-id=${ref.id ?? nothing}
+		data-ref-name=${ref.name}
+		data-ref-kind=${ref.kind}
+		data-ref-remote=${ref.owner ?? nothing}
+		data-ref-is-head=${ref.current ? 'true' : nothing}
+		data-vscode-context=${ref.context ?? nothing}
+	>
+		${renderHostIcon(item.icon || 'link', 'gl-graph__ref-pill-associated-icon')}${
+			expanded
+				? html`<span class="gl-graph__ref-pill-chip-id gl-graph__ref-pill-chip-title">${item.title}</span>`
+				: nothing
 		}
 	</span>`;
 }
@@ -823,22 +848,21 @@ function renderOnePill(
 				: nothing;
 	}
 
-	// PR/issue chips: first item only — a pill has room for a single badge of each kind.
-	// Rendered twice — icon-only for the resting pill, icon+label for the hover-expand overlay copy below.
 	const prMeta = firstRefMetadata(hooks, (h, r) => h.getPullRequests(r), ref, upstreamOnRow);
 	const prChip = prMeta != null ? renderPrChip(prMeta.item, prMeta.ref, false) : nothing;
 	const prChipExpanded = prMeta != null ? renderPrChip(prMeta.item, prMeta.ref, true) : nothing;
 	const issueMeta = firstRefMetadata(hooks, (h, r) => h.getIssues(r), ref, upstreamOnRow);
 	const issueChip = issueMeta != null ? renderIssueChip(issueMeta.item, issueMeta.ref, false) : nothing;
 	const issueChipExpanded = issueMeta != null ? renderIssueChip(issueMeta.item, issueMeta.ref, true) : nothing;
+	const associatedMeta = firstRefMetadata(hooks, (h, r) => h.getAssociatedItems(r), ref, upstreamOnRow);
+	const associatedChip =
+		associatedMeta != null ? renderAssociatedChip(associatedMeta.item, associatedMeta.ref, false) : nothing;
+	const associatedChipExpanded =
+		associatedMeta != null ? renderAssociatedChip(associatedMeta.item, associatedMeta.ref, true) : nothing;
 
 	const nameJump = rowMarker?.jumpSha != null;
 	const nameTip = nameJump ? l10n.t('Jump to HEAD ({0})', ref.name) : undefined;
-	// The overlay copy's name zone needs the same wrapper to hang that band on (the resting pill has `-main`);
-	// only built for the jump case so every other pill's overlay markup is untouched.
-	// Rendered into BOTH the in-flow pill and the hover-expand overlay — the overlay is `pointer-events:
-	// auto` and covers the pill once hovered, so a control present only in the pill could never be clicked.
-	// Same duplication the upstream / target / PR / issue segments already rely on.
+	// KEEP: render every pill control in both the pill and the expand overlay; the hovered overlay covers the pill.
 	const leadingSlot = renderLeadingSlot(ref, edgePinned, hooks);
 	const expandName = html`${leadingSlot}<span class="gl-graph__ref-pill-expand-label"
 			>${chipLabel(ref, options.showRemoteNames)}</span
@@ -848,7 +872,7 @@ function renderOnePill(
 		style=${cspStyleMap(refStyle(color, isHead, 'pill'))}
 		role="button"
 		tabindex="-1"
-		aria-label=${describeRef(ref, hooks)}
+		aria-label=${describeRef(ref, hooks, false, upstreamOnRow)}
 		aria-haspopup=${options.hasPopover ? 'menu' : nothing}
 		data-jump-sha=${rowMarker?.jumpSha ?? nothing}
 		data-ref-id=${ref.id ?? nothing}
@@ -869,7 +893,7 @@ function renderOnePill(
 					: html`<span class="gl-graph__ref-pill-label">${chipLabel(ref, options.showRemoteNames)}</span>`
 			}
 		</span>
-		${upstreamSegment}${targetSegment}${prChip}${issueChip}${options.moreBadge}
+		${upstreamSegment}${targetSegment}${prChip}${issueChip}${associatedChip}${options.moreBadge}
 		${
 			rowMarker?.iconsOnly === true
 				? nothing
@@ -883,8 +907,8 @@ function renderOnePill(
 									>`
 								: expandName
 						}${upstreamSegment}${targetSegmentExpanded}${prChipExpanded}${issueChipExpanded}${
-							options.moreBadge
-						}</span
+							associatedChipExpanded
+						}${options.moreBadge}</span
 					>`
 		}
 	</span>`;
@@ -1353,7 +1377,7 @@ function chipLabel(ref: ParsedRef, showRemoteNames: boolean): string | TemplateR
 	return html`${ref.name}<span class="gl-graph__ref-pill-label-remote">${ref.owner}</span>`;
 }
 
-function describeRef(ref: ParsedRef, hooks?: RefPillHooks, focused = false): string {
+function describeRef(ref: ParsedRef, hooks?: RefPillHooks, focused = false, pairedUpstream?: ParsedRef): string {
 	let description: string;
 	if (ref.kind === 'tag') {
 		description = focused ? l10n.t('focused tag {0}', ref.name) : l10n.t('tag {0}', ref.name);
@@ -1371,7 +1395,7 @@ function describeRef(ref: ParsedRef, hooks?: RefPillHooks, focused = false): str
 				: l10n.t('branch {0}', ref.name);
 	}
 
-	const pr = hooks?.getPullRequests(ref)?.[0];
+	const pr = firstRefMetadata(hooks, (h, r) => h.getPullRequests(r), ref, pairedUpstream)?.item;
 	if (pr != null) {
 		let pullRequest: string;
 		switch (pr.state) {
@@ -1398,9 +1422,13 @@ function describeRef(ref: ParsedRef, hooks?: RefPillHooks, focused = false): str
 		}
 		description = l10n.t('{0}, {1}', description, pullRequest);
 	}
-	const issue = hooks?.getIssues(ref)?.[0];
+	const issue = firstRefMetadata(hooks, (h, r) => h.getIssues(r), ref, pairedUpstream)?.item;
 	if (issue != null) {
 		description = l10n.t('{0}, issue {1}', description, issue.displayId);
+	}
+	const associated = firstRefMetadata(hooks, (h, r) => h.getAssociatedItems(r), ref, pairedUpstream)?.item;
+	if (associated != null) {
+		description = l10n.t('{0}, {1}', description, associatedItemName(associated));
 	}
 	return description;
 }

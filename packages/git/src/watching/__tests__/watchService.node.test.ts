@@ -2,11 +2,12 @@ import assert from 'node:assert';
 import { describe, it, mock } from 'node:test';
 import { mixinDisposable } from '@gitlens/utils/disposable.js';
 import { normalizePath } from '@gitlens/utils/path.js';
+import { defer } from '@gitlens/utils/promise.js';
 import { fileUri, getRepositoryKey } from '@gitlens/utils/uri.js';
 import { Cache } from '../../cache.js';
 import { FileType } from '../../context.js';
 import type { GitDir } from '../../models/repository.js';
-import type { WatcherRepoChangeEvent } from '../changeEvent.js';
+import type { WatcherRepoChangeEvent, WorkingTreeChangeEvent } from '../changeEvent.js';
 import { GitIgnoreFilter } from '../gitIgnoreFilter.js';
 import type {
 	FileWatcher,
@@ -14,6 +15,8 @@ import type {
 	FileWatcherReliability,
 	FileWatchEvent,
 	FileWatchingProvider,
+	GitIgnoreRefreshReason,
+	GitIgnoringFileWatcher,
 } from '../provider.js';
 import { dotGitGlobCombined, dotGitGlobCommon, workingTreeExcludes } from '../watcherPatterns.js';
 import { RepositoryWatchService } from '../watchService.js';
@@ -924,9 +927,11 @@ describe('RepositoryWatchService', () => {
 					`${root}/vendor/lib/.git/HEAD`,
 					`${root}/vendor/lib/.git/index.lock`,
 					`${root}/.watchman-cookie-host-1-2`,
+					`${root}/src/.watchman-cookie-host-1-3`,
 					`${root}/src/a.ts`,
+					`${root}/src/my.watchman-cookie-host-1-4`,
 				]),
-				[`${root}/src/a.ts`],
+				[`${root}/src/a.ts`, `${root}/src/my.watchman-cookie-host-1-4`],
 			);
 		});
 
@@ -1512,6 +1517,826 @@ describe('RepositoryWatchService', () => {
 		});
 	});
 
+	describe('index-aware working-tree event filtering', () => {
+		function createIgnoredLogFilter(): GitIgnoreFilter {
+			return new GitIgnoreFilter({
+				repoPath: '/repo',
+				gitDirPath: '/repo/.git',
+				fs: {
+					readFile: async uri => {
+						if (uri.path !== '/repo/.gitignore') throw new Error('ENOENT');
+						return new TextEncoder().encode('*.log\n');
+					},
+					stat: async () => undefined,
+					readDirectory: async () => [],
+				},
+			});
+		}
+
+		it(
+			'keeps literal POSIX backslashes in a name resembling a metadata path',
+			{
+				skip: process.platform === 'win32',
+				timeout: 5_000,
+			},
+			async () => {
+				const { factory, watchers } = createMockFactory();
+				const filter = createIgnoredLogFilter();
+				const check = mock.fn(async (_paths: readonly string[]) => new Set<string>());
+				using service = new RepositoryWatchService({
+					watchingProvider: factory,
+					getIgnoreFilter: () => filter,
+					getIgnorePathChecker: () => check,
+				});
+				const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				using tree = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+				const received = defer<WorkingTreeChangeEvent>();
+				using listener = tree.onDidChangeWorkingTree(received.fulfill);
+				const name = 'asset\\.git\\tracked.log';
+				watchers[0].fire({ path: '/repo/.git/ignored.log', reason: 'change' });
+				watchers[0].fire({ path: `/repo/${name}`, reason: 'change' });
+				assert.deepStrictEqual([...(await received.promise).paths], [`/repo/${name}`]);
+				assert.deepStrictEqual(check.mock.calls[0]?.arguments[0], [name]);
+			},
+		);
+
+		it('cancels a pending Git check while suspended and reconciles on resume', { timeout: 5_000 }, async () => {
+			const { factory, watchers } = createMockFactory();
+			const filter = createIgnoredLogFilter();
+			const checking = defer<AbortSignal>();
+			const result = defer<ReadonlySet<string>>();
+			using service = new RepositoryWatchService({
+				watchingProvider: factory,
+				getIgnoreFilter: () => filter,
+				getIgnorePathChecker: () => (_, cancellation) => {
+					checking.fulfill(cancellation);
+					return result.promise;
+				},
+			});
+			const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+			assertHandle(handle);
+			using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+			const watcher = watchers.find(w => w.basePath === '/repo');
+			assert.ok(watcher != null);
+
+			watcher.fire({ path: '/repo/tracked.log', reason: 'change' });
+			const signal = await checking.promise;
+			service.suspendAll();
+			assert.ok(signal.aborted);
+			result.fulfill(new Set<string>());
+
+			const reconciled = defer<WorkingTreeChangeEvent>();
+			using listener = subscription.onDidChangeWorkingTree(reconciled.fulfill);
+			service.resumeAll(() => 0);
+			const event = await reconciled.promise;
+			assert.ok(event.incomplete);
+			assert.strictEqual(event.paths.size, 0);
+			handle.dispose();
+		});
+
+		it(
+			'invalidates a pending ignore check after an announced index write without a metadata watch',
+			{ timeout: 5000 },
+			async () => {
+				const { factory, watchers } = createMockFactory();
+				const filter = createIgnoredLogFilter();
+				const checking = defer<AbortSignal>();
+				const result = defer<ReadonlySet<string>>();
+				using service = new RepositoryWatchService({
+					watchingProvider: factory,
+					getIgnoreFilter: () => filter,
+					getIgnorePathChecker: () => (_, cancellation) => {
+						checking.fulfill(cancellation);
+						return result.promise;
+					},
+				});
+				const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+				assert.strictEqual(watchers.length, 1);
+				watchers[0].fire({ path: '/repo/output.log', reason: 'change' });
+				const signal = await checking.promise;
+				const reconciled = defer<WorkingTreeChangeEvent>();
+				using listener = subscription.onDidChangeWorkingTree(reconciled.fulfill);
+				service.noteSelfWrite('/repo', ['index']);
+				assert.ok(signal.aborted);
+				result.fulfill(new Set(['output.log']));
+				assert.ok((await reconciled.promise).incomplete);
+			},
+		);
+
+		it('invalidates an in-flight ignore check when shared excludes change', { timeout: 5000 }, async () => {
+			const { factory, watchers } = createMockFactory();
+			const filter = createIgnoredLogFilter();
+			const checking = defer<AbortSignal>();
+			const result = defer<ReadonlySet<string>>();
+			using service = new RepositoryWatchService({
+				watchingProvider: factory,
+				getIgnoreFilter: () => filter,
+				getIgnorePathChecker: () => (_, cancellation) => {
+					checking.fulfill(cancellation);
+					return result.promise;
+				},
+			});
+			const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+			assertHandle(handle);
+			using repo = handle.session.subscribe({ delayMs: 0 });
+			using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+			const tree = watchers.find(w => w.basePath === '/repo')!;
+			const gitDir = watchers.find(w => w.basePath === '/repo/.git')!;
+			tree.fire({ path: '/repo/output.log', reason: 'change' });
+			const signal = await checking.promise;
+			const reconciled = defer<WorkingTreeChangeEvent>();
+			using listener = subscription.onDidChangeWorkingTree(reconciled.fulfill);
+			gitDir.fire({ path: '/repo/.git/info/exclude', reason: 'change' });
+			assert.ok(signal.aborted);
+			result.fulfill(new Set(['output.log']));
+			assert.ok((await reconciled.promise).incomplete);
+		});
+
+		for (const indexFirst of [true, false]) {
+			it(
+				`reconciles an ignored rename when the index notification comes ${indexFirst ? 'first' : 'last'}`,
+				{ timeout: 5_000 },
+				async () => {
+					const { factory, watchers } = createMockFactory(true);
+					const filter = createIgnoredLogFilter();
+					using service = new RepositoryWatchService({
+						watchingProvider: factory,
+						getIgnoreFilter: () => filter,
+						getIgnorePathChecker: () => async () => new Set(['old.log']),
+						getIgnoredDirectories: async () => [],
+					});
+					const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+					assertHandle(handle);
+					using repo = handle.session.subscribe({ delayMs: 0 });
+					using subscription = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+					const tree = watchers.find(w => w.basePath === '/repo');
+					const gitDir = watchers.find(w => w.basePath === '/repo/.git');
+					assert.ok(tree != null && gitDir != null);
+					gitDir.start();
+
+					const delivered = defer<void>();
+					const reconciled = defer<void>();
+					using listener = subscription.onDidChangeWorkingTree(event => {
+						if (event.paths.has('/repo/new.log')) {
+							delivered.fulfill();
+						}
+						if (event.incomplete) {
+							reconciled.fulfill();
+						}
+					});
+					if (indexFirst) {
+						gitDir.fire({ path: '/repo/.git/index', reason: 'change' });
+					}
+
+					tree.fire({ path: '/repo/old.log', reason: 'delete' });
+					tree.fire({ path: '/repo/new.log', reason: 'create' });
+					await delivered.promise;
+					await reconciled.promise;
+					if (!indexFirst) {
+						gitDir.fire({ path: '/repo/.git/index', reason: 'change' });
+					}
+					handle.dispose();
+				},
+			);
+		}
+	});
+
+	describe('provider-managed Git ignore pruning', () => {
+		const inputs = {
+			infoExcludePath: '/repo/.git/info/exclude',
+			excludesFilePath: null,
+			ignoreCase: false,
+			protectedDirectories: [],
+		};
+
+		it(
+			're-reads new nested rules and tracked protections after native coverage starts',
+			{ timeout: 5000 },
+			async () => {
+				const { factory, watchers } = createMockFactory(true);
+				const initial = defer<void>();
+				const started = defer<void>();
+				const verification = defer<void>();
+				const verifying = defer<void>();
+				const latestVerification = defer<void>();
+				const verifyingLatest = defer<void>();
+				let refreshedInputs = { ...inputs, protectedDirectories: ['out'] };
+				let edited = false;
+				const filter = new GitIgnoreFilter({
+					repoPath: '/repo',
+					gitDirPath: '/repo/.git',
+					fs: {
+						readFile: async uri => {
+							if (uri.path.endsWith('/nested/.gitignore')) return new TextEncoder().encode('hidden.js\n');
+
+							assert.strictEqual(uri.path, '/repo/.gitignore');
+							return new TextEncoder().encode(edited ? '' : 'out/\n');
+						},
+						stat: async () => undefined,
+						readDirectory: async () => [],
+					},
+					getGitIgnorePaths: async () => (edited ? ['nested/.gitignore'] : []),
+				});
+				const refreshGitIgnores = mock.fn<GitIgnoringFileWatcher['refreshGitIgnores']>(reason => {
+					if (reason === 'initial') {
+						started.fulfill();
+						return initial.promise;
+					}
+
+					if (verifying.pending) {
+						verifying.fulfill();
+						return verification.promise;
+					}
+
+					verifyingLatest.fulfill();
+					return latestVerification.promise;
+				});
+				using service = new RepositoryWatchService({
+					watchingProvider: {
+						...factory,
+						callsOnDidStart: true,
+						createGitIgnoringWatcher: (basePath, onEvent, options) =>
+							Object.assign(factory.createWatcher(basePath, '**', onEvent, options), {
+								refreshGitIgnores: refreshGitIgnores,
+							}),
+					},
+					getGitIgnoreWatchInputs: async (_, __, options) =>
+						options?.refreshConfig && edited ? refreshedInputs : inputs,
+					getIgnoreFilter: () => filter,
+					defaultWorkingTreeDelayMs: 20,
+				});
+				const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				using repoSub = handle.session.subscribe();
+				using wtSub = handle.session.subscribeToWorkingTree();
+				const readyEvent = defer<WorkingTreeChangeEvent>();
+				using listener = wtSub.onDidChangeWorkingTree(readyEvent.fulfill);
+				await started.promise;
+				await filter.ready();
+				assert.ok(filter.isIgnored('out/file'));
+
+				edited = true;
+				const watcher = watchers.find(w => w.basePath === '/repo')!;
+				watcher.start();
+				initial.fulfill();
+				await verifying.promise;
+				assert.ok(service.isWorkingTreeStarting('/repo'));
+				assert.ok(readyEvent.pending);
+				assert.ok(!filter.isIgnored('out/file'));
+				assert.ok(filter.isIgnored('nested/hidden.js'));
+				assert.deepStrictEqual(
+					refreshGitIgnores.mock.calls.map(call => call.arguments),
+					[
+						['initial', inputs],
+						['recovery', refreshedInputs],
+					],
+				);
+
+				refreshedInputs = { ...inputs, protectedDirectories: ['latest'] };
+				watcher.fire({ path: '/repo/.gitignore', reason: 'change' });
+				verification.fulfill();
+				await verifyingLatest.promise;
+				assert.ok(service.isWorkingTreeStarting('/repo'));
+				assert.ok(readyEvent.pending);
+				assert.deepStrictEqual(refreshGitIgnores.mock.calls[2].arguments, ['recovery', refreshedInputs]);
+
+				latestVerification.fulfill();
+				assert.deepStrictEqual(await readyEvent.promise, {
+					repoPath: '/repo',
+					paths: new Set(),
+					incomplete: true,
+				});
+				assert.ok(!service.isWorkingTreeStarting('/repo'));
+			},
+		);
+
+		for (const unavailableAtPlacement of [true, false]) {
+			it(
+				`waits for verified rules after ${unavailableAtPlacement ? 'synchronous unavailability' : 'loss during verification'} without a start callback`,
+				{ timeout: 5000 },
+				async () => {
+					const { factory, watchers } = createMockFactory(true, basePath =>
+						unavailableAtPlacement && basePath === '/repo' ? 'unwatchable' : undefined,
+					);
+					const initialRequested = defer<void>();
+					const staleRequested = defer<void>();
+					const stale = defer<void>();
+					const currentRequested = defer<void>();
+					const current = defer<void>();
+					const refresh = mock.fn<GitIgnoringFileWatcher['refreshGitIgnores']>(reason => {
+						if (reason === 'initial') {
+							initialRequested.fulfill();
+							return Promise.resolve();
+						}
+						if (!unavailableAtPlacement && staleRequested.pending) {
+							staleRequested.fulfill();
+							return stale.promise;
+						}
+
+						currentRequested.fulfill();
+						return current.promise;
+					});
+					using service = new RepositoryWatchService({
+						watchingProvider: {
+							...factory,
+							callsOnDidStart: true,
+							createGitIgnoringWatcher: (basePath, onEvent, options) =>
+								Object.assign(factory.createWatcher(basePath, '**', onEvent, options), {
+									refreshGitIgnores: refresh,
+								}),
+						},
+						polling: { stat: async () => undefined },
+						getGitIgnoreWatchInputs: async () => inputs,
+						defaultWorkingTreeDelayMs: 20,
+					});
+					const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+					assertHandle(handle);
+					using repoSub = handle.session.subscribe();
+					using wtSub = handle.session.subscribeToWorkingTree();
+					const loss = defer<WorkingTreeChangeEvent>();
+					const ready = defer<WorkingTreeChangeEvent>();
+					const changed = mock.fn((event: WorkingTreeChangeEvent) => {
+						if (!unavailableAtPlacement && loss.pending) {
+							loss.fulfill(event);
+						} else {
+							ready.fulfill(event);
+						}
+					});
+					using listener = wtSub.onDidChangeWorkingTree(changed);
+					await initialRequested.promise;
+
+					const candidate = watchers.find(w => w.basePath === '/repo')!;
+					if (!unavailableAtPlacement) {
+						await staleRequested.promise;
+						candidate.report('unwatchable');
+						assert.deepStrictEqual(await loss.promise, {
+							repoPath: '/repo',
+							paths: new Set(),
+							incomplete: true,
+						});
+					}
+					assert.ok(!service.isWorkingTreeStarting('/repo'));
+
+					stale.fulfill();
+					await new Promise<void>(resolve => setImmediate(resolve));
+					assert.ok(currentRequested.pending);
+					assert.ok(ready.pending);
+
+					candidate.report('reliable');
+					await currentRequested.promise;
+					assert.ok(service.isWorkingTreeStarting('/repo'));
+					assert.ok(ready.pending);
+
+					current.fulfill();
+					assert.deepStrictEqual(await ready.promise, {
+						repoPath: '/repo',
+						paths: new Set(),
+						incomplete: true,
+					});
+					assert.ok(!service.isWorkingTreeStarting('/repo'));
+
+					candidate.start();
+					await delay(40);
+					assert.strictEqual(changed.mock.callCount(), unavailableAtPlacement ? 1 : 2);
+				},
+			);
+		}
+
+		for (const overflow of [true, false]) {
+			it(
+				`waits for new verification after ${overflow ? 'overflow during refresh' : 'an ignore edit before a late start callback'}`,
+				{ timeout: 5000 },
+				async () => {
+					const { factory, watchers } = createMockFactory(true);
+					const firstRequested = defer<void>();
+					const first = defer<void>();
+					const latestRequested = defer<void>();
+					const latest = defer<void>();
+					const refresh = mock.fn<GitIgnoringFileWatcher['refreshGitIgnores']>(reason => {
+						if (reason === 'initial') return Promise.resolve();
+
+						if (firstRequested.pending) {
+							firstRequested.fulfill();
+							return first.promise;
+						}
+
+						latestRequested.fulfill();
+						return latest.promise;
+					});
+					using service = new RepositoryWatchService({
+						watchingProvider: {
+							...factory,
+							callsOnDidStart: true,
+							createGitIgnoringWatcher: (basePath, onEvent, options) =>
+								Object.assign(factory.createWatcher(basePath, '**', onEvent, options), {
+									refreshGitIgnores: refresh,
+								}),
+						},
+						getGitIgnoreWatchInputs: async () => inputs,
+						defaultWorkingTreeDelayMs: 20,
+					});
+					const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+					assertHandle(handle);
+					using repoSub = handle.session.subscribe();
+					using wtSub = handle.session.subscribeToWorkingTree();
+					const loss = defer<WorkingTreeChangeEvent>();
+					const ready = defer<WorkingTreeChangeEvent>();
+					using listener = wtSub.onDidChangeWorkingTree(event => {
+						if (overflow && loss.pending) {
+							loss.fulfill(event);
+						} else {
+							ready.fulfill(event);
+						}
+					});
+
+					await firstRequested.promise;
+					const candidate = watchers.find(w => w.basePath === '/repo')!;
+					if (overflow) {
+						candidate.fire({ path: '/repo', reason: 'overflow' });
+						assert.deepStrictEqual(await loss.promise, {
+							repoPath: '/repo',
+							paths: new Set(),
+							incomplete: true,
+						});
+						assert.ok(latestRequested.pending);
+						first.fulfill();
+					} else {
+						first.fulfill();
+						await new Promise<void>(resolve => setImmediate(resolve));
+						candidate.fire({ path: '/repo/.gitignore', reason: 'change' });
+					}
+
+					candidate.start();
+					assert.ok(service.isWorkingTreeStarting('/repo'));
+					await latestRequested.promise;
+					assert.ok(service.isWorkingTreeStarting('/repo'));
+					assert.ok(ready.pending);
+					assert.strictEqual(refresh.mock.calls[2].arguments[0], 'recovery');
+
+					latest.fulfill();
+					assert.deepStrictEqual(await ready.promise, {
+						repoPath: '/repo',
+						paths: new Set(),
+						incomplete: true,
+					});
+					assert.ok(!service.isWorkingTreeStarting('/repo'));
+				},
+			);
+		}
+
+		for (const polling of [true, false]) {
+			it(`withdraws a pending delegate on failed placement and recovers ${polling ? 'through polling' : 'on resume'}`, async () => {
+				const { factory, watchers } = createMockFactory(true);
+				const started = defer<void>();
+				const initial = defer<void>();
+				let canPlaceFallback = false;
+				const changed = mock.fn<(event: WorkingTreeChangeEvent) => void>();
+				const refreshGitIgnores = mock.fn<GitIgnoringFileWatcher['refreshGitIgnores']>(() => {
+					started.fulfill();
+					return initial.promise;
+				});
+				using service = new RepositoryWatchService({
+					watchingProvider: {
+						...factory,
+						callsOnDidStart: true,
+						createWatcher: (basePath, pattern, onEvent, options) => {
+							if (basePath === '/repo' && !canPlaceFallback) {
+								throw new Error('temporary placement failure');
+							}
+
+							return factory.createWatcher(basePath, pattern, onEvent, options);
+						},
+						createGitIgnoringWatcher: (basePath, onEvent, options) =>
+							Object.assign(factory.createWatcher(basePath, '**', onEvent, options), {
+								refreshGitIgnores: refreshGitIgnores,
+							}),
+					},
+					polling: polling ? { stat: async () => undefined } : undefined,
+					getGitIgnoreWatchInputs: async () => inputs,
+					defaultWorkingTreeDelayMs: 20,
+				});
+				const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				using repoSub = handle.session.subscribe();
+				using wtSub = handle.session.subscribeToWorkingTree();
+				using listener = wtSub.onDidChangeWorkingTree(changed);
+				await started.promise;
+				const candidate = watchers.find(w => w.basePath === '/repo')!;
+				candidate.report('unwatchable');
+				repoSub.dispose();
+
+				assert.ok(candidate.disposed);
+				assert.ok(!service.isWorkingTreeStarting('/repo'));
+				assert.strictEqual(service.getWatchMode('/repo'), polling ? 'poll' : undefined);
+				assert.strictEqual(service.getResourceUsage()['watch.pollTargets.count'], polling ? 1 : undefined);
+				candidate.start();
+				candidate.report('reliable');
+				candidate.fire({ path: '/repo/stale.js', reason: 'change' });
+				initial.fulfill();
+				await delay(40);
+				assert.strictEqual(refreshGitIgnores.mock.callCount(), 1);
+				assert.strictEqual(service.getWatchMode('/repo'), polling ? 'poll' : undefined);
+				assert.deepStrictEqual(
+					changed.mock.calls.map(call => call.arguments[0]),
+					[{ repoPath: '/repo', paths: new Set(), incomplete: true }],
+				);
+
+				if (!polling) {
+					service.resumeAll();
+					await delay(40);
+					assert.strictEqual(changed.mock.callCount(), 1);
+					assert.strictEqual(service.getWatchMode('/repo'), undefined);
+				}
+
+				canPlaceFallback = true;
+				service.resumeAll();
+				await delay(40);
+				const fallback = watchers.findLast(w => w.basePath === '/repo')!;
+				assert.notStrictEqual(fallback, candidate);
+				assert.strictEqual(service.getWatchMode('/repo'), 'events');
+				assert.strictEqual(service.getResourceUsage()['watch.pollTargets.count'], polling ? 0 : undefined);
+				assert.ok(service.isWorkingTreeStarting('/repo'));
+
+				fallback.start();
+				await delay(40);
+				assert.ok(!service.isWorkingTreeStarting('/repo'));
+				assert.strictEqual(changed.mock.callCount(), 2);
+			});
+		}
+
+		it('keeps startup pending until eligibility settles and ignores a rejected watcher', async () => {
+			const { factory, watchers } = createMockFactory(true);
+			const eligibility = defer<void>();
+			const getIgnoredDirectories = mock.fn(async () => []);
+			using service = new RepositoryWatchService({
+				watchingProvider: {
+					...factory,
+					callsOnDidStart: true,
+					createGitIgnoringWatcher: (basePath, onEvent, options) =>
+						Object.assign(factory.createWatcher(basePath, '**', onEvent, options), {
+							refreshGitIgnores: () => eligibility.promise,
+						}),
+				},
+				getIgnoredDirectories: getIgnoredDirectories,
+				getGitIgnoreWatchInputs: async () => inputs,
+				defaultWorkingTreeDelayMs: 20,
+			});
+			const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+			assertHandle(handle);
+			using repoSub = handle.session.subscribe();
+			using wtSub = handle.session.subscribeToWorkingTree();
+			const changed = mock.fn<(event: WorkingTreeChangeEvent) => void>();
+			using listener = wtSub.onDidChangeWorkingTree(changed);
+
+			const [candidate] = watchers.filter(w => w.basePath === '/repo');
+			candidate.start();
+			candidate.fire({ path: '/repo/provisional.js', reason: 'change' });
+			await delay(40);
+			assert.ok(service.isWorkingTreeStarting('/repo'));
+			assert.strictEqual(changed.mock.callCount(), 0);
+
+			eligibility.cancel(new Error('unsupported checkout'));
+			await delay(40);
+			const [, fallback] = watchers.filter(w => w.basePath === '/repo');
+			assert.ok(candidate.disposed);
+			assert.deepStrictEqual(fallback.options?.excludes, workingTreeExcludes);
+			assert.strictEqual(getIgnoredDirectories.mock.callCount(), 1);
+			assert.ok(service.isWorkingTreeStarting('/repo'));
+
+			candidate.fire({ path: '/repo/stale.js', reason: 'change' });
+			fallback.start();
+			await delay(40);
+			assert.ok(!service.isWorkingTreeStarting('/repo'));
+			assert.deepStrictEqual(
+				changed.mock.calls.map(c => c.arguments[0]),
+				[{ repoPath: '/repo', paths: new Set(), incomplete: true }],
+			);
+		});
+
+		it('refreshes shared metadata for linked checkouts and revalidates the changed index only', async () => {
+			const { factory, watchers } = createMockFactory(true);
+			const requests = mock.fn<(basePath: string, reason: GitIgnoreRefreshReason) => void>();
+			const getIgnoredDirectories = mock.fn(async () => []);
+			using service = new RepositoryWatchService({
+				watchingProvider: {
+					...factory,
+					createGitIgnoringWatcher: (basePath, onEvent, options) =>
+						Object.assign(factory.createWatcher(basePath, '**', onEvent, options), {
+							refreshGitIgnores: async function (reason: GitIgnoreRefreshReason) {
+								requests(basePath, reason);
+							},
+						}),
+				},
+				getIgnoredDirectories: getIgnoredDirectories,
+				getGitIgnoreWatchInputs: async () => inputs,
+				defaultRepoDelayMs: 20,
+				defaultWorkingTreeDelayMs: 20,
+			});
+			const main = service.watch('/main', standardGitDir('/main/.git'));
+			const linked = service.watch('/linked', worktreeGitDir('/main/.git/worktrees/linked', '/main/.git'));
+			assertHandle(main);
+			assertHandle(linked);
+
+			using mainRepo = main.session.subscribe();
+			using linkedRepo = linked.session.subscribe();
+			using mainTree = main.session.subscribeToWorkingTree();
+			using linkedTree = linked.session.subscribeToWorkingTree();
+			await delay(40);
+			function takeRequests(): string[] {
+				const calls = requests.mock.calls.map(c => c.arguments.join(' '));
+				requests.mock.resetCalls();
+				return calls.sort();
+			}
+			assert.deepStrictEqual(takeRequests(), [
+				'/linked initial',
+				'/linked recovery',
+				'/main initial',
+				'/main recovery',
+			]);
+
+			const common = watchers.find(w => w.basePath === '/main/.git')!;
+			common.fire({ path: '/main/.git/info/exclude', reason: 'change' });
+			await delay(570);
+			assert.deepStrictEqual(takeRequests(), ['/linked metadata', '/main metadata']);
+
+			common.fire({ path: '/main/.git/config', reason: 'change' });
+			await delay(570);
+			assert.deepStrictEqual(takeRequests(), ['/linked metadata', '/main metadata']);
+
+			const linkedAdmin = watchers.find(w => w.basePath === '/main/.git/worktrees/linked')!;
+			linkedAdmin.fire({ path: '/main/.git/worktrees/linked/index', reason: 'change' });
+			await delay(570);
+			assert.deepStrictEqual(takeRequests(), ['/linked metadata']);
+
+			const linkedWatcher = watchers.find(w => w.basePath === '/linked')!;
+			linkedWatcher.fire({ path: '/linked', reason: 'overflow' });
+			await delay(570);
+			assert.deepStrictEqual(takeRequests(), ['/linked recovery']);
+			assert.strictEqual(getIgnoredDirectories.mock.callCount(), 0);
+			assert.strictEqual(watchers.filter(w => w.basePath === '/linked').length, 1);
+
+			linkedRepo.dispose();
+			await delay(40);
+			assert.ok(linkedWatcher.disposed);
+			assert.strictEqual(getIgnoredDirectories.mock.callCount(), 1);
+			assert.strictEqual(watchers.filter(w => w.basePath === '/linked').length, 2);
+		});
+
+		it('opts in per checkout and passes only the fixed exclusions to the delegated watcher', async () => {
+			const { factory, watchers } = createMockFactory(true);
+			const acceptDelegation = mock.fn<NonNullable<FileWatchingProvider['createGitIgnoringWatcher']>>(
+				(basePath, onEvent, options) => {
+					if (basePath !== '/linked') return undefined;
+
+					return Object.assign(factory.createWatcher(basePath, '**', onEvent, options), {
+						refreshGitIgnores: () => Promise.resolve(),
+					});
+				},
+			);
+			const getIgnoredDirectories = mock.fn(async (_: string) => ['out']);
+			const getGitIgnoreWatchInputs = mock.fn(async (_: string, gitDir: GitDir) => ({
+				...inputs,
+				infoExcludePath: `${normalizePath((gitDir.commonUri ?? gitDir.uri).fsPath)}/info/exclude`,
+			}));
+			using service = new RepositoryWatchService({
+				watchingProvider: { ...factory, createGitIgnoringWatcher: acceptDelegation },
+				getIgnoredDirectories: getIgnoredDirectories,
+				getGitIgnoreWatchInputs: getGitIgnoreWatchInputs,
+			});
+			const main = service.watch('/main', standardGitDir('/main/.git'));
+			const linked = service.watch('/linked', worktreeGitDir('/main/.git/worktrees/linked', '/main/.git'));
+			const standalone = service.watch('/standalone', standardGitDir('/standalone/.git'));
+			assertHandle(main);
+			assertHandle(linked);
+			assertHandle(standalone);
+
+			using mainRepoSub = main.session.subscribe();
+			using linkedRepoSub = linked.session.subscribe();
+			using mainSub = main.session.subscribeToWorkingTree();
+			using linkedSub = linked.session.subscribeToWorkingTree();
+			using standaloneSub = standalone.session.subscribeToWorkingTree();
+			await delay(20);
+
+			assert.deepStrictEqual(
+				acceptDelegation.mock.calls.map(c => c.arguments[0]),
+				['/main', '/linked'],
+			);
+			assert.strictEqual(getGitIgnoreWatchInputs.mock.callCount(), 2);
+			const gitDir = getGitIgnoreWatchInputs.mock.calls[0].arguments[1];
+			assert.strictEqual(normalizePath(gitDir.uri.fsPath), '/main/.git/worktrees/linked');
+			assert.strictEqual(normalizePath(gitDir.commonUri!.fsPath), '/main/.git');
+			assert.deepStrictEqual(getIgnoredDirectories.mock.calls.map(c => c.arguments[0]).sort(), [
+				'/main',
+				'/standalone',
+			]);
+			const linkedWatchers = watchers.filter(w => w.basePath === '/linked');
+			assert.strictEqual(linkedWatchers.length, 1);
+			assert.deepStrictEqual(linkedWatchers[0].options?.excludes, workingTreeExcludes);
+			assert.deepStrictEqual(watchers.findLast(w => w.basePath === '/main')?.options?.excludes, [
+				...workingTreeExcludes,
+				'out',
+			]);
+		});
+
+		it('refreshes root and nested ignore changes and reconciles once the delegate applies them', async () => {
+			const { factory, watchers } = createMockFactory(true);
+			const read = defer<void>();
+			const latestRead = defer<void>();
+			const refreshGitIgnores = mock.fn<GitIgnoringFileWatcher['refreshGitIgnores']>(reason =>
+				reason === 'worktree' ? read.promise : Promise.resolve(),
+			);
+			const getIgnoredDirectories = mock.fn(async () => ['out']);
+			const onGitIgnoreChanged = mock.fn();
+			const filter = new GitIgnoreFilter({
+				repoPath: '/repo',
+				gitDirPath: '/repo/.git',
+				fs: {
+					readFile: async uri => {
+						assert.strictEqual(uri.path, '/repo/.gitignore');
+						return new TextEncoder().encode('**/.gitignore\nout/\n');
+					},
+					stat: async () => undefined,
+					readDirectory: async () => [],
+				},
+			});
+			using service = new RepositoryWatchService({
+				watchingProvider: {
+					...factory,
+					createGitIgnoringWatcher: (basePath, onEvent, options) =>
+						Object.assign(factory.createWatcher(basePath, '**', onEvent, options), {
+							refreshGitIgnores: refreshGitIgnores,
+						}),
+				},
+				getIgnoredDirectories: getIgnoredDirectories,
+				getGitIgnoreWatchInputs: async () => inputs,
+				getIgnoreFilter: () => filter,
+				defaultRepoDelayMs: 20,
+				defaultWorkingTreeDelayMs: 20,
+			});
+			const handle = service.watch('/repo', standardGitDir('/repo/.git'), {
+				onGitIgnoreChanged: onGitIgnoreChanged,
+			});
+			assertHandle(handle);
+			using repoSub = handle.session.subscribe();
+			using wtSub = handle.session.subscribeToWorkingTree();
+			await filter.ready();
+			await delay(40);
+
+			const repoChanged = defer<WatcherRepoChangeEvent>();
+			const treeChanged = mock.fn();
+			const reconciled = defer<void>();
+			using repoListener = repoSub.onDidChange(repoChanged.fulfill);
+			using wtListener = wtSub.onDidChangeWorkingTree(e => {
+				treeChanged(e);
+				if (e.incomplete) {
+					reconciled.fulfill();
+				}
+			});
+
+			const watcher = watchers.find(w => w.basePath === '/repo')!;
+			watcher.fire({ path: '/repo/out/file.js', reason: 'change' });
+			watcher.fire({ path: '/repo/.gitignore', reason: 'change' });
+			watcher.fire({ path: '/repo/pkg/.gitignore', reason: 'delete' });
+			assert.ok((await repoChanged.promise).changes.has('ignores'));
+			assert.strictEqual(onGitIgnoreChanged.mock.callCount(), 2);
+
+			await delay(550);
+			assert.deepStrictEqual(
+				refreshGitIgnores.mock.calls.map(c => c.arguments[0]),
+				['initial', 'recovery', 'worktree'],
+			);
+			assert.deepStrictEqual(refreshGitIgnores.mock.calls[2].arguments[1], inputs);
+			assert.strictEqual(treeChanged.mock.callCount(), 0);
+
+			refreshGitIgnores.mock.mockImplementation(() => latestRead.promise);
+			watcher.fire({ path: '/repo/.gitignore', reason: 'change' });
+			await delay(550);
+			read.fulfill();
+			await delay(40);
+			assert.deepStrictEqual(
+				refreshGitIgnores.mock.calls.map(c => c.arguments[0]),
+				['initial', 'recovery', 'worktree', 'worktree'],
+			);
+			assert.strictEqual(treeChanged.mock.callCount(), 0);
+
+			latestRead.fulfill();
+			await reconciled.promise;
+			assert.deepStrictEqual(treeChanged.mock.calls[0].arguments[0], {
+				repoPath: '/repo',
+				paths: new Set(),
+				incomplete: true,
+			});
+			assert.strictEqual(getIgnoredDirectories.mock.callCount(), 0);
+			assert.deepStrictEqual(
+				watchers.filter(w => w.basePath === '/repo'),
+				[watcher],
+			);
+		});
+	});
+
 	describe('working-tree watcher excludes', () => {
 		const wtPath = '/repo';
 		const ignoredReadDelayMs = 700; // past the service's 500ms refresh debounce
@@ -1543,11 +2368,66 @@ describe('RepositoryWatchService', () => {
 
 			const [watcher, ...rest] = workingTreeWatchers(watchers);
 			assert.strictEqual(rest.length, 0);
-			assert.deepStrictEqual(watcher.options?.excludes, workingTreeExcludes);
+			assert.deepStrictEqual(watcher.options?.excludes, ['**/node_modules', '**/.git', '**/.watchman-cookie-*']);
 
 			wtSub.dispose();
 			handle.dispose();
 			service.dispose();
+		});
+
+		it(
+			'keeps ignored directories open with an index checker, even with a pruning provider',
+			{ timeout: 5000 },
+			async () => {
+				const { factory, watchers } = createMockFactory(true);
+				const filter = {
+					ready: async () => {},
+					isIgnored: (path: string) => path.startsWith('dist/'),
+					refresh: async () => {},
+					revalidate: async () => false,
+				} as unknown as GitIgnoreFilter;
+				const read = mock.fn(async () => ['dist']);
+				const delegate = mock.fn(() => undefined);
+				using service = new RepositoryWatchService({
+					watchingProvider: { ...factory, createGitIgnoringWatcher: delegate },
+					getIgnoreFilter: () => filter,
+					getIgnorePathChecker: () => async () => new Set(),
+					getIgnoredDirectories: read,
+					getGitIgnoreWatchInputs: async () => undefined,
+				});
+				const handle = service.watch(wtPath, standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				using repo = handle.session.subscribe();
+				using tree = handle.session.subscribeToWorkingTree({ delayMs: 0 });
+				const received = defer<WorkingTreeChangeEvent>();
+				using listener = tree.onDidChangeWorkingTree(received.fulfill);
+				const watcher = workingTreeWatchers(watchers)[0];
+				watcher.fire({ path: '/repo/dist/nested/tracked', reason: 'change' });
+				assert.deepStrictEqual([...(await received.promise).paths], ['/repo/dist/nested/tracked']);
+				assert.deepStrictEqual(watcher.options?.excludes, workingTreeExcludes);
+				assert.strictEqual(workingTreeWatchers(watchers).length, 1);
+				assert.strictEqual(read.mock.callCount(), 0);
+				assert.strictEqual(delegate.mock.callCount(), 0);
+			},
+		);
+
+		it('uses fixed exclusions when an index checker is supplied without a rules filter', () => {
+			const { factory, watchers } = createMockFactory(true);
+			const delegate = mock.fn(() => undefined);
+			const read = mock.fn(async () => ['dist']);
+			using service = new RepositoryWatchService({
+				watchingProvider: { ...factory, createGitIgnoringWatcher: delegate },
+				getIgnorePathChecker: () => async () => new Set(),
+				getIgnoredDirectories: read,
+				getGitIgnoreWatchInputs: async () => undefined,
+			});
+			const handle = service.watch(wtPath, standardGitDir('/repo/.git'));
+			assertHandle(handle);
+			using repo = handle.session.subscribe();
+			using tree = handle.session.subscribeToWorkingTree();
+			assert.deepStrictEqual(workingTreeWatchers(watchers)[0].options?.excludes, workingTreeExcludes);
+			assert.strictEqual(delegate.mock.callCount(), 0);
+			assert.strictEqual(read.mock.callCount(), 0);
 		});
 
 		it('never reads the ignored directories for a provider that cannot prune', async () => {

@@ -108,7 +108,7 @@ one `GraphWipState` (`contracts/state.js`) per row. `hasDirtyCounts(workDirStats
 graph's own test of whether counts leave anything to commit, for a host that derives `hasChanges` (or an overview
 bar pill's `hasWorkingChanges`) from them.
 
-Ref metadata (upstream ahead/behind, pull requests, issues) is asked for lazily: the element dispatches
+Ref metadata (upstream ahead/behind, pull requests, issues, and a host's own associated items) is asked for lazily: the element dispatches
 `gl-graph-missingrefsmetadata` with the ids and types it lacks for the refs on rows in view, asking for each pair
 once, so a ref is asked for when it first scrolls into view. Answer with `addRefsMetadata(answered)`, which merges
 per ref id and type and keeps earlier answers, so an answer can carry only the types asked for (`null` for a type clears it; `null` for an id =
@@ -118,6 +118,17 @@ view. `'loaded'` also asks for the `pullRequest` type for every loaded row's ref
 for every row (a minimap, say) has them; it costs one host lookup per loaded ref, where the default costs one per ref
 scrolled into view. The element uses `'loaded'` by itself while its own `pullRequests` scroll marker is enabled
 (`config.scrollMarkerTypes` with the `scrollMarkers` extension in the profile).
+
+`associated` (`AssociatedItemMetadata[]`, `contracts/state.js`) attaches a host's own item, a task say, to a branch
+pill. It is asked for only when the host lists `associated` in `enabledRefMetadataTypes`. The pill draws the first
+item as a chip after the pull request and issue chips, and it behaves like them: its icon at rest, its icon and
+`title` in the expanded pill, a hover card, a single click firing `gl-graph-refdoubleclick` with `metadata.type`
+`associated`, and a place in the pill's accessible name. `label` is the chip's accessible name and falls back to
+`title`. `icon` is a `GraphHostIcon`: a codicon name (`link` when unset or empty), or a `GraphSvgIcon` of plain SVG data
+(`viewBox`, optional root `attrs`, and `nodes`, each a `path`, `circle`, `ellipse`, `rect`, `line`, `polyline` or
+`polygon` with its `attrs`). Only the attributes `GraphSvgAttrs` lists are drawn, and a node with any other tag is
+skipped. Set `fill` or `stroke` to `currentColor` to follow the theme. Reuse the same icon object across answers: the
+surface keeps one rendering per icon object, so treat an icon as immutable and send a new object to change it.
 
 The other rows' built-in buttons (stash apply/drop, undo commit, open changes, push to commit) route through
 `gl-graph-rowaction`; jump to working changes goes out as `gl-graph-jumptonearestwip` instead (see "Events"). A host
@@ -153,6 +164,9 @@ name and attribute on a row is internal and may change.
 
 - `.gl-graph__row.is-workdir` marks the working-changes row.
 - `.gl-graph__row.is-selected` marks a selected row.
+- `.gl-graph__row.is-selected-continued` marks a selected row whose row above is also selected. Style the seam
+  between consecutive selected rows with it rather than a `+` or `~` selector between rows: Chrome re-checks a
+  sibling selector for every row the list inserts while scrolling. The package draws nothing from it.
 - `data-wip-state` is only ever on a working-changes row. It is `clean` when there is nothing to commit (the state
   that draws the stats pill's check) and `dirty` otherwise; a paused operation or conflicts count as `dirty`. It is
   absent until the row's state is known: its counts (`workDirStats` in `wipStateById`, read through the profile's
@@ -202,10 +216,11 @@ graph.addEventListener('gl-graph-changeselection', e => select(e.detail));
 
 The detail types live in `contracts/events.js`, except `GraphContextMenuDetail`, `GraphCopyRequestDetail` and
 `GraphHeaderMenuDetail` (`contracts/contributions.js`) and `GraphMissingRefsMetadata` (`contracts/state.js`).
-Four events are cancelable; the table says what cancelling one stops the surface from doing.
+Five events are cancelable; the table says what cancelling one stops the surface from doing.
 
 | Event                              | Fires when                                                                                                                                                                                                                                                                                                                                                                    | Detail                               | Cancelling it                                                                                                                                                                                                                                                                                                    |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gl-graph-announce`                | The graph has a message for a screen reader: lane changes, paging, a failed load, and the like. `priority` is `polite` or `assertive`.                                                                                                                                                                                                                                        | `GraphAnnounceDetail`                | Cancelling means the host speaks `message` itself, and the graph's own live regions stay silent                                                                                                                                                                                                                  |
 | `gl-graph-avatarloaderror`         | Avatar images failed to load, batched over ~150ms.                                                                                                                                                                                                                                                                                                                            | `GraphAvatarLoadErrorDetail`         | Not cancelable                                                                                                                                                                                                                                                                                                   |
 | `gl-graph-changecolumnmode`        | A mode is picked in the Changes column's mode menu. The surface shows it at once; the host persists it.                                                                                                                                                                                                                                                                       | `GraphChangeColumnModeDetail`        | Not cancelable                                                                                                                                                                                                                                                                                                   |
 | `gl-graph-changeselection`         | The selection changes from a click, keyboard navigation, or Escape (`sha: null`).                                                                                                                                                                                                                                                                                             | `GraphChangeSelectionDetail`         | Not cancelable                                                                                                                                                                                                                                                                                                   |
@@ -225,7 +240,7 @@ Four events are cancelable; the table says what cancelling one stops the surface
 | `gl-graph-morerows`                | The surface wants the next page: scrolling near the end, a navigation past the loaded rows, or the results bar. Only an explicit ask carries a detail. After a page appends rows the graph asks again while still near the end, so a host that refuses an ask during a blocking load must replay it if that load ends without appending.                                      | `GraphMoreRowsDetail` or `null`      | Not cancelable                                                                                                                                                                                                                                                                                                   |
 | `gl-graph-mouseleave`              | The pointer leaves the graph's viewport.                                                                                                                                                                                                                                                                                                                                      | None                                 | Not cancelable                                                                                                                                                                                                                                                                                                   |
 | `gl-graph-openbranch`              | A ref-pill click pins or unpins its ref (`open` says which), or a click elsewhere drops the pin (`{ open: false }`).                                                                                                                                                                                                                                                          | `GraphOpenBranchDetail`              | Not cancelable                                                                                                                                                                                                                                                                                                   |
-| `gl-graph-refdoubleclick`          | A ref pill is double-clicked, or one of its PR/issue chips is clicked once (`metadata` names the chip).                                                                                                                                                                                                                                                                       | `GraphRefDoubleClickDetail`          | Not cancelable                                                                                                                                                                                                                                                                                                   |
+| `gl-graph-refdoubleclick`          | A ref pill is double-clicked, or one of its PR, issue or associated-item chips is clicked once (`metadata` names the chip). `altKey`, `ctrlKey`, `metaKey` and `shiftKey` carry the modifiers held, and Ctrl/Cmd+Enter on a focused chip sets `ctrlKey`/`metaKey`.                                                                                                            | `GraphRefDoubleClickDetail`          | Not cancelable                                                                                                                                                                                                                                                                                                   |
 | `gl-graph-retryload`               | The retry button on the load-error state is clicked.                                                                                                                                                                                                                                                                                                                          | None                                 | Not cancelable                                                                                                                                                                                                                                                                                                   |
 | `gl-graph-rowaction`               | One of the built-in row buttons is clicked (see "Supplying data").                                                                                                                                                                                                                                                                                                            | `GraphRowActionDetail`               | Not cancelable                                                                                                                                                                                                                                                                                                   |
 | `gl-graph-rowdoubleclick`          | A row is double-clicked, or opened with Enter.                                                                                                                                                                                                                                                                                                                                | `GraphRowDoubleClickDetail`          | Not cancelable                                                                                                                                                                                                                                                                                                   |
@@ -270,7 +285,8 @@ A right-click in the header raises the same `gl-graph-headermenu`, with `anchor`
 Cancel it to open the host's own menu there. Left alone, the native `contextmenu` goes ahead.
 
 The header's rendered height is published on the element as `--gl-graph-header-height` (25px at a 10px rem: 24px
-plus its 1px bottom border), and the column resize lines and the scroll-marker rail hang from it.
+plus its 1px bottom border), and the column resize lines and the scroll-marker rail hang from it. It doesn't reach the
+rows, so row content, `rowAdornments` included, can't read it.
 
 ## Overview bar
 
@@ -288,7 +304,9 @@ bar.items = [{ id: 'main', branchName: 'main', repoPath: '/repo', isPrimary: tru
 ```
 
 - `items` (`OverviewBarItem[]`), one pill each, in order. `id` and `branchName` are required; `repoPath` is optional and only passed back in event details.
-  `label` is optional text shown on the pill in place of `branchName`, for a host that shortens long names. The pill's
+  `label` is optional text shown on the pill in place of `branchName`, for a host that shortens long names. `icon`
+  (a `GraphHostIcon`, as for associated items under "Supplying data") draws a decorative icon at the text's size just
+  before the label, after the dot, arrow and robot. The pill's
   accessible name and every event still carry `branchName`. When `label` differs from `branchName` and the host sets no
   `renderHover`, hovering or focusing the pill shows the full `branchName` as a tooltip. With a `renderHover`, the host's
   hover is the only popup.
@@ -401,6 +419,20 @@ the first update moves the graph onto it and drops the private default.
 
 Rebinding individual keys is not supported yet: the bindings are fixed, and a host can't change or disable one.
 
+## Accessibility
+
+Set `label` to give the tree (`role="tree"`) an accessible name; unset, empty or blank, it is named "Commit graph".
+
+The graph speaks through two visually hidden live regions of its own, one polite and one assertive. A host that has
+its own announcer, or that mounts the graph where a second live region would double up, listens for
+`gl-graph-announce` and calls `preventDefault()` after speaking `detail.message` at `detail.priority`. The graph then
+writes nothing itself.
+
+While the graph has no rows to show, its loading, empty, no-match and error states are the tree's description
+(`aria-describedby`), so focusing the tree reads why it is empty, and the tree is `aria-busy` while loading. Two
+states are also announced when they begin: a failed load, assertively, and a search filter that matches nothing,
+politely. The graph's alert region is cleared when the failure ends.
+
 ## Localization
 
 Every message the graph shows goes through one lookup, which by default is `@vscode/l10n`'s `t` (GitLens configures
@@ -461,6 +493,13 @@ on `gl-commit-graph` itself (or a more specific selector for it), not on an ance
 sticky timeline or scroll markers must also import the matching extension stylesheet; profiles that omit an extension
 carry neither its controller/rendering module nor its styles. VS Code hosts can additionally import
 `@gitkraken/commit-graph-ui/themes/vscode.css`; other hosts never load or need to emulate VS Code variables.
+
+The first time a graph's lanes shift sideways, from a scroll or from revealing the selected row's lane, it adds a
+stylesheet of its own to its document's (or shadow root's) `adoptedStyleSheets`, and it removes it on disconnect. Host
+code that sets that list must add to it (`document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]`), never
+replace it, or the lanes stop sliding sideways until the graph remounts. Load `graph.css` in the document: its
+`@property` rules have no effect inside a shadow root, and without them each sideways scroll frame restyles more of the
+graph.
 
 ### Colours
 

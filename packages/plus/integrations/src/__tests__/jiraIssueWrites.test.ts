@@ -392,6 +392,20 @@ suite('IntegrationManager Jira Cloud issue writes', () => {
 		});
 	}
 
+	test('keeps Cloud routing and scopes when discovery returns extra properties', async () => {
+		const { manager, mutations } = await setup(({ path }) =>
+			path === '/oauth/token/accessible-resources' ? [{ ...siteB, server: true }] : undefined,
+		);
+		try {
+			const options = await manager.getIssueTrackerIssueWriteOptions({ ...address, resourceId: siteB.id });
+			assert.ok(options.ok);
+			assert.deepEqual(options.deleteCapability, { allowed: false, reason: 'insufficient-scope' });
+			assert.equal(mutations().length, 0);
+		} finally {
+			manager.dispose();
+		}
+	});
+
 	test('routes identical keys and IDs to the explicitly selected site', async () => {
 		const { manager, mutations } = await setup();
 		try {

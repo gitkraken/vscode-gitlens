@@ -218,6 +218,7 @@ export interface RowRenderContext {
 	 *  itself so it's NEARER than the row's own `commit.contextData` and wins there. */
 	avatarContextData?: string;
 	isSelected: boolean;
+	isSelectionContinued: boolean;
 	/** This row is the one a jump just landed on, and its announcing flash is playing. Bound to the ROW
 	 *  rather than read off `.is-selected` at animation time, so a selection that moves during the 700ms
 	 *  can't inherit a wash it didn't earn. */
@@ -1294,10 +1295,7 @@ export function renderRow(row: ProcessedGraphRow, ctx: RowRenderContext): Templa
 			: inlineClipped
 				? ctx.inlineGutterWidth
 				: inlineFit;
-	// PER-ROW fade gates (grouped only): the host's global gates describe a uniformly-scrolled column;
-	// grouped rows have their OWN hidden-content facts — fade left only when this row actually has lane
-	// content left of the offset, fade right only when its content is clipped at the cap. Inline vars win
-	// over the host globals; column rows don't set them (their offset is live, the globals track it).
+	// KEEP: inline, so a grouped row's own fade gates outrank the column-wide ones the virtualizer's classes set.
 	let groupedFades: StyleInfo | undefined;
 	if (ctx.graphPlacement === 'grouped') {
 		const offset = ctx.laneOffset ?? 0;
@@ -1334,14 +1332,13 @@ export function renderRow(row: ProcessedGraphRow, ctx: RowRenderContext): Templa
 			? renderInlineRefs(row, refs)
 			: nothing;
 
-	// String concatenation (not array+filter+join) — this runs for every visible row on every
-	// render; avoid the two intermediate array allocations on the hot path.
+	// KEEP: string concatenation, not array+join; this runs for every visible row on every render.
 	let rowClasses = 'gl-graph__row';
 	if (ctx.style === 'list') {
 		rowClasses += ' is-list';
 	}
 	if (ctx.isSelected) {
-		rowClasses += ' is-selected';
+		rowClasses += ctx.isSelectionContinued ? ' is-selected is-selected-continued' : ' is-selected';
 	}
 	if (ctx.isLandingFlash) {
 		rowClasses += ' is-landing-flash';

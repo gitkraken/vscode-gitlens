@@ -214,7 +214,7 @@ it with `page` + `hasMore` + `cursor?`. **No read throws for a provider-side fai
 | `sweepClosedPullRequests`    | `ProviderSweepResult`        | Same, pinned to `['closed','merged']`.                                                       |
 | `broadenIssues`              | `ProviderBroadenResult`      | Per-org fan-out for every visible issue, unfiltered by assignee.                             |
 | `resolveRepository`          | `ResolveRepositoryResult`    | Remote URL → canonical provider identity (the `gk repo resolve` equivalent).                 |
-| `getCurrentAccount`          | `CurrentAccountResult`       | Who a connection is signed in as; Jira Data Center refuses.                                  |
+| `getCurrentAccount`          | `CurrentAccountResult`       | Who a connection is signed in as.                                                            |
 | `getSupportedFilters`        | filter capability table      | Static, connection-free. See §7.                                                             |
 
 A provider that cannot serve a surface says so explicitly — a `kind: 'unsupported'` warning (§6) plus
@@ -984,7 +984,32 @@ An `ok: false` result contains a typed reason. GitHub can report inaccessible pr
 before the response was lost. For an Enterprise failure with `mutationDispatched: false`, Core stopped
 before sending a mutation.
 
-### Jira Cloud issue writes
+### GitLab.com issue writes
+
+Use `providerId: GitCloudHostIntegrationId.GitLab`, the selected `connectionId` and
+`baseUrl: 'https://gitlab.com'`. Discovery accepts a decimal project ID or the full,
+unencoded namespace and project path, such as `group/subgroup/project`. The output
+identifies the credential's GitLab account and the canonical project. Issue methods also
+return the issue's project-local `iid` and global `id` as decimal strings. When starting
+from a GraphQL issue read, extract the decimal ID from `gid://gitlab/Issue/<id>`.
+The same IID can identify different issues in two projects.
+
+| Method                          | Additional input and result                                                                                                                                                                                                                                                        |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getGitLabIssueCreateOptions`   | Pass `project`. Returns the canonical project, supported creation fields, and `createCapability`.                                                                                                                                                                                  |
+| `getGitLabIssueWriteOptions`    | Pass `project`, `iid`, and the optional `expectedIssueId`. Returns the issue, editable fields, and capabilities for edit, close, reopen and delete.                                                                                                                                |
+| `resolveGitLabIssueWriteTarget` | Pass the same address. Use `intent: 'delete'` to check permission before showing confirmation.                                                                                                                                                                                     |
+| `writeGitLabIssue`              | Pass the canonical `projectId` and `expectedAccountId`. Use `action: 'create'` with `title` and optional `description`. Edit, close and reopen also take the canonical `iid` and `expectedIssueId`. Editing takes a title, a description, or both. An empty description clears it. |
+| `deleteGitLabIssue`             | After caller confirmation, pass `projectId`, `expectedAccountId`, `iid`, and `expectedIssueId`. Core verifies the selected account, target and delete permission again, then returns the pre-delete snapshot after GitLab acknowledges deletion.                                   |
+
+Core reads token scopes and the project's and issue's effective permissions with the
+selected credential. Project settings and the issue's current state also affect capability.
+Line-start slash commands in descriptions are refused because GitLab can execute them
+as other operations. Failures with `mutationDispatched: false` stopped before sending
+the write. An `applied: 'maybe'` failure requires reconciliation before another attempt.
+A `not-found` response can also mean GitLab hid a resource from the selected account.
+
+### Jira Cloud and Data Center issue writes
 
 Use the tracker methods on `IntegrationManager` from `@gitkraken/core-gitlens/plus/integrations/index.js`.
 Each call takes `providerId: IssuesCloudHostIntegrationId.Jira`, the selected `connectionId` and that
@@ -992,6 +1017,20 @@ connection's `resourceId` (the Atlassian cloud ID). The manager looks up the sit
 credential used for reads. If you supply `expectedAccountId`, the account returned by Jira's `/myself`
 must match. Use the returned `accountId` for subsequent calls. Issue and project keys can repeat across
 sites, so retain the cloud ID alongside the canonical issue ID.
+
+For Data Center, use `providerId: IssuesSelfManagedHostIntegrationId.JiraServer` with the selected
+`connectionId`, the existing read `resourceId` (the installation host, including any port), and `siteUrl`.
+`siteUrl` must be the exact normalized scheme, host, port and full context path returned by discovery,
+without a trailing slash. Core binds it to the selected stored session's configured address; it never
+uses the caller's URL as an independent destination. Different connections on the same host can name
+different context paths. Scheme-less stored addresses use the session's protocol, defaulting to HTTPS.
+The returned Data Center `accountId` is `/myself.key`, not the username. Supply it as `expectedAccountId`
+to bind subsequent calls; it is mandatory for deletion.
+
+Data Center edit, transition and delete also require `expectedProjectId`, taken from the resolved
+receipt's `project.id`. Core checks that project alongside the canonical issue ID, including when
+`issue` is a numeric ID. Keep the canonical key too, so moved-key aliases are refused. Cloud callers
+do not need the additional project precondition. The methods and success DTOs are shared:
 
 | Method                                | Additional input                                                                                                   | Success                                                                                                                           |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -1017,10 +1056,25 @@ or an ID that differs from the observed ID returns `conflict`. Each receipt cont
 and key, browser URL, project ID and key, issue type, summary, and workflow status ID, name and category.
 
 Before presenting a delete confirmation, resolve with `intent: 'delete'`. Delete checks the same
-site, account and issue on execution. Issues with subtasks are refused. The site grant must include
+site, account and issue on execution. Issues with subtasks are refused. For Cloud, the site grant must include
 the `delete:issue:jira` granular scope or the `write:jira-work` classic scope, and the user also needs
 Jira's Delete Issues permission. The GitKraken Jira grant currently needs an updated scope and
 reconnection before delete is available.
+
+Data Center checks the current user's project/issue permissions and the transitions Jira currently
+returns, including their editable screen fields. It does not use Cloud OAuth discovery, Cloud scopes
+or ADF. Pass a provider-native string description; convert Markdown to Jira wiki markup in the caller.
+Create metadata requires Jira 8.4 or newer and uses the project/type-scoped REST v2 endpoints.
+Both the documented `start`/`last` and newer `startAt`/`isLast` page formats are supported.
+See [Atlassian's create metadata guide](https://developer.atlassian.com/server/jira/platform/jira-rest-api-examples/)
+and [Data Center REST reference](https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/).
+
+Data Center refuses invalid or mismatched configured URLs, redirects and percent-encoded context paths.
+Expired stored credentials return `no-connection`; writes do not refresh them. Core checks that the
+connection remains current before returning discovery results or dispatching a mutation. For existing
+issues it also rechecks issue and project identity after reading permission and workflow metadata.
+Jira does not provide an atomic project/issue precondition for these mutations. Subtask cascade
+deletion and attachment uploads are outside this API.
 
 Failures have `ok: false` and a typed `reason`. An `invalid-input` result may include `fieldErrors`
 and `messages` from Jira. A scope mismatch returns `insufficient-scope` without expiring the read
@@ -1154,14 +1208,20 @@ the live source tip and sends Azure the approved SHA in `lastMergeSourceCommit`.
 
 Before dispatch Core checks the strategy and live refs, rereads the PR for retargeting, and checks the
 approved target tip again. A conflict from the current preview blocks completion. If the preview targets
-an older tip, Azure evaluates the current merge on dispatch. A queued merge remains unavailable for
-completion. Azure's update API provides no atomic target or PR revision comparison, so the target may
+an older tip, Azure evaluates the current merge on dispatch. When Azure reports the PR as active with
+a queued merge evaluation, completion is unavailable with reason `unknown` before dispatch.
+Azure's update API provides no atomic target or PR revision comparison, so the target may
 move after the preflight reads.
 Completion explicitly requests the selected merge strategy with policy bypass disabled.
 See the [Azure DevOps update API](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/update?view=azure-devops-rest-7.1)
 and [scoped policy configurations API](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/policy-configurations/get?view=azure-devops-rest-7.1).
 
-`forbidden` includes write-scope and permission rejections. `policy-blocked`, `invalid-input`,
+`insufficient-scope` identifies an explicit missing-scope response from Azure; ordinary permission
+rejections remain `forbidden`, and an expired or rejected credential remains `no-connection` before dispatch.
+Validation rejections of dispatched writes can include bounded, redacted provider `messages`.
+A completion refused explicitly for required reviewers carries `policy: 'required-reviewers'` alongside
+`reason: 'policy-blocked'`; other policy refusals retain the generic reason.
+`policy-blocked`, `invalid-input`,
 `conflict`, `source-changed`, and `target-changed` distinguish provider and preflight failures.
 `completed` confirms Azure reported the PR completed and the merge succeeded. `pending` acknowledges a queued completion.
 The typed target read reports the PR as active while Azure still reports the merge queued, even if Azure
@@ -2277,7 +2337,8 @@ Both reads deduplicate results across pages and retain the configured installati
 A link the server returns is kept only when it names that entry on the configured installation; otherwise the web and
 HTTPS links are rebuilt from the configured URL and an SSH link, whose host and port cannot be derived, is omitted.
 
-Jira Data Center inherits Jira Cloud's row, except that it refuses `getCurrentAccount`. Its reads are addressed per host, so `domain` selects the instance and
+Jira Data Center inherits Jira Cloud's row. `getCurrentAccount` reads the immutable user key from the selected
+connection's full installation URL. For reads addressed by host, `domain` selects the instance and
 every read below is scoped to that one connection; a paged read that omits it gets the primary configured host,
 while `getIssuesBatch` refuses instead (see §4). `listOrgs` returns exactly one resource — the
 instance itself, synthesized from the configured host rather than fetched — and its projects carry the project key
