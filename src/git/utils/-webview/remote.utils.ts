@@ -1,5 +1,5 @@
 import type { Uri } from 'vscode';
-import { env } from 'vscode';
+import { ConfigurationTarget, env } from 'vscode';
 import type { URI } from 'vscode-uri';
 import type { GitRemote } from '@gitlens/git/models/remote.js';
 import type { ParsedRemoteFileUri, RemoteProvider, RemoteProviderId } from '@gitlens/git/models/remoteProvider.js';
@@ -14,10 +14,13 @@ import {
 	isGitHostIntegration,
 } from '@gitlens/integrations/index.js';
 import { ensureArray } from '@gitlens/utils/array.js';
+import { areEqual } from '@gitlens/utils/object.js';
 import { getSettledValue } from '@gitlens/utils/promise.js';
 import { Container } from '../../../container.js';
+import { configuration } from '../../../system/-webview/configuration.js';
 import { openUrl } from '../../../system/-webview/vscode/uris.js';
 import type { GlRepository } from '../../models/repository.js';
+import type { RemotesConfigLike } from '../../remotes/remoteProviderConfigs.js';
 import { describePullRequestWithAI } from './pullRequest.utils.js';
 
 export interface LocalInfoFromRemoteUriResult {
@@ -366,4 +369,133 @@ export async function sortRemotes(
 
 	weighted.sort(([aw, ar], [bw, br]) => (bw === 0 && aw === 0 ? ar.name.localeCompare(br.name) : bw - aw));
 	return weighted.map(wr => wr[1]);
+}
+
+export interface UnrecognizedRemote {
+	readonly remote: GitRemote;
+	readonly domain: string;
+	readonly primary: boolean;
+}
+
+export function getRemoteHostDomain(remote: GitRemote): string | undefined {
+	const domain = remote.domain.replace(/:\d+$/, '').toLowerCase();
+	return domain || undefined;
+}
+
+export function isRemoteHostNoWebInterface(domain: string): boolean {
+	const hosts = Container.instance.storage.get('remotes:noWebInterface');
+	return hosts != null && Object.hasOwn(hosts, domain);
+}
+
+export async function setRemoteHostNoWebInterface(domain: string, noWebInterface: boolean): Promise<void> {
+	const hosts: Record<string, true> = Object.create(null);
+	for (const key of Object.keys(Container.instance.storage.get('remotes:noWebInterface') ?? {})) {
+		if (key !== domain) {
+			hosts[key] = true;
+		}
+	}
+	if (noWebInterface) {
+		hosts[domain] = true;
+	}
+
+	if (Object.keys(hosts).length === 0) {
+		await Container.instance.storage.delete('remotes:noWebInterface');
+		return;
+	}
+
+	await Container.instance.storage.store('remotes:noWebInterface', hosts);
+}
+
+export function getUnrecognizedRemotes(repo: GlRepository): Promise<UnrecognizedRemote[]> {
+	return getRemotesWithoutProvider(repo, false);
+}
+
+export function getNoWebInterfaceRemotes(repo: GlRepository): Promise<UnrecognizedRemote[]> {
+	return getRemotesWithoutProvider(repo, true);
+}
+
+async function getRemotesWithoutProvider(repo: GlRepository, noWebInterface: boolean): Promise<UnrecognizedRemote[]> {
+	const remotes = await repo.git.remotes.getRemotes();
+	const primary =
+		remotes.find(r => r.default) ??
+		remotes.find(r => r.name === 'origin') ??
+		(remotes.length === 1 ? remotes[0] : undefined);
+
+	const unrecognized: UnrecognizedRemote[] = [];
+	for (const remote of remotes) {
+		if (remote.provider != null) continue;
+
+		const domain = getRemoteHostDomain(remote);
+		if (domain == null || isRemoteHostNoWebInterface(domain) !== noWebInterface) continue;
+
+		unrecognized.push({ remote: remote, domain: domain, primary: remote === primary });
+	}
+
+	return unrecognized;
+}
+
+export function getEffectiveRemoteRules(repo: GlRepository): RemotesConfigLike[] | undefined {
+	return configuration.get('remotes', repo.folder?.uri ?? null) ?? undefined;
+}
+
+export interface AddedRemoteRule {
+	readonly target: ConfigurationTarget;
+	undo(): Promise<boolean>;
+}
+
+function getRemoteRulesForTarget(
+	repo: GlRepository,
+	target: ConfigurationTarget,
+): { target: ConfigurationTarget; value: RemotesConfigLike[] | undefined } {
+	const inspect = configuration.inspect('remotes', repo.folder?.uri);
+	switch (target) {
+		case ConfigurationTarget.WorkspaceFolder:
+			return { target: target, value: inspect?.workspaceFolderValue ?? undefined };
+		case ConfigurationTarget.Workspace:
+			return { target: target, value: inspect?.workspaceValue ?? undefined };
+		default:
+			return { target: target, value: inspect?.globalValue ?? undefined };
+	}
+}
+
+export async function addRemoteRule(repo: GlRepository, rule: RemotesConfigLike): Promise<AddedRemoteRule> {
+	const inspect = configuration.inspect('remotes', repo.folder?.uri);
+	const target =
+		inspect?.workspaceFolderValue !== undefined
+			? ConfigurationTarget.WorkspaceFolder
+			: inspect?.workspaceValue !== undefined
+				? ConfigurationTarget.Workspace
+				: ConfigurationTarget.Global;
+
+	const before = getRemoteRulesForTarget(repo, target).value;
+
+	const written: RemotesConfigLike = {
+		type: rule.type,
+		...(rule.regex != null ? { regex: rule.regex } : undefined),
+		...(rule.domain != null ? { domain: rule.domain } : undefined),
+		...(rule.name ? { name: rule.name } : undefined),
+		...(rule.protocol && rule.protocol !== 'https' ? { protocol: rule.protocol } : undefined),
+		...(rule.urls != null ? { urls: rule.urls } : undefined),
+	};
+
+	const scope = repo.folder?.uri;
+	await configuration.updateAny('gitlens.remotes', [...(before ?? []), written], target, scope);
+
+	return {
+		target: target,
+		undo: async () => {
+			const current = getRemoteRulesForTarget(repo, target).value;
+			const index = current?.findIndex(r => areEqual(r, written)) ?? -1;
+			if (current == null || index === -1) return false;
+
+			const next = current.filter((_, i) => i !== index);
+			await configuration.updateAny(
+				'gitlens.remotes',
+				next.length === 0 && before === undefined ? undefined : next,
+				target,
+				scope,
+			);
+			return true;
+		},
+	};
 }

@@ -7570,6 +7570,10 @@
 				"icon": "$(gitlens-gitlens-filled)"
 			},
 			{
+				"command": "gitlens.clearRemoteNoWebInterface",
+				"title": "%command.gitlens.clearRemoteNoWebInterface.title%"
+			},
+			{
 				"command": "gitlens.closeUnchangedFiles",
 				"title": "%command.gitlens.closeUnchangedFiles.title%",
 				"category": "%command.category%"
@@ -9926,9 +9930,18 @@
 				"title": "%command.gitlens.setRemoteAsDefault:views.title%"
 			},
 			{
+				"command": "gitlens.setRemoteNoWebInterface",
+				"title": "%command.gitlens.setRemoteNoWebInterface.title%"
+			},
+			{
 				"command": "gitlens.settings.refresh",
 				"title": "%command.gitlens.settings.refresh.title%",
 				"icon": "$(refresh)"
+			},
+			{
+				"command": "gitlens.setUpRemoteProvider",
+				"title": "%command.gitlens.setUpRemoteProvider.title%",
+				"category": "%command.category%"
 			},
 			{
 				"command": "gitlens.setUpstream:graph",
@@ -14133,6 +14146,10 @@
 					"when": "resource in gitlens:tabs:blameable && (gitlens:window:annotated || resource in gitlens:tabs:annotated)"
 				},
 				{
+					"command": "gitlens.clearRemoteNoWebInterface",
+					"when": "false"
+				},
+				{
 					"command": "gitlens.closeUnchangedFiles",
 					"when": "gitlens:enabled"
 				},
@@ -15985,8 +16002,16 @@
 					"when": "false"
 				},
 				{
+					"command": "gitlens.setRemoteNoWebInterface",
+					"when": "false"
+				},
+				{
 					"command": "gitlens.settings.refresh",
 					"when": "false"
+				},
+				{
+					"command": "gitlens.setUpRemoteProvider",
+					"when": "gitlens:repos:withRemotes && !gitlens:untrusted"
 				},
 				{
 					"command": "gitlens.setUpstream:graph",

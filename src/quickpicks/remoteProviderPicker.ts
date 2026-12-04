@@ -1,5 +1,5 @@
 import type { Disposable, QuickInputButton, QuickPickItem } from 'vscode';
-import { env, l10n, ThemeIcon, Uri, window } from 'vscode';
+import { l10n, ThemeIcon, window } from 'vscode';
 import type { GitRemote } from '@gitlens/git/models/remote.js';
 import type { RemoteProvider } from '@gitlens/git/models/remoteProvider.js';
 import type { RemoteResource } from '@gitlens/git/models/remoteResource.js';
@@ -23,19 +23,18 @@ import {
 	openRemoteProviderUrl,
 	setRemoteAsDefault,
 } from '../git/utils/-webview/remote.utils.js';
+import { executeCommand } from '../system/-webview/command.js';
 import { getQuickPickIgnoreFocusOut } from '../system/-webview/vscode.js';
 import { CommandQuickPickItem, createQuickPickItemOfT } from './items/common.js';
 import { createDirectiveQuickPickItem, Directive } from './items/directive.js';
 
 export class ConfigureCustomRemoteProviderCommandQuickPickItem extends CommandQuickPickItem {
 	constructor() {
-		super({ label: l10n.t('See how to configure a custom remote provider...') });
+		super({ label: l10n.t('Open Custom Remotes Settings') });
 	}
 
 	override async execute(): Promise<void> {
-		await env.openExternal(
-			Uri.parse('https://help.gitkraken.com/gitlens/gitlens-settings/#remote-provider-integration-settings'),
-		);
+		await executeCommand<[undefined, string]>('gitlens.showSettingsPage', undefined, 'remotes');
 	}
 }
 
