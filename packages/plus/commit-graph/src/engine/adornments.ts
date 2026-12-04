@@ -64,7 +64,7 @@ export interface RowAdornment<TContext = unknown> {
  * Defaults to `message` (inline before the commit message). The ref adornment uses
  * `ref` so chips can collapse into their own resizable column; the lane-collapse adornment
  * uses `fold` so its chevrons render in the dedicated fold strip at the lanes' left edge.
- * `author` renders after the author's name.
+ * `author` renders after the author's name, or before it with `placement: 'before'`.
  */
 export type AdornmentZone = 'fold' | 'ref' | 'message' | 'author';
 
@@ -73,6 +73,17 @@ export interface RowAdornmentProvider<TContent = unknown, TContext = unknown> {
 	 * Optional render-zone hint (default: `message`).
 	 */
 	zone?: AdornmentZone;
+	/**
+	 * Where an `author` adornment sits (default: `after`). `before` draws it ahead of the author: before the
+	 * avatar when the cell shows one, and before the name in list view. Ignored by other zones.
+	 */
+	placement?: 'before' | 'after';
+	/**
+	 * `author` + `placement: 'before'` only: rows without its content keep an empty, equal-width slot
+	 * (default: `true`). Read whenever the graph registers its providers and after each `invalidate` this
+	 * provider dispatches; must be O(1).
+	 */
+	reserveSlot?(): boolean;
 	/**
 	 * PULL-based per-row evaluation: return the adornment config for this row, or undefined
 	 * when the row has none. Called only for rows that actually render (the visible window),

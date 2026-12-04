@@ -1963,6 +1963,16 @@ gl-commit-graph {
 		margin-left: 0.4rem;
 	}
 
+	.gl-graph__author-lead {
+		display: inline-flex;
+		flex-shrink: 0;
+		gap: 0.4rem;
+		align-items: center;
+		justify-content: center;
+		min-width: 1.6rem;
+		margin-right: 0.4rem;
+	}
+
 	.gl-graph__avatar + .gl-graph__author--adorned {
 		margin-left: 0;
 		// stylelint-disable-next-line plugin/no-unsupported-browser-features -- caniuse's partial is only the each-line/hanging keywords (Fyrd/caniuse css-text-indent note 1)
@@ -3090,6 +3100,10 @@ gl-commit-graph {
 
 		.gl-graph__author-adornments {
 			margin-left: 0;
+		}
+
+		.gl-graph__author-lead {
+			margin-right: 0;
 		}
 
 		.gl-graph__list-date {

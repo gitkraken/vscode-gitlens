@@ -22,6 +22,7 @@ before(async () => {
 	const result = await build({
 		stdin: {
 			contents: `
+import { RowAdornmentInvalidateEvent } from '@gitkraken/commit-graph/engine/adornments.js';
 import { colorForColumn } from '@gitkraken/commit-graph/lanes/colors.js';
 import { html } from 'lit';
 import { KeymapDispatcher } from '@gitlens/utils/keys/keymapDispatcher.js';
@@ -31,7 +32,7 @@ import { setGraphLanePalette } from './packages/plus/commit-graph-ui/src/localiz
 import { minimalCommitGraphProfile } from './packages/plus/commit-graph-ui/src/profile.ts';
 import { registerCommitGraphElements } from './packages/plus/commit-graph-ui/src/register.ts';
 import { registerOverviewBarElement } from './packages/plus/commit-graph-ui/src/overviewBar.ts';
-Object.assign(globalThis, { html, colorForColumn, setGraphLanePalette, registerCommitGraphElements, registerOverviewBarElement, minimalCommitGraphProfile });
+Object.assign(globalThis, { html, RowAdornmentInvalidateEvent, colorForColumn, setGraphLanePalette, registerCommitGraphElements, registerOverviewBarElement, minimalCommitGraphProfile });
 const row = (sha, parents) => ({ sha, parents, author: 'A', email: 'a@x', date: 0, message: sha, kind: 'commit' });
 globalThis.mountGraphs = async count => {
  registerCommitGraphElements();
@@ -1239,11 +1240,26 @@ async function mountAuthorGraph(options = {}) {
 					style=${`display:inline-block;width:${size}px;height:${size}px`}
 					data-tooltip="Agent"
 				></span>`;
+		globalThis.reserve = options.reserve;
 		const provider = {
 			zone: 'author',
+			...(options.placement != null ? { placement: options.placement } : {}),
+			...(options.reserve != null
+				? { reserveSlot: () => globalThis.reserve, invalidate: new EventTarget() }
+				: {}),
 			provideRowAdornment: row => (row.sha === 'a' ? {} : undefined),
 			resolveAdornment: () => icon,
 			describeForA11y: () => 'written by Agent',
+		};
+		globalThis.provider = provider;
+		const after = {
+			zone: 'author',
+			provideRowAdornment: row => (row.sha === 'a' ? {} : undefined),
+			resolveAdornment: () =>
+				html`<span
+					class="test-icon-after"
+					style=${`display:inline-block;width:${size}px;height:${size}px`}
+				></span>`,
 		};
 		const rows = [
 			{
@@ -1251,11 +1267,11 @@ async function mountAuthorGraph(options = {}) {
 				author: options.author ?? 'A',
 				...(options.head ? { heads: [{ id: 'h', name: 'main', isCurrentHead: true }] } : {}),
 			},
-			row('b', []),
+			{ ...row('b', []), author: options.authorB ?? 'A' },
 		];
 		globalThis.graph = await mountGraph(rows, {
 			refs: options.head === true,
-			rowAdornments: options.plain ? undefined : [provider],
+			rowAdornments: options.plain ? undefined : options.after ? [provider, after] : [provider],
 			columns: options.columns,
 			config: options.config,
 		});
@@ -1283,16 +1299,20 @@ test('an author adornment renders after the name in a cell that sits within the 
 				ellipsized: name.scrollWidth > name.clientWidth,
 				iconInside: iconBox.right <= right + 0.5 && iconBox.left >= content.left,
 				nameWidth: name.getBoundingClientRect().width,
+				lead: graph.querySelector('.gl-graph__author-lead') != null,
 			};
 		});
 	await mountAuthorGraph({ plain: true });
 	const baseline = await page.evaluate(() => cell('b').innerHTML);
+	const plainLead = await page.evaluate(() => graph.querySelector('.gl-graph__author-lead') != null);
 	await page.evaluate(() => graph.remove());
 	await mountAuthorGraph({});
 	const short = await adornedOf();
 	await page.evaluate(() => graph.remove());
 	await mountAuthorGraph({ author: 'An extremely long author name that cannot possibly fit' });
 	const long = await adornedOf();
+	assert.equal(plainLead, false);
+	assert.equal(short.lead, false);
 	assert.equal(short.order, true);
 	assert.equal(short.label, true);
 	assert.equal(short.unadorned, baseline);
@@ -1423,5 +1443,141 @@ test('an author adornment sits beside the avatar in a column collapsed to its wi
 	assert.deepEqual(squeezed, { avatar: true, name: true, iconInside: true });
 	assert.deepEqual(hidden, { visible: false, inDom: false, label: true });
 	assert.deepEqual(list, { after: true, visible: true });
+	assert.deepEqual(errors, []);
+});
+
+test('a leading author adornment sits before the avatar and name, keeps a slot that lines names up unless the provider drops it (also after the graph is moved), fits a collapsed column with or without trailing content, counts in a fit, and leads the name in list style', async () => {
+	await load();
+	const lead = { placement: 'before', size: 16 };
+	const remount = async options => {
+		await page.evaluate(() => globalThis.graph?.remove());
+		await mountAuthorGraph(options);
+	};
+	const layout = () =>
+		page.evaluate(() => {
+			const measure = sha => {
+				const el = cell(sha) ?? graph.querySelector(`.gl-graph__row[data-sha="${sha}"] .gl-graph__list-line2`);
+				const box = el.getBoundingClientRect();
+				const style = getComputedStyle(el);
+				const name = el.querySelector('.gl-graph__author');
+				const range = document.createRange();
+				if (name != null) {
+					range.selectNodeContents(name);
+				}
+				return {
+					left: box.left + parseFloat(style.paddingLeft),
+					right: box.right - parseFloat(style.paddingRight),
+					name: name != null ? range.getBoundingClientRect().left : undefined,
+					clipped: name != null && name.scrollWidth > name.clientWidth,
+					avatar: el.querySelector('.gl-graph__avatar')?.getBoundingClientRect().left,
+					icon: el.querySelector('.test-icon')?.getBoundingClientRect(),
+					sha: el.querySelector('.gl-graph__sha')?.getBoundingClientRect().right,
+				};
+			};
+			return { a: measure('a'), b: measure('b') };
+		});
+	const fit = async () => {
+		const box = await page.evaluate(() => {
+			const handle = graph.querySelector('[data-roving-key="resize:message"]').getBoundingClientRect();
+			return { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+		});
+		await page.mouse.dblclick(box.x, box.y);
+		await page.evaluate(() => settle(graph));
+	};
+	const near = (x, y) => Math.abs(x - y) <= 0.5;
+
+	await remount({ plain: true });
+	const plainNode = await layout();
+	await remount({ plain: true, columns: { graph: { mode: 'compact' } } });
+	const plainDots = await layout();
+
+	await remount(lead);
+	const node = await layout();
+	await remount({ ...lead, columns: { graph: { mode: 'compact' } } });
+	const dots = await layout();
+
+	await remount({ ...lead, reserve: false });
+	const dropped = await layout();
+	await page.evaluate(async () => {
+		globalThis.reserve = true;
+		provider.invalidate.dispatchEvent(new RowAdornmentInvalidateEvent('all'));
+		await settle(graph);
+	});
+	const restored = await layout();
+	await page.evaluate(async () => {
+		graph.remove();
+		document.body.append(graph);
+		graph.requestUpdate();
+		await settle(graph);
+		globalThis.reserve = false;
+		provider.invalidate.dispatchEvent(new RowAdornmentInvalidateEvent('all'));
+		await settle(graph);
+	});
+	const reconnected = await layout();
+
+	const collapsedColumns = { message: { order: 0 }, author: { width: 34, order: 1 } };
+	await remount({ ...lead, columns: collapsedColumns });
+	const collapsed = await layout();
+	const collapsedWidth = await page.evaluate(() => cell('a').getBoundingClientRect().width);
+	await remount({ ...lead, after: true, columns: collapsedColumns });
+	const both = await page.evaluate(() => {
+		const el = cell('a');
+		const box = el.getBoundingClientRect();
+		const style = getComputedStyle(el);
+		return {
+			width: box.width,
+			lead:
+				el.querySelector('.test-icon').getBoundingClientRect().left >=
+				box.left + parseFloat(style.paddingLeft) - 0.5,
+			after:
+				el.querySelector('.test-icon-after').getBoundingClientRect().right <=
+				box.right - parseFloat(style.paddingRight) + 0.5,
+		};
+	});
+
+	const longName = 'Grace Brewster Murray Hopper-Lovelace';
+	const fits = {};
+	for (const [key, width] of [
+		['normal', 90],
+		['floor', 34],
+	]) {
+		await remount({
+			...lead,
+			authorB: longName,
+			columns: { message: { order: 0 }, author: { width: width, order: 1 } },
+		});
+		await fit();
+		fits[key] = (await layout()).b;
+	}
+
+	await remount({ ...lead, config: { style: 'list' } });
+	const list = await layout();
+
+	assert.ok(near(node.a.name, node.b.name));
+	assert.ok(node.a.icon.left >= node.a.left - 0.5 && node.a.icon.right <= node.a.name);
+	assert.ok(near(dots.a.name, dots.b.name));
+	assert.ok(near(dots.a.avatar, dots.b.avatar));
+	assert.ok(dots.a.icon.left >= dots.a.left - 0.5 && dots.a.icon.right <= dots.a.avatar);
+	assert.ok(node.b.name > plainNode.b.name && dots.b.name > plainDots.b.name);
+
+	assert.ok(near(dropped.b.name, plainNode.b.name));
+	assert.ok(dropped.a.name > dropped.b.name);
+	assert.ok(near(restored.b.name, restored.a.name));
+	assert.ok(near(reconnected.b.name, plainNode.b.name));
+
+	assert.equal(collapsedWidth, 54);
+	assert.equal(collapsed.a.name, undefined);
+	assert.ok(collapsed.a.icon.left >= collapsed.a.left - 0.5 && collapsed.a.icon.right <= collapsed.a.avatar);
+	assert.ok(collapsed.a.avatar + 18 <= collapsed.a.right + 0.5);
+	assert.ok(near(collapsed.a.avatar, collapsed.b.avatar));
+	assert.deepEqual(both, { width: 74, lead: true, after: true });
+
+	assert.equal(fits.normal.clipped, false);
+	assert.ok(fits.normal.name != null);
+	assert.equal(fits.floor.clipped, false);
+	assert.ok(fits.floor.name != null);
+
+	assert.ok(list.a.icon.right <= list.a.name);
+	assert.ok(near(list.a.name - list.a.sha, list.b.name - list.b.sha));
 	assert.deepEqual(errors, []);
 });
