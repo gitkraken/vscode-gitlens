@@ -114,6 +114,7 @@ export function deleteSelfManagedIssue(
 			if (payload == null && unsupportedDeleteSchema(reply?.errors)) {
 				return { ok: false, reason: 'unsupported' };
 			}
+
 			const [error] = Array.isArray(reply?.errors) ? reply.errors : [];
 			if (
 				payload == null &&
