@@ -1,20 +1,20 @@
 {
 	"schemaVersion": 2,
 	"producer": "webpack --mode production --config-name webviews:common --config-name webviews --env analyzeBundle --env quick",
-	"sourceCommit": "ab221a44f58cf80b67706a8e686d9b659db1b328",
+	"sourceCommit": "2d4f159dbe0db0b8b0257495c3c06e7b31c5025c",
 	"entrypoint": "graph",
 	"enforcedMetrics": ["entrypoint", "graph.css", "shared.js"],
-	"budgetRationale": "Re-pinned for syncing core v0.59.0 to v0.62.0 onto main: the entrypoint grows by 12,289 bytes (+0.4%) against the core v0.58.0 sync pin, from 3,089,311 to 3,101,600, of which graph.js is +8,589, graph.css +1,887 and shared.js +1,813. Each side fit under the ceiling alone; together they crossed it by a byte locally. A like-for-like local measurement with `benchmark:graph:bundle` puts the merge base at 3,089,490 (179 bytes above the pin) and the sync at 3,101,669 (+12,179). From that base, core's side is +9,708 (graph.js +7,821, graph.css +1,887, shared.js 0) and main's +2,583 (graph.js +773, shared.js +1,810), 112 bytes more than the sync's growth together. Core's growth is its commit graph work: host-supplied items on branch pills and an icon on overview bar pills, host hooks for the screen-reader name and announcements, and fixes for stranded jumps, rows restyling on scroll and mount, and an extra page request after a page lands. Main's is Start Work on an Issue in Launchpad and the Start New menu moving into Launchpad's popover, the stacked merge count and WIP checkbox fixes, and the dropdown placement fix (#6451), not measured per commit. Not a new dependency or a module moving between chunks: the lockfile and the entrypoint's three assets are unchanged. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js (loaded by every webview), and graph.css's accounted allowance.",
+	"budgetRationale": "Re-pinned for the Commit Graph header's first-row redesign (#6228): the entrypoint grows by 42,013 bytes (+1.4%) against the core v0.62.0 sync pin this branch starts from, from 3,101,600 to 3,143,613, all of it in graph.js (+42,280); shared.js shrinks by 267 and graph.css is unchanged. The growth is new feature code in the graph chunk. By webpack module size before minification: the new gl-location-capsule component that holds the repository and branch with their tooltips and menus (location-capsule.ts 26,774, its styles 8,611, its helpers 1,941); the git actions rewritten as one state-driven split action with a menu (gitActionsMenu.ts 24,361, the pure state mapping gitActions.utils.ts 14,326, and gitActionsButtons.ts 20,086, which on main held the separate fetch, publish and push/pull buttons this replaces); and the controller that collapses the row to fit narrow views (headerCollapseController.ts 6,950, headerCollapse.utils.ts 2,631). repo-button-group and ref-button leave the header but stay in the bundle, because breadcrumbs and merge-target-status still use them. Not a new dependency or a module moving between chunks: package.json, the lockfile and the entrypoint's three assets are unchanged. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js (loaded by every webview), and graph.css's accounted allowance.",
 	"baselineBytes": {
-		"entrypoint": 3101600,
-		"graph.js": 2144246,
+		"entrypoint": 3143613,
+		"graph.js": 2186526,
 		"graph.css": 158511,
-		"shared.js": 798843
+		"shared.js": 798576
 	},
 	"maximumBytes": {
-		"entrypoint": 3113888,
-		"graph.js": 2144246,
+		"entrypoint": 3155901,
+		"graph.js": 2186526,
 		"graph.css": 165392,
-		"shared.js": 802939
+		"shared.js": 802672
 	}
 }
