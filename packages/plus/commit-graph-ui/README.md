@@ -193,6 +193,16 @@ it. Content up to 1.6rem square fits, unless the author column also holds the gr
 is drawn on the working-changes row, or in table view while the author column is hidden; the `describeForA11y`
 fragment still joins the row's label then.
 
+An `author` provider with `placement: 'before'` draws its content ahead of the author instead: before the avatar
+when the cell shows one, and before the name on the second line in list view. Rows without that content keep an
+empty slot of the same width (1.6rem), so every name starts at the same place, and fitting the author column counts
+the slot. The provider's `reserveSlot()` turns the slot off when it returns false, for example while the host has no
+content for any commit. The graph calls it when the provider is attached and after each `invalidate` the provider
+dispatches, so it must answer from the host's own state without looking at rows. The slot is sized for one item up to
+1.6rem square: a row whose `before` content is wider, for example from two `before` providers, pushes its name
+further right. The 54px minimum width holds the slot and the avatar; a profile with both a `before` and an `after`
+provider in the author zone raises it to 74px, so both fit beside the avatar.
+
 An interactive element in that content carries `data-row-control` and is a `<button>`, or has `tabindex="-1"` and
 a `role`, with its own accessible name; it must not sit inside an `aria-hidden` subtree. It then behaves like the
 graph's own row controls: Tab from a focused row reaches it (after the ref pills, before the action strip),

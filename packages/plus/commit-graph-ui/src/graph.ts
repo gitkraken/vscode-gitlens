@@ -371,10 +371,11 @@ type ResolvedAdornments = {
 	ref: TemplateResult[];
 	message: TemplateResult[];
 	author: TemplateResult[];
+	authorLead: TemplateResult[];
 	label: string;
 };
 
-const authorAdornedMinWidth = 54;
+const authorAdornmentSlotWidth = 20;
 const authorMinWidth = defaultZones.find(zone => zone.id === 'author')?.minWidth ?? 0;
 
 /** A ref pill/popover-row resolved from a click/dblclick event path (see `resolveRef`). */
@@ -486,8 +487,8 @@ interface RenderCtx {
 	 *  failed to load (see `failedAvatarUrls`), so the row/gutter's existing "no avatarUrl" branch
 	 *  renders initials without its own failed-check. */
 	getAvatarUrl: (email: string) => string | undefined;
-	/** Pull-through adornment resolution for a rendering row (cached per sha; O(visible) per frame). */
 	getAdornments: (row: ProcessedGraphRow) => ResolvedAdornments | null;
+	reserveAuthorLead: boolean;
 	/** Resolves a row's commit payload (rows are topology-only; commits align by processed index). */
 	getCommit: (sha: string) => GraphCommitView | undefined;
 	/** Reports a failed avatar image/node load (email + attempted url); a single bound reference shared
@@ -1235,6 +1236,8 @@ export class GlCommitGraph extends LitElement {
 			showGhostRefs: c.showGhostRefs,
 			messageAdornments: adornments?.message,
 			authorAdornments: adornments?.author,
+			authorLeadAdornments: adornments?.authorLead,
+			reserveAuthorLead: c.reserveAuthorLead,
 			adornmentLabel: adornments?.label,
 			laneTipSha: laneTipSha,
 			laneCollapsed: c.collapsedTips.has(row.sha),
@@ -1503,7 +1506,8 @@ export class GlCommitGraph extends LitElement {
 	// Adornments (refs + WIP). Lane-collapse + stack providers are deferred to the Phase 5
 	// controller (they need displayRows row-hiding / stack detection that don't exist yet).
 	private adornmentRegistry = new AdornmentRegistry<TemplateResult>();
-	private hasAuthorAdornments = false;
+	private authorAdornmentPlacements = 0;
+	private readonly reservingAuthorLeads = new Set<RowAdornmentProvider<TemplateResult>>();
 	// Split-pill support: refId → its row (for jump targets), and remote refId → the local head tracking
 	// it (so a remote pill can link/jump back to its local). Built over the FULL processed rows (not just
 	// displayRows) so a counterpart hidden inside a collapsed lane is still resolvable; `index` is the
@@ -1890,6 +1894,8 @@ export class GlCommitGraph extends LitElement {
 			unsub();
 		}
 		this.invalidateUnsubs = [];
+		this.providersRegistered = false;
+		this.reservingAuthorLeads.clear();
 		// Drop the mode-picker's document/window dismiss listeners if it's still open on detach.
 		this.closeChangesModeMenu();
 		super.disconnectedCallback?.();
@@ -1915,7 +1921,9 @@ export class GlCommitGraph extends LitElement {
 				this.getCommitBySha,
 			);
 			this.providersRegistered = false;
-			this.hasAuthorAdornments = this.profile.rowAdornments?.some(p => p.zone === 'author') === true;
+			const author = this.profile.rowAdornments?.filter(p => p.zone === 'author') ?? [];
+			this.authorAdornmentPlacements =
+				Number(author.some(p => p.placement === 'before')) + Number(author.some(p => p.placement !== 'before'));
 			this.zones = this.withAuthorFloor(this.zones);
 			if (!this.stickyTimelineEnabled) {
 				this._stickyTimeline?.clear();
@@ -2829,6 +2837,7 @@ export class GlCommitGraph extends LitElement {
 			showGhostRefs: this.config?.showGhostRefsOnRowHover === true,
 			getAvatarUrl: this.resolveAvatarUrl,
 			getAdornments: this.resolveRowAdornments,
+			reserveAuthorLead: this.reservingAuthorLeads.size !== 0,
 			getCommit: this.getCommitBySha,
 			onAvatarError: this.onAvatarImgError,
 			formatDate: useShortDate ? this.formatDateShortFn : this.formatDateFn,
@@ -4622,8 +4631,6 @@ export class GlCommitGraph extends LitElement {
 		return map;
 	}
 
-	// Re-register the active providers (refs is stable; WIP rebuilds when its data changes)
-	// and (re)subscribe to provider invalidation. Does not recompute — callers do that.
 	private rebuildProviders(): void {
 		for (const dispose of this.providerDisposers) {
 			dispose();
@@ -4634,15 +4641,10 @@ export class GlCommitGraph extends LitElement {
 		}
 		this.invalidateUnsubs = [];
 
-		// Rebuilt each pass: the lane provider closes over the live segment maps + collapsed set,
-		// which change on rows/config/toggle. The fold chevrons write the dedicated 'fold' zone (left
-		// of the lanes); refs + workdir WIP stats both write 'ref' (refs first, then WIP stats since
-		// WIP rows carry no refs). The lane provider is omitted entirely when folding is disabled.
 		const providers: RowAdornmentProvider<TemplateResult>[] = [];
 		const laneCollapse = this.profile.laneCollapse;
 		if (this.foldingEnabled && laneCollapse != null) {
-			// Built once per pass (not per tip) — `branchHintFor` needs O(1) sha lookups since it's
-			// called once per collapsed-lane tip.
+			// KEEP: build `rowBySha` once per pass, never inside the per-tip hint.
 			const rowBySha = this.getRowByShaMap();
 			this.laneCollapseProvider = laneCollapse.createProvider({
 				segmentsByTipSha: this.segmentsByTipSha,
@@ -4665,22 +4667,31 @@ export class GlCommitGraph extends LitElement {
 			providers.push(...this.profile.rowAdornments);
 		}
 
+		this.reservingAuthorLeads.clear();
 		for (const provider of providers) {
 			this.providerDisposers.push(this.adornmentRegistry.register(provider));
+			this.updateAuthorLeadReservation(provider);
 			const target = provider.invalidate;
 			if (target == null) continue;
 
 			const handler = (e: Event): void => {
-				// Honor the event's granularity: `content` with shas evicts only those rows; anything
-				// else (or no shas) evicts the whole cache — still O(1) + O(visible) to repopulate.
 				const detail = (e as RowAdornmentInvalidateEvent).detail;
 				this.invalidateAdornments(detail?.shas);
+				this.updateAuthorLeadReservation(provider);
 				this.requestUpdate();
 			};
 			target.addEventListener(RowAdornmentInvalidateEvent.type, handler);
 			this.invalidateUnsubs.push(() => target.removeEventListener(RowAdornmentInvalidateEvent.type, handler));
 		}
 		this.providersRegistered = true;
+	}
+
+	private updateAuthorLeadReservation(provider: RowAdornmentProvider<TemplateResult>): void {
+		if (provider.zone === 'author' && provider.placement === 'before' && (provider.reserveSlot?.() ?? true)) {
+			this.reservingAuthorLeads.add(provider);
+		} else {
+			this.reservingAuthorLeads.delete(provider);
+		}
 	}
 
 	private readonly resolveRowAdornments = (row: ProcessedGraphRow): ResolvedAdornments | null => {
@@ -4710,9 +4721,10 @@ export class GlCommitGraph extends LitElement {
 			const fragment = provider.describeForA11y?.(row, adornment.context);
 			if (syncContent == null && !fragment) continue;
 
-			resolved ??= { fold: [], ref: [], message: [], author: [], label: '' };
+			resolved ??= { fold: [], ref: [], message: [], author: [], authorLead: [], label: '' };
 			if (syncContent != null) {
-				resolved[provider.zone ?? 'message'].push(syncContent);
+				const zone = provider.zone ?? 'message';
+				resolved[zone === 'author' && provider.placement === 'before' ? 'authorLead' : zone].push(syncContent);
 			}
 			if (fragment) {
 				resolved.label = resolved.label ? `${resolved.label}; ${fragment}` : fragment;
@@ -11905,7 +11917,7 @@ export class GlCommitGraph extends LitElement {
 	}
 
 	private withAuthorFloor(zones: readonly ZoneSpec[]): readonly ZoneSpec[] {
-		const floor = this.hasAuthorAdornments ? authorAdornedMinWidth : authorMinWidth;
+		const floor = authorMinWidth + this.authorAdornmentPlacements * authorAdornmentSlotWidth;
 		const i = zones.findIndex(zone => zone.id === 'author');
 		if (i < 0 || zones[i].minWidth === floor) return zones;
 

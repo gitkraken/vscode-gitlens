@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
+- Adds `placement: 'before'` for `author` row adornments (`RowAdornmentProvider.placement`), which draws the content ahead of the author; rows without it keep an equal-width slot so names line up, unless the provider's `reserveSlot()` returns false, and fitting the author column counts that slot; a profile with both a `before` and an `after` author provider raises the column's minimum width to 74px
 - Adds `--gl-graph-overview-bar-selected-outline-width` and `--gl-graph-overview-bar-selected-outline-offset` to set the overview bar's selected-pill outline, which defaults to 2px drawn inside the pill as before
 
 ## [0.4.0] - 2026-12-03
