@@ -519,8 +519,6 @@ suite('applyWorktreeGestureOutcome', () => {
 		assert.strictEqual(state.clearPerspectiveCalls, 1);
 	});
 
-	// The refusal-snapshot half every gesture surface used to hand-write only on the branch pill's ✕ —
-	// see `applyWorktreeGestureOutcome`'s doc comment.
 	test('a full exit passes the scope live BEFORE the clear as restoreScopeOnRefusal', () => {
 		const liveScope: GraphScope = { branchName: 'main', branchRef: '/wt|heads/main' };
 		const state = fakeState({ worktreePerspective: { path: '/wt' }, scope: liveScope });

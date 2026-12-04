@@ -226,9 +226,6 @@ export class GlGraphScopePopover extends SignalWatcher(LitElement) {
 					label = l10n.t('Stack #{0}', origin.number);
 					tooltip = l10n.t('Showing Stack #{0} of {1} Pull Requests Only', origin.number, origin.size);
 				} else if (origin?.kind === 'worktree') {
-					// The chip label is always the focused BRANCH — the worktree identity lives on the
-					// header's branch pill. The `gl-worktree` icon is kept anyway as a hint that this focus
-					// was reached via a worktree gesture.
 					icon = 'gl-worktree';
 					label = scopedName ?? l10n.t('Focused');
 					tooltip = l10n.t('Showing {0} Only', scopedName ?? l10n.t('Focused Branch'));
@@ -464,11 +461,7 @@ export class GlGraphScopePopover extends SignalWatcher(LitElement) {
 	}
 
 	private renderFocusBranchRow(currentMode: string) {
-		// A scope reached through a pull request or a stack belongs to the row below: it still resolves to a
-		// branch, but naming that branch here would mark two rows as the live scope and leave the user to
-		// work out which one they actually picked. A WORKTREE origin is not one of those — it has no row of
-		// its own in this menu (the worktree identity lives in the header's branch pill), and what it
-		// produced IS an ordinary branch focus, so it belongs here, named by its branch.
+		// KEEP: a pull request or stack origin stays off this row, or two rows would mark the live scope
 		const branchOrigin = this.graphState.scope?.origin;
 		const isCurrent = currentMode === 'scoped' && (branchOrigin == null || branchOrigin.kind === 'worktree');
 		const scopedName = isCurrent ? this.graphState.scope?.branchName : undefined;
