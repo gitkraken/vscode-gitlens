@@ -23,6 +23,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Replaces the third-party component library behind GitLens' tooltips, popovers, dropdowns, sliders and switches with lighter built-in controls &mdash; webviews load less code, dropdown lists follow the VS Code theme, and the _Interactive Rebase Editor_ renders large rebases faster ([#6326](https://github.com/gitkraken/vscode-gitlens/issues/6326))
 - Improves _Commit Graph_ scrolling performance by cutting the style and layout work done while rows scroll
 - Improves _Commit Graph_ performance by requesting pull request and upstream details only for the branches on screen, and by redrawing only the rows an answer affects
+- Changes the _Commit Graph_'s _Review Changes_ mode to show a branch review as three collapsible panes &mdash; commits, files and findings &mdash; so the scope can be changed after a review without losing its findings
+  - Moves the _Uncommitted_, _Unpushed_ and _Branch_ scope presets into the commits pane's header, next to the branch, and shows the current scope there while the pane is collapsed
+  - Hides a finding or comment from the diff once the scope changes the file it points at or leaves it out, and brings it back when the file is as it was; the panel keeps it, marked _changed since review_ or _outside scope_
+  - Restores the previous findings as soon as you go back from a failed review, and no longer shows the viewed files count in the header
 - Improves the accessibility of the _Commit Graph_ overview bar: a pill's uncommitted, unpushed and agent states are read to screen readers, arrow keys, <kbd>Home</kbd> and <kbd>End</kbd> move between pills, the menu key or <kbd>Shift+F10</kbd> opens a pill's context menu, and the merge target jump says whether it can jump
 - Moves the _Commit Graph_ header's _Start New_ menu into the _Launchpad_ popover &mdash; clicking the _Launchpad_ button now opens that popover instead of _Launchpad_ itself, and _Open Launchpad_ is in the popover ([#6228](https://github.com/gitkraken/vscode-gitlens/issues/6228))
 
