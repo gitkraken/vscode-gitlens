@@ -22,6 +22,7 @@ import type { SharedWebviewServices } from '../rpc/services/common.js';
 import type { NotificationsRpcService } from '../rpc/services/notifications.js';
 import type { Unsubscribe } from '../rpc/services/types.js';
 import type { WalkthroughProgressService } from '../rpc/walkthroughService.js';
+import type { SettingsRemotesRequest } from './protocol.js';
 
 // ============================================================
 // Event Types (used by subscription callbacks)
@@ -30,6 +31,7 @@ import type { WalkthroughProgressService } from '../rpc/walkthroughService.js';
 /** A deep-link anchor was requested on an already-live webview (e.g. `gitlens.showSettingsPage!commit-graph`). */
 export interface AnchorRequestedEvent {
 	anchor: string;
+	remotesRequest?: SettingsRemotesRequest;
 }
 
 // ============================================================
@@ -58,6 +60,7 @@ export interface SettingsInitialContext extends SettingsConfigSnapshot {
 	scopes: SettingsScope[];
 	/** Pending deep-link anchor captured before the webview was ready; consumed on read. */
 	anchor?: string;
+	remotesRequest?: SettingsRemotesRequest;
 }
 
 export interface SettingsUpdateParams {

@@ -44,7 +44,7 @@ import type {
 
 export class SettingsWebviewProvider implements WebviewProvider<State, State, SettingsWebviewShowingArgs> {
 	private readonly _disposable: Disposable;
-	private _pendingAnchor: string | undefined;
+	private _pendingAnchor: AnchorRequestedEvent | undefined;
 	private _telemetryContext: Record<`context.${string}`, string | number | boolean | undefined> | undefined;
 
 	private readonly _onAnchorRequested = new EventEmitter<AnchorRequestedEvent>();
@@ -82,23 +82,20 @@ export class SettingsWebviewProvider implements WebviewProvider<State, State, Se
 		_options: { column?: ViewColumn; preserveFocus?: boolean },
 		...args: SettingsWebviewShowingArgs
 	): [boolean, Record<`context.${string}`, string | number | boolean | undefined> | undefined] {
-		const anchor = args[0];
+		const [anchor, remotesRequest] = args;
 		if (anchor && typeof anchor === 'string') {
-			// Every `gitlens.showSettingsPage[!<anchor>]` invocation passes through here — including
-			// the base command's setting-key anchors (e.g. the status bar's "Blame Paused" tooltip) —
-			// so intercepting a dropped-category anchor here (rather than in the per-anchor command
-			// handlers in registration.ts) covers every entry point. Anchors that are setting keys
-			// still resolve normally below via the app's `anchorToCategory` key fallback.
+			// KEEP: redirect here, not in the per-anchor handlers — the base command's anchors bypass them
 			const redirectQuery = droppedAnchorQueries[anchor];
 			if (redirectQuery != null) {
 				void openSettingsEditor(redirectQuery);
 				return [false, undefined];
 			}
 
+			const request: AnchorRequestedEvent = { anchor: anchor, remotesRequest: remotesRequest };
 			if (!loading && this.host.ready && this.host.visible) {
-				this._onAnchorRequested.fire({ anchor: anchor });
+				this._onAnchorRequested.fire(request);
 			} else {
-				this._pendingAnchor = anchor;
+				this._pendingAnchor = request;
 			}
 		}
 
@@ -160,14 +157,15 @@ export class SettingsWebviewProvider implements WebviewProvider<State, State, Se
 			scopes.push(['workspace', l10n.t('Workspace')]);
 		}
 
-		const anchor = this._pendingAnchor;
+		const pending = this._pendingAnchor;
 		this._pendingAnchor = undefined;
 
 		return {
 			...this.getConfigSnapshot(),
 			version: this.container.version,
 			scopes: scopes,
-			anchor: anchor,
+			anchor: pending?.anchor,
+			remotesRequest: pending?.remotesRequest,
 		};
 	}
 

@@ -13,6 +13,7 @@ import type {
 	ScopedAiModelInfo,
 } from '../../rpc/services/types.js';
 import type { WalkthroughProgressPayload } from '../../rpc/walkthroughService.js';
+import type { SettingsRemotesRequest } from '../../settings/protocol.js';
 import type { SettingsScope } from '../../settings/settingsService.js';
 import type { HostStorage } from '../shared/host/storage.js';
 import { createStateGroup } from '../shared/state/signals.js';
@@ -79,6 +80,7 @@ export function createSettingsState(storage?: HostStorage) {
 	 * navigation/search; the nonce makes re-requesting the same anchor re-scroll.
 	 */
 	const anchorKey = signal<{ key: string; nonce: number } | undefined>(undefined);
+	const remotesRequest = signal<SettingsRemotesRequest | undefined>(undefined);
 
 	// Infrastructure
 	const loading = signal<boolean>(true);
@@ -165,6 +167,7 @@ export function createSettingsState(storage?: HostStorage) {
 
 		// Ephemeral UI
 		anchorKey: anchorKey,
+		remotesRequest: remotesRequest,
 
 		// Infrastructure
 		loading: loading,
