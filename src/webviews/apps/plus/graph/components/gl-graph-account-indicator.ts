@@ -2,7 +2,7 @@ import { SignalWatcher } from '@lit-labs/signals';
 import { consume } from '@lit/context';
 import * as l10n from '@vscode/l10n';
 import { css, html, LitElement, nothing } from 'lit';
-import { customElement, query, state } from 'lit/decorators.js';
+import { customElement, property, query, state } from 'lit/decorators.js';
 import type { GlPopover } from '@gitlens/components/components/overlays/popover.js';
 import { focusableBaseStyles, focusOutlineButton } from '@gitlens/components/components/styles/lit/a11y.css.js';
 import { boxSizingBase } from '@gitlens/components/components/styles/lit/base.css.js';
@@ -112,6 +112,10 @@ export class GlGraphAccountIndicator extends SignalWatcher(LitElement) {
 		css`
 			:host {
 				display: inline-flex;
+			}
+
+			:host([compact]) .account-button .action-button__more {
+				display: none;
 			}
 
 			gl-popover {
@@ -373,6 +377,9 @@ export class GlGraphAccountIndicator extends SignalWatcher(LitElement) {
 			}
 		`,
 	];
+
+	@property({ type: Boolean, reflect: true })
+	compact = false;
 
 	@consume({ context: subscriptionContext, subscribe: true })
 	private _subscription?: SubscriptionContextState;

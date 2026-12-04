@@ -42,15 +42,7 @@ export interface FocusRefActionArgs {
 	verb?: 'scope' | 'focus';
 }
 
-/**
- * Inline action focusing (scoping) the graph onto a branch — shared by the branch and remote-branch
- * leaves, which ultimately focus a branch only (no worktree perspective — see
- * {@link createWorktreeScopeAction} for the worktree row's dual-verb variant).
- *
- * Clicking it while the graph is already focused there unfocuses, mirroring the header's
- * jump-to-ref button. The label is deliberately fixed across both states so the row's icons don't
- * shift meaning as the scope changes.
- */
+// KEEP: one label for focus and unfocus, so the row's icons don't shift meaning as the scope changes
 export function createFocusRefAction(label: string, args: FocusRefActionArgs): TreeItemAction {
 	return { icon: 'target', label: label, action: focusRefActionId, arguments: [args] };
 }

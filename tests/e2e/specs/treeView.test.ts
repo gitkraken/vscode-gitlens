@@ -269,8 +269,7 @@ test.describe('Tree View - Model Updates', () => {
 	});
 
 	test('should render tree items after switching from WIP to commit', async () => {
-		// Click WIP button if available
-		const wipButton = graphWebview.locator('.wip-button').first();
+		const wipButton = graphWebview.locator('gl-location-capsule button.changes').first();
 		if (!(await wipButton.isVisible().catch(() => false))) {
 			test.skip();
 			return;
