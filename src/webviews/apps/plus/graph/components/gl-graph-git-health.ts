@@ -3,6 +3,7 @@ import { consume } from '@lit/context';
 import * as l10n from '@vscode/l10n';
 import { css, html, LitElement, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { repeat } from 'lit/directives/repeat.js';
 import { srOnly } from '@gitlens/components/components/styles/lit/a11y.css.js';
 import { scrollableBase } from '@gitlens/components/components/styles/lit/base.css.js';
 import { cspStyleMap } from '@gitlens/components/cspStyleMap.directive.js';
@@ -13,6 +14,9 @@ import { trackedFilesThreshold } from '@gitlens/git/gitHealth.js';
 import type { GitHealthDetails, GitOptimizationId } from '@gitlens/git/providers/maintenance.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import { getSettledValue } from '@gitlens/utils/promise.js';
+import type { SetUpRemoteProviderCommandArgs } from '../../../../../commands/remoteProviders.js';
+import { createCommandLink } from '../../../../../system/commands.js';
+import type { GraphRepository, GraphUnrecognizedRemote } from '../../../../plus/graph/protocol.js';
 import type { Unsubscribe } from '../../../../rpc/services/types.js';
 import { graphServicesContext, graphStateContext } from '../context.js';
 import '../../../shared/components/button.js';
@@ -621,6 +625,19 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 			color: var(--gl-color-feedback-success-quiet-fg);
 		}
 
+		.ledger-state[data-tone='warn'] {
+			color: var(--gl-color-feedback-warning-quiet-fg);
+		}
+
+		.ledger-row--setup {
+			cursor: default;
+		}
+
+		.ledger-twistie-spacer {
+			flex: none;
+			width: 2.4rem;
+		}
+
 		.ledger-name {
 			flex: none;
 			width: 17rem;
@@ -740,6 +757,7 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 	/** Polite action result announced after the refreshed state has rendered. */
 	@state()
 	private _announcement = '';
+	private _activatedSetupRow: { repoPath: string | undefined; remote: string; index: number } | undefined;
 
 	private _unsubscribe: Unsubscribe | undefined;
 
@@ -765,6 +783,7 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 
 	override connectedCallback(): void {
 		super.connectedCallback?.();
+		this.addEventListener('focusin', this.onFocusIn);
 		void this.subscribe();
 	}
 
@@ -775,6 +794,7 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		void Promise.resolve(unsubscribe).then(fn => fn?.());
 		this._refreshAbort?.abort();
 		this._refreshAbort = undefined;
+		this.removeEventListener('focusin', this.onFocusIn);
 		super.disconnectedCallback?.();
 	}
 
@@ -819,6 +839,53 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		if (repoPath != null && repoPath !== (this._pendingRepoPath ?? this._loadedRepoPath)) {
 			void this.refresh();
 		}
+	}
+
+	protected override updated(changedProperties: Map<PropertyKey, unknown>): void {
+		super.updated(changedProperties);
+
+		const activated = this._activatedSetupRow;
+		if (activated == null) return;
+
+		if (activated.repoPath !== this._loadedRepoPath) {
+			this._activatedSetupRow = undefined;
+			return;
+		}
+
+		const rows = this.getSetupRows();
+		if (rows.some(r => r.dataset.remote === activated.remote)) return;
+
+		this._activatedSetupRow = undefined;
+		const focused = document.activeElement;
+		if (!document.hasFocus() || (focused != null && focused !== document.body)) return;
+
+		const target = rows.length
+			? rows[Math.min(activated.index, rows.length - 1)].querySelector<HTMLElement>('gl-button')
+			: this.renderRoot.querySelector<HTMLElement>('.body gl-button:not([disabled])');
+		target?.focus();
+	}
+
+	private readonly onFocusIn = (e: FocusEvent): void => {
+		if (this._activatedSetupRow == null) return;
+
+		if (e.composedPath().some(n => n instanceof Element && n.classList.contains('ledger-row--setup'))) return;
+
+		this._activatedSetupRow = undefined;
+	};
+
+	private readonly onSetupRowActivated = (e: Event): void => {
+		const row = (e.currentTarget as HTMLElement).closest<HTMLElement>('.ledger-row--setup');
+		if (row?.dataset.remote == null) return;
+
+		this._activatedSetupRow = {
+			repoPath: this._loadedRepoPath,
+			remote: row.dataset.remote,
+			index: this.getSetupRows().indexOf(row),
+		};
+	};
+
+	private getSetupRows(): HTMLElement[] {
+		return [...this.renderRoot.querySelectorAll<HTMLElement>('.ledger-row--setup')];
 	}
 
 	private async refresh(): Promise<void> {
@@ -980,7 +1047,7 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		}
 	}
 
-	private renderVerdict(suggestedCount: number, incomplete: boolean) {
+	private renderVerdict(suggestedCount: number, incomplete: boolean, setupShown: boolean) {
 		const report = this._report;
 		if (report == null) {
 			if (this._loading) {
@@ -1008,9 +1075,11 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 			return html`<div class="verdict" data-tone="incomplete">
 				<code-icon icon="warning"></code-icon>
 				<div class="verdict-text">
-					<span class="verdict-title">${l10n.t('This repository looks in good shape')}</span>
+					<span class="verdict-title"
+						>${setupShown ? l10n.t('Git performance looks in good shape') : l10n.t('This repository looks in good shape')}</span
+					>
 					<span class="verdict-sub"
-						>${l10n.t("Nothing needs your attention, but some checks couldn't be completed — see the levers below for details.")}</span
+						>${setupShown ? l10n.t("Some checks couldn't be completed — see the levers below for details.") : l10n.t("Nothing needs your attention, but some checks couldn't be completed — see the levers below for details.")}</span
 					>
 					${this.renderFactsStrip(report)}
 				</div>
@@ -1020,10 +1089,16 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		return html`<div class="verdict" data-tone="ok">
 			<code-icon icon="check"></code-icon>
 			<div class="verdict-text">
-				<span class="verdict-title">${l10n.t('This repository is in good shape')}</span>
-				<span class="verdict-sub"
-					>${l10n.t("Nothing needs your attention. GitLens keeps Git's caches up to date automatically.")}</span
+				<span class="verdict-title"
+					>${setupShown ? l10n.t('Git performance is in good shape') : l10n.t('This repository is in good shape')}</span
 				>
+				${
+					setupShown
+						? nothing
+						: html`<span class="verdict-sub"
+								>${l10n.t("Nothing needs your attention. GitLens keeps Git's caches up to date automatically.")}</span
+							>`
+				}
 				${this.renderFactsStrip(report)}
 			</div>
 		</div>`;
@@ -1569,6 +1644,49 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		);
 	}
 
+	private renderSetup(repo: GraphRepository | undefined) {
+		const remotes = repo?.unrecognizedRemotes;
+		if (repo == null || !remotes?.length) return nothing;
+
+		return html`<div class="section">
+			<span class="section-label">${l10n.t('Setup')}</span>
+			<div class="ledger">
+				${repeat(
+					remotes,
+					r => r.name,
+					r => this.renderRemoteSetupRow(repo.path, r),
+				)}
+			</div>
+		</div>`;
+	}
+
+	private renderRemoteSetupRow(repoPath: string, remote: GraphUnrecognizedRemote) {
+		return html`<div class="ledger-row ledger-row--setup" data-remote=${remote.name}>
+			<span class="ledger-twistie-spacer"></span>
+			<code-icon class="ledger-state" data-tone="warn" icon="warning"></code-icon>
+			<span class="ledger-name">${l10n.t('Remote links')}</span>
+			<span class="ledger-status">${l10n.t('{0} · {1} · Not set up', remote.name, remote.domain)}</span>
+			<span class="ledger-action"
+				><gl-button
+					appearance="toolbar"
+					aria-label=${l10n.t('Set Up Remote {0} ({1})...', remote.name, remote.domain)}
+					@click=${this.onSetupRowActivated}
+					href=${createCommandLink<SetUpRemoteProviderCommandArgs>('gitlens.setUpRemoteProvider', {
+						repoPath: repoPath,
+						remote: remote.name,
+						source: { source: 'graph', detail: 'health' },
+					})}
+					>${l10n.t('Set Up Remote...')}</gl-button
+				></span
+			>
+			<span class="ledger-line"
+				><span class="ledger-line-text"
+					>${l10n.t('Affects commit and file links, autolinks, and pull requests for this repository.')}</span
+				></span
+			>
+		</div>`;
+	}
+
 	/** `.header-row__title` goes display: none at side-bar widths (container query) — anchor to the
 	 *  switcher instead, a real box in every state. */
 	private readonly queryHeaderAnchor = (): HTMLElement | undefined => {
@@ -1587,6 +1705,7 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		const unavailable = this._levers.filter(l => l.status === 'unavailable' || l.status === 'notApplicable');
 		const ledgerLevers = [...applied, ...userEnabled, ...available, ...unavailable];
 		const incomplete = this._levers.some(l => l.checkFailed === true);
+		const setupRepo = this.graphState.repositories?.find(r => r.id === this._loadedRepoPath);
 
 		return html`
 			<div class="header-row">
@@ -1638,7 +1757,8 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 						? html`<div class="error" role="alert">${this._error.message}</div>`
 						: nothing
 				}
-				${this.renderVerdict(suggested.length, incomplete)}
+				${this.renderSetup(setupRepo)}
+				${this.renderVerdict(suggested.length, incomplete, Boolean(setupRepo?.unrecognizedRemotes?.length))}
 				${
 					suggested.length
 						? html`<div class="suggestions">${suggested.map(l => this.renderSuggestionCard(l))}</div>`
