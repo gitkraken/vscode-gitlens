@@ -44,6 +44,7 @@ export const enum SyncedStorageKeys {
 	Version = 'gitlens:synced:version',
 	PreReleaseVersion = 'gitlens:synced:preVersion',
 	ApprovedAvatarRemoteTemplates = 'gitlens:avatars:approvedRemoteTemplates',
+	NoWebInterfaceRemoteHosts = 'gitlens:remotes:noWebInterface',
 }
 
 export type DeprecatedGlobalStorage = {
@@ -103,6 +104,7 @@ interface GlobalStorageCore {
 	'ai:scope:review:model': AIProviderAndModel;
 	'ai:scope:resolve:model': AIProviderAndModel;
 	'avatars:approvedRemoteTemplates': Record<string, 'allow' | 'deny'>;
+	'remotes:noWebInterface': Record<string, true>;
 	repoVisibility: [string, StoredRepoVisibilityInfo][];
 	pendingWhatsNewOnFocus: boolean;
 	/** Ids of one-time settings migrations already applied (see `migrateSettings`). */
