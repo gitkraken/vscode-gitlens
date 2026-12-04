@@ -22,7 +22,7 @@ import type {
 	GitLabWriteProject,
 	GitLabWriteTransport,
 } from './writeTransport.js';
-import { isGitLabProjectRef, isGitLabUrl, restId } from './writeTransport.js';
+import { isGitLabProjectRef, restId } from './writeTransport.js';
 
 const issueGidPrefix = 'gid://gitlab/Issue/';
 const workItemGidPrefix = 'gid://gitlab/WorkItem/';
@@ -38,12 +38,26 @@ const editFields = [
 const createPermissionsQuery = `query IssueCreatePermissions($path: ID!) {
 	project(fullPath: $path) { id userPermissions { createIssue } }
 }`;
-const issuePermissionsQuery = `query IssueWritePermissions($path: ID!, $iid: String!, $id: WorkItemID!) {
+const issuePermissionsFields = `
 	project(fullPath: $path) {
 		id
 		issue(iid: $iid) { id userPermissions { updateIssue reopenIssue } }
 	}
+`;
+const workItemPermissionFields = `
+	${issuePermissionsFields}
 	workItem(id: $id) { id userPermissions { deleteWorkItem } }
+`;
+const issuePermissionsQuery = `query IssueWritePermissions($path: ID!, $iid: String!, $id: WorkItemID!) {
+	${workItemPermissionFields}
+}`;
+const selfManagedIssuePermissionsQuery = `query IssueWritePermissions($path: ID!, $iid: String!, $id: WorkItemID!) {
+	${workItemPermissionFields}
+	deletePayload: __type(name: "WorkItemDeletePayload") { name }
+}`;
+const editPermissionsQuery = `query IssueEditPermissions($path: ID!, $iid: String!) { ${issuePermissionsFields} }`;
+const deleteIssueMutation = `mutation DeleteIssue($id: WorkItemID!) {
+	workItemDelete(input: { id: $id }) { errors namespace { fullPath } }
 }`;
 
 type Project = GitLabWriteProject;
@@ -66,8 +80,13 @@ type Permissions = {
 		issue?: { id?: string; userPermissions?: { updateIssue?: boolean; reopenIssue?: boolean } };
 	};
 	workItem?: { id?: string; userPermissions?: { deleteWorkItem?: boolean } };
+	deletePayload?: { id?: never; name?: string } | null;
 };
 type IssueOptionsSuccess = Extract<GitLabIssueWriteOptionsResult, { ok: true }>;
+type DeleteIssueReply = {
+	data?: { workItemDelete?: { errors?: unknown; namespace?: { fullPath?: string } } };
+	errors?: unknown[];
+};
 
 function issueReceipt(raw: RestIssue, project: Project, iid?: string, expectedId?: string): GitLabIssueReceipt {
 	const id = restId(raw?.id);
@@ -75,7 +94,7 @@ function issueReceipt(raw: RestIssue, project: Project, iid?: string, expectedId
 	if (
 		id == null ||
 		actualIid == null ||
-		!isGitLabUrl(raw.web_url) ||
+		typeof raw.web_url !== 'string' ||
 		typeof raw.title !== 'string' ||
 		(raw.description !== null && typeof raw.description !== 'string') ||
 		(raw.state !== 'opened' && raw.state !== 'closed')
@@ -91,6 +110,12 @@ function issueReceipt(raw: RestIssue, project: Project, iid?: string, expectedId
 	}
 	if (typeof raw.issue_type !== 'string') throw new GitLabWriteError('unknown');
 	if (raw.issue_type !== 'issue') throw new GitLabWriteError('unsupported');
+
+	const issueUrl = URL.parse(raw.web_url)?.href.replace(/\/$/, '');
+	const projectUrl = project.url.replace(/\/$/, '');
+	if (issueUrl !== `${projectUrl}/-/issues/${actualIid}` && issueUrl !== `${projectUrl}/-/work_items/${actualIid}`) {
+		throw new GitLabWriteError('conflict');
+	}
 
 	return {
 		id: id,
@@ -204,6 +229,9 @@ export class GitLabIssueWriter {
 				createCapability,
 				...target
 			} = await this.getCreateOptions({ ...input, project: input.projectId });
+			if (input.expectedProjectPath != null && target.project.fullPath !== input.expectedProjectPath) {
+				return gitLabWriteFailure('conflict');
+			}
 			if (!createCapability.allowed) return gitLabWriteFailure(createCapability.reason);
 
 			return this.mutate(
@@ -240,6 +268,9 @@ export class GitLabIssueWriter {
 			capabilities,
 			...target
 		} = await this.getIssueOptions({ ...input, project: input.projectId });
+		if (input.expectedProjectPath != null && target.project.fullPath !== input.expectedProjectPath) {
+			return gitLabWriteFailure('conflict');
+		}
 		const capability = capabilities[action];
 		if (!capability.allowed) return gitLabWriteFailure(capability.reason);
 
@@ -268,6 +299,31 @@ export class GitLabIssueWriter {
 
 		const result = await this.resolveTarget({ ...input, project: input.projectId, intent: 'delete' });
 		if (!result.ok) return result;
+		if (input.expectedProjectPath != null && result.project.fullPath !== input.expectedProjectPath) {
+			return gitLabWriteFailure('conflict');
+		}
+
+		if (this.transport.selfManaged) {
+			return this.transport.mutate<GitLabIssueWriteResult>(
+				'POST',
+				'/api/graphql',
+				{ query: deleteIssueMutation, variables: { id: `${workItemGidPrefix}${result.issue.id}` } },
+				200,
+				async response => {
+					const reply = (await response.json()) as DeleteIssueReply;
+					const payload = reply?.data?.workItemDelete;
+					if (reply?.errors?.length || !Array.isArray(payload?.errors)) {
+						return { ok: false, reason: 'unknown', applied: 'maybe' };
+					}
+					if (payload.errors.length) return { ok: false, reason: 'provider-policy' };
+					if (payload.namespace?.fullPath !== result.project.fullPath) {
+						return { ok: false, reason: 'unknown', applied: 'maybe' };
+					}
+
+					return result;
+				},
+			);
+		}
 
 		return this.mutate('DELETE', result.project, result.issue.iid, undefined, () => result);
 	}
@@ -311,18 +367,37 @@ export class GitLabIssueWriter {
 		}
 
 		const id = `${workItemGidPrefix}${issue.id}`;
-		const data = await this.readPermissions(
-			issuePermissionsQuery,
-			{ path: project.fullPath, iid: issue.iid, id: id },
-			project,
-		);
-		if (data.project?.issue?.id !== `${issueGidPrefix}${issue.id}` || data.workItem?.id !== id) {
+		const variables = { path: project.fullPath, iid: issue.iid };
+		let data: Permissions;
+		let deletePermission: GitLabIssueWriteCapability;
+		try {
+			data = await this.transport.readGraphQL<Permissions>(
+				this.transport.selfManaged ? selfManagedIssuePermissionsQuery : issuePermissionsQuery,
+				{ ...variables, id: id },
+				{ project: project },
+				this.transport.selfManaged ? ['workItem', 'deleteWorkItem', 'WorkItemID'] : undefined,
+			);
+			if (data.workItem?.id !== id) throw new GitLabWriteError('conflict');
+
+			const canDelete = data.workItem.userPermissions?.deleteWorkItem;
+			if (typeof canDelete !== 'boolean') throw new GitLabWriteError('unknown');
+
+			deletePermission =
+				this.transport.selfManaged && data.deletePayload?.name !== 'WorkItemDeletePayload'
+					? { allowed: false, reason: 'unsupported' }
+					: allowed(canDelete);
+		} catch (ex) {
+			if (!(ex instanceof GitLabWriteError) || ex.reason !== 'unsupported') throw ex;
+
+			data = await this.readPermissions(editPermissionsQuery, variables, project);
+			deletePermission = { allowed: false, reason: 'unsupported' };
+		}
+		if (data.project?.issue?.id !== `${issueGidPrefix}${issue.id}`) {
 			throw new GitLabWriteError('conflict');
 		}
 
 		const { updateIssue, reopenIssue } = data.project.issue.userPermissions ?? {};
-		const canDelete = data.workItem.userPermissions?.deleteWorkItem;
-		if (typeof updateIssue !== 'boolean' || typeof reopenIssue !== 'boolean' || typeof canDelete !== 'boolean') {
+		if (typeof updateIssue !== 'boolean' || typeof reopenIssue !== 'boolean') {
 			throw new GitLabWriteError('unknown');
 		}
 
@@ -331,7 +406,7 @@ export class GitLabIssueWriter {
 			edit: edit,
 			close: transition(edit, issue.state, 'opened'),
 			reopen: transition(allowed(updateIssue && reopenIssue), issue.state, 'closed'),
-			delete: allowed(canDelete),
+			delete: deletePermission,
 		};
 	}
 

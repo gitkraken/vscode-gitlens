@@ -127,12 +127,12 @@ export class GitLabApi implements Disposable {
 		this._disposable = config.onConfigChanged?.(() => this.resetCaches());
 	}
 
-	getWriteTransport(
-		scope: GitLabIssueWriteScope,
+	getWriteTransport<S extends GitLabIssueWriteScope>(
+		scope: S,
 		session: ProviderAuthenticationSession,
 		isCurrent: () => Promise<boolean>,
 		isRetired: () => boolean,
-	): GitLabWriteTransport {
+	): GitLabWriteTransport<S> {
 		return new GitLabWriteTransport(this.config, scope, session, isCurrent, isRetired);
 	}
 

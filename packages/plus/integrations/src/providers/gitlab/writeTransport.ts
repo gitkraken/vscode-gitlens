@@ -1,5 +1,6 @@
 import type { ProviderAuthenticationSession } from '../../authentication/models.js';
 import { sessionExpiry } from '../../authentication/models.js';
+import { GitSelfManagedHostIntegrationId } from '../../constants.js';
 import type {
 	GitLabIssueWriteContext,
 	GitLabIssueWriteFailure,
@@ -51,16 +52,23 @@ export function isGitLabProjectRef(value: unknown): value is string {
 	return isGitLabDecimalId(value) || isProjectPath(value);
 }
 
-export class GitLabWriteTransport {
+export class GitLabWriteTransport<S extends GitLabIssueWriteScope = GitLabIssueWriteScope> {
 	constructor(
 		private readonly config: Pick<ProviderApiConfig, 'fetch'>,
-		private readonly scope: GitLabIssueWriteScope,
+		private readonly scope: S,
 		private readonly session: ProviderAuthenticationSession,
 		private readonly isCurrent: () => Promise<boolean>,
 		private readonly isRetired: () => boolean,
 	) {}
 
-	context(account: GitLabWriteAccount, project: GitLabWriteProject): GitLabIssueWriteContext {
+	get selfManaged(): boolean {
+		return this.scope.providerId === GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted;
+	}
+
+	context(
+		account: GitLabWriteAccount,
+		project: GitLabWriteProject,
+	): Pick<S, 'providerId' | 'connectionId' | 'baseUrl'> & Pick<GitLabIssueWriteContext, 'accountId' | 'project'> {
 		const { providerId, connectionId, baseUrl } = this.scope;
 		return {
 			providerId: providerId,
@@ -99,7 +107,7 @@ export class GitLabWriteTransport {
 		if (
 			id == null ||
 			!isProjectPath(raw.path_with_namespace) ||
-			!isGitLabUrl(raw.web_url) ||
+			!isGitLabProjectUrl(raw.web_url, this.scope.baseUrl, raw.path_with_namespace) ||
 			typeof raw.archived !== 'boolean'
 		) {
 			throw new GitLabWriteError('unknown');
@@ -119,11 +127,29 @@ export class GitLabWriteTransport {
 		query: string,
 		variables: Record<string, string>,
 		projects: Readonly<Partial<Record<keyof T, GitLabWriteProject>>>,
+		optionalFields?: readonly string[],
 	): Promise<T> {
-		const reply = await this.read<{ data?: T; errors?: readonly unknown[] }>('/api/graphql', {
+		const reply = await this.read<{
+			data?: T;
+			errors?: { extensions?: { code?: string; fieldName?: string; typeName?: string } }[];
+		}>('/api/graphql', {
 			method: 'POST',
 			body: JSON.stringify({ query: query, variables: variables }),
 		});
+		if (
+			optionalFields != null &&
+			Array.isArray(reply?.errors) &&
+			reply.errors.length &&
+			reply.errors.every(
+				error =>
+					(error?.extensions?.code === 'undefinedField' &&
+						optionalFields.includes(error.extensions.fieldName ?? '')) ||
+					(error?.extensions?.code === 'variableRequiresValidType' &&
+						optionalFields.includes(error.extensions.typeName ?? '')),
+			)
+		) {
+			throw new GitLabWriteError('unsupported');
+		}
 		if (reply?.data == null || reply.errors?.length) throw new GitLabWriteError('unknown');
 
 		for (const [alias, project] of Object.entries(projects) as [keyof T, GitLabWriteProject][]) {
@@ -192,6 +218,13 @@ export class GitLabWriteTransport {
 			credentials: 'omit',
 			cache: 'no-store',
 		};
-		return this.config.fetch(`${gitLabIssueWriteBaseUrl}${path}`, request);
+		return this.config.fetch(`${this.scope.baseUrl}${path}`, request);
 	}
+}
+
+function isGitLabProjectUrl(value: unknown, baseUrl: string, fullPath: string): value is string {
+	if (typeof value !== 'string') return false;
+
+	const url = URL.parse(value);
+	return url != null && url.href.replace(/\/$/, '') === `${baseUrl}/${fullPath}`;
 }

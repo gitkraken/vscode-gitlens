@@ -984,10 +984,15 @@ An `ok: false` result contains a typed reason. GitHub can report inaccessible pr
 before the response was lost. For an Enterprise failure with `mutationDispatched: false`, Core stopped
 before sending a mutation.
 
-### GitLab.com issue writes
+### GitLab issue writes
 
-Use `providerId: GitCloudHostIntegrationId.GitLab`, the selected `connectionId` and
-`baseUrl: 'https://gitlab.com'`. Discovery accepts a decimal project ID or the full,
+For GitLab.com, use `providerId: GitCloudHostIntegrationId.GitLab` and
+`baseUrl: 'https://gitlab.com'`. For GitLab Self-Managed, use
+`providerId: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted` and the selected
+connection's installation URL with its scheme, port and path prefix if configured,
+for example `https://gitlab.example.com:8443/gitlab`. Omit the trailing slash and API
+suffix. Pass the selected `connectionId` in both cases.
+Discovery accepts a decimal project ID or the full,
 unencoded namespace and project path, such as `group/subgroup/project`. The output
 identifies the credential's GitLab account and the canonical project. Issue methods also
 return the issue's project-local `iid` and global `id` as decimal strings. When starting
@@ -1001,6 +1006,11 @@ The same IID can identify different issues in two projects.
 | `resolveGitLabIssueWriteTarget` | Pass the same address. Use `intent: 'delete'` to check permission before showing confirmation.                                                                                                                                                                                     |
 | `writeGitLabIssue`              | Pass the canonical `projectId` and `expectedAccountId`. Use `action: 'create'` with `title` and optional `description`. Edit, close and reopen also take the canonical `iid` and `expectedIssueId`. Editing takes a title, a description, or both. An empty description clears it. |
 | `deleteGitLabIssue`             | After caller confirmation, pass `projectId`, `expectedAccountId`, `iid`, and `expectedIssueId`. Core verifies the selected account, target and delete permission again, then returns the pre-delete snapshot after GitLab acknowledges deletion.                                   |
+
+Pass the canonical `expectedProjectPath` with a mutation to reject a renamed or moved
+project. On Self-Managed installations, permanent deletion uses the Work Item API
+and requires its effective `deleteWorkItem` permission. A server that lacks that
+permission field can still offer edits and state changes.
 
 Core reads token scopes and the project's and issue's effective permissions with the
 selected credential. Project settings and the issue's current state also affect capability.

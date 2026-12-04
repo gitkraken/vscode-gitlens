@@ -136,6 +136,7 @@ import type {
 	GitLabMergeRequestWriteOptions,
 	GitLabMergeRequestWriteOptionsResult,
 	GitLabMergeRequestWriteResult,
+	GitLabMergeRequestWriteScope,
 	GitLabMergeRequestWriteTargetOptions,
 	GitLabMergeRequestWriteTargetResult,
 } from './models/gitlabMergeRequestWrites.js';
@@ -203,7 +204,7 @@ import {
 	isBitbucketServerPullRequestWrite,
 } from './providers/bitbucketServerPullRequestWrites.js';
 import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
-import type { GitLabIntegration } from './providers/gitlab.js';
+import type { GitLabIntegration, GitLabSelfHostedIntegration } from './providers/gitlab.js';
 import type { GitLabIssueWriter } from './providers/gitlab/issueWrites.js';
 import type { GitLabMergeRequestWriter } from './providers/gitlab/mergeRequestWrites.js';
 import { gitLabWriteFailure, toGitLabPreflightFailure } from './providers/gitlab/writeErrors.js';
@@ -285,6 +286,7 @@ import {
 	convertRemoteProviderIdToIntegrationId,
 	getGitHubEnterprisePullRequestWriteOrigin,
 	getIntegrationIdForRemote,
+	getSelfManagedBaseUrl,
 	isCloudSelfManagedHostIntegrationId,
 	isGitCloudHostIntegrationId,
 	isGitSelfManagedHostIntegrationId,
@@ -303,7 +305,9 @@ const maxSmallIntegerV8 = 2 ** 30 - 1; // Max number that can be stored in V8's 
 const resourceLookupTimeoutMs = 10 * 1000;
 
 // KEEP: the writer arrives as a factory so the extension's bundle, which never creates one, does not carry it.
-export type GitLabMergeRequestWriterFactory = (transport: GitLabWriteTransport) => GitLabMergeRequestWriter;
+export type GitLabMergeRequestWriterFactory = (
+	transport: GitLabWriteTransport<GitLabMergeRequestWriteScope>,
+) => GitLabMergeRequestWriter;
 
 export class IntegrationService implements Disposable, IntegrationManager, RepositoryResolutionContext {
 	get onDidChange(): Event<ConfiguredIntegrationsChangeEvent> {
@@ -2095,12 +2099,14 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	}
 
 	private async withGitLabMergeRequestWriter<T>(
-		scope: GitLabIssueWriteScope,
+		scope: GitLabMergeRequestWriteScope,
 		access: 'read' | 'write',
 		run: (writer: GitLabMergeRequestWriter) => Promise<T>,
 	): Promise<T | GitLabIssueWriteFailure> {
 		const create = this.createGitLabMergeRequestWriter;
-		if (create == null) return gitLabWriteFailure('unsupported');
+		if (create == null || scope.providerId !== GitCloudHostIntegrationId.GitLab) {
+			return gitLabWriteFailure('unsupported');
+		}
 
 		return this.withGitLabWriter(
 			scope,
@@ -2117,18 +2123,30 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		scope: GitLabIssueWriteScope,
 		access: 'read' | 'write',
 		select: (
-			integration: GitLabIntegration,
+			integration: GitLabIntegration | GitLabSelfHostedIntegration,
 			connection: ConfiguredIntegrationDescriptor,
 			isSelectionCurrent: () => boolean,
 		) => Promise<{ writer: W; isCurrent: () => Promise<boolean> } | undefined>,
 		run: (writer: W) => Promise<T>,
 	): Promise<T | GitLabIssueWriteFailure> {
-		if (scope.providerId !== GitCloudHostIntegrationId.GitLab) return gitLabWriteFailure('unsupported');
+		const providerId = scope.providerId;
+		if (
+			providerId !== GitCloudHostIntegrationId.GitLab &&
+			providerId !== GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted
+		) {
+			return gitLabWriteFailure('unsupported');
+		}
+		const baseUrl = typeof scope.baseUrl === 'string' ? scope.baseUrl : '';
+		const selfManaged = providerId === GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted;
 		if (
 			typeof scope.connectionId !== 'string' ||
 			!scope.connectionId ||
 			scope.connectionId.trim() !== scope.connectionId ||
-			scope.baseUrl !== gitLabIssueWriteBaseUrl ||
+			(selfManaged
+				? !matchesInstallationOrigin(baseUrl, baseUrl) ||
+					baseUrl !== getSelfManagedBaseUrl(providerId, baseUrl) ||
+					hostFromDomain(baseUrl) === 'gitlab.com'
+				: baseUrl !== gitLabIssueWriteBaseUrl) ||
 			(scope.expectedAccountId !== undefined && !isGitLabDecimalId(scope.expectedAccountId))
 		) {
 			return gitLabWriteFailure('invalid-input');
@@ -2136,12 +2154,22 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 		try {
 			const selection = await this.configuredIntegrationService.captureConnectionSelection(
-				scope.providerId,
+				providerId,
 				scope.connectionId,
 			);
 			if (!selection?.isCurrent()) return gitLabWriteFailure('no-connection');
 
-			const integration = (await this.get(scope.providerId)) as GitLabIntegration;
+			const domain = selection.connection.domain;
+			if (selfManaged && (!domain || !matchesInstallationOrigin(domain, baseUrl))) {
+				return gitLabWriteFailure('no-connection');
+			}
+
+			const integration = (await this.get(providerId, domain)) as
+				| GitLabIntegration
+				| GitLabSelfHostedIntegration
+				| undefined;
+			if (integration == null) return gitLabWriteFailure('no-connection');
+
 			const selected = await select(integration, selection.connection, selection.isCurrent);
 			if (selected == null) return gitLabWriteFailure('no-connection');
 

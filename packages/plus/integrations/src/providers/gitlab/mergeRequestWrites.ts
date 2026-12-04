@@ -18,6 +18,7 @@ import type {
 	GitLabMergeRequestWriteOptions,
 	GitLabMergeRequestWriteOptionsResult,
 	GitLabMergeRequestWriteResult,
+	GitLabMergeRequestWriteScope,
 	GitLabMergeRequestWriteTargetOptions,
 	GitLabMergeRequestWriteTargetResult,
 	GitLabMergeSquash,
@@ -330,7 +331,7 @@ function movedProject(
 }
 
 export class GitLabMergeRequestWriter {
-	constructor(private readonly transport: GitLabWriteTransport) {}
+	constructor(private readonly transport: GitLabWriteTransport<GitLabMergeRequestWriteScope>) {}
 
 	async getCreateOptions(
 		options: GitLabMergeRequestCreateOptions,

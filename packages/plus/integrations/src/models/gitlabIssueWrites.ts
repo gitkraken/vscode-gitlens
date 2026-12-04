@@ -1,4 +1,4 @@
-import type { GitCloudHostIntegrationId } from '../constants.js';
+import type { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
 import type { IssueTrackerWriteFailure } from './issueTrackerWrites.js';
 
 export const gitLabIssueWriteBaseUrl = 'https://gitlab.com';
@@ -7,10 +7,11 @@ export function isGitLabDecimalId(value: unknown): boolean {
 	return typeof value === 'string' && /^[1-9]\d*$/.test(value);
 }
 
-export type GitLabIssueWriteScope = {
-	providerId: GitCloudHostIntegrationId.GitLab;
+export type GitLabIssueWriteScope = (
+	| { providerId: GitCloudHostIntegrationId.GitLab; baseUrl: typeof gitLabIssueWriteBaseUrl }
+	| { providerId: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted; baseUrl: string }
+) & {
 	connectionId: string;
-	baseUrl: typeof gitLabIssueWriteBaseUrl;
 	expectedAccountId?: string;
 };
 
@@ -18,7 +19,11 @@ export type GitLabIssueCreateOptions = GitLabIssueWriteScope & { project: string
 export type GitLabIssueWriteAddress = GitLabIssueCreateOptions & { iid: string; expectedIssueId?: string };
 export type GitLabIssueWriteTargetOptions = GitLabIssueWriteAddress & { intent?: 'delete' };
 
-type GitLabIssueMutationScope = GitLabIssueWriteScope & { projectId: string; expectedAccountId: string };
+type GitLabIssueMutationScope = GitLabIssueWriteScope & {
+	projectId: string;
+	expectedProjectPath?: string;
+	expectedAccountId: string;
+};
 export type GitLabIssueDeleteOptions = GitLabIssueMutationScope & { iid: string; expectedIssueId: string };
 export type GitLabIssueWriteOptions =
 	| (GitLabIssueMutationScope & { action: 'create'; title: string; description?: string })
