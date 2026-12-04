@@ -326,8 +326,9 @@ test.describe('Worktrees view', () => {
 		await quickPick.selectItem(/^Delete Worktree/);
 
 		await expect.poll(() => worktreeBranches(vscode), { timeout: MaxTimeout }).not.toContain('to-delete');
-		expect(await readGit(vscode, 'branch', '--list', 'to-delete'), 'the branch is kept').toContain('to-delete');
 		await expect(rowNamed(vscode, 'to-delete')).toBeHidden({ timeout: MaxTimeout * 3 });
+		// KEEP: the command deletes branches only after the worktree, so the branch is checked once the view has caught up
+		expect(await readGit(vscode, 'branch', '--list', 'to-delete'), 'the branch is kept').toContain('to-delete');
 	});
 
 	test('a worktree removed outside GitLens leaves the view', async ({ vscode }) => {
