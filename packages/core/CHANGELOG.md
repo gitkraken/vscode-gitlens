@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-04
+
+### Added
+
+- Adds GitLab Self-Managed issue write discovery, creation, editing, closing, reopening, and permanent deletion when available. `IntegrationManager` uses the selected account and installation and verifies the project and issue identities before writing ([#6263](https://github.com/gitkraken/vscode-gitlens/issues/6263)).
+
 ## [0.64.1] - 2026-12-03
 
 ### Fixed
