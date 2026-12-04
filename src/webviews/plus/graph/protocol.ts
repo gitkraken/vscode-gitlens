@@ -847,7 +847,14 @@ export type GraphRepository = RepositoryShape & {
 	 *  graph was rebound onto that the user never opened. It's a switch TARGET but not an open repository,
 	 *  so anything counting open repositories must exclude it. Absent for every genuinely open entry. */
 	closed?: boolean;
+	unrecognizedRemotes?: readonly GraphUnrecognizedRemote[];
 };
+
+export interface GraphUnrecognizedRemote {
+	readonly name: string;
+	readonly domain: string;
+	readonly primary: boolean;
+}
 
 export type GraphAutoFetchMode = 'off' | 'vscode' | 'gitlens';
 
