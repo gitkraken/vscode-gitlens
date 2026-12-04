@@ -585,7 +585,7 @@ export class GlGitActionsMenu extends SignalWatcher(LitElement) {
 			${status != null ? html`<p class="menu__status">${fillMessage(status, this.messageValues)}</p>` : nothing}
 			${primary.action === 'pull' ? this.renderConflictBanner() : nothing}
 			<div class="menu__actions">${this.renderRows(primary)}</div>
-			${this.renderJumps()} ${this.actions?.fetch ? this.renderFooter() : nothing}
+			${this.actions?.fetch ? this.renderFooter() : nothing} ${this.renderJumps()}
 		</div>`;
 	}
 
