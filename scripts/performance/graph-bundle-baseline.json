@@ -1,20 +1,20 @@
 {
 	"schemaVersion": 2,
 	"producer": "webpack --mode production --config-name webviews:common --config-name webviews --env analyzeBundle --env quick",
-	"sourceCommit": "6c3903c2f0a1bd2b81f10013967709ad2888fb6b",
+	"sourceCommit": "2d4f159dbe0db0b8b0257495c3c06e7b31c5025c",
 	"entrypoint": "graph",
 	"enforcedMetrics": ["entrypoint", "graph.css", "shared.js"],
-	"budgetRationale": "Re-pinned for the Review Changes three-pane layout: the entrypoint grows by 13,415 bytes (+0.4%) against the core v0.59.0 to v0.62.0 sync pin, from 3,101,600 to 3,115,015 in a like-for-like local measurement with `benchmark:graph:bundle`, of which 8,641 bytes is this change, all of it graph.js. main measured 3,106,374 at 6c3903c the same way, inside its ceiling, so 4,774 bytes (graph.js +3,131, graph.css +1,539, shared.js +104) had already accrued there and left 7,514 under the ceiling. This change's bytes are the Review Changes panel drawing its own commits pane header (branch, working changes, tracking and pull request, with the scope presets as icon buttons or the scope summary), the collapsible commits, files and findings panes with their nested split and styles, and the per-file content record that marks a finding or comment as changed since review or outside scope and takes it out of the diff. Not a new dependency or a module moving between chunks. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js (loaded by every webview), and graph.css's accounted allowance.",
+	"budgetRationale": "Combined re-pin for the Review Changes three-pane layout and the Commit Graph header's first-row redesign (#6228). The Review Changes layout added ~13.4 KiB (mostly graph.js). The header redesign added 42,013 bytes to the entrypoint, all in graph.js, while shared.js shrunk slightly. Total entrypoint growth is ~55 KiB over the core v0.62.0 sync pin. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js, and graph.css's accounted allowance.",
 	"baselineBytes": {
-		"entrypoint": 3114946,
-		"graph.js": 2155984,
+		"entrypoint": 3157028,
+		"graph.js": 2198264,
 		"graph.css": 160050,
-		"shared.js": 798912
+		"shared.js": 798645
 	},
 	"maximumBytes": {
-		"entrypoint": 3127234,
-		"graph.js": 2155984,
+		"entrypoint": 3169316,
+		"graph.js": 2198264,
 		"graph.css": 166931,
-		"shared.js": 803008
+		"shared.js": 802741
 	}
 }
