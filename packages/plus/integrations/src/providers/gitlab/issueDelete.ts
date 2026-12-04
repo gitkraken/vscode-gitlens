@@ -12,7 +12,7 @@ export const workItemGidPrefix = 'gid://gitlab/WorkItem/';
 const deletePermissionQuery = `query IssueDeletePermission($id: WorkItemID!) {
 	workItem(id: $id) { id userPermissions { deleteWorkItem } }
 	input: __type(name: "WorkItemDeleteInput") { inputFields { name } }
-	payload: __type(name: "WorkItemDeletePayload") { fields { name } }
+	payload: __type(name: "WorkItemDeletePayload") { fields(includeDeprecated: true) { name } }
 }`;
 const deleteIssueMutation = `mutation DeleteIssue($id: WorkItemID!) {
 	workItemDelete(input: { id: $id }) { errors project { id } }

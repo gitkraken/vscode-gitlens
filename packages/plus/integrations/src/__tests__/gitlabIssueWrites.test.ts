@@ -129,7 +129,13 @@ async function setup(
 				return Response.json({
 					data: {
 						input: { inputFields: [{ name: 'id' }] },
-						payload: { fields: [{ name: 'project' }, { name: 'errors' }] },
+						payload: {
+							fields: [
+								{ name: 'errors' },
+								{ name: 'namespace' },
+								...(query.includes('fields(includeDeprecated: true)') ? [{ name: 'project' }] : []),
+							],
+						},
 						workItem: {
 							id: 'gid://gitlab/WorkItem/2007',
 							userPermissions: { deleteWorkItem: fixture.permissions.deleteWorkItem },
