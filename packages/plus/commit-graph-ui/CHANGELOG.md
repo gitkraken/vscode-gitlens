@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
 ### Added
 
 - Adds `placement: 'before'` for `author` row adornments (`RowAdornmentProvider.placement`), which draws the content ahead of the author; rows without it keep an equal-width slot so names line up, unless the provider's `reserveSlot()` returns false, and fitting the author column counts that slot; a profile with both a `before` and an `after` author provider raises the column's minimum width to 74px
@@ -78,7 +80,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release of the host-neutral commit graph engine (`@gitkraken/commit-graph`) and its Lit renderer (`@gitkraken/commit-graph-ui`)
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.4.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.0...HEAD
+[0.5.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.4.0...gitkraken:releases/commit-graph/v0.5.0
 [0.4.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.3.1...gitkraken:releases/commit-graph/v0.4.0
 [0.3.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.3.0...gitkraken:releases/commit-graph/v0.3.1
 [0.3.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.2.1...gitkraken:releases/commit-graph/v0.3.0
