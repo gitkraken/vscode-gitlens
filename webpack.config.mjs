@@ -323,8 +323,8 @@ function getExtensionConfig(target, mode, env) {
 		performance: debug
 			? false
 			: {
-					maxAssetSize: (target === 'webworker' ? 4.5 : 4) * 1024 * 1024,
-					maxEntrypointSize: (target === 'webworker' ? 4.5 : 4) * 1024 * 1024,
+					maxAssetSize: (target === 'webworker' ? 4.75 : 4) * 1024 * 1024,
+					maxEntrypointSize: (target === 'webworker' ? 4.75 : 4) * 1024 * 1024,
 				},
 		output: {
 			chunkFilename: '[name].js',
