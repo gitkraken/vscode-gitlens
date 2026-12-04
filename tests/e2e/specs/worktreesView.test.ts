@@ -135,15 +135,26 @@ async function openContextMenu(vscode: VSCodeInstance, row: Locator): Promise<Lo
 	return items;
 }
 
+async function retry<T>(attempt: () => Promise<T>, timeout: number): Promise<T> {
+	const deadline = Date.now() + timeout;
+	for (;;) {
+		try {
+			return await attempt();
+		} catch (ex) {
+			if (Date.now() > deadline) throw ex;
+		}
+	}
+}
+
 async function readContextMenu(vscode: VSCodeInstance, row: Locator): Promise<string[]> {
-	let texts: string[] = [];
 	// KEEP: a refresh of the tree closes its open context menu, so a menu that closed under the read is read again
-	await expect(async () => {
+	const texts = await retry(async () => {
 		await vscode.page.keyboard.press('Escape');
 		const items = await openContextMenu(vscode, row);
-		texts = (await items.allInnerTexts()).map(t => t.trim()).filter(Boolean);
+		const read = (await items.allInnerTexts()).map(t => t.trim()).filter(Boolean);
 		await expect(items.first()).toBeVisible({ timeout: 0 });
-	}).toPass({ timeout: MaxTimeout * 3 });
+		return read;
+	}, MaxTimeout * 3);
 	await vscode.page.keyboard.press('Escape');
 	await dismissHover(vscode.page);
 	return texts;
@@ -153,7 +164,7 @@ async function openDeleteWorktree(vscode: VSCodeInstance, row: Locator): Promise
 	const quickPick = vscode.gitlens.quickPick;
 	// KEEP: a refresh of the tree closes its open context menu and a click on a settling menu can hit a neighbour,
 	// so the item is picked by keyboard and the whole pick is retried until the wizard opens
-	await expect(async () => {
+	await retry(async () => {
 		if (await quickPick.isVisible()) return;
 
 		const items = await openContextMenu(vscode, row);
@@ -168,7 +179,7 @@ async function openDeleteWorktree(vscode: VSCodeInstance, row: Locator): Promise
 		expect(found, 'Delete Worktree... in the worktree menu').toBe(true);
 		await vscode.page.keyboard.press('Enter');
 		await quickPick.waitForVisible();
-	}).toPass({ timeout: MaxTimeout * 4 });
+	}, MaxTimeout * 4);
 	await quickPick.waitForTitle(/^Confirm Delete Worktree/);
 }
 
@@ -324,11 +335,12 @@ test.describe('Worktrees view', () => {
 		// KEEP: the step rebuilds its rows when its uncommitted-changes check settles, which can swallow an earlier click
 		await expect(quickPick.locator.getByText('Checking Worktrees...')).toHaveCount(0, { timeout: MaxTimeout });
 		await quickPick.selectItem(/^Delete Worktree/);
+		// KEEP: branches are deleted after the worktree, and the wizard closes only once the whole command has run
+		await quickPick.waitForHidden(MaxTimeout * 3);
 
-		await expect.poll(() => worktreeBranches(vscode), { timeout: MaxTimeout }).not.toContain('to-delete');
-		await expect(rowNamed(vscode, 'to-delete')).toBeHidden({ timeout: MaxTimeout * 3 });
-		// KEEP: the command deletes branches only after the worktree, so the branch is checked once the view has caught up
+		expect(await worktreeBranches(vscode)).not.toContain('to-delete');
 		expect(await readGit(vscode, 'branch', '--list', 'to-delete'), 'the branch is kept').toContain('to-delete');
+		await expect(rowNamed(vscode, 'to-delete')).toBeHidden({ timeout: MaxTimeout * 3 });
 	});
 
 	test('a worktree removed outside GitLens leaves the view', async ({ vscode }) => {
