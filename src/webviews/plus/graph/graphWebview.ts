@@ -2851,6 +2851,10 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 
 	@trace({ args: false })
 	private onStorageChanged(e: StorageChangeEvent): void {
+		if (e.type === 'global' && e.keys.includes('remotes:noWebInterface')) {
+			void this.notifyDidChangeRepoConnection();
+		}
+
 		if (e.type !== 'workspace') return;
 
 		if (e.keys.includes('graph:state')) {
