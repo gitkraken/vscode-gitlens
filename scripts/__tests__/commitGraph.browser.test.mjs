@@ -568,6 +568,89 @@ test('rows prepended above a scrolled graph hold it in place without starting a 
 	assert.deepEqual(errors, []);
 });
 
+test('assigning ref filters with the same content as the current ones keeps the current objects, and different content takes effect', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const rows = [
+			{ ...row('a', ['a2']), heads: [{ id: 'fa', name: 'feature-a', isCurrentHead: false }] },
+			row('a2', []),
+			{ ...row('b', ['b2']), heads: [{ id: 'fb', name: 'feature-b', isCurrentHead: false }] },
+			row('b2', []),
+		];
+		const graph = await mountGraph(rows, { refs: true });
+		const visible = () => [...graph.querySelectorAll('.gl-graph__row')].map(r => r.dataset.sha);
+		const include = () => ({ fa: { id: 'fa', name: 'feature-a', type: 'head', except: ['x', 'y'] } });
+		const exclude = () => ({ fb: { id: 'fb', name: 'feature-b', type: 'head' } });
+
+		graph.includeOnlyRefs = include();
+		graph.excludeRefs = exclude();
+		await settle(graph);
+		const firstInclude = graph.includeOnlyRefs;
+		const firstExclude = graph.excludeRefs;
+		const before = visible();
+
+		graph.includeOnlyRefs = include();
+		graph.excludeRefs = exclude();
+		await settle(graph);
+		const kept = {
+			include: graph.includeOnlyRefs === firstInclude,
+			exclude: graph.excludeRefs === firstExclude,
+			rows: visible(),
+		};
+
+		graph.includeOnlyRefs = { fb: { id: 'fb', name: 'feature-b', type: 'head' } };
+		graph.excludeRefs = {};
+		await settle(graph);
+		const changed = {
+			include: graph.includeOnlyRefs !== firstInclude,
+			exclude: graph.excludeRefs !== firstExclude,
+			rows: visible(),
+		};
+
+		graph.includeOnlyRefs = { 'gk.empty-set-marker': null };
+		const firstMarker = graph.includeOnlyRefs;
+		graph.includeOnlyRefs = { 'gk.empty-set-marker': 'none' };
+		graph.includeOnlyRefs = { 'gk.empty-set-marker': 'none' };
+		await settle(graph);
+		return { before, kept, changed, markerKept: graph.includeOnlyRefs === firstMarker };
+	});
+	assert.deepEqual(actual, {
+		before: ['a', 'a2'],
+		kept: { include: true, exclude: true, rows: ['a', 'a2'] },
+		changed: { include: true, exclude: true, rows: ['b', 'b2'] },
+		markerKept: true,
+	});
+	assert.deepEqual(errors, []);
+});
+
+test('a scroll merged with a hold from rows landing above does not count the hold as a teleport', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const rows = chain('r', 1000);
+		const graph = await mountGraph(rows);
+		const scroller = graph.querySelector('lit-virtualizer');
+		const rowHeight = graph.querySelector('.gl-graph__row').getBoundingClientRect().height;
+		scroller.scrollTop = 500 * rowHeight;
+		await settle(graph);
+		await pause(400);
+
+		const skeletons = [];
+		let all = rows;
+		for (let i = 0; i < 2; i++) {
+			all = [...chain('n' + i + '_', 200, 'r0'), ...all];
+			graph.rows = all;
+			await graph.updateComplete;
+			scroller.scrollTop += rowHeight;
+			await new Promise(resolve => scroller.addEventListener('scroll', resolve, { once: true }));
+			skeletons.push(graph.skeletonScroll);
+		}
+		await settle(graph);
+		return skeletons;
+	});
+	assert.deepEqual(actual, [false, false]);
+	assert.deepEqual(errors, []);
+});
+
 test('a scroll in the same frame as a lane fold below the top row still counts as a scroll', async () => {
 	await load();
 	const actual = await page.evaluate(async () => {

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- `includeOnlyRefs` and `excludeRefs` are compared entry by entry, so a host that passes a new map with the same entries no longer makes the graph lay out every loaded row again
+
+### Fixed
+
+- A scroll that lands in the same frame as rows arriving above the view no longer counts the arrived rows as distance scrolled, which could switch the graph to placeholder rows as if it had jumped
+
 ## [0.5.1] - 2026-12-04
 
 ### Fixed
