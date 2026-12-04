@@ -42,7 +42,6 @@ import { baseUrlFromDomain, matchesInstallationOrigin } from '../utils/domain.ut
 import { getSelfManagedBaseUrl } from '../utils/integration.utils.js';
 import type { GitLabIntegrationIds } from './gitlab/gitlab.utils.js';
 import { getGitLabPullRequestIdentityFromMaybeUrl, matchesGitLabOrgNamespace } from './gitlab/gitlab.utils.js';
-import { GitLabIssueWriter } from './gitlab/issueWrites.js';
 import {
 	fromGitLabMergeRequestProvidersApi,
 	gitLabEtagFieldsMaxIids,
@@ -161,15 +160,6 @@ abstract class GitLabIntegrationBase<ID extends GitLabIntegrationIds> extends Gi
 	GitLabRepositoryDescriptor
 > {
 	protected abstract apiBaseUrlFor(session: ProviderAuthenticationSession): string;
-
-	async getIssueWriter(
-		scope: GitLabIssueWriteScope,
-		connection: ConfiguredIntegrationDescriptor,
-		isSelectionCurrent: () => boolean,
-	): Promise<{ writer: GitLabIssueWriter; isCurrent: () => Promise<boolean> } | undefined> {
-		const selected = await this.getWriteTransport(scope, connection, isSelectionCurrent);
-		return selected && { writer: new GitLabIssueWriter(selected.transport), isCurrent: selected.isCurrent };
-	}
 
 	async getWriteTransport(
 		scope: GitLabIssueWriteScope,

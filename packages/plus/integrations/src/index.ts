@@ -12,6 +12,7 @@ import { createIntegrationService } from './integrationService.js';
 import type { IntegrationManager } from './manager.js';
 import type { IntegrationManagerContext } from './managerContext.js';
 import { toIntegrationServiceContext } from './managerContext.js';
+import { GitLabIssueWriter } from './providers/gitlab/issueWrites.js';
 import { GitLabMergeRequestWriter } from './providers/gitlab/mergeRequestWrites.js';
 
 export type { Autolink, AutolinkReference, DynamicAutolinkReference, RefSet } from '@gitlens/git/models/autolink.js';
@@ -211,10 +212,10 @@ export type {
  * own VS Code subscriptions.
  */
 export function createIntegrationManager(ctx: IntegrationManagerContext): IntegrationManager {
-	return createIntegrationService(
-		toIntegrationServiceContext(ctx),
-		transport => new GitLabMergeRequestWriter(transport),
-	);
+	return createIntegrationService(toIntegrationServiceContext(ctx), {
+		issue: transport => new GitLabIssueWriter(transport),
+		mergeRequest: transport => new GitLabMergeRequestWriter(transport),
+	});
 }
 
 // Re-exports for the public API surface.
