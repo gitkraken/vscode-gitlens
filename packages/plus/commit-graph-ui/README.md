@@ -181,10 +181,17 @@ name and attribute on a row is internal and may change.
 
 Product-owned row content (badges, chips, warnings) goes in the profile's `rowAdornments` slot: a list of the
 engine's `RowAdornmentProvider<TemplateResult>`, built once with the profile. Each provider's `zone` places its
-content (`message`, the default, inline before the commit message; or `ref`, after the row's ref pills), its
-`describeForA11y` fragment joins the row's accessible label, and dispatching a `RowAdornmentInvalidateEvent` on
-its `invalidate` target redraws the rows it names (all rows when it names none). Content resolves only for rows
-that render and is cached per sha until invalidated.
+content (`message`, the default, inline before the commit message; `ref`, after the row's ref pills; or `author`,
+after the author's name), its `describeForA11y` fragment joins the row's accessible label, and dispatching a
+`RowAdornmentInvalidateEvent` on its `invalidate` target redraws the rows it names (all rows when it names none).
+Content resolves only for rows that render and is cached per sha until invalidated.
+
+The `author` zone draws after the author's name in table view, and after the author on the second line in list view.
+When the column is too narrow for both, the name ellipsizes first. A profile with an `author` provider raises the
+author column's minimum width from 34px to 54px, so a column collapsed to the avatar still shows the content beside
+it. Content up to 1.6rem square fits, unless the author column also holds the graph's lanes or the ref pills. Nothing
+is drawn on the working-changes row, or in table view while the author column is hidden; the `describeForA11y`
+fragment still joins the row's label then.
 
 An interactive element in that content carries `data-row-control` and is a `<button>`, or has `tabindex="-1"` and
 a `role`, with its own accessible name; it must not sit inside an `aria-hidden` subtree. It then behaves like the

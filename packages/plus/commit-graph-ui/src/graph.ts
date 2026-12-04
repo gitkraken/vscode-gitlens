@@ -366,8 +366,16 @@ function measuredTextWidth(ctx: CanvasRenderingContext2D, font: string, text: st
 	return width;
 }
 
-/** Per-row adornment content fanned out by zone, plus the joined a11y label fragment. */
-type ResolvedAdornments = { fold: TemplateResult[]; ref: TemplateResult[]; message: TemplateResult[]; label: string };
+type ResolvedAdornments = {
+	fold: TemplateResult[];
+	ref: TemplateResult[];
+	message: TemplateResult[];
+	author: TemplateResult[];
+	label: string;
+};
+
+const authorAdornedMinWidth = 54;
+const authorMinWidth = defaultZones.find(zone => zone.id === 'author')?.minWidth ?? 0;
 
 /** A ref pill/popover-row resolved from a click/dblclick event path (see `resolveRef`). */
 type ResolvedRefTarget = GraphContextMenuRef;
@@ -1226,6 +1234,7 @@ export class GlCommitGraph extends LitElement {
 			refsContent: adornments?.ref,
 			showGhostRefs: c.showGhostRefs,
 			messageAdornments: adornments?.message,
+			authorAdornments: adornments?.author,
 			adornmentLabel: adornments?.label,
 			laneTipSha: laneTipSha,
 			laneCollapsed: c.collapsedTips.has(row.sha),
@@ -1494,6 +1503,7 @@ export class GlCommitGraph extends LitElement {
 	// Adornments (refs + WIP). Lane-collapse + stack providers are deferred to the Phase 5
 	// controller (they need displayRows row-hiding / stack detection that don't exist yet).
 	private adornmentRegistry = new AdornmentRegistry<TemplateResult>();
+	private hasAuthorAdornments = false;
 	// Split-pill support: refId → its row (for jump targets), and remote refId → the local head tracking
 	// it (so a remote pill can link/jump back to its local). Built over the FULL processed rows (not just
 	// displayRows) so a counterpart hidden inside a collapsed lane is still resolvable; `index` is the
@@ -1905,6 +1915,8 @@ export class GlCommitGraph extends LitElement {
 				this.getCommitBySha,
 			);
 			this.providersRegistered = false;
+			this.hasAuthorAdornments = this.profile.rowAdornments?.some(p => p.zone === 'author') === true;
+			this.zones = this.withAuthorFloor(this.zones);
 			if (!this.stickyTimelineEnabled) {
 				this._stickyTimeline?.clear();
 			}
@@ -2063,7 +2075,7 @@ export class GlCommitGraph extends LitElement {
 
 		if ((changed.has('columns') || this.columns !== this.lastColumnsRef) && this.shouldApplyIncomingColumns()) {
 			this.lastColumnsRef = this.columns;
-			this.zones = mergeZones(defaultZones, columnsToZones(this.columns));
+			this.zones = this.withAuthorFloor(mergeZones(defaultZones, columnsToZones(this.columns)));
 			// The rebuilt zones re-bind the header cells the open picker anchored to — close it so its
 			// dismiss / focus-return can't target a now-wrong column. No focus return (the anchor moves).
 			if (this.changesModeAnchor != null) {
@@ -4671,16 +4683,8 @@ export class GlCommitGraph extends LitElement {
 		this.providersRegistered = true;
 	}
 
-	// Pull-through adornment resolution: adornments resolve ONLY for rows that actually render (the
-	// virtualizer's visible window), cached per sha. Any input change clears the cache — O(1) — and
-	// the next frame repopulates just the visible rows. This replaces the eager per-change batch,
-	// which iterated every rendered row × provider and was the last O(N) cost on rows / WIP /
-	// refs-metadata updates. Stable arrow so the render ctx never goes stale.
 	private readonly resolveRowAdornments = (row: ProcessedGraphRow): ResolvedAdornments | null => {
-		// `provideRowAdornment` is documented cheap (O(1) provider-held lookups, no scans), so it's
-		// safe to call for every provider on every render — that's what lets us check `dynamic`
-		// BEFORE trusting a cache hit. A row that just became dynamic (e.g. a WIP row newly carrying
-		// stats) must never be served the stale non-dynamic entry a prior render cached for it.
+		// KEEP: read `dynamic` before the cache; a row that just turned dynamic must not get its stale entry.
 		const contributions: { provider: RowAdornmentProvider<TemplateResult>; adornment: RowAdornment }[] = [];
 		let dynamic = false;
 		for (const provider of this.adornmentRegistry.list()) {
@@ -4701,12 +4705,12 @@ export class GlCommitGraph extends LitElement {
 		let resolved: ResolvedAdornments | null = null;
 		for (const { provider, adornment } of contributions) {
 			const content = provider.resolveAdornment(row, adornment.context);
-			// Async per-row content is out of scope (no current provider returns a promise).
+			// TODO: async per-row content is dropped; no provider returns a promise yet.
 			const syncContent = content instanceof Promise ? null : content;
 			const fragment = provider.describeForA11y?.(row, adornment.context);
 			if (syncContent == null && !fragment) continue;
 
-			resolved ??= { fold: [], ref: [], message: [], label: '' };
+			resolved ??= { fold: [], ref: [], message: [], author: [], label: '' };
 			if (syncContent != null) {
 				resolved[provider.zone ?? 'message'].push(syncContent);
 			}
@@ -4714,7 +4718,6 @@ export class GlCommitGraph extends LitElement {
 				resolved.label = resolved.label ? `${resolved.label}; ${fragment}` : fragment;
 			}
 		}
-		// A dynamic adornment resolves fresh on every call — never cached, so it can't go stale.
 		if (!dynamic) {
 			this.adornmentCache.set(row.sha, resolved);
 		}
@@ -11901,21 +11904,19 @@ export class GlCommitGraph extends LitElement {
 		return maxText + (Number.isFinite(padding) ? padding : 0);
 	}
 
-	// Author-column fit target: the avatar + NAME, even while the column is collapsed to the bare avatar
-	// (`renderAuthor` drops the name at min width). The rendered cells then hold nothing to fit, so the plain
-	// DOM measurement returns ~the avatar's width — which crushes the column to its floor AND persists that
-	// as its preferred, so a later widening never restores it. Transiently append each row's real author name
-	// so the measurement inherits the live font, the avatar's adjacent-sibling gap and the cell padding, then
-	// delegate to `measureDomContent`. Returns undefined (→ plain DOM path) when the names are already
-	// rendered or no cell resolves to a commit.
+	private withAuthorFloor(zones: readonly ZoneSpec[]): readonly ZoneSpec[] {
+		const floor = this.hasAuthorAdornments ? authorAdornedMinWidth : authorMinWidth;
+		const i = zones.findIndex(zone => zone.id === 'author');
+		if (i < 0 || zones[i].minWidth === floor) return zones;
+
+		const next = [...zones];
+		next[i] = { ...zones[i], minWidth: floor };
+		return next;
+	}
+
 	private measureAuthorContent(cells: readonly HTMLElement[]): number | undefined {
-		// Not collapsed — the cells already carry their names, so the plain DOM measurement is the right one.
 		if (cells.some(cell => cell.querySelector('.gl-graph__author') != null)) return undefined;
 
-		// The collapsed cell FORCES the avatar on even in avatar node-mode, where the EXPANDED cell renders
-		// none (see `renderAvatar`) — so there it must be excluded from the fit, along with the 0.8rem
-		// adjacent-sibling gap it would otherwise still contribute (`display: none` leaves the sibling
-		// relationship, and with it the margin, intact).
 		const keepAvatar = this.nodeSizingMode === 'compact';
 		const probes: HTMLElement[] = [];
 		const avatars: HTMLElement[] = [];
@@ -11928,13 +11929,19 @@ export class GlCommitGraph extends LitElement {
 			probe.className = 'gl-graph__author';
 			probe.textContent = author;
 			if (!keepAvatar) {
+				// KEEP: a display:none avatar still matches the `+` sibling rules that space the name from it.
 				probe.style.marginLeft = '0';
 				for (const avatar of cell.querySelectorAll<HTMLElement>('.gl-graph__avatar')) {
 					avatar.style.display = 'none';
 					avatars.push(avatar);
 				}
 			}
-			cell.append(probe);
+			const adornments = cell.querySelector<HTMLElement>('.gl-graph__author-adornments');
+			if (adornments != null) {
+				adornments.before(probe);
+			} else {
+				cell.append(probe);
+			}
 			probes.push(probe);
 		}
 		if (probes.length === 0) return undefined;

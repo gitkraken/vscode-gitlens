@@ -23,6 +23,7 @@ before(async () => {
 		stdin: {
 			contents: `
 import { colorForColumn } from '@gitkraken/commit-graph/lanes/colors.js';
+import { html } from 'lit';
 import { KeymapDispatcher } from '@gitlens/utils/keys/keymapDispatcher.js';
 import { laneCollapseExtension } from './packages/plus/commit-graph-ui/src/extensions/laneCollapse.ts';
 import { refsExtension } from './packages/plus/commit-graph-ui/src/extensions/refs.ts';
@@ -30,7 +31,7 @@ import { setGraphLanePalette } from './packages/plus/commit-graph-ui/src/localiz
 import { minimalCommitGraphProfile } from './packages/plus/commit-graph-ui/src/profile.ts';
 import { registerCommitGraphElements } from './packages/plus/commit-graph-ui/src/register.ts';
 import { registerOverviewBarElement } from './packages/plus/commit-graph-ui/src/overviewBar.ts';
-Object.assign(globalThis, { colorForColumn, setGraphLanePalette, registerCommitGraphElements, registerOverviewBarElement, minimalCommitGraphProfile });
+Object.assign(globalThis, { html, colorForColumn, setGraphLanePalette, registerCommitGraphElements, registerOverviewBarElement, minimalCommitGraphProfile });
 const row = (sha, parents) => ({ sha, parents, author: 'A', email: 'a@x', date: 0, message: sha, kind: 'commit' });
 globalThis.mountGraphs = async count => {
  registerCommitGraphElements();
@@ -67,11 +68,12 @@ globalThis.mountGraph = async (rows, options = {}) => {
  const graph = document.createElement('gl-commit-graph');
  graph.style.height = '200px';
  graph.profile =
-  options.lanes || options.refs
+  options.lanes || options.refs || options.rowAdornments
    ? Object.freeze({
      ...minimalCommitGraphProfile,
      ...(options.lanes ? { laneCollapse: laneCollapseExtension } : {}),
      ...(options.refs ? { refs: refsExtension } : {}),
+     ...(options.rowAdornments ? { rowAdornments: options.rowAdornments } : {}),
     })
    : minimalCommitGraphProfile;
  if (options.config != null) graph.config = options.config;
@@ -1218,5 +1220,208 @@ test('an overview bar icon is drawn hidden before the label without moving the d
 		icon: { tag: 'svg', hidden: 'true', lastElement: true, sized: true },
 		label: 'main',
 	});
+	assert.deepEqual(errors, []);
+});
+
+async function mountAuthorGraph(options = {}) {
+	await page.evaluate(async options => {
+		const size = options.size ?? 14;
+		const icon = options.button
+			? html`<button
+					class="test-icon"
+					data-row-control
+					aria-label="Agent"
+					data-tooltip="Agent"
+					style=${`display:inline-block;width:${size}px;height:${size}px;padding:0;border:0`}
+				></button>`
+			: html`<span
+					class="test-icon"
+					style=${`display:inline-block;width:${size}px;height:${size}px`}
+					data-tooltip="Agent"
+				></span>`;
+		const provider = {
+			zone: 'author',
+			provideRowAdornment: row => (row.sha === 'a' ? {} : undefined),
+			resolveAdornment: () => icon,
+			describeForA11y: () => 'written by Agent',
+		};
+		const rows = [
+			{
+				...row('a', ['b']),
+				author: options.author ?? 'A',
+				...(options.head ? { heads: [{ id: 'h', name: 'main', isCurrentHead: true }] } : {}),
+			},
+			row('b', []),
+		];
+		globalThis.graph = await mountGraph(rows, {
+			refs: options.head === true,
+			rowAdornments: options.plain ? undefined : [provider],
+			columns: options.columns,
+			config: options.config,
+		});
+		globalThis.cell = sha => graph.querySelector(`.gl-graph__row[data-sha="${sha}"] .gl-graph__zone--author`);
+	}, options);
+}
+
+test('an author adornment renders after the name in a cell that sits within the column, and leaves other rows untouched', async () => {
+	await load();
+	const adornedOf = () =>
+		page.evaluate(async () => {
+			const adorned = cell('a');
+			const name = adorned.querySelector('.gl-graph__author');
+			const holder = adorned.querySelector('.gl-graph__author-adornments');
+			const icon = adorned.querySelector('.test-icon');
+			const style = getComputedStyle(adorned);
+			const content = adorned.getBoundingClientRect();
+			const right = content.right - parseFloat(style.paddingRight);
+			const iconBox = icon.getBoundingClientRect();
+			const rowEl = adorned.closest('.gl-graph__row');
+			return {
+				order: name.nextElementSibling === holder && holder.contains(icon),
+				label: rowEl.getAttribute('aria-label').includes('written by Agent'),
+				unadorned: cell('b').innerHTML,
+				ellipsized: name.scrollWidth > name.clientWidth,
+				iconInside: iconBox.right <= right + 0.5 && iconBox.left >= content.left,
+				nameWidth: name.getBoundingClientRect().width,
+			};
+		});
+	await mountAuthorGraph({ plain: true });
+	const baseline = await page.evaluate(() => cell('b').innerHTML);
+	await page.evaluate(() => graph.remove());
+	await mountAuthorGraph({});
+	const short = await adornedOf();
+	await page.evaluate(() => graph.remove());
+	await mountAuthorGraph({ author: 'An extremely long author name that cannot possibly fit' });
+	const long = await adornedOf();
+	assert.equal(short.order, true);
+	assert.equal(short.label, true);
+	assert.equal(short.unadorned, baseline);
+	assert.equal(short.iconInside, true);
+	assert.ok(short.nameWidth > 0);
+	assert.equal(long.iconInside, true);
+	assert.ok(long.nameWidth > 0);
+	assert.equal(long.ellipsized, true);
+	assert.equal(short.ellipsized, false);
+	assert.deepEqual(errors, []);
+});
+
+test('an author adornment control is reached by Tab from the focused row, after the ref pills', async () => {
+	await load();
+	await mountAuthorGraph({ button: true, head: true });
+	const focused = async () => {
+		await page.keyboard.press('Tab');
+		return page.evaluate(() => {
+			const active = document.activeElement;
+			return active.classList.contains('test-icon') ? 'icon' : active.className || active.tagName;
+		});
+	};
+	await page.evaluate(async () => {
+		graph.selectedRows = { a: true };
+		await graph.updateComplete;
+		graph.querySelector('.gl-graph__tree').focus();
+	});
+	const trail = [];
+	for (let i = 0; i < 4; i++) {
+		trail.push(await focused());
+		if (trail.at(-1) === 'icon') break;
+	}
+	assert.equal(trail.at(-1), 'icon');
+	assert.ok(trail.length >= 2);
+	assert.match(trail[0], /ref-pill/);
+	assert.deepEqual(errors, []);
+});
+
+test('an author adornment sits beside the avatar in a column collapsed to its wider floor, stays inside a column just above that floor in dots mode, is gone with the column hidden, still labels the row, follows the name in list style, and widens a fitted column', async () => {
+	await load();
+	const probe = () =>
+		page.evaluate(async () => {
+			const rowEl = graph.querySelector('.gl-graph__row[data-sha="a"]');
+			const icon = rowEl.querySelector('.test-icon');
+			return {
+				visible: icon != null && icon.offsetParent != null,
+				inDom: icon != null,
+				label: rowEl.getAttribute('aria-label').includes('written by Agent'),
+			};
+		});
+	const fit = async options => {
+		await mountAuthorGraph({
+			...options,
+			author: 'Ada Lovelace-Hopper',
+			columns: { message: { order: 0 }, author: { width: 34, order: 1 } },
+		});
+		const start = await page.evaluate(() => cell('a').getBoundingClientRect().width);
+		const box = await page.evaluate(() => {
+			const handle = graph.querySelector('[data-roving-key="resize:message"]').getBoundingClientRect();
+			return { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+		});
+		await page.mouse.dblclick(box.x, box.y);
+		const fitted = await page.evaluate(async () => {
+			await settle(graph);
+			const name = cell('a').querySelector('.gl-graph__author');
+			const icon = cell('a').querySelector('.test-icon');
+			const style = getComputedStyle(cell('a'));
+			const right = cell('a').getBoundingClientRect().right - parseFloat(style.paddingRight);
+			return {
+				width: cell('a').getBoundingClientRect().width,
+				nameClipped: name == null || name.scrollWidth > name.clientWidth,
+				iconInside: icon == null || icon.getBoundingClientRect().right <= right + 0.5,
+			};
+		});
+		await page.evaluate(() => graph.remove());
+		return { ...fitted, start: start };
+	};
+	const fittedPlain = await fit({ plain: true });
+	const fittedAdorned = await fit({});
+	assert.equal(fittedPlain.start, 34);
+	assert.equal(fittedAdorned.start, 54);
+	assert.ok(fittedPlain.width > 34);
+	assert.equal(fittedAdorned.nameClipped, false);
+	assert.equal(fittedAdorned.iconInside, true);
+	assert.ok(Math.abs(fittedAdorned.width - fittedPlain.width - 18) <= 1);
+	await mountAuthorGraph({
+		button: true,
+		size: 16,
+		columns: { message: { order: 0 }, author: { width: 34, order: 1 } },
+	});
+	const minimum = await probe();
+	const collapsed = await page.evaluate(() => {
+		const box = cell('a').getBoundingClientRect();
+		const right = box.right - parseFloat(getComputedStyle(cell('a')).paddingRight);
+		return {
+			width: box.width,
+			name: cell('a').querySelector('.gl-graph__author') != null,
+			avatar: cell('a').querySelector('.gl-graph__avatar') != null,
+			iconInside: cell('a').querySelector('.test-icon').getBoundingClientRect().right <= right + 0.5,
+		};
+	});
+	await page.evaluate(() => graph.remove());
+	await mountAuthorGraph({
+		size: 16,
+		columns: { graph: { mode: 'compact' }, message: { order: 0 }, author: { width: 58, order: 1 } },
+	});
+	const squeezed = await page.evaluate(() => {
+		const right = cell('a').getBoundingClientRect().right - parseFloat(getComputedStyle(cell('a')).paddingRight);
+		return {
+			avatar: cell('a').querySelector('.gl-graph__avatar') != null,
+			name: cell('a').querySelector('.gl-graph__author') != null,
+			iconInside: cell('a').querySelector('.test-icon').getBoundingClientRect().right <= right + 0.5,
+		};
+	});
+	await page.evaluate(() => graph.remove());
+	await mountAuthorGraph({ columns: { author: { isHidden: true } } });
+	const hidden = await probe();
+	await page.evaluate(() => graph.remove());
+	await mountAuthorGraph({ config: { style: 'list' } });
+	const list = await page.evaluate(() => {
+		const line2 = graph.querySelector('.gl-graph__row[data-sha="a"] .gl-graph__list-line2');
+		const name = line2.querySelector('.gl-graph__author');
+		const icon = line2.querySelector('.gl-graph__author-adornments .test-icon');
+		return { after: name.nextElementSibling === icon?.parentElement, visible: icon.offsetParent != null };
+	});
+	assert.deepEqual(minimum, { visible: true, inDom: true, label: true });
+	assert.deepEqual(collapsed, { width: 54, name: false, avatar: true, iconInside: true });
+	assert.deepEqual(squeezed, { avatar: true, name: true, iconInside: true });
+	assert.deepEqual(hidden, { visible: false, inDom: false, label: true });
+	assert.deepEqual(list, { after: true, visible: true });
 	assert.deepEqual(errors, []);
 });
