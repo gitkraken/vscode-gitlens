@@ -64,8 +64,9 @@ export interface RowAdornment<TContext = unknown> {
  * Defaults to `message` (inline before the commit message). The ref adornment uses
  * `ref` so chips can collapse into their own resizable column; the lane-collapse adornment
  * uses `fold` so its chevrons render in the dedicated fold strip at the lanes' left edge.
+ * `author` renders after the author's name.
  */
-export type AdornmentZone = 'fold' | 'ref' | 'message';
+export type AdornmentZone = 'fold' | 'ref' | 'message' | 'author';
 
 export interface RowAdornmentProvider<TContent = unknown, TContext = unknown> {
 	/**
