@@ -2092,15 +2092,11 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		return this.withGitLabMergeRequestWriter(input, 'write', writer => writer.delete(input));
 	}
 
-	private async withGitLabMergeRequestWriter<T>(
+	private withGitLabMergeRequestWriter<T>(
 		scope: GitLabMergeRequestWriteScope,
 		access: 'read' | 'write',
 		run: (writer: GitLabMergeRequestWriter) => Promise<T>,
 	): Promise<T | GitLabIssueWriteFailure> {
-		if (scope.providerId !== GitCloudHostIntegrationId.GitLab) {
-			return gitLabWriteFailure('unsupported');
-		}
-
 		return this.withGitLabWriter(scope, access, this.gitLabWriters?.mergeRequest, run);
 	}
 

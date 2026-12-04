@@ -1381,10 +1381,7 @@ export interface IntegrationManager {
 	resolveGitLabMergeRequestWriteTarget(
 		options: GitLabMergeRequestWriteTargetOptions,
 	): Promise<GitLabMergeRequestWriteTargetResult>;
-	/**
-	 * Creates, edits, closes, reopens or merges a GitLab.com merge request. A merge lands directly or joins the
-	 * project's merge train, as `expectedExecution` pins; `applied: 'maybe'` is never retried by Core.
-	 */
+	/** KEEP: `expectedExecution: 'train'` is GitLab.com-only. Reconcile `applied: 'maybe'` before another write. */
 	writeGitLabMergeRequest(options: GitLabMergeRequestWriteOptions): Promise<GitLabMergeRequestWriteResult>;
 	deleteGitLabMergeRequest(options: GitLabMergeRequestDeleteOptions): Promise<GitLabMergeRequestWriteResult>;
 
