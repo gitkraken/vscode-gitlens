@@ -242,9 +242,10 @@ export interface RowRenderContext {
 	foldContent?: readonly TemplateResult[];
 	/** Ref chips for this row (inline at the head of the first content column). */
 	refsContent?: readonly TemplateResult[];
-	/** Adornments slotted before the message (e.g. lane-collapse chevron, stack chip). */
 	messageAdornments?: readonly TemplateResult[];
 	authorAdornments?: readonly TemplateResult[];
+	authorLeadAdornments?: readonly TemplateResult[];
+	reserveAuthorLead?: boolean;
 	adornmentLabel?: string;
 	formatDate?: (date: number) => string;
 	showMessageBody?: boolean;
@@ -467,20 +468,39 @@ function renderAvatar(
 			>`;
 }
 
+function renderAuthorLead(ctx: RowRenderContext): TemplateResult | typeof nothing {
+	if (ctx.authorLeadAdornments?.length) {
+		return html`<span class="gl-graph__author-lead">${ctx.authorLeadAdornments}</span>`;
+	}
+	return ctx.reserveAuthorLead ? html`<span class="gl-graph__author-lead"></span>` : nothing;
+}
+
 function renderAuthor(row: ProcessedGraphRow, ctx: RowRenderContext, atMinWidth: boolean): TemplateResult {
-	if (!ctx.authorAdornments?.length) {
+	const trailing = ctx.authorAdornments?.length ? ctx.authorAdornments : undefined;
+	if (trailing == null && !ctx.authorLeadAdornments?.length) {
+		if (ctx.reserveAuthorLead) {
+			if (atMinWidth) return html`<span class="gl-graph__author-lead"></span>${renderAvatar(row, ctx, true)}`;
+			return html`<span class="gl-graph__author-lead"></span>${renderAvatar(row, ctx)}<span
+					class="gl-graph__author"
+					>${ctx.commit.author}</span
+				>`;
+		}
 		if (atMinWidth) return html`${renderAvatar(row, ctx, true)}`;
 		return html`${renderAvatar(row, ctx)}<span class="gl-graph__author">${ctx.commit.author}</span>`;
 	}
 
-	if (atMinWidth) {
-		return html`${renderAvatar(row, ctx, true)}<span class="gl-graph__author-adornments"
-				>${ctx.authorAdornments}</span
-			>`;
+	const lead = renderAuthorLead(ctx);
+	if (trailing == null) {
+		if (atMinWidth) return html`${lead}${renderAvatar(row, ctx, true)}`;
+		return html`${lead}${renderAvatar(row, ctx)}<span class="gl-graph__author">${ctx.commit.author}</span>`;
 	}
-	return html`${renderAvatar(row, ctx)}<span class="gl-graph__author gl-graph__author--adorned"
+
+	if (atMinWidth) {
+		return html`${lead}${renderAvatar(row, ctx, true)}<span class="gl-graph__author-adornments">${trailing}</span>`;
+	}
+	return html`${lead}${renderAvatar(row, ctx)}<span class="gl-graph__author gl-graph__author--adorned"
 			>${ctx.commit.author}</span
-		><span class="gl-graph__author-adornments">${ctx.authorAdornments}</span>`;
+		><span class="gl-graph__author-adornments">${trailing}</span>`;
 }
 
 // Simplified inline markup for commit messages: `code`, **bold**, *italic* / _italic_. Deliberately
@@ -872,6 +892,25 @@ function renderZoneContent(
 	}
 }
 
+function renderListAdornedMeta(ctx: RowRenderContext, relativeDate: string | undefined): TemplateResult {
+	if (!ctx.authorAdornments?.length && !ctx.authorLeadAdornments?.length) {
+		return html`<span class="gl-graph__sha">${ctx.commit.shortSha}</span>
+			<span class="gl-graph__author-lead"></span>
+			<span class="gl-graph__author">${ctx.commit.author}</span>
+			<span class="gl-graph__date gl-graph__list-date">${relativeDate ?? ''}</span>`;
+	}
+
+	return html`<span class="gl-graph__sha">${ctx.commit.shortSha}</span>
+		${renderAuthorLead(ctx)}
+		<span class="gl-graph__author">${ctx.commit.author}</span>
+		${
+			ctx.authorAdornments?.length
+				? html`<span class="gl-graph__author-adornments">${ctx.authorAdornments}</span>`
+				: nothing
+		}
+		<span class="gl-graph__date gl-graph__list-date">${relativeDate ?? ''}</span>`;
+}
+
 function renderListBody(
 	row: ProcessedGraphRow,
 	ctx: RowRenderContext,
@@ -882,11 +921,8 @@ function renderListBody(
 	const isWorkdir = row.kind === 'workdir';
 	const meta = isWorkdir
 		? nothing
-		: ctx.authorAdornments?.length
-			? html`<span class="gl-graph__sha">${ctx.commit.shortSha}</span>
-					<span class="gl-graph__author">${ctx.commit.author}</span>
-					<span class="gl-graph__author-adornments">${ctx.authorAdornments}</span>
-					<span class="gl-graph__date gl-graph__list-date">${relativeDate ?? ''}</span>`
+		: ctx.authorAdornments?.length || ctx.authorLeadAdornments?.length || ctx.reserveAuthorLead
+			? renderListAdornedMeta(ctx, relativeDate)
 			: html`<span class="gl-graph__sha">${ctx.commit.shortSha}</span>
 					<span class="gl-graph__author">${ctx.commit.author}</span>
 					<span class="gl-graph__date gl-graph__list-date">${relativeDate ?? ''}</span>`;
