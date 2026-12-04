@@ -219,6 +219,29 @@ export class GlFeatureGatePlusState extends LitElement {
 						${l10n.t('— no credit card required.')}
 					</p>`;
 
+			case SubscriptionState.PaidExpired:
+				return html`<slot name="feature"></slot>
+					<p class="centered">
+						${localizedContent(this.featureRestriction === 'private-repos' ? l10n.t('Unlock this feature for privately hosted repos with {pro}.') : l10n.t('Unlock this feature with {pro}.'), { pro: html`<a href=${urls.communityVsPro}>GitLens Pro</a>` })}
+					</p>
+					<p class="actions-row">
+						<gl-button
+							class="inline"
+							href="${createCommandLink<SubscriptionUpgradeCommandArgs>('gitlens.plus.upgrade', {
+								plan: 'pro',
+								...(this.source ?? { source: 'feature-gate' }),
+							})}"
+							>${l10n.t('Renew Plan')}</gl-button
+						>
+					</p>
+					<hr />
+					<div class="trial">
+						<p>
+							${l10n.t('Your paid plan has expired. Renew your plan to restore access to Pro features.')}
+						</p>
+						<p>${this.renderPromo()}</p>
+					</div>`;
+
 			case SubscriptionState.TrialExpired:
 				return html`<slot name="feature"></slot>
 					<p class="centered">

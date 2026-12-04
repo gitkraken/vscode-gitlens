@@ -115,6 +115,39 @@ suite('Subscription Utils Test Suite', () => {
 		});
 	});
 
+	suite('computeSubscriptionState', () => {
+		function createPaidSubscription(expiresOn: Date): Omit<Subscription, 'state'> {
+			const plan = getSubscriptionPlan(
+				'pro',
+				false,
+				0,
+				undefined,
+				new Date('2025-01-01T00:00:00.000Z'),
+				expiresOn,
+			);
+			return {
+				account: {
+					id: 'acct',
+					name: 'Test',
+					email: undefined,
+					verified: true,
+					createdOn: '2025-01-01T00:00:00.000Z',
+				},
+				plan: { actual: plan, effective: { ...plan } },
+			};
+		}
+
+		test('an active paid plan computes to paid', () => {
+			const subscription = createPaidSubscription(new Date(Date.now() + 86_400_000));
+			assert.strictEqual(computeSubscriptionState(subscription), SubscriptionState.Paid);
+		});
+
+		test('an expired paid plan computes to paid-expired', () => {
+			const subscription = createPaidSubscription(new Date(Date.now() - 1000));
+			assert.strictEqual(computeSubscriptionState(subscription), SubscriptionState.PaidExpired);
+		});
+	});
+
 	suite('omitRefusedTrialReactivation', () => {
 		const optInDate = '2026-01-01T00:00:00.000Z';
 

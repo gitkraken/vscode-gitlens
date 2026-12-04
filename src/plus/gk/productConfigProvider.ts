@@ -78,6 +78,7 @@ const fallbackConfig: Config = {
 				SubscriptionState.Trial,
 				SubscriptionState.TrialExpired,
 				SubscriptionState.TrialReactivationEligible,
+				SubscriptionState.PaidExpired,
 			],
 			locations: ['home', 'account', 'badge', 'gate'],
 			content: {
@@ -219,6 +220,7 @@ function createConfigValidator(): Validator<ConfigJson> {
 		SubscriptionState.TrialExpired,
 		SubscriptionState.TrialReactivationEligible,
 		SubscriptionState.Paid,
+		SubscriptionState.PaidExpired,
 	);
 
 	const isModal = createValidator({

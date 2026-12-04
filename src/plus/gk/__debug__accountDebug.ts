@@ -85,7 +85,7 @@ export type SimulationState =
 			dismissOnboarding?: boolean;
 	  }
 	| {
-			state: SubscriptionState.Paid;
+			state: SubscriptionState.Paid | SubscriptionState.PaidExpired;
 			reactivatedTrial?: never;
 			expiredPaid?: boolean;
 			planId?: PaidSubscriptionPlanIds;
@@ -371,12 +371,11 @@ class AccountDebug {
 					iconPath: new ThemeIcon('blank'),
 					item: { state: SubscriptionState.Paid, planId: 'enterprise' },
 				},
-				// TODO: Update this subscription state once we have a "paid expired" state available
 				{
 					label: l10n.t('Paid (Expired)'),
 					description: l10n.t('Community, account'),
 					iconPath: new ThemeIcon('blank'),
-					item: { state: SubscriptionState.Paid, expiredPaid: true },
+					item: { state: SubscriptionState.PaidExpired },
 				},
 			];
 
@@ -677,12 +676,13 @@ function getSimulatedCheckInResponse(
 ): GKCheckInResponse {
 	const tenSecondsAgo = new Date(Date.now() - 10 * 1000);
 	const paidLicenseData =
-		targetSubscriptionState === SubscriptionState.Paid
-			? // TODO: Update this line once we support a Paid Expired state
-				getSimulatedPaidLicenseResponse(
+		targetSubscriptionState === SubscriptionState.Paid || targetSubscriptionState === SubscriptionState.PaidExpired
+			? getSimulatedPaidLicenseResponse(
 					options?.organizationId,
 					targetSubscriptionType,
-					options?.expiredPaid ? 'cancelled' : 'active',
+					options?.expiredPaid || targetSubscriptionState === SubscriptionState.PaidExpired
+						? 'cancelled'
+						: 'active',
 				)
 			: {};
 	let trialLicenseStatus: 'active-new' | 'active-reactivated' | 'expired' | 'expired-reactivatable' = 'active-new';

@@ -117,7 +117,8 @@ const walkthroughSteps: WalkthroughStep[] = [
 				${l10n.t("With GitLens Pro, you can accelerate PR reviews, visualize code history in-depth, and enhance collaboration across your team. It's the perfect upgrade to streamline your VS Code workflow.")}
 			</p>
 		`,
-		condition: state => state.plusState === SubscriptionState.TrialExpired,
+		condition: state =>
+			state.plusState === SubscriptionState.TrialExpired || state.plusState === SubscriptionState.PaidExpired,
 	},
 
 	{

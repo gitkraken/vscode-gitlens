@@ -29,6 +29,7 @@ import {
 	getSubscriptionProductPlanNameFromState,
 	getSubscriptionTimeRemaining,
 	isSubscriptionPaid,
+	isSubscriptionPaidPlan,
 	isSubscriptionTrial,
 } from '../../../../../../plus/gk/utils/subscription.utils.js';
 import { createCommandLink } from '../../../../../../system/commands.js';
@@ -633,7 +634,8 @@ background-color: var(--gl-rollup-raised); */
 		if (
 			state === SubscriptionState.Community ||
 			state === SubscriptionState.TrialExpired ||
-			state === SubscriptionState.TrialReactivationEligible
+			state === SubscriptionState.TrialReactivationEligible ||
+			state === SubscriptionState.PaidExpired
 		) {
 			return html`<span class="header__title">${this.planName}</span>`;
 		}
@@ -869,6 +871,29 @@ background-color: var(--gl-rollup-raised); */
 								},
 							})}"
 							>${l10n.t('Upgrade to Pro')}</gl-button
+						>
+					</button-container>
+					${this.renderPromo('pro')}
+				</div>`;
+			}
+
+			case SubscriptionState.PaidExpired: {
+				const plan = isSubscriptionPaidPlan(this.planId) ? this.planId : 'pro';
+				return html`<div class="account-status">
+					<p>${l10n.t('Your paid plan has expired. Renew your plan to restore access to Pro features.')}</p>
+					<button-container layout="editor">
+						<gl-button
+							full
+							href="${createCommandLink<SubscriptionUpgradeCommandArgs>('gitlens.plus.upgrade', {
+								plan: plan,
+								source: 'account',
+								detail: {
+									location: 'upgrade-button',
+									organization: sub?.activeOrganization?.id,
+									plan: plan,
+								},
+							})}"
+							>${l10n.t('Renew Plan')}</gl-button
 						>
 					</button-container>
 					${this.renderPromo('pro')}

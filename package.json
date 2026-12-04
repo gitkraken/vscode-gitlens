@@ -31001,12 +31001,12 @@
 			{
 				"view": "gitlens.views.launchpad",
 				"contents": "%viewsWelcome.gitlens.views.launchpad.6.contents%",
-				"when": "gitlens:launchpad:connected && gitlens:plus:state == 4 && gitlens:promo && gitlens:promo != pro50"
+				"when": "gitlens:launchpad:connected && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo && gitlens:promo != pro50"
 			},
 			{
 				"view": "gitlens.views.launchpad",
 				"contents": "%viewsWelcome.gitlens.views.launchpad.7.contents%",
-				"when": "gitlens:launchpad:connected && gitlens:plus:state == 4 && gitlens:promo == pro50"
+				"when": "gitlens:launchpad:connected && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo == pro50"
 			},
 			{
 				"view": "gitlens.views.launchpad",
@@ -31017,6 +31017,16 @@
 				"view": "gitlens.views.launchpad",
 				"contents": "%viewsWelcome.gitlens.views.launchpad.9.contents%",
 				"when": "gitlens:launchpad:connected && gitlens:plus:state == 5"
+			},
+			{
+				"view": "gitlens.views.launchpad",
+				"contents": "%viewsWelcome.gitlens.views.launchpad.10.contents%",
+				"when": "gitlens:launchpad:connected && gitlens:plus:state == 7"
+			},
+			{
+				"view": "gitlens.views.launchpad",
+				"contents": "%viewsWelcome.gitlens.views.launchpad.11.contents%",
+				"when": "gitlens:launchpad:connected && gitlens:plus:state == 7"
 			},
 			{
 				"view": "gitlens.views.scm.grouped",
@@ -31066,12 +31076,12 @@
 			{
 				"view": "gitlens.views.scm.grouped",
 				"contents": "%viewsWelcome.gitlens.views.scm.grouped.9.contents%",
-				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && gitlens:plus:state == 4 && gitlens:promo && gitlens:promo != pro50"
+				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo && gitlens:promo != pro50"
 			},
 			{
 				"view": "gitlens.views.scm.grouped",
 				"contents": "%viewsWelcome.gitlens.views.scm.grouped.10.contents%",
-				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && gitlens:plus:state == 4 && gitlens:promo == pro50"
+				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo == pro50"
 			},
 			{
 				"view": "gitlens.views.scm.grouped",
@@ -31131,12 +31141,12 @@
 			{
 				"view": "gitlens.views.scm.grouped",
 				"contents": "%viewsWelcome.gitlens.views.scm.grouped.22.contents%",
-				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && gitlens:plus:state == 4 && gitlens:promo && gitlens:promo != pro50"
+				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo && gitlens:promo != pro50"
 			},
 			{
 				"view": "gitlens.views.scm.grouped",
 				"contents": "%viewsWelcome.gitlens.views.scm.grouped.23.contents%",
-				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && gitlens:plus:state == 4 && gitlens:promo == pro50"
+				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo == pro50"
 			},
 			{
 				"view": "gitlens.views.scm.grouped",
@@ -31157,6 +31167,26 @@
 				"view": "gitlens.views.scm.grouped",
 				"contents": "%viewsWelcome.gitlens.views.scm.grouped.27.contents%",
 				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && !gitlens:plus:required && gitlens:feature:unsupported:git:worktrees"
+			},
+			{
+				"view": "gitlens.views.scm.grouped",
+				"contents": "%viewsWelcome.gitlens.views.scm.grouped.28.contents%",
+				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && gitlens:plus:state == 7"
+			},
+			{
+				"view": "gitlens.views.scm.grouped",
+				"contents": "%viewsWelcome.gitlens.views.scm.grouped.29.contents%",
+				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && gitlens:plus:state == 7"
+			},
+			{
+				"view": "gitlens.views.scm.grouped",
+				"contents": "%viewsWelcome.gitlens.views.scm.grouped.30.contents%",
+				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && gitlens:plus:state == 7"
+			},
+			{
+				"view": "gitlens.views.scm.grouped",
+				"contents": "%viewsWelcome.gitlens.views.scm.grouped.31.contents%",
+				"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && gitlens:plus:state == 7"
 			},
 			{
 				"view": "gitlens.views.searchAndCompare",
@@ -31224,12 +31254,12 @@
 			{
 				"view": "gitlens.views.worktrees",
 				"contents": "%viewsWelcome.gitlens.views.worktrees.6.contents%",
-				"when": "gitlens:plus:required && gitlens:plus:state == 4 && gitlens:promo && gitlens:promo != pro50"
+				"when": "gitlens:plus:required && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo && gitlens:promo != pro50"
 			},
 			{
 				"view": "gitlens.views.worktrees",
 				"contents": "%viewsWelcome.gitlens.views.worktrees.7.contents%",
-				"when": "gitlens:plus:required && gitlens:plus:state == 4 && gitlens:promo == pro50"
+				"when": "gitlens:plus:required && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo == pro50"
 			},
 			{
 				"view": "gitlens.views.worktrees",
@@ -31250,6 +31280,16 @@
 				"view": "gitlens.views.worktrees",
 				"contents": "%viewsWelcome.gitlens.views.worktrees.11.contents%",
 				"when": "!gitlens:hasVirtualFolders && !gitlens:plus:required && gitlens:feature:unsupported:git:worktrees"
+			},
+			{
+				"view": "gitlens.views.worktrees",
+				"contents": "%viewsWelcome.gitlens.views.worktrees.12.contents%",
+				"when": "gitlens:plus:required && gitlens:plus:state == 7"
+			},
+			{
+				"view": "gitlens.views.worktrees",
+				"contents": "%viewsWelcome.gitlens.views.worktrees.13.contents%",
+				"when": "gitlens:plus:required && gitlens:plus:state == 7"
 			}
 		],
 		"views": {

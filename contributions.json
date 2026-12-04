@@ -22386,11 +22386,11 @@
 				},
 				{
 					"contents": "Limited-time sale on GitLens Pro.",
-					"when": "gitlens:launchpad:connected && gitlens:plus:state == 4 && gitlens:promo && gitlens:promo != pro50"
+					"when": "gitlens:launchpad:connected && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo && gitlens:promo != pro50"
 				},
 				{
 					"contents": "Save up to 50% on GitLens Pro.",
-					"when": "gitlens:launchpad:connected && gitlens:plus:state == 4 && gitlens:promo == pro50"
+					"when": "gitlens:launchpad:connected && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo == pro50"
 				},
 				{
 					"contents": "Your Pro trial has ended. Please upgrade for full access to Launchpad and other Pro features.",
@@ -22399,6 +22399,14 @@
 				{
 					"contents": "[Continue](command:gitlens.plus.reactivateProTrial?%7B%22source%22%3A%22launchpad-view%22%7D)\n\nReactivate your Pro trial and experience Launchpad and all the new Pro features — free for another 14 days! Or [upgrade to Pro](command:gitlens.plus.upgrade?%7B%22source%22%3A%22launchpad-view%22%7D).",
 					"when": "gitlens:launchpad:connected && gitlens:plus:state == 5"
+				},
+				{
+					"contents": "[Renew Plan](command:gitlens.plus.upgrade?%7B%22source%22%3A%22launchpad-view%22%7D)",
+					"when": "gitlens:launchpad:connected && gitlens:plus:state == 7"
+				},
+				{
+					"contents": "Your paid plan has expired. Please renew for full access to Launchpad and other Pro features.",
+					"when": "gitlens:launchpad:connected && gitlens:plus:state == 7"
 				}
 			]
 		},
@@ -22497,11 +22505,11 @@
 				},
 				{
 					"contents": "Limited-time sale on GitLens Pro.",
-					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && gitlens:plus:state == 4 && gitlens:promo && gitlens:promo != pro50"
+					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo && gitlens:promo != pro50"
 				},
 				{
 					"contents": "Save up to 50% on GitLens Pro.",
-					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && gitlens:plus:state == 4 && gitlens:promo == pro50"
+					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo == pro50"
 				},
 				{
 					"contents": "Your Pro trial has ended. Please upgrade for full access to Launchpad and other Pro features.",
@@ -22549,11 +22557,11 @@
 				},
 				{
 					"contents": "Limited-time sale on GitLens Pro.",
-					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && gitlens:plus:state == 4 && gitlens:promo && gitlens:promo != pro50"
+					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo && gitlens:promo != pro50"
 				},
 				{
 					"contents": "Save up to 50% on GitLens Pro.",
-					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && gitlens:plus:state == 4 && gitlens:promo == pro50"
+					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo == pro50"
 				},
 				{
 					"contents": "Your Pro trial has ended. Please upgrade for full access to Worktrees and other Pro features.",
@@ -22570,6 +22578,22 @@
 				{
 					"contents": "⚠ Worktrees are not supported by your version of Git. Please upgrade to a more recent version.",
 					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && !gitlens:plus:required && gitlens:feature:unsupported:git:worktrees"
+				},
+				{
+					"contents": "[Renew Plan](command:gitlens.plus.upgrade?%7B%22source%22%3A%22launchpad-view%22%7D)",
+					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && gitlens:plus:state == 7"
+				},
+				{
+					"contents": "Your paid plan has expired. Please renew for full access to Launchpad and other Pro features.",
+					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == launchpad && gitlens:launchpad:connected && gitlens:plus:state == 7"
+				},
+				{
+					"contents": "[Renew Plan](command:gitlens.plus.upgrade?%7B%22source%22%3A%22worktrees%22%7D)",
+					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && gitlens:plus:state == 7"
+				},
+				{
+					"contents": "Your paid plan has expired. Please renew for full access to Worktrees and other Pro features.",
+					"when": "!gitlens:views:scm:grouped:loading && gitlens:views:scm:grouped:view == worktrees && !gitlens:hasVirtualFolders && gitlens:plus:required && gitlens:plus:state == 7"
 				}
 			]
 		},
@@ -22698,11 +22722,11 @@
 				},
 				{
 					"contents": "Limited-time sale on GitLens Pro.",
-					"when": "gitlens:plus:required && gitlens:plus:state == 4 && gitlens:promo && gitlens:promo != pro50"
+					"when": "gitlens:plus:required && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo && gitlens:promo != pro50"
 				},
 				{
 					"contents": "Save up to 50% on GitLens Pro.",
-					"when": "gitlens:plus:required && gitlens:plus:state == 4 && gitlens:promo == pro50"
+					"when": "gitlens:plus:required && (gitlens:plus:state == 4 || gitlens:plus:state == 7) && gitlens:promo == pro50"
 				},
 				{
 					"contents": "Your Pro trial has ended. Please upgrade for full access to Worktrees and other Pro features.",
@@ -22719,6 +22743,14 @@
 				{
 					"contents": "⚠ Worktrees are not supported by your version of Git. Please upgrade to a more recent version.",
 					"when": "!gitlens:hasVirtualFolders && !gitlens:plus:required && gitlens:feature:unsupported:git:worktrees"
+				},
+				{
+					"contents": "[Renew Plan](command:gitlens.plus.upgrade?%7B%22source%22%3A%22worktrees%22%7D)",
+					"when": "gitlens:plus:required && gitlens:plus:state == 7"
+				},
+				{
+					"contents": "Your paid plan has expired. Please renew for full access to Worktrees and other Pro features.",
+					"when": "gitlens:plus:required && gitlens:plus:state == 7"
 				}
 			]
 		}

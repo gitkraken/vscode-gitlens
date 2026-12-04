@@ -20,4 +20,6 @@ export const enum SubscriptionState {
 	TrialReactivationEligible = 5,
 	/** Indicates a paid user */
 	Paid = 6,
+	/** Indicates a user whose paid plan has expired */
+	PaidExpired = 7,
 }
