@@ -2,10 +2,10 @@ import { Disposable, l10n, ViewColumn } from 'vscode';
 import { registerCommand } from '../../system/-webview/command.js';
 import { loadChunk } from '../../system/-webview/loadChunk.js';
 import type { WebviewPanelsProxy, WebviewsController } from '../webviewsController.js';
-import type { State } from './protocol.js';
+import type { SettingsRemotesRequest, State } from './protocol.js';
 import { settingsPageAnchorCommands } from './settingsPageAnchors.js';
 
-export type SettingsWebviewShowingArgs = [string];
+export type SettingsWebviewShowingArgs = [anchor: string, remotesRequest?: SettingsRemotesRequest];
 
 export function registerSettingsWebviewPanel(
 	controller: WebviewsController,
