@@ -1,5 +1,7 @@
 import * as assert from 'assert';
+import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
+import { spy, stub } from 'sinon';
 import type {
 	GitGraph,
 	GitGraphRow,
@@ -24,6 +26,7 @@ import {
 	createTag,
 	createTestRepo,
 	createTrackingBranch,
+	createWorktree,
 	deleteBranch,
 	deleteTag,
 	fetch,
@@ -77,6 +80,103 @@ suite('graph incremental head-walk equivalence (R6b)', () => {
 
 	test('commit at head', async () => {
 		await assertGraphEquivalence(repo, p => addCommit(p, 'new.txt', 'n', 'New commit at head'), { path: 'fast' });
+	});
+
+	test('uses one boundary walk for a linked worktree branch advancing by one commit', async () => {
+		createBranch(repo.path, 'linked');
+		const linked = createWorktree(repo.path, 'linked');
+		const run = spy(repo.provider.git, 'run');
+		try {
+			await assertGraphEquivalence(
+				{ ...repo, path: linked.path },
+				p => addCommit(p, 'linked.txt', 'linked', 'Advance linked branch'),
+				{ path: 'fast' },
+				{ stats: false },
+			);
+			const calls = run.getCalls().map(call => call.args.slice(1));
+			assert.strictEqual(calls.filter(args => args.includes('--boundary')).length, 1);
+			assert.ok(!calls.some(args => args.includes('--is-ancestor')));
+			assert.ok(!calls.some(args => args.includes('--no-walk')));
+		} finally {
+			run.restore();
+			linked.cleanup();
+		}
+	});
+
+	test('discards a boundary walk whose checkout changed after the ref inventory', async () => {
+		createBranch(repo.path, 'other');
+		const original = repo.provider.git.run.bind(repo.provider.git);
+		const run = stub(repo.provider.git, 'run').callsFake(async (options, ...args) => {
+			if (!args.includes('--boundary')) return original(options, ...args);
+
+			checkout(repo.path, 'other');
+			try {
+				return await original(options, ...args);
+			} finally {
+				checkout(repo.path, 'main');
+			}
+		});
+		try {
+			await assertGraphEquivalence(
+				repo,
+				p => addCommit(p, 'next.txt', 'next', 'Advance main'),
+				{ path: 'fast' },
+				{ stats: false },
+			);
+			const calls = run.getCalls().map(call => call.args.slice(1));
+			assert.strictEqual(calls.filter(args => args.includes('--boundary')).length, 1);
+			assert.strictEqual(calls.filter(args => args.includes('--all') && args.includes('--stdin')).length, 2);
+			assert.ok(calls.some(args => args.includes('--is-ancestor')));
+			assert.ok(calls.some(args => args.includes('--no-walk')));
+		} finally {
+			run.restore();
+		}
+	});
+
+	test('keeps an independent notes tip when a local branch advances by one commit', async () => {
+		const run = spy(repo.provider.git, 'run');
+		try {
+			await assertGraphEquivalence(
+				repo,
+				p => {
+					checkout(p, 'main~2');
+					addCommit(p, 'notes.txt', 'notes', 'Independent notes history');
+					const notesTip = revParse(p, 'HEAD');
+					execFileSync('git', ['update-ref', 'refs/notes/extra', notesTip], { cwd: p, stdio: 'pipe' });
+					checkout(p, 'main');
+					addCommit(p, 'next.txt', 'next', 'Advance main');
+				},
+				{ path: 'fast' },
+				{ stats: false },
+			);
+			const calls = run.getCalls().map(call => call.args.slice(1));
+			assert.strictEqual(calls.filter(args => args.includes('--boundary')).length, 1);
+			assert.strictEqual(calls.filter(args => args.includes('--all') && args.includes('--stdin')).length, 1);
+			assert.ok(calls.some(args => args.includes('--is-ancestor')));
+			assert.ok(calls.some(args => args.includes('--no-walk')));
+		} finally {
+			run.restore();
+		}
+	});
+
+	test('leaves the boundary probe off when a branch advances alongside a new tag', async () => {
+		const run = spy(repo.provider.git, 'run');
+		try {
+			await assertGraphEquivalence(
+				repo,
+				p => {
+					addCommit(p, 'next.txt', 'next', 'Advance main');
+					createTag(p, 'v2.0');
+				},
+				{ path: 'fast' },
+				{ stats: false },
+			);
+			const calls = run.getCalls().map(call => call.args.slice(1));
+			assert.ok(!calls.some(args => args.includes('--boundary')));
+			assert.ok(calls.some(args => args.includes('--is-ancestor')));
+		} finally {
+			run.restore();
+		}
 	});
 
 	test('multi-commit batch at head', async () => {
