@@ -14,6 +14,11 @@ const scope = {
 	baseUrl: 'https://gitlab.com',
 	expectedAccountId: '17',
 } as const satisfies GitLabMergeRequestWriteScope;
+const selfManaged = {
+	...scope,
+	providerId: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted,
+	baseUrl: 'https://gitlab.example.test:8443/services/gitlab',
+} as const satisfies GitLabMergeRequestWriteScope;
 const root = { id: 101, path: 'group/repo' };
 const nested = { id: 202, path: 'group/subgroup/repo' };
 const fork = { id: 303, path: 'contributor/repo' };
@@ -57,22 +62,32 @@ type Call = {
 	ifUnmodifiedSince?: string;
 };
 
-async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) {
+async function setup(
+	sessionOverrides?: Partial<ProviderAuthenticationSession>,
+	installation: GitLabMergeRequestWriteScope = scope,
+) {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
+	const hosted = installation.providerId === selfManaged.providerId;
 	const session: ProviderAuthenticationSession = {
-		id: scope.connectionId,
-		domain: 'gitlab.com',
+		id: installation.connectionId,
+		domain: new URL(installation.baseUrl).host,
+		...(hosted && { baseUrl: installation.baseUrl }),
 		cloud: true,
-		type: 'oauth',
+		type: hosted ? 'pat' : 'oauth',
 		accessToken: 'selected-token',
 		account: { id: 'opaque-backend-account-id', label: 'Selected' },
 		scopes: ['api'],
 		...sessionOverrides,
 	};
-	await configured.storeSession(scope.providerId, session);
-	await configured.storeSession(scope.providerId, { ...session, id: 'primary', accessToken: 'primary-token' });
-	await configured.setPrimaryConnection(scope.providerId, 'primary');
+	await configured.storeSession(installation.providerId, session);
+	await configured.storeSession(installation.providerId, {
+		...session,
+		id: 'primary',
+		accessToken: 'primary-token',
+		...(hosted && { baseUrl: 'https://gitlab.example.test:8443/other' }),
+	});
+	await configured.setPrimaryConnection(installation.providerId, 'primary');
 	const manager = createIntegrationManager(runtime);
 	const calls: Call[] = [];
 	const projectSettings: Record<string, unknown> = {
@@ -80,6 +95,7 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 		default_branch: 'main',
 		merge_requests_access_level: 'enabled',
 		merge_method: 'merge',
+		squash_option: 'default_off',
 	};
 	const branches: Record<number, Record<string, string>> = {
 		101: { main: targetSha, feature: sourceSha },
@@ -105,6 +121,7 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 			target_branch: 'main',
 			sha: sourceSha as string | null,
 			detailed_merge_status: 'mergeable',
+			squash_commit_sha: null as string | null,
 			should_remove_source_branch: null as boolean | null,
 			force_remove_source_branch: false,
 			updated_at: '2026-12-03T10:00:00.000Z' as unknown,
@@ -121,6 +138,8 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 			squashOnMerge: false,
 			squashReadOnly: false,
 		},
+		legacySquashSchema: hosted,
+		exposePermissionRefs: true,
 		respond: undefined as ((call: Call) => Response | undefined | Promise<Response | undefined>) | undefined,
 	};
 	const mergeRequest = (project: typeof root, overrides?: Record<string, unknown>) => ({
@@ -128,7 +147,7 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 		iid: Number(iid),
 		project_id: project.id,
 		target_project_id: project.id,
-		web_url: `${scope.baseUrl}/${project.path}/-/merge_requests/${iid}`,
+		web_url: `${installation.baseUrl}/${project.path}/-/merge_requests/${iid}`,
 		...fixture.mergeRequest,
 		...overrides,
 	});
@@ -143,7 +162,7 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 			state: fixture.mergeRequest.state,
 			created_at: '2026-12-03T09:00:00.000Z',
 			updated_at: fixture.mergeRequest.updated_at,
-			web_url: `${scope.baseUrl}/${project.path}/-/merge_requests/${iid}`,
+			web_url: `${installation.baseUrl}/${project.path}/-/merge_requests/${iid}`,
 			...queued,
 		},
 		user: { id: 17, username: 'selected', name: 'Selected', state: 'active' },
@@ -165,14 +184,14 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 	});
 	runtime.http.fetch = async (input, init) => {
 		const url = new URL(String(input));
-		assert.equal(url.origin, scope.baseUrl);
+		assert.ok(url.href.startsWith(`${installation.baseUrl}/`));
 		assert.equal(init?.redirect, 'error');
 		assert.equal(init?.credentials, 'omit');
 		assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer selected-token');
 		const fence = new Headers(init?.headers).get('if-unmodified-since');
 		const call: Call = {
 			method: init?.method ?? 'GET',
-			path: url.pathname,
+			path: url.href.slice(installation.baseUrl.length, url.href.length - url.search.length),
 			search: url.search,
 			body: typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {},
 			...(fence != null && { ifUnmodifiedSince: fence }),
@@ -181,13 +200,17 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 		const overridden = await fixture.respond?.(call);
 		if (overridden != null) return overridden;
 
-		if (url.pathname === '/oauth/token/info') {
+		if (call.path === '/oauth/token/info') {
 			return Response.json({ resource_owner_id: fixture.accountId, scope: fixture.scopes });
 		}
-		if (url.pathname === '/api/graphql') {
+		if (call.path === '/api/v4/personal_access_tokens/self') {
+			return Response.json({ user_id: fixture.accountId, scopes: fixture.scopes });
+		}
+		if (call.path === '/api/graphql') {
 			const variables = call.body.variables as Record<string, string>;
 			const gid = (path: string) => `gid://gitlab/Project/${projects.find(p => p.path === path)?.id}`;
-			assert.match(String(call.body.query), /^query /);
+			const query = String(call.body.query);
+			assert.match(query, /^query /);
 			if (variables.target != null) {
 				return Response.json({
 					data: {
@@ -200,6 +223,20 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 							userPermissions: { createMergeRequestFrom: fixture.permissions.createMergeRequestFrom },
 						},
 					},
+				});
+			}
+			if (fixture.legacySquashSchema && query.includes('squashReadOnly')) {
+				return Response.json({
+					errors: [
+						{
+							message: "Field 'squashReadOnly' doesn't exist on type 'MergeRequest'",
+							extensions: {
+								code: 'undefinedField',
+								typeName: 'MergeRequest',
+								fieldName: 'squashReadOnly',
+							},
+						},
+					],
 				});
 			}
 
@@ -216,7 +253,17 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 							autoMergeEnabled: fixture.permissions.autoMergeEnabled,
 							availableAutoMergeStrategies: fixture.permissions.strategies,
 							squashOnMerge: fixture.permissions.squashOnMerge,
-							squashReadOnly: fixture.permissions.squashReadOnly,
+							...(!fixture.legacySquashSchema && { squashReadOnly: fixture.permissions.squashReadOnly }),
+							...(fixture.exposePermissionRefs &&
+								query.includes('targetBranch') && {
+									sourceProject: {
+										id: `gid://gitlab/Project/${fixture.mergeRequest.source_project_id}`,
+									},
+									targetProject: { id: gid(variables.path) },
+									sourceBranch: fixture.mergeRequest.source_branch,
+									targetBranch: fixture.mergeRequest.target_branch,
+									diffHeadSha: fixture.mergeRequest.sha,
+								}),
 							userPermissions: {
 								updateMergeRequest: fixture.permissions.updateMergeRequest,
 								canMerge: fixture.permissions.canMerge,
@@ -227,8 +274,8 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 			});
 		}
 
-		const match = /^\/api\/v4\/projects\/([^/]+)(\/.+)?$/.exec(url.pathname);
-		assert.ok(match, `Unexpected request to ${url.pathname}`);
+		const match = /^\/api\/v4\/projects\/([^/]+)(\/.+)?$/.exec(call.path);
+		assert.ok(match, `Unexpected request to ${call.path}`);
 		const ref = decodeURIComponent(match[1]);
 		const project = projects.find(p => String(p.id) === ref || p.path === ref);
 		if (project == null) return new Response(null, { status: 404 });
@@ -238,7 +285,7 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 			return Response.json({
 				id: project.id,
 				path_with_namespace: project.path,
-				web_url: `${scope.baseUrl}/${project.path}`,
+				web_url: `${installation.baseUrl}/${project.path}`,
 				...fixture.projectSettings,
 			});
 		}
@@ -270,6 +317,7 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 		}
 		if (resource === `/merge_requests/${iid}/merge`) {
 			fixture.mergeRequest.state = 'merged';
+			fixture.mergeRequest.squash_commit_sha = call.body.squash === true ? sourceSha : null;
 			return Response.json(mergeRequest(project));
 		}
 
@@ -287,6 +335,308 @@ async function setup(sessionOverrides?: Partial<ProviderAuthenticationSession>) 
 
 	return fixture;
 }
+
+suite('GitLab Self-Managed merge request writes', () => {
+	const target = { ...address, ...selfManaged };
+	const item = { ...existing, ...selfManaged };
+	const mergeRequest = { ...merge, ...selfManaged };
+
+	test('writes through the selected prefixed installation with canonical project and merge request IDs', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			const created = await f.manager.writeGitLabMergeRequest({
+				...create,
+				...selfManaged,
+				sourceProjectId: '303',
+				sourceBranch: 'fork-feature',
+			});
+			assert.ok(created.ok);
+			assert.equal(created.providerId, selfManaged.providerId);
+			assert.equal(created.baseUrl, selfManaged.baseUrl);
+			assert.equal(created.accountId, '17');
+			assert.equal(created.project.id, '202');
+			assert.equal(created.mergeRequest.sourceProjectId, '303');
+			assert.equal(created.mergeRequest.url, `${selfManaged.baseUrl}/${nested.path}/-/merge_requests/${iid}`);
+
+			const edited = await f.manager.writeGitLabMergeRequest({ ...item, action: 'edit', description: '' });
+			assert.ok(edited.ok && edited.status === 'updated');
+			const closed = await f.manager.writeGitLabMergeRequest({ ...item, action: 'close' });
+			assert.ok(closed.ok && closed.status === 'closed');
+			const reopened = await f.manager.writeGitLabMergeRequest({ ...item, action: 'reopen' });
+			assert.ok(reopened.ok && reopened.status === 'reopened');
+
+			assert.equal(f.mutations().filter(c => c.method === 'DELETE').length, 0);
+			const deleted = await f.manager.deleteGitLabMergeRequest({ ...item, expectedState: 'opened' });
+			assert.ok(deleted.ok && deleted.status === 'deleted');
+			assert.deepEqual(
+				f.mutations().map(c => [c.method, c.path]),
+				[
+					['POST', '/api/v4/projects/303/merge_requests'],
+					['PUT', '/api/v4/projects/202/merge_requests/7'],
+					['PUT', '/api/v4/projects/202/merge_requests/7'],
+					['PUT', '/api/v4/projects/202/merge_requests/7'],
+					['DELETE', '/api/v4/projects/202/merge_requests/7'],
+				],
+			);
+			assert.equal(f.mutations().at(-1)?.ifUnmodifiedSince, '2026-12-03T10:00:00.000999Z');
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('rejects mismatched connections, accounts, project IDs and receipt prefixes before a mutation', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			for (const request of [
+				{ ...item, baseUrl: 'https://gitlab.example.test:8443/other' },
+				{ ...item, connectionId: 'primary' },
+				{ ...item, expectedAccountId: '18' },
+			]) {
+				assert.deepEqual(await f.manager.deleteGitLabMergeRequest(request), {
+					ok: false,
+					reason: 'no-connection',
+					mutationDispatched: false,
+				});
+			}
+			assert.deepEqual(await f.manager.deleteGitLabMergeRequest({ ...item, projectId: '101' }), {
+				ok: false,
+				reason: 'conflict',
+				mutationDispatched: false,
+			});
+
+			f.respond = call => {
+				if (call.path !== '/api/v4/projects/202/merge_requests/7') return undefined;
+
+				return Response.json({
+					...f.mergeRequest,
+					id: 2007,
+					iid: 7,
+					project_id: 202,
+					target_project_id: 202,
+					web_url: `https://gitlab.example.test:8443/other/${nested.path}/-/merge_requests/${iid}`,
+				});
+			};
+			assert.deepEqual(await f.manager.deleteGitLabMergeRequest(item), {
+				ok: false,
+				reason: 'conflict',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('uses legacy squash policy, rechecks branch tips and merges with the approved head', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			const approved = await f.manager.resolveGitLabMergeRequestWriteTarget({ ...target, intent: 'merge' });
+			assert.ok(approved.ok);
+			assert.deepEqual(approved.merge, {
+				kind: 'available',
+				execution: 'merge',
+				method: 'merge',
+				squash: 'optional',
+				removesSourceBranch: false,
+			});
+			f.branches[202].feature = movedSha;
+			assert.deepEqual(await f.manager.writeGitLabMergeRequest(mergeRequest), {
+				ok: false,
+				reason: 'source-changed',
+				mutationDispatched: false,
+			});
+			f.branches[202].feature = sourceSha;
+			f.branches[202].main = movedSha;
+			assert.deepEqual(await f.manager.writeGitLabMergeRequest(mergeRequest), {
+				ok: false,
+				reason: 'target-changed',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(f.mutations(), []);
+			f.branches[202].main = targetSha;
+			const merged = await f.manager.writeGitLabMergeRequest(mergeRequest);
+			assert.ok(merged.ok && merged.status === 'merged');
+			assert.deepEqual(
+				f.mutations().map(c => [c.path, c.body]),
+				[[mergePath, { sha: sourceSha, should_remove_source_branch: false }]],
+			);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('revalidates the target branch identity and merge policy after live ref checks', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			const targetBranchPath = '/api/v4/projects/202/repository/branches/main';
+			f.respond = call => {
+				if (call.path === targetBranchPath) {
+					f.mergeRequest.target_branch = 'release';
+				}
+
+				return undefined;
+			};
+			assert.deepEqual(await f.manager.writeGitLabMergeRequest(mergeRequest), {
+				ok: false,
+				reason: 'target-changed',
+				mutationDispatched: false,
+			});
+			f.mergeRequest.target_branch = 'main';
+			f.respond = call => {
+				if (call.path === targetBranchPath) {
+					f.projectSettings = { ...f.projectSettings, merge_method: 'ff' };
+				}
+
+				return undefined;
+			};
+			assert.deepEqual(await f.manager.writeGitLabMergeRequest(mergeRequest), {
+				ok: false,
+				reason: 'conflict',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('sends the approved removal request and verifies the recorded squash', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.mergeRequest.should_remove_source_branch = true;
+			f.projectSettings = { ...f.projectSettings, squash_option: 'always' };
+			f.permissions.squashOnMerge = true;
+			const merged = await f.manager.writeGitLabMergeRequest({
+				...mergeRequest,
+				expectedRemovesSourceBranch: true,
+				squash: true,
+			});
+			assert.ok(merged.ok && merged.status === 'merged');
+			assert.deepEqual(
+				f.mutations().map(call => call.body),
+				[{ sha: sourceSha, squash: true, should_remove_source_branch: true }],
+			);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('refuses a retarget observed by the final permissions response', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.respond = call => {
+				if (
+					call.path === '/api/graphql' &&
+					String(call.body.query).startsWith('query MergeRequestWritePermissions')
+				) {
+					f.mergeRequest.target_branch = 'release';
+				}
+
+				return undefined;
+			};
+			assert.deepEqual(await f.manager.writeGitLabMergeRequest(mergeRequest), {
+				ok: false,
+				reason: 'target-changed',
+				mergeStatus: 'mergeable',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('requires the final permissions response to identify the same source project and head', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.respond = call => {
+				if (
+					call.path === '/api/graphql' &&
+					String(call.body.query).startsWith('query MergeRequestWritePermissions')
+				) {
+					f.mergeRequest.source_project_id = 303;
+				}
+
+				return undefined;
+			};
+			const refusal = {
+				ok: false,
+				reason: 'source-changed',
+				mergeStatus: 'mergeable',
+				mutationDispatched: false,
+			};
+			assert.deepEqual(await f.manager.writeGitLabMergeRequest(mergeRequest), refusal);
+
+			f.respond = undefined;
+			f.mergeRequest.source_project_id = 202;
+			f.exposePermissionRefs = false;
+			assert.deepEqual(await f.manager.writeGitLabMergeRequest(mergeRequest), refusal);
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('does not report a definite refusal after GitLab could have persisted a squash setting', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.respond = call => {
+				if (call.path !== mergePath) return undefined;
+
+				assert.equal(call.body.squash, true);
+				f.permissions.squashOnMerge = true;
+				return new Response(null, { status: 422 });
+			};
+			assert.deepEqual(await f.manager.writeGitLabMergeRequest({ ...mergeRequest, squash: true }), unconfirmed);
+			assert.equal(f.mutations().length, 1);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('reports real permission and merge-policy blockers without dispatch or fallback to merge trains', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.permissions.accessLevel = 40;
+			assert.deepEqual(await f.manager.deleteGitLabMergeRequest(item), {
+				ok: false,
+				reason: 'forbidden',
+				mutationDispatched: false,
+			});
+			for (const [status, blocker] of [
+				['ci_must_pass', 'pipeline'],
+				['not_approved', 'approvals'],
+			]) {
+				f.mergeRequest.detailed_merge_status = status;
+				assert.deepEqual(await f.manager.resolveGitLabMergeRequestWriteTarget({ ...target, intent: 'merge' }), {
+					ok: false,
+					reason: 'policy-blocked',
+					blocker: blocker,
+					mergeStatus: status,
+					mutationDispatched: false,
+				});
+			}
+			f.mergeRequest.detailed_merge_status = 'mergeable';
+			for (const [enabled, strategies] of [
+				[true, []],
+				[undefined, ['add_to_merge_train_when_pipeline_succeeds']],
+			] as const) {
+				f.projectSettings = { ...f.projectSettings, merge_trains_enabled: enabled };
+				f.permissions.strategies = [...strategies];
+				assert.deepEqual(await f.manager.writeGitLabMergeRequest(mergeRequest), {
+					ok: false,
+					reason: 'unsupported',
+					blocker: 'merge-train',
+					mergeStatus: 'mergeable',
+					mutationDispatched: false,
+				});
+			}
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+});
 
 suite('GitLab.com merge request writes', () => {
 	test('discovers the target by full nested path and creates between its exact branches', async () => {
@@ -648,7 +998,7 @@ suite('GitLab.com merge request writes', () => {
 				[{ ...merge, connectionId: 'other' }, 'no-connection'],
 				[{ ...merge, expectedAccountId: '18' }, 'no-connection'],
 				[{ ...merge, baseUrl: 'https://gitlab.example.com' }, 'invalid-input'],
-				[{ ...merge, providerId: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted }, 'unsupported'],
+				[{ ...merge, providerId: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted }, 'invalid-input'],
 				[{ ...merge, projectId: nested.path }, 'invalid-input'],
 				[{ ...merge, expectedSourceSha: 'abc123' }, 'invalid-input'],
 				[{ ...merge, expectedExecution: 'queue' }, 'invalid-input'],

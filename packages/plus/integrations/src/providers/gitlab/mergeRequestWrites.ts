@@ -23,14 +23,14 @@ import type {
 	GitLabMergeSquash,
 } from '../../models/gitlabMergeRequestWrites.js';
 import { isGitBranchName } from '../utils/writeInputs.js';
+import { changedMergeRequestRef, readMergeRequestPermissions } from './mergeRequestPermissions.js';
 import { GitLabWriteError, gitLabWriteFailure, validateGitLabWriteFields } from './writeErrors.js';
 import type { GitLabRestProject, GitLabWriteAccount, GitLabWriteTransport } from './writeTransport.js';
-import { isGitLabProjectRef, isGitLabUrl, restId } from './writeTransport.js';
+import { gitLabWriteUrlKey, isGitLabProjectRef, isGitLabSha, isGitLabUrl, restId } from './writeTransport.js';
 
 const mergeRequestGidPrefix = 'gid://gitlab/MergeRequest/';
 // SEE: https://docs.gitlab.com/api/members/ (Owner is access level 50, the role GitLab lets delete merge requests)
 const ownerAccessLevel = 50;
-const shaPattern = /^[\da-f]{40}(?:[\da-f]{24})?$/i;
 // SEE: https://docs.gitlab.com/user/project/merge_requests/drafts/ (the title prefixes that mark a draft)
 const draftTitlePattern = /^\s*(?:\[draft\]|\(draft\)|draft:)/i;
 const timestampPattern = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/;
@@ -73,21 +73,6 @@ const createPermissionsQuery = `query MergeRequestCreatePermissions($target: ID!
 	target: project(fullPath: $target) { id userPermissions { createMergeRequestIn } }
 	source: project(fullPath: $source) { id userPermissions { createMergeRequestFrom } }
 }`;
-const mergeRequestPermissionsQuery = `query MergeRequestWritePermissions($path: ID!, $iid: String!) {
-	project(fullPath: $path) {
-		id
-		maxAccessLevel { integerValue }
-		mergeRequest(iid: $iid) {
-			id
-			autoMergeEnabled
-			availableAutoMergeStrategies
-			squashOnMerge
-			squashReadOnly
-			userPermissions { updateMergeRequest canMerge }
-		}
-	}
-}`;
-
 type Failure = GitLabMergeRequestWriteFailure;
 type Capability = GitLabMergeRequestWriteCapability;
 type Context = GitLabMergeRequestWriteContext;
@@ -103,6 +88,7 @@ type RestProject = GitLabRestProject & {
 	merge_requests_access_level?: string;
 	merge_requests_enabled?: boolean;
 	merge_trains_enabled?: boolean;
+	squash_option?: unknown;
 };
 type RestMergeRequest = {
 	id: unknown;
@@ -119,6 +105,7 @@ type RestMergeRequest = {
 	target_branch: unknown;
 	sha: unknown;
 	detailed_merge_status?: unknown;
+	squash_commit_sha?: unknown;
 	should_remove_source_branch?: unknown;
 	force_remove_source_branch?: unknown;
 	updated_at?: unknown;
@@ -132,30 +119,12 @@ type CreatePermissions = {
 	target?: { id?: string; userPermissions?: { createMergeRequestIn?: unknown } };
 	source?: { id?: string; userPermissions?: { createMergeRequestFrom?: unknown } };
 };
-type MergeRequestPermissions = {
-	project?: {
-		id?: string;
-		maxAccessLevel?: { integerValue?: unknown };
-		mergeRequest?: {
-			id?: string;
-			autoMergeEnabled?: unknown;
-			availableAutoMergeStrategies?: unknown;
-			squashOnMerge?: unknown;
-			squashReadOnly?: unknown;
-			userPermissions?: { updateMergeRequest?: unknown; canMerge?: unknown };
-		} | null;
-	};
-};
 type MergeRequestRead = {
 	context: Context;
 	mergeRequest: Receipt;
 	capabilities: Capabilities;
 	lockVersion: number | undefined;
 };
-
-function isSha(value: unknown): value is string {
-	return typeof value === 'string' && shaPattern.test(value);
-}
 
 function sameSha(actual: string | undefined, expected: string): boolean {
 	return actual?.toLowerCase() === expected.toLowerCase();
@@ -193,6 +162,10 @@ function isApprovedMerge(mergeRequest: Receipt, input: MergeOptions): boolean {
 	);
 }
 
+function reachedApprovedSquash(raw: RestMergeRequest, input: MergeOptions): boolean {
+	return input.squash ? isGitLabSha(raw.squash_commit_sha) : raw.squash_commit_sha === null;
+}
+
 function isApprovedTrainCar(car: RestTrainCar | undefined, project: Project, input: MergeOptions): boolean {
 	const queued = car?.merge_request;
 	return (
@@ -204,7 +177,8 @@ function isApprovedTrainCar(car: RestTrainCar | undefined, project: Project, inp
 	);
 }
 
-function mergeRequestReceipt(raw: RestMergeRequest, project: Project, iid?: string, expectedId?: string): Receipt {
+function mergeRequestReceipt(raw: RestMergeRequest, context: Context, iid?: string, expectedId?: string): Receipt {
+	const { project } = context;
 	const id = restId(raw?.id);
 	const actualIid = restId(raw?.iid);
 	const targetProjectId = restId(raw?.target_project_id);
@@ -213,14 +187,15 @@ function mergeRequestReceipt(raw: RestMergeRequest, project: Project, iid?: stri
 		id == null ||
 		actualIid == null ||
 		targetProjectId == null ||
-		!isGitLabUrl(raw.web_url) ||
+		typeof raw.web_url !== 'string' ||
+		(context.providerId === 'gitlab' && !isGitLabUrl(raw.web_url)) ||
 		typeof raw.title !== 'string' ||
 		(raw.description !== null && typeof raw.description !== 'string') ||
 		!states.includes(state) ||
 		typeof raw.draft !== 'boolean' ||
 		typeof raw.source_branch !== 'string' ||
 		typeof raw.target_branch !== 'string' ||
-		(raw.sha != null && !isSha(raw.sha))
+		(raw.sha != null && !isGitLabSha(raw.sha))
 	) {
 		throw new GitLabWriteError('unknown');
 	}
@@ -231,6 +206,12 @@ function mergeRequestReceipt(raw: RestMergeRequest, project: Project, iid?: stri
 		(expectedId != null && expectedId !== id)
 	) {
 		throw new GitLabWriteError('conflict');
+	}
+	if (context.providerId !== 'gitlab') {
+		const projectUrl = gitLabWriteUrlKey(project.url);
+		if (projectUrl == null || gitLabWriteUrlKey(raw.web_url) !== `${projectUrl}/-/merge_requests/${actualIid}`) {
+			throw new GitLabWriteError('conflict');
+		}
 	}
 
 	const sourceProjectId = restId(raw.source_project_id);
@@ -253,6 +234,20 @@ function mergeRequestReceipt(raw: RestMergeRequest, project: Project, iid?: stri
 
 function allowed(value: boolean): Capability {
 	return value ? { allowed: true } : { allowed: false, reason: 'forbidden' };
+}
+
+function selfManagedSquash(project: RestProject, squashOnMerge: boolean): GitLabMergeSquash | undefined {
+	switch (project.squash_option) {
+		case 'always':
+			return squashOnMerge ? 'required' : undefined;
+		case 'never':
+			return squashOnMerge ? undefined : 'unavailable';
+		case 'default_on':
+		case 'default_off':
+			return squashOnMerge ? 'required' : 'optional';
+		default:
+			return undefined;
+	}
 }
 
 function transition(permission: Capability, available: boolean): Capability {
@@ -295,8 +290,8 @@ function isValidMerge(input: MergeOptions): boolean {
 		isGitLabDecimalId(input.expectedSourceProjectId) &&
 		isGitBranchName(input.expectedSourceBranch) &&
 		isGitBranchName(input.expectedTargetBranch) &&
-		isSha(input.expectedSourceSha) &&
-		isSha(input.expectedTargetSha)
+		isGitLabSha(input.expectedSourceSha) &&
+		isGitLabSha(input.expectedTargetSha)
 	);
 }
 
@@ -396,7 +391,9 @@ export class GitLabMergeRequestWriter {
 		if (action !== 'edit' && action !== 'close' && action !== 'reopen' && action !== 'merge') {
 			return gitLabWriteFailure('invalid-input');
 		}
-		if (!isGitLabDecimalId(input.expectedMergeRequestId)) return gitLabWriteFailure('invalid-input');
+		if (!isGitLabDecimalId(input.iid) || !isGitLabDecimalId(input.expectedMergeRequestId)) {
+			return gitLabWriteFailure('invalid-input');
+		}
 
 		return this.writeExisting(input);
 	}
@@ -437,7 +434,9 @@ export class GitLabMergeRequestWriter {
 				status: 'deleted',
 				mergeRequest: mergeRequest,
 			}),
-			undefined,
+			this.transport.selfManaged
+				? response => (response.status === 405 ? { ok: false, reason: 'unsupported' } : undefined)
+				: undefined,
 			{ 'If-Unmodified-Since': unmodifiedSince },
 		);
 	}
@@ -467,14 +466,14 @@ export class GitLabMergeRequestWriter {
 			return gitLabWriteFailure('invalid-input');
 		}
 
-		if ((await this.readBranchTip(sourceProject, sourceBranch)) == null) {
+		if ((await this.transport.readBranchTip(sourceProject, sourceBranch)) == null) {
 			return gitLabWriteFailure('not-found', { sourceBranch: l10n.t("Branch '{0}' not found", sourceBranch) });
 		}
-		if ((await this.readBranchTip(project, targetBranch)) == null) {
+		if ((await this.transport.readBranchTip(project, targetBranch)) == null) {
 			return gitLabWriteFailure('not-found', { targetBranch: l10n.t("Branch '{0}' not found", targetBranch) });
 		}
 
-		const existing = await this.findOpenMergeRequest(project, sourceProject, sourceBranch, targetBranch);
+		const existing = await this.findOpenMergeRequest(context, sourceProject, sourceBranch, targetBranch);
 		if (existing != null) return { ...gitLabWriteFailure('conflict'), mergeRequest: existing };
 
 		return this.transport.mutate<GitLabMergeRequestWriteResult>(
@@ -489,7 +488,7 @@ export class GitLabMergeRequestWriter {
 			},
 			201,
 			async response => {
-				const created = mergeRequestReceipt((await response.json()) as RestMergeRequest, project);
+				const created = mergeRequestReceipt((await response.json()) as RestMergeRequest, context);
 				return created.state === 'opened' &&
 					created.sourceProjectId === sourceProject.id &&
 					created.sourceBranch === sourceBranch &&
@@ -509,7 +508,16 @@ export class GitLabMergeRequestWriter {
 			return gitLabWriteFailure('invalid-input');
 		}
 
-		const read = await this.readMergeRequest({ ...input, project: input.projectId });
+		const selfManagedMerge = action === 'merge' && this.transport.selfManaged ? input : undefined;
+		if (selfManagedMerge != null) {
+			const stale = await this.checkLiveMergeRefs(selfManagedMerge);
+			if (stale != null) return stale;
+		}
+
+		const read = await this.readMergeRequest(
+			{ ...input, project: input.projectId },
+			selfManagedMerge?.expectedTargetSha,
+		);
 		const { context, mergeRequest, capabilities, lockVersion } = read;
 		const moved = movedProject(input, context.project);
 		if (moved != null) return moved;
@@ -541,7 +549,7 @@ export class GitLabMergeRequestWriter {
 			async response => {
 				const updated = mergeRequestReceipt(
 					(await response.json()) as RestMergeRequest,
-					project,
+					context,
 					mergeRequest.iid,
 					mergeRequest.id,
 				);
@@ -558,6 +566,32 @@ export class GitLabMergeRequestWriter {
 					: { ok: false, reason: 'unknown', applied: 'maybe' };
 			},
 		);
+	}
+
+	private async checkLiveMergeRefs(input: MergeOptions): Promise<Failure | undefined> {
+		const account = await this.transport.readAccount();
+		const target = await this.transport.readProject<RestProject>(input.projectId);
+		const moved = movedProject(input, target.project);
+		if (moved != null) return moved;
+
+		const unavailable = this.getWriteRefusal(account, target.raw);
+		if (unavailable != null) return gitLabWriteFailure(unavailable.reason);
+
+		const source =
+			input.expectedSourceProjectId === target.project.id
+				? target.project
+				: (await this.transport.readProject(input.expectedSourceProjectId)).project;
+		const sourceSha = await this.transport.readBranchTip(source, input.expectedSourceBranch);
+		if (!sameSha(sourceSha, input.expectedSourceSha)) {
+			return { ok: false, reason: 'source-changed', mutationDispatched: false };
+		}
+
+		const targetSha = await this.transport.readBranchTip(target.project, input.expectedTargetBranch);
+		if (!sameSha(targetSha, input.expectedTargetSha)) {
+			return { ok: false, reason: 'target-changed', mutationDispatched: false };
+		}
+
+		return undefined;
 	}
 
 	private merge(
@@ -618,16 +652,16 @@ export class GitLabMergeRequestWriter {
 		return this.transport.mutate<GitLabMergeRequestWriteResult>(
 			'PUT',
 			`${this.mergeRequestPath(project, mergeRequest)}/merge`,
-			body,
+			this.transport.selfManaged
+				? { ...body, should_remove_source_branch: input.expectedRemovesSourceBranch }
+				: body,
 			200,
 			async response => {
-				const merged = mergeRequestReceipt(
-					(await response.json()) as RestMergeRequest,
-					project,
-					mergeRequest.iid,
-					mergeRequest.id,
-				);
-				return merged.state === 'merged' && isApprovedMerge(merged, input)
+				const raw = (await response.json()) as RestMergeRequest;
+				const merged = mergeRequestReceipt(raw, context, mergeRequest.iid, mergeRequest.id);
+				return merged.state === 'merged' &&
+					isApprovedMerge(merged, input) &&
+					(!this.transport.selfManaged || reachedApprovedSquash(raw, input))
 					? { ...context, ok: true, status: 'merged', mergeRequest: merged }
 					: { ok: false, reason: 'unknown', applied: 'maybe' };
 			},
@@ -656,10 +690,12 @@ export class GitLabMergeRequestWriter {
 
 		let current: Receipt | undefined;
 		let mergeStatus: string | undefined;
+		let matchedSquash = false;
 		try {
 			const raw = await this.transport.read<RestMergeRequest>(this.mergeRequestPath(context.project, input));
-			current = mergeRequestReceipt(raw, context.project, input.iid, input.expectedMergeRequestId);
+			current = mergeRequestReceipt(raw, context, input.iid, input.expectedMergeRequestId);
 			mergeStatus = mergeStatusOf(raw);
+			matchedSquash = !this.transport.selfManaged || reachedApprovedSquash(raw, input);
 		} catch {
 			current = undefined;
 		}
@@ -668,8 +704,12 @@ export class GitLabMergeRequestWriter {
 			if (current == null || !isApprovedMerge(current, input)) {
 				return { ok: false, reason: 'unknown', applied: 'maybe' };
 			}
-			if (current.state === 'merged') return { ...context, ok: true, status: 'merged', mergeRequest: current };
-			if (current.state !== 'opened') return { ok: false, reason: 'unknown', applied: 'maybe' };
+			if (current.state === 'merged' && matchedSquash) {
+				return { ...context, ok: true, status: 'merged', mergeRequest: current };
+			}
+			if (current.state !== 'opened' || (this.transport.selfManaged && input.squash)) {
+				return { ok: false, reason: 'unknown', applied: 'maybe' };
+			}
 		}
 
 		return mergeFailure(blockedMerge(mergeStatus, 'other'), true);
@@ -707,14 +747,17 @@ export class GitLabMergeRequestWriter {
 		}
 
 		return {
-			context: this.getContext(account, target.project),
+			context: this.transport.context(account, target.project),
 			sourceProject: source.project,
 			defaultBranch: target.raw.default_branch || undefined,
 			capability: capability,
 		};
 	}
 
-	private async readMergeRequest(options: GitLabMergeRequestWriteAddress): Promise<MergeRequestRead> {
+	private async readMergeRequest(
+		options: GitLabMergeRequestWriteAddress,
+		checkedTargetSha?: string,
+	): Promise<MergeRequestRead> {
 		const { project, iid, expectedMergeRequestId } = options;
 		if (
 			!isGitLabProjectRef(project) ||
@@ -726,11 +769,12 @@ export class GitLabMergeRequestWriter {
 
 		const account = await this.transport.readAccount();
 		const target = await this.transport.readProject<RestProject>(project);
-		const context = this.getContext(account, target.project);
+		const context = this.transport.context(account, target.project);
 		const raw = await this.transport.read<RestMergeRequest>(this.mergeRequestPath(target.project, { iid: iid }));
-		let mergeRequest = mergeRequestReceipt(raw, target.project, iid, expectedMergeRequestId);
+		let mergeRequest = mergeRequestReceipt(raw, context, iid, expectedMergeRequestId);
 		if (mergeRequest.state === 'opened') {
-			const targetSha = await this.readBranchTip(target.project, mergeRequest.targetBranch);
+			const targetSha =
+				checkedTargetSha ?? (await this.transport.readBranchTip(target.project, mergeRequest.targetBranch));
 			if (targetSha != null) {
 				mergeRequest = { ...mergeRequest, targetSha: targetSha };
 			}
@@ -740,19 +784,12 @@ export class GitLabMergeRequestWriter {
 		return {
 			context: context,
 			mergeRequest: mergeRequest,
-			capabilities: await this.getCapabilities(account, target, raw, mergeRequest),
+			capabilities: await this.getCapabilities(account, target, raw, mergeRequest, checkedTargetSha != null),
 			lockVersion:
 				typeof lockVersion === 'number' && Number.isSafeInteger(lockVersion) && lockVersion >= 0
 					? lockVersion
 					: undefined,
 		};
-	}
-
-	private getContext(account: GitLabWriteAccount, project: Project): Context {
-		const context = this.transport.context(account, project);
-		if (context.providerId !== 'gitlab') throw new GitLabWriteError('unsupported');
-
-		return context;
 	}
 
 	private getWriteRefusal(
@@ -777,6 +814,7 @@ export class GitLabMergeRequestWriter {
 		target: { project: Project; raw: RestProject },
 		raw: RestMergeRequest,
 		mergeRequest: Receipt,
+		checkRefs: boolean,
 	): Promise<Capabilities> {
 		const mergeStatus = mergeStatusOf(raw);
 		const unavailable = this.getWriteRefusal(account, target.raw);
@@ -790,10 +828,11 @@ export class GitLabMergeRequestWriter {
 			};
 		}
 
-		const { project } = await this.transport.readGraphQL<MergeRequestPermissions>(
-			mergeRequestPermissionsQuery,
-			{ path: target.project.fullPath, iid: mergeRequest.iid },
-			{ project: target.project },
+		const { project } = await readMergeRequestPermissions(
+			this.transport,
+			target.project,
+			mergeRequest.iid,
+			checkRefs && mergeRequest.state === 'opened',
 		);
 		const permissions = project?.mergeRequest;
 		if (permissions?.id !== `${mergeRequestGidPrefix}${mergeRequest.id}`) throw new GitLabWriteError('conflict');
@@ -811,7 +850,7 @@ export class GitLabMergeRequestWriter {
 			typeof canMerge !== 'boolean' ||
 			typeof autoMergeEnabled !== 'boolean' ||
 			typeof squashOnMerge !== 'boolean' ||
-			typeof squashReadOnly !== 'boolean' ||
+			(typeof squashReadOnly !== 'boolean' && !(this.transport.selfManaged && squashReadOnly === undefined)) ||
 			typeof accessLevel !== 'number' ||
 			(strategies != null && !Array.isArray(strategies))
 		) {
@@ -820,17 +859,34 @@ export class GitLabMergeRequestWriter {
 
 		const { state } = mergeRequest;
 		const update = allowed(updateMergeRequest);
+		const changed = checkRefs && state === 'opened' ? changedMergeRequestRef(permissions, mergeRequest) : undefined;
+		const squash =
+			squashReadOnly === undefined
+				? selfManagedSquash(target.raw, squashOnMerge)
+				: squashOnMerge
+					? 'required'
+					: squashReadOnly
+						? 'unavailable'
+						: 'optional';
 		return {
 			edit: transition(update, state === 'opened' || state === 'closed'),
 			close: transition(update, state === 'opened'),
 			reopen: transition(update, state === 'closed'),
-			delete: allowed(accessLevel >= ownerAccessLevel),
-			merge: this.getMergeCapability(target.raw, raw, mergeRequest, {
-				canMerge: canMerge,
-				autoMergeEnabled: autoMergeEnabled,
-				strategies: (strategies as unknown[] | null | undefined) ?? [],
-				squash: squashOnMerge ? 'required' : squashReadOnly ? 'unavailable' : 'optional',
-			}),
+			delete:
+				this.transport.selfManaged &&
+				accessLevel >= ownerAccessLevel &&
+				deleteFence(mergeRequest.updatedAt) == null
+					? { allowed: false, reason: 'unsupported' }
+					: allowed(accessLevel >= ownerAccessLevel),
+			merge:
+				changed == null
+					? this.getMergeCapability(target.raw, raw, mergeRequest, {
+							canMerge: canMerge,
+							autoMergeEnabled: autoMergeEnabled,
+							strategies: (strategies as unknown[] | null | undefined) ?? [],
+							squash: squash,
+						})
+					: unavailableMerge(changed, mergeStatus),
 		};
 	}
 
@@ -842,7 +898,7 @@ export class GitLabMergeRequestWriter {
 			canMerge: boolean;
 			autoMergeEnabled: boolean;
 			strategies: unknown[];
-			squash: GitLabMergeSquash;
+			squash: GitLabMergeSquash | undefined;
 		},
 	): GitLabMergeRequestMergeCapability {
 		const mergeStatus = mergeStatusOf(raw);
@@ -859,12 +915,15 @@ export class GitLabMergeRequestWriter {
 		const hasTrain =
 			project.merge_trains_enabled === true ||
 			policy.strategies.includes('merge_train') ||
-			policy.strategies.includes('add_to_merge_train_when_checks_pass');
+			policy.strategies.includes('add_to_merge_train_when_checks_pass') ||
+			(this.transport.selfManaged && policy.strategies.includes('add_to_merge_train_when_pipeline_succeeds'));
 		if (hasTrain) {
+			if (this.transport.selfManaged) return unavailableMerge('unsupported', mergeStatus, 'merge-train');
 			if (!policy.strategies.includes('merge_train')) return blockedMerge(mergeStatus, 'merge-train');
 		} else if (mergeStatus !== 'mergeable') {
 			return blockedMerge(mergeStatus, 'other');
 		}
+		if (policy.squash == null) return unavailableMerge('unsupported', mergeStatus);
 
 		return {
 			kind: 'available',
@@ -876,7 +935,7 @@ export class GitLabMergeRequestWriter {
 	}
 
 	private async findOpenMergeRequest(
-		project: Project,
+		context: Context,
 		sourceProject: Project,
 		sourceBranch: string,
 		targetBranch: string,
@@ -888,7 +947,7 @@ export class GitLabMergeRequestWriter {
 			per_page: '100',
 		});
 		const found = await this.transport.read<RestMergeRequest[]>(
-			`/api/v4/projects/${project.id}/merge_requests?${query.toString()}`,
+			`/api/v4/projects/${context.project.id}/merge_requests?${query.toString()}`,
 		);
 		if (!Array.isArray(found)) throw new GitLabWriteError('unknown');
 
@@ -899,25 +958,7 @@ export class GitLabMergeRequestWriter {
 				raw.target_branch === targetBranch &&
 				raw.state === 'opened',
 		);
-		return existing && mergeRequestReceipt(existing, project);
-	}
-
-	private async readBranchTip(project: Project, branch: string): Promise<string | undefined> {
-		let raw;
-		try {
-			raw = await this.transport.read<{ name?: unknown; commit?: { id?: unknown } | null }>(
-				`/api/v4/projects/${project.id}/repository/branches/${encodeURIComponent(branch)}`,
-			);
-		} catch (ex) {
-			if (ex instanceof GitLabWriteError && ex.reason === 'not-found') return undefined;
-
-			throw ex;
-		}
-
-		const sha = raw?.commit?.id;
-		if (raw?.name !== branch || !isSha(sha)) throw new GitLabWriteError('unknown');
-
-		return sha;
+		return existing && mergeRequestReceipt(existing, context);
 	}
 
 	private mergeRequestPath(project: Project, mergeRequest: Pick<Receipt, 'iid'>): string {

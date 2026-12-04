@@ -455,6 +455,31 @@ async function main(): Promise<void> {
 		}
 	});
 
+	await check('consumer can address a Self-Managed merge request through the published API', async () => {
+		const manager = createIntegrationManager(buildRuntime());
+		const scope = {
+			providerId: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted,
+			connectionId: 'missing',
+			baseUrl: 'https://gitlab.example.test/services/gitlab',
+			expectedAccountId: '17',
+		} as const satisfies GitLabMergeRequestWriteScope;
+		const address = { ...scope, project: 'group/repo', iid: '7', expectedMergeRequestId: '2007' };
+		const existing = { ...scope, projectId: '202', iid: '7', expectedMergeRequestId: '2007' };
+		try {
+			for (const result of [
+				await manager.getGitLabMergeRequestCreateOptions({ ...scope, project: 'group/repo' }),
+				await manager.getGitLabMergeRequestWriteOptions(address),
+				await manager.resolveGitLabMergeRequestWriteTarget({ ...address, intent: 'merge' }),
+				await manager.writeGitLabMergeRequest({ ...existing, action: 'edit', title: 'Updated title' }),
+				await manager.deleteGitLabMergeRequest(existing),
+			]) {
+				assert.deepEqual(result, { ok: false, reason: 'no-connection', mutationDispatched: false });
+			}
+		} finally {
+			manager.dispose();
+		}
+	});
+
 	await check('manager exposes only neutral connection descriptors', () => {
 		const manager = createIntegrationManager(buildRuntime());
 		assert.deepEqual(manager.getConfigured(), []);
