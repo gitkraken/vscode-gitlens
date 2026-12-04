@@ -531,6 +531,78 @@ test('a restored scroll state keeps its row at the same offset after rows are pr
 	assert.deepEqual(errors, []);
 });
 
+test('rows prepended above a scrolled graph hold it in place without starting a scroll, and the HEAD pill keeps pointing at HEAD', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const rows = chain('r', 300);
+		const graph = await mountGraph(rows);
+		graph.currentBranch = { sha: 'r250', name: 'main', detached: false };
+		const scroller = graph.querySelector('lit-virtualizer');
+		const rowHeight = graph.querySelector('.gl-graph__row').getBoundingClientRect().height;
+		const state = () => ({
+			top: graph.getScrollState().sha,
+			head: graph.querySelector('.gl-graph__waypoint--head code-icon')?.getAttribute('icon'),
+		});
+		scroller.scrollTop = 100 * rowHeight;
+		await settle(graph);
+		await pause(200);
+		const scrolling = [];
+		new MutationObserver(() => scrolling.push(scroller.classList.contains('is-scrolling'))).observe(scroller, {
+			attributeFilter: ['class'],
+		});
+		const before = state();
+
+		graph.rows = [...chain('n', 10, 'r0'), ...rows];
+		await settle(graph);
+		const held = { ...state(), scrolling: scrolling.includes(true) };
+
+		scroller.scrollTop = 270 * rowHeight;
+		await settle(graph);
+		return { before, held, past: { ...state(), scrolling: scrolling.includes(true) } };
+	});
+	assert.deepEqual(actual, {
+		before: { top: 'r100', head: 'arrow-down' },
+		held: { top: 'r100', head: 'arrow-down', scrolling: false },
+		past: { top: 'r260', head: 'arrow-up', scrolling: true },
+	});
+	assert.deepEqual(errors, []);
+});
+
+test('a scroll in the same frame as a lane fold below the top row still counts as a scroll', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const rows = [
+			...chain('c', 100, 'm'),
+			row('m', ['a1', 's1']),
+			row('s1', ['s2']),
+			row('a1', ['a2']),
+			row('s2', ['a2']),
+			row('a2', []),
+		];
+		const graph = await mountGraph(rows, { lanes: true });
+		const scroller = graph.querySelector('lit-virtualizer');
+		const rowHeight = graph.querySelector('.gl-graph__row').getBoundingClientRect().height;
+		scroller.scrollTop = 90 * rowHeight;
+		await settle(graph);
+		await pause(200);
+		const scrolling = [];
+		new MutationObserver(() => scrolling.push(scroller.classList.contains('is-scrolling'))).observe(scroller, {
+			attributeFilter: ['class'],
+		});
+
+		scroller.scrollTop = 92 * rowHeight;
+		graph.querySelector('[data-lane-toggle-tip="s1"]').click();
+		await settle(graph);
+		return {
+			top: graph.getScrollState().sha,
+			folded: graph.querySelector('.gl-graph__row[data-sha="s2"]') == null,
+			scrolling: scrolling.includes(true),
+		};
+	});
+	assert.deepEqual(actual, { top: 'c92', folded: true, scrolling: true });
+	assert.deepEqual(errors, []);
+});
+
 test('a reveal still waiting for its row wins over a scroll restore', async () => {
 	await load();
 	await page.emulateMedia({ reducedMotion: 'reduce' });

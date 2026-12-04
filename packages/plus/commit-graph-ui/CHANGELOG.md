@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Rows that arrive above a scrolled graph, and lanes that fold or unfold above it, no longer count as a scroll: keeping the view in place no longer restyles every rendered row twice, reveals the sticky timeline or dismisses an open hover card
+
 ## [0.5.0] - 2026-12-04
 
 ### Added
