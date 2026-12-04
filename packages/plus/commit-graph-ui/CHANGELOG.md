@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-04
+
 ### Changed
 
 - `includeOnlyRefs` and `excludeRefs` are compared entry by entry, so a host that passes a new map with the same entries no longer makes the graph lay out every loaded row again
@@ -94,7 +96,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release of the host-neutral commit graph engine (`@gitkraken/commit-graph`) and its Lit renderer (`@gitkraken/commit-graph-ui`)
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.1...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.2...HEAD
+[0.5.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.1...gitkraken:releases/commit-graph/v0.5.2
 [0.5.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.0...gitkraken:releases/commit-graph/v0.5.1
 [0.5.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.4.0...gitkraken:releases/commit-graph/v0.5.0
 [0.4.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.3.1...gitkraken:releases/commit-graph/v0.4.0
