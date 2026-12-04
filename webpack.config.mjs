@@ -318,14 +318,14 @@ function getExtensionConfig(target, mode, env) {
 		mode: mode,
 		target: target,
 		devtool: mode === 'production' && !env.analyzeBundle ? false : 'cheap-module-source-map',
-		// Webpack's 244 KiB default assumes a conventional web page. Keep a realistic extension
-		// budget so a material bundle-size regression still becomes a warning (and fails one-shot builds).
-		// KEEP: the webworker bundle carries the whole core (watching layer, provider integrations) in one file,
-		// so its budget is larger than the node bundle's.
-		performance: {
-			maxAssetSize: (target === 'webworker' ? 4.5 : 4) * 1024 * 1024,
-			maxEntrypointSize: (target === 'webworker' ? 4.5 : 4) * 1024 * 1024,
-		},
+		// KEEP: the webworker bundle carries the whole core in one file, so its budget is larger than the node one's;
+		// a DEBUG build keeps code a shipped bundle strips, so only non-DEBUG builds are held to a budget
+		performance: debug
+			? false
+			: {
+					maxAssetSize: (target === 'webworker' ? 4.5 : 4) * 1024 * 1024,
+					maxEntrypointSize: (target === 'webworker' ? 4.5 : 4) * 1024 * 1024,
+				},
 		output: {
 			chunkFilename: '[name].js',
 			filename: pathData => (pathData.chunk?.name === 'extension' ? 'gitlens.js' : '[name].js'),
@@ -666,12 +666,9 @@ function getWebviewConfig(webviews, overrides, mode, env) {
 		mode: mode,
 		target: 'web',
 		devtool: mode === 'production' && !env.analyzeBundle ? false : 'cheap-module-source-map',
-		// Webviews are application surfaces rather than 244 KiB landing pages. Preserve a concrete
-		// budget so webpack reports—and the build rejects—future bundles that cross it.
-		// The entrypoint ceiling is 3.25 MiB since the Commit Graph's review mode (#100) took its entrypoint
-		// (shared.js + graph.css + graph.js) past 3 MiB; runtime import() can't move that code out of it on
-		// VS Code Web (see `splitChunks` below). `benchmark:graph:bundle` tracks the graph's growth closely.
-		performance: { maxAssetSize: 3 * 1024 * 1024, maxEntrypointSize: 3.25 * 1024 * 1024 },
+		// KEEP: runtime import() can't split the Graph entrypoint on VS Code Web, so don't lower its ceiling to 3 MiB;
+		// a DEBUG build keeps code a shipped bundle strips, so only non-DEBUG builds are held to a budget
+		performance: debug ? false : { maxAssetSize: 3 * 1024 * 1024, maxEntrypointSize: 3.25 * 1024 * 1024 },
 		output: {
 			chunkFilename: '[name].js',
 			filename: '[name].js',
