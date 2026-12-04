@@ -515,6 +515,42 @@ suite('GitLab Self-Managed issue writes', () => {
 		}
 	});
 
+	test('blocks existing and new issue writes when a permission response has malformed errors', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.respond = call => {
+				if (call.path !== '/api/graphql') return undefined;
+
+				return Response.json({
+					errors: { message: 'Unexpected gateway response' },
+					data: {
+						project: {
+							id: 'gid://gitlab/Project/202',
+							userPermissions: { createIssue: true },
+							issue: {
+								id: 'gid://gitlab/Issue/2007',
+								userPermissions: { updateIssue: true, reopenIssue: true },
+							},
+						},
+					},
+				});
+			};
+			for (const request of [
+				{ ...create, ...selfManaged },
+				{ ...selectedIssue, action: 'close' },
+			] as const) {
+				assert.deepEqual(await f.manager.writeGitLabIssue(request), {
+					ok: false,
+					reason: 'unknown',
+					mutationDispatched: false,
+				});
+			}
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
 	for (const [problem, reply] of [
 		[
 			'the envelope contains a malformed error',

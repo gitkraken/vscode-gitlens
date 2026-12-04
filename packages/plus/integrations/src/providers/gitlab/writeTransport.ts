@@ -23,6 +23,38 @@ export type GitLabRestProject = {
 };
 
 type WriteRequest = { method?: string; body?: string; headers?: Record<string, string> };
+export type GitLabGraphQLError = {
+	message: string;
+	path?: readonly (string | number)[];
+	extensions?: Record<string, unknown>;
+};
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+	return value != null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isGraphQLError(value: unknown): value is GitLabGraphQLError {
+	return (
+		isJsonObject(value) &&
+		typeof value.message === 'string' &&
+		(value.path === undefined ||
+			(Array.isArray(value.path) &&
+				value.path.every(segment => typeof segment === 'string' || typeof segment === 'number'))) &&
+		(value.extensions === undefined || isJsonObject(value.extensions))
+	);
+}
+
+export function readGitLabGraphQLEnvelope<T>(
+	value: unknown,
+): { data: T | null | undefined; errors: readonly GitLabGraphQLError[] } | undefined {
+	if (!isJsonObject(value)) return undefined;
+
+	const { data, errors } = value;
+	if (data != null && !isJsonObject(data)) return undefined;
+	if (errors !== undefined && (!Array.isArray(errors) || !errors.every(isGraphQLError))) return undefined;
+
+	return { data: data as T | null | undefined, errors: errors ?? [] };
+}
 
 function unconfirmed(): GitLabIssueWriteFailure {
 	return { ok: false, reason: 'unknown', applied: 'maybe' };
@@ -123,11 +155,13 @@ export class GitLabWriteTransport {
 		variables: Record<string, string>,
 		projects: Readonly<Partial<Record<keyof T, GitLabWriteProject>>>,
 	): Promise<T> {
-		const reply = await this.read<{ data?: T; errors?: readonly unknown[] }>('/api/graphql', {
-			method: 'POST',
-			body: JSON.stringify({ query: query, variables: variables }),
-		});
-		if (reply?.data == null || reply.errors?.length) throw new GitLabWriteError('unknown');
+		const reply = readGitLabGraphQLEnvelope<T>(
+			await this.read<unknown>('/api/graphql', {
+				method: 'POST',
+				body: JSON.stringify({ query: query, variables: variables }),
+			}),
+		);
+		if (reply?.data == null || reply.errors.length) throw new GitLabWriteError('unknown');
 
 		for (const [alias, project] of Object.entries(projects) as [keyof T, GitLabWriteProject][]) {
 			if (reply.data[alias]?.id !== `${projectGidPrefix}${project.id}`) throw new GitLabWriteError('conflict');

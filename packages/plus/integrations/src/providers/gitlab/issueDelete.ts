@@ -5,7 +5,8 @@ import type {
 	GitLabIssueWriteResult,
 } from '../../models/gitlabIssueWrites.js';
 import { GitLabWriteError } from './writeErrors.js';
-import type { GitLabWriteTransport } from './writeTransport.js';
+import type { GitLabGraphQLError, GitLabWriteTransport } from './writeTransport.js';
+import { readGitLabGraphQLEnvelope } from './writeTransport.js';
 
 export const workItemGidPrefix = 'gid://gitlab/WorkItem/';
 const deletePermissionQuery = `query IssueDeletePermission($id: WorkItemID!) {
@@ -17,11 +18,6 @@ const deleteIssueMutation = `mutation DeleteIssue($id: WorkItemID!) {
 	workItemDelete(input: { id: $id }) { errors project { id } }
 }`;
 
-type GraphQLIssueError = {
-	message: string;
-	path?: readonly (string | number)[];
-	extensions?: Record<string, unknown>;
-};
 const resourceAccessError =
 	"The resource that you are attempting to access does not exist or you don't have permission to perform this action";
 type DeletePermissionData = {
@@ -33,34 +29,7 @@ type DeleteIssueData = {
 	workItemDelete?: { errors?: unknown; project?: { id?: string } } | null;
 };
 
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-	return value != null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isIssueError(value: unknown): value is GraphQLIssueError {
-	return (
-		isJsonObject(value) &&
-		typeof value.message === 'string' &&
-		(value.path === undefined ||
-			(Array.isArray(value.path) &&
-				value.path.every(segment => typeof segment === 'string' || typeof segment === 'number'))) &&
-		(value.extensions === undefined || isJsonObject(value.extensions))
-	);
-}
-
-function readEnvelope<T>(
-	value: unknown,
-): { data: T | null | undefined; errors: readonly GraphQLIssueError[] } | undefined {
-	if (!isJsonObject(value)) return undefined;
-
-	const { data, errors } = value;
-	if (data != null && !isJsonObject(data)) return undefined;
-	if (errors !== undefined && (!Array.isArray(errors) || !errors.every(isIssueError))) return undefined;
-
-	return { data: data as T | null | undefined, errors: errors ?? [] };
-}
-
-function unsupportedDeleteSchema(errors: readonly GraphQLIssueError[]): boolean {
+function unsupportedDeleteSchema(errors: readonly GitLabGraphQLError[]): boolean {
 	return (
 		errors.length > 0 &&
 		errors.every(error => {
@@ -101,7 +70,7 @@ export async function readSelfManagedDeleteCapability(
 		};
 	}
 
-	const reply = readEnvelope<DeletePermissionData>(response);
+	const reply = readGitLabGraphQLEnvelope<DeletePermissionData>(response);
 	if (reply == null) return { allowed: false, reason: 'unknown' };
 	if (reply.data == null && unsupportedDeleteSchema(reply.errors)) return { allowed: false, reason: 'unsupported' };
 	if (reply.data == null || reply.errors.length) return { allowed: false, reason: 'unknown' };
@@ -121,7 +90,7 @@ export async function readSelfManagedDeleteCapability(
 		return { allowed: false, reason: 'unsupported' };
 	}
 	if (workItem === null) return { allowed: false, reason: 'forbidden' };
-	if (!isJsonObject(workItem) || typeof workItem.id !== 'string') return { allowed: false, reason: 'unknown' };
+	if (typeof workItem?.id !== 'string') return { allowed: false, reason: 'unknown' };
 	if (workItem.id !== id) return { allowed: false, reason: 'conflict' };
 
 	const permission = workItem.userPermissions?.deleteWorkItem;
@@ -140,7 +109,7 @@ export function deleteSelfManagedIssue(
 		{ query: deleteIssueMutation, variables: { id: `${workItemGidPrefix}${target.issue.id}` } },
 		200,
 		async response => {
-			const reply = readEnvelope<DeleteIssueData>(await response.json());
+			const reply = readGitLabGraphQLEnvelope<DeleteIssueData>(await response.json());
 			if (reply == null) return { ok: false, reason: 'unknown', applied: 'maybe' };
 
 			const payload = reply.data?.workItemDelete;
