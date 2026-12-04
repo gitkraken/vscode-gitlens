@@ -1019,9 +1019,12 @@ as other operations. Failures with `mutationDispatched: false` stopped before se
 the write. An `applied: 'maybe'` failure requires reconciliation before another attempt.
 A `not-found` response can also mean GitLab hid a resource from the selected account.
 
-### GitLab.com merge request writes
+### GitLab merge request writes
 
-Use the same scope as GitLab.com issue writes. `project` and `projectId` always name the
+Use the same scope as GitLab issue writes. Self-Managed calls require
+`GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted` and the selected connection's canonical
+`baseUrl`, including its installation path. The result identifies the provider, base URL,
+connection, authenticated account and canonical target project. `project` and `projectId` always name the
 target project. A merge request is addressed by the target project, its project-local `iid`
 and its global `id`, all decimal strings. Writes may also pass `expectedProjectPath`, and
 a moved or renamed project then reports `conflict`.
@@ -1049,14 +1052,13 @@ reports `conflict`, and Core does not send it again. A response without `lock_ve
 edited without that fence.
 
 A delete may pass `expectedState`, and a merge request in another state reports `conflict`.
-Core deletes conditionally on the `updated_at` it read. Anything GitLab records on the
-merge request after that read, such as a reopen, an edit or a comment, reports `conflict`
-and deletes nothing. GitLab reports `updated_at` to the millisecond, so the fence cannot
-tell apart an update recorded in the same millisecond as the one Core read; past that,
-GitLab's own check at delete time is the last one. Core does not delete a merge request
-whose `updated_at` it could not read as a timestamp with at least millisecond precision.
+Core sends a conditional delete based on the `updated_at` it read. GitLab responds with
+`conflict` when its conditional check sees a newer update, such as a reopen, edit or comment.
+The fence cannot distinguish updates within the millisecond GitLab reported, and GitLab's
+check is separate from the deletion. Core requires an `updated_at` timestamp with at
+least millisecond precision.
 
-A merge pins everything the caller approved: `expectedExecution`, `expectedMergeMethod`,
+A merge revalidates the caller's `expectedExecution`, `expectedMergeMethod`,
 `expectedRemovesSourceBranch`, `expectedSourceProjectId`, both branch names,
 `expectedSourceSha`, `expectedTargetSha` and `squash`. The project owns the merge method,
 and Core never chooses another. GitLab compares the source commit atomically. Core reads
@@ -1064,15 +1066,32 @@ the target branch and its tip immediately before dispatch, and GitLab offers no 
 guard for them. The capability's `squash` says what the merge may pass: `required` takes
 `squash: true`, `unavailable` takes `false`, and `optional` takes either. A merge request
 already set to squash is `required`, because GitLab's merge endpoints cannot turn squashing
-off. A drifted source or target reports `source-changed` or `target-changed`, and any other
-drift reports `conflict`. `removesSourceBranch` is what the merge asks for: GitLab may keep
+off. A source or target change detected before dispatch reports `source-changed` or
+`target-changed`. A changed merge method or option reports `conflict`.
+`removesSourceBranch` is what the merge asks for: GitLab may keep
 a protected source branch, or one the merging user cannot delete.
 
 Core reports `merged` only when GitLab's receipt still names the approved source project,
 both branches and the source commit. A merge it cannot tie to them, including one it
 observes after GitLab answered `422`, is `applied: 'maybe'`.
 
-`execution: 'merge'` merges directly and returns `status: 'merged'`. On a project with
+`execution: 'merge'` merges directly and returns `status: 'merged'`. Self-Managed direct
+merges check the live branch tips, then reread the canonical merge request and project
+policy before dispatch. The final permission read must still agree with the merge
+request's source project, branches and head. Core passes the approved source-branch
+removal setting explicitly.
+GitLab checks the source SHA atomically. The target branch, target SHA and project
+policy can still change after these reads because GitLab's merge API does not accept
+them as preconditions. A receipt with an inconsistent squash result, or a `422` with
+an open MR when GitLab could already have persisted the requested squash setting,
+is reported as `applied: 'maybe'`.
+On installations whose schema lacks `squashReadOnly`, the target's REST squash setting
+and the merge request's effective squash state determine the capability. If GitLab omits
+the squash policy, merge is unavailable while other operations remain available according
+to their permissions. Self-Managed deletion requires the project owner access level and
+a timestamp usable by the conditional REST delete endpoint.
+
+On a GitLab.com project with
 merge trains, `execution` is `'train'`: Core adds the merge request to the train without
 auto-merge and returns `status: 'queued'` while the merge request stays open. Core never
 merges around a train, never schedules auto-merge, and never falls back from one execution
@@ -1082,6 +1101,8 @@ that moved and for auto-merge enabled meanwhile, so a refused enqueue reports `c
 Core reports `queued` only when the train entry GitLab answers with, or the merge request's
 own train status when that page does not hold it, names this open merge request on the
 approved target branch. Anything else is `applied: 'maybe'`, and Core does not enqueue again.
+On Self-Managed, a project that requires a train reports `unsupported` with the
+`merge-train` blocker.
 
 An unavailable or refused merge reports `policy-blocked` with a `blocker` (`conflicts`,
 `pipeline`, `approvals`, `discussions`, `draft`, `rebase`, `status-checks`, `checking`,

@@ -11,6 +11,7 @@ import { GitLabWriteError, gitLabWriteFailure, toGitLabHttpFailure } from './wri
 
 const projectPathPattern = /^[\w.-]+(?:\/[\w.-]+)+$/;
 const projectGidPrefix = 'gid://gitlab/Project/';
+const shaPattern = /^[\da-f]{40}(?:[\da-f]{24})?$/i;
 
 export type GitLabWriteAccount = { id: string; canWrite: boolean };
 export type GitLabWriteProject = GitLabIssueWriteContext['project'];
@@ -62,6 +63,10 @@ function unconfirmed(): GitLabIssueWriteFailure {
 
 export function restId(value: unknown): string | undefined {
 	return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? String(value) : undefined;
+}
+
+export function isGitLabSha(value: unknown): value is string {
+	return typeof value === 'string' && shaPattern.test(value);
 }
 
 export function isGitLabUrl(url: unknown): url is string {
@@ -173,6 +178,7 @@ export class GitLabWriteTransport {
 		query: string,
 		variables: Record<string, string>,
 		projects: Readonly<Partial<Record<keyof T, GitLabWriteProject>>>,
+		fallback?: { query: string; typeName: string; fieldName: string },
 	): Promise<T> {
 		const reply = readGitLabGraphQLEnvelope<T>(
 			await this.read<unknown>('/api/graphql', {
@@ -180,6 +186,19 @@ export class GitLabWriteTransport {
 				body: JSON.stringify({ query: query, variables: variables }),
 			}),
 		);
+		const errors = reply?.errors;
+		const extension = errors?.[0]?.extensions;
+		if (
+			fallback != null &&
+			reply?.data == null &&
+			errors?.length === 1 &&
+			extension?.code === 'undefinedField' &&
+			extension.typeName === fallback.typeName &&
+			extension.fieldName === fallback.fieldName
+		) {
+			return this.readGraphQL<T>(fallback.query, variables, projects);
+		}
+
 		if (reply?.data == null || reply.errors.length) throw new GitLabWriteError('unknown');
 
 		for (const [alias, project] of Object.entries(projects) as [keyof T, GitLabWriteProject][]) {
@@ -187,6 +206,24 @@ export class GitLabWriteTransport {
 		}
 
 		return reply.data;
+	}
+
+	async readBranchTip(project: GitLabWriteProject, branch: string): Promise<string | undefined> {
+		let raw;
+		try {
+			raw = await this.read<{ name?: unknown; commit?: { id?: unknown } | null }>(
+				`/api/v4/projects/${project.id}/repository/branches/${encodeURIComponent(branch)}`,
+			);
+		} catch (ex) {
+			if (ex instanceof GitLabWriteError && ex.reason === 'not-found') return undefined;
+
+			throw ex;
+		}
+
+		const sha = raw?.commit?.id;
+		if (raw?.name !== branch || !isGitLabSha(sha)) throw new GitLabWriteError('unknown');
+
+		return sha;
 	}
 
 	async read<T>(path: string, init?: WriteRequest): Promise<T> {
