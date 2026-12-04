@@ -445,6 +445,7 @@ function setKeysForSync(context: ExtensionContext, ...keys: (SyncedStorageKeys |
 	context.globalState?.setKeysForSync([
 		...keys,
 		SyncedStorageKeys.ApprovedAvatarRemoteTemplates,
+		SyncedStorageKeys.NoWebInterfaceRemoteHosts,
 		SyncedStorageKeys.Version,
 		SyncedStorageKeys.PreReleaseVersion,
 	]);
