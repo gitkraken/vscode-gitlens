@@ -42,6 +42,7 @@ export type GitLabIssueWriteCapability =
 			reason: Extract<
 				GitLabIssueWriteFailure['reason'],
 				| 'forbidden'
+				| 'conflict'
 				| 'insufficient-scope'
 				| 'provider-policy'
 				| 'unsupported'

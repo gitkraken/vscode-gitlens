@@ -363,7 +363,12 @@ suite('GitLab Self-Managed issue writes', () => {
 			f.respond = call =>
 				String(call.body.query).startsWith('query IssueDeletePermission')
 					? Response.json({
-							errors: [{ extensions: { code: 'undefinedField', fieldName: 'deleteWorkItem' } }],
+							errors: [
+								{
+									message: 'Field deleteWorkItem is not defined',
+									extensions: { code: 'undefinedField', fieldName: 'deleteWorkItem' },
+								},
+							],
 						})
 					: undefined;
 			const options = await f.manager.getGitLabIssueWriteOptions(selectedAddress);
@@ -477,6 +482,65 @@ suite('GitLab Self-Managed issue writes', () => {
 			f.manager.dispose();
 		}
 	});
+
+	test('blocks deletion on a mismatched Work Item ID while retaining state actions', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.respond = call =>
+				String(call.body.query).startsWith('query IssueDeletePermission')
+					? Response.json({
+							data: {
+								input: { inputFields: [{ name: 'id' }] },
+								payload: { fields: [{ name: 'errors' }, { name: 'project' }] },
+								workItem: {
+									id: 'gid://gitlab/WorkItem/8007',
+									userPermissions: { deleteWorkItem: true },
+								},
+							},
+						})
+					: undefined;
+			const options = await f.manager.getGitLabIssueWriteOptions(selectedAddress);
+			assert.ok(options.ok);
+			assert.deepEqual(options.capabilities.delete, { allowed: false, reason: 'conflict' });
+			assert.deepEqual(options.capabilities.close, { allowed: true });
+
+			assert.deepEqual(await f.manager.deleteGitLabIssue(selectedIssue), {
+				ok: false,
+				reason: 'conflict',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	for (const [problem, reply] of [
+		[
+			'the envelope contains a malformed error',
+			{
+				errors: { message: 'Unexpected gateway response' },
+				data: { workItemDelete: { errors: [], project: { id: 'gid://gitlab/Project/202' } } },
+			},
+		],
+		['the payload contains a malformed error', { data: { workItemDelete: { errors: [null] } } }],
+	] as const) {
+		test(`returns an uncertain outcome if ${problem}`, async () => {
+			const f = await setup(undefined, selfManaged);
+			try {
+				f.respond = call =>
+					String(call.body.query).startsWith('mutation ') ? Response.json(reply) : undefined;
+				assert.deepEqual(await f.manager.deleteGitLabIssue(selectedIssue), {
+					ok: false,
+					reason: 'unknown',
+					applied: 'maybe',
+				});
+				assert.equal(f.mutations().length, 1);
+			} finally {
+				f.manager.dispose();
+			}
+		});
+	}
 });
 
 suite('GitLab.com issue writes', () => {
