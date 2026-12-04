@@ -550,8 +550,6 @@
 	"Auto-compose a sprawling working tree into logical commits, get a review pass before you push, resolve conflicts, and explain unfamiliar history - with whatever model you pick.": "Auto-compose a sprawling working tree into logical commits, get a review pass before you push, resolve conflicts, and explain unfamiliar history - with whatever model you pick.",
 	"Auto-fetch": "Auto-fetch",
 	"Auto-fetch handled by VS Code Git": "Auto-fetch handled by VS Code Git",
-	"Auto-fetch is off": "Auto-fetch is off",
-	"Auto-fetch · {interval}": "Auto-fetch · {interval}",
 	"Autolink": "Autolink",
 	"Autolink {0}": "Autolink {0}",
 	"Autolinked": "Autolinked",

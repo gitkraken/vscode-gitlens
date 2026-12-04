@@ -1,3 +1,4 @@
+import type { Remote } from '@eamodio/supertalk';
 import { SignalWatcher } from '@lit-labs/signals';
 import { consume } from '@lit/context';
 import * as l10n from '@vscode/l10n';
@@ -11,17 +12,19 @@ import { fromNow } from '@gitlens/utils/date.js';
 import type { Disposable } from '@gitlens/utils/disposable.js';
 import type { OverlayEntry } from '@gitlens/utils/keys/keybinding.js';
 import { pausedOperationVariantIcons } from '@gitlens/utils/pausedOperation.js';
+import type { GraphServices } from '../../../../plus/graph/graphService.js';
 import type { BranchState, GraphWipState } from '../../../../plus/graph/protocol.js';
 import type { WebviewContext } from '../../../shared/contexts/webview.js';
 import { webviewContext } from '../../../shared/contexts/webview.js';
 import { getPausedOperationBarActionLabel } from '../../shared/components/merge-rebase-status.utils.js';
 import { ruleStyles } from '../../shared/components/vscode.css.js';
 import type { AppState } from '../context.js';
+import { graphServicesContext } from '../context.js';
 import { isUnpublishedRow } from '../utils/rowContext.utils.js';
+import { autoFetchRowStyles, renderAutoFetchRow, sendAutoFetchEnabled } from './autoFetchRow.js';
 import type { GitActionsInput, GitActionsPrimary } from './gitActions.utils.js';
 import {
 	fillMessage,
-	getAutoFetchIntervalHint,
 	getFetchMessage,
 	getGitActions,
 	getGitActionsStatusMessage,
@@ -35,6 +38,7 @@ import './gitActionsMenu.js';
 import '@gitlens/components/components/codeIcon.js';
 import '@gitlens/components/components/overlays/popover.js';
 import '@gitlens/components/components/overlays/tooltip.js';
+import '../../../shared/components/menu/menu-divider.js';
 
 declare global {
 	interface HTMLElementTagNameMap {
@@ -47,6 +51,7 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 	static override styles = [
 		inlineCode,
 		ruleStyles,
+		autoFetchRowStyles,
 		css`
 			:host {
 				--gl-git-actions-border: var(
@@ -151,7 +156,7 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 				border-radius: calc(var(--gl-radius-sm) - 1px) 0 0 calc(var(--gl-radius-sm) - 1px);
 			}
 
-			.split > gl-popover {
+			.split > .split__menu-popover {
 				--gl-popover-anchor-overflow: visible;
 				--max-width: calc(100vw - 2.4rem);
 			}
@@ -248,13 +253,55 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 				background-color: var(--gl-color-action-quiet-bg-hover);
 			}
 
-			.tooltip__status,
-			.tooltip__hint {
+			gl-popover.action-card {
+				--show-delay: 500ms;
+				--hide-delay: 180ms;
+				--max-width: 34rem;
+				--gl-tooltip-padding: 0;
+			}
+
+			.action-card__body {
+				display: flex;
+				flex-direction: column;
+				gap: var(--gl-space-4);
+				padding: var(--gl-space-8) var(--gl-space-10);
+			}
+
+			.action-card__status,
+			.action-card__hint {
 				color: var(--vscode-descriptionForeground);
 			}
 
-			.tooltip hr {
-				margin: var(--gl-space-4) 0;
+			.action-card__divider {
+				margin: var(--gl-space-2) 0;
+			}
+
+			.fetch-card::part(body) {
+				min-width: 24rem;
+				max-width: 36rem;
+			}
+
+			.fetch-card__menu {
+				display: flex;
+				flex-direction: column;
+				min-width: 0;
+				padding: var(--gl-space-2) 0;
+			}
+
+			.fetch-card__info {
+				padding: var(--gl-space-4) var(--gl-space-8);
+				font-size: var(--gl-font-md);
+				line-height: 1.4;
+			}
+
+			.fetch-card__info-secondary {
+				margin-top: var(--gl-space-2);
+				font-size: var(--gl-font-sm);
+				opacity: 0.7;
+			}
+
+			.fetch-card__divider {
+				margin: var(--gl-space-2) 0;
 			}
 
 			.split__label--short,
@@ -292,6 +339,9 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 	@consume({ context: webviewContext })
 	private _webview!: WebviewContext;
 
+	@consume({ context: graphServicesContext, subscribe: true })
+	private _services?: Remote<GraphServices> | undefined;
+
 	@property({ type: Object })
 	branchState?: BranchState;
 
@@ -325,7 +375,7 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 	@property({ attribute: false })
 	pushOverlay?: (entry: OverlayEntry) => Disposable;
 
-	@query('gl-popover')
+	@query('.split__menu-popover')
 	private _popover?: GlPopover;
 
 	@query('.split__more')
@@ -382,19 +432,12 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 		}).join('');
 	}
 
-	private get autoFetchHint(): string {
-		const mode = this.state?.config?.autoFetchMode ?? 'off';
-		switch (mode) {
-			case 'vscode':
-				return l10n.t('Auto-fetch handled by VS Code Git');
-			case 'gitlens':
-				return l10n.t('Auto-fetch · {interval}', {
-					interval: getAutoFetchIntervalHint(mode, this.state?.config?.autoFetchIntervalSeconds ?? 180),
-				});
-			default:
-				return l10n.t('Auto-fetch is off');
-		}
-	}
+	private readonly onAutoFetchToggle = (e: CustomEvent): void => {
+		const $el = e.target as HTMLInputElement | null;
+		if ($el == null) return;
+
+		sendAutoFetchEnabled(this._services, $el.checked);
+	};
 
 	private readonly onPopoverShow = (e: Event): void => {
 		if (e.target !== e.currentTarget) return;
@@ -478,6 +521,7 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 		return html`<div class="split split--${primary.tint}" data-action=${primary.action}>
 				${this.renderPrimary(primary, input)}
 				<gl-popover
+					class="split__menu-popover"
 					appearance="menu"
 					placement="bottom-end"
 					trigger="hover click"
@@ -526,7 +570,6 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 		let shortLabel: string | undefined;
 		let description: string;
 		let showStatus = true;
-		let lastFetchedLine: string | undefined;
 		let hint: string | undefined;
 		let href: string | undefined;
 		let onClick: ((e: MouseEvent) => void) | undefined;
@@ -604,9 +647,6 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 				label = l10n.t('Fetch');
 				description = getFetchMessage(upstream, provider);
 				age = this.fetchedTextShort;
-				lastFetchedLine = this.fetchedText
-					? l10n.t('Last fetched {time}', { time: this.fetchedText })
-					: undefined;
 				href = this._webview.createCommandLink('gitlens.fetch:');
 				break;
 		}
@@ -632,29 +672,58 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 
 		const anchor =
 			href != null
-				? html`<a class="split__primary" href=${href} aria-label=${ariaLabel} @click=${onClick}>${content}</a>`
-				: html`<button type="button" class="split__primary" aria-label=${ariaLabel} @click=${onClick}>
+				? html`<a class="split__primary" slot="anchor" href=${href} aria-label=${ariaLabel} @click=${onClick}
+						>${content}</a
+					>`
+				: html`<button
+						type="button"
+						class="split__primary"
+						slot="anchor"
+						aria-label=${ariaLabel}
+						@click=${onClick}
+					>
 						${content}
 					</button>`;
 
-		return html`<gl-tooltip placement="bottom"
-			>${anchor}
-			<div slot="content" class="tooltip">
+		if (primary.action === 'fetch') return this.renderFetchCard(anchor, description);
+
+		return html`<gl-popover class="action-card" placement="bottom" ?arrow=${false} .distance=${4}>
+			${anchor}
+			<div slot="content" class="action-card__body">
 				<div>${fillMessage(description, this.richValues)}</div>
 				${
 					statusShown != null && statusShown !== description
-						? html`<div class="tooltip__status">${fillMessage(statusShown, this.richValues)}</div>`
+						? html`<div class="action-card__status">${fillMessage(statusShown, this.richValues)}</div>`
 						: nothing
 				}
-				${lastFetchedLine != null ? html`<div class="tooltip__status">${lastFetchedLine}</div>` : nothing}
 				${
 					hint != null
-						? html`<hr />
-								<div class="tooltip__hint">${hint}</div>`
+						? html`<menu-divider class="action-card__divider"></menu-divider>
+								<div class="action-card__hint">${hint}</div>`
 						: nothing
 				}
-			</div></gl-tooltip
-		>`;
+			</div>
+		</gl-popover>`;
+	}
+
+	private renderFetchCard(anchor: unknown, description: string) {
+		return html`<gl-popover class="fetch-card" placement="bottom" ?arrow=${false} .distance=${4}>
+			${anchor}
+			<div slot="content" class="fetch-card__menu">
+				<div class="fetch-card__info">
+					${fillMessage(description, this.richValues)}
+					${
+						this.fetchedText
+							? html`<div class="fetch-card__info-secondary">
+									${l10n.t('Last fetched {time}', { time: this.fetchedText })}
+								</div>`
+							: nothing
+					}
+				</div>
+				<menu-divider class="fetch-card__divider"></menu-divider>
+				${renderAutoFetchRow(this.state?.config, this.onAutoFetchToggle)}
+			</div>
+		</gl-popover>`;
 	}
 
 	private renderFetchAction() {
@@ -662,19 +731,16 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 			? l10n.t('Fetch · last fetched {time}', { time: this.fetchedText })
 			: l10n.t('Fetch');
 
-		return html`<gl-tooltip placement="bottom"
-			><a
+		return this.renderFetchCard(
+			html`<a
 				class="icon-action icon-action--fetch"
+				slot="anchor"
 				href=${this._webview.createCommandLink('gitlens.fetch:')}
 				aria-label=${line}
 				><code-icon icon="repo-fetch" aria-hidden="true"></code-icon
-			></a>
-			<div slot="content" class="tooltip">
-				${line}
-				<hr />
-				<div class="tooltip__hint">${this.autoFetchHint}</div>
-			</div></gl-tooltip
-		>`;
+			></a>`,
+			getFetchMessage(this.branchState?.upstream, this.branchState?.provider?.name),
+		);
 	}
 
 	private renderForcePushAction(ahead: number) {
