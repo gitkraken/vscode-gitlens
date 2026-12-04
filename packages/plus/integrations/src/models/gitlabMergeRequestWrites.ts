@@ -1,6 +1,10 @@
+import type { GitCloudHostIntegrationId } from '../constants.js';
 import type { GitLabIssueWriteFailure, GitLabIssueWriteScope } from './gitlabIssueWrites.js';
 
-export type GitLabMergeRequestWriteScope = GitLabIssueWriteScope;
+export type GitLabMergeRequestWriteScope = Extract<
+	GitLabIssueWriteScope,
+	{ providerId: GitCloudHostIntegrationId.GitLab }
+>;
 
 /** SEE: https://docs.gitlab.com/api/projects/ (`merge_method`); the project owns it and a merge cannot choose another. */
 export type GitLabMergeMethod = 'merge' | 'rebase_merge' | 'ff';

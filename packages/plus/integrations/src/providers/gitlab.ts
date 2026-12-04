@@ -38,9 +38,9 @@ import type {
 	PullRequestEtagInclude,
 } from '../reads/etag.js';
 import { baseUrlFromDomain, matchesInstallationOrigin } from '../utils/domain.utils.js';
+import { getSelfManagedBaseUrl } from '../utils/integration.utils.js';
 import type { GitLabIntegrationIds } from './gitlab/gitlab.utils.js';
 import { getGitLabPullRequestIdentityFromMaybeUrl, matchesGitLabOrgNamespace } from './gitlab/gitlab.utils.js';
-import { GitLabIssueWriter } from './gitlab/issueWrites.js';
 import {
 	fromGitLabMergeRequestProvidersApi,
 	gitLabEtagFieldsMaxIids,
@@ -75,11 +75,22 @@ import {
 	resolveBranchPullRequests,
 } from './utils/providerPaging.js';
 
-function isGitLabIssueWriteInstallation(
+function matchesGitLabWriteInstallation(
+	scope: GitLabIssueWriteScope,
 	connection: Pick<ConfiguredIntegrationDescriptor, 'baseUrl' | 'domain'>,
 	protocol?: string,
 ): boolean {
-	const baseUrl: GitLabIssueWriteScope['baseUrl'] = 'https://gitlab.com';
+	const { baseUrl, providerId } = scope;
+	if (providerId === GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted) {
+		const configured = connection.baseUrl ?? connection.domain;
+		return (
+			configured != null &&
+			matchesInstallationOrigin(configured, baseUrl) &&
+			getSelfManagedBaseUrl(providerId, configured, protocol) === baseUrl &&
+			(connection.domain == null || matchesInstallationOrigin(connection.domain, baseUrl))
+		);
+	}
+
 	return [connection.baseUrl, connection.domain].every(
 		value =>
 			value == null ||
@@ -147,6 +158,31 @@ abstract class GitLabIntegrationBase<ID extends GitLabIntegrationIds> extends Gi
 	GitLabRepositoryDescriptor
 > {
 	protected abstract apiBaseUrlFor(session: ProviderAuthenticationSession): string;
+
+	async getWriteTransport(
+		scope: GitLabIssueWriteScope,
+		connection: ConfiguredIntegrationDescriptor,
+		isSelectionCurrent: () => boolean,
+	): Promise<{ transport: GitLabWriteTransport; isCurrent: () => Promise<boolean> } | undefined> {
+		if (scope.providerId !== this.id || !isSelectionCurrent()) return undefined;
+
+		const protocol = new URL(scope.baseUrl).protocol;
+		if (!matchesGitLabWriteInstallation(scope, connection, protocol)) return undefined;
+
+		const { cloud } = connection;
+		const session = await this.resolveReadSessionOrThrow(scope.connectionId, undefined, cloud);
+		if (session?.id !== scope.connectionId || session.cloud !== cloud || !session.accessToken) return undefined;
+		if (!matchesGitLabWriteInstallation(scope, session, session.protocol)) return undefined;
+		if (this.isEnterprise && this.getSelfManagedInstallationUrl(session) !== scope.baseUrl) return undefined;
+
+		const tracked = this.trackWriteSession(session, { cloud: cloud, observeHostChanges: true });
+		const isRetired = () => !isSelectionCurrent() || !this.isIntegrationAccessEnabled() || tracked.isRetired();
+		const isCurrent = async () => !isRetired() && (await tracked()) && !isRetired();
+		const api = await this.authenticationService.apis.gitlab;
+		if (api == null || isRetired()) return undefined;
+
+		return { transport: api.getWriteTransport(scope, session, isCurrent, isRetired), isCurrent: isCurrent };
+	}
 
 	/** The installation base the PAT-based reads take on self-hosted GitLab; gitlab.com passes none. */
 	protected enterpriseBaseUrlFor(session: ProviderAuthenticationSession): string | undefined {
@@ -1143,36 +1179,6 @@ export class GitLabIntegration extends GitLabIntegrationBase<GitCloudHostIntegra
 
 	protected apiBaseUrlFor(_session: ProviderAuthenticationSession): string {
 		return 'https://gitlab.com/api';
-	}
-
-	async getIssueWriter(
-		scope: GitLabIssueWriteScope,
-		connection: ConfiguredIntegrationDescriptor,
-		isSelectionCurrent: () => boolean,
-	): Promise<{ writer: GitLabIssueWriter; isCurrent: () => Promise<boolean> } | undefined> {
-		const selected = await this.getWriteTransport(scope, connection, isSelectionCurrent);
-		return selected && { writer: new GitLabIssueWriter(selected.transport), isCurrent: selected.isCurrent };
-	}
-
-	async getWriteTransport(
-		scope: GitLabIssueWriteScope,
-		connection: ConfiguredIntegrationDescriptor,
-		isSelectionCurrent: () => boolean,
-	): Promise<{ transport: GitLabWriteTransport; isCurrent: () => Promise<boolean> } | undefined> {
-		if (!isSelectionCurrent() || !isGitLabIssueWriteInstallation(connection)) return undefined;
-
-		const { cloud } = connection;
-		const session = await this.resolveReadSessionOrThrow(scope.connectionId, undefined, cloud);
-		if (session?.id !== scope.connectionId || session.cloud !== cloud || !session.accessToken) return undefined;
-		if (!isGitLabIssueWriteInstallation(session, session.protocol)) return undefined;
-
-		const tracked = this.trackWriteSession(session, { cloud: cloud, observeHostChanges: true });
-		const isRetired = () => !isSelectionCurrent() || !this.isIntegrationAccessEnabled() || tracked.isRetired();
-		const isCurrent = async () => !isRetired() && (await tracked()) && !isRetired();
-		const api = await this.authenticationService.apis.gitlab;
-		if (api == null || isRetired()) return undefined;
-
-		return { transport: api.getWriteTransport(scope, session, isCurrent, isRetired), isCurrent: isCurrent };
 	}
 
 	override access(): Promise<boolean> {

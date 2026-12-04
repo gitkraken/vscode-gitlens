@@ -32,6 +32,8 @@ import {
 	type ConfigChangeEvent,
 	type GetAutolinkReferencesOptions,
 	GitCloudHostIntegrationId,
+	type GitLabIssueWriteOptions,
+	type GitLabIssueWriteScope,
 	type GitLabMergeRequestWriteOptions,
 	type GitLabMergeRequestWriteScope,
 	GitSelfManagedHostIntegrationId,
@@ -377,6 +379,38 @@ async function main(): Promise<void> {
 				return result.vetoes?.length;
 			};
 			assert.equal(vetoesOf(await manager.writeBitbucketServerPullRequest(write)), undefined);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	await check('consumer can select a GitLab Self-Managed installation for issue writes', async () => {
+		const manager = createIntegrationManager(buildRuntime());
+		const scope = {
+			providerId: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted,
+			connectionId: 'missing',
+			baseUrl: 'https://gitlab.example.test:8443/gitlab',
+			expectedAccountId: '17',
+		} as const satisfies GitLabIssueWriteScope;
+		const address = { ...scope, project: 'group/repo', iid: '7', expectedIssueId: '2007' };
+		const existing = {
+			...scope,
+			projectId: '202',
+			expectedProjectPath: 'group/repo',
+			iid: '7',
+			expectedIssueId: '2007',
+		};
+		const edit: GitLabIssueWriteOptions = { ...existing, action: 'edit', title: 'Updated title' };
+		try {
+			for (const result of [
+				await manager.getGitLabIssueCreateOptions({ ...scope, project: 'group/repo' }),
+				await manager.getGitLabIssueWriteOptions(address),
+				await manager.resolveGitLabIssueWriteTarget({ ...address, intent: 'delete' }),
+				await manager.writeGitLabIssue(edit),
+				await manager.deleteGitLabIssue(existing),
+			]) {
+				assert.deepEqual(result, { ok: false, reason: 'no-connection', mutationDispatched: false });
+			}
 		} finally {
 			manager.dispose();
 		}

@@ -23,6 +23,38 @@ export type GitLabRestProject = {
 };
 
 type WriteRequest = { method?: string; body?: string; headers?: Record<string, string> };
+export type GitLabGraphQLError = {
+	message: string;
+	path?: readonly (string | number)[];
+	extensions?: Record<string, unknown>;
+};
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+	return value != null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isGraphQLError(value: unknown): value is GitLabGraphQLError {
+	return (
+		isJsonObject(value) &&
+		typeof value.message === 'string' &&
+		(value.path === undefined ||
+			(Array.isArray(value.path) &&
+				value.path.every(segment => typeof segment === 'string' || typeof segment === 'number'))) &&
+		(value.extensions === undefined || isJsonObject(value.extensions))
+	);
+}
+
+export function readGitLabGraphQLEnvelope<T>(
+	value: unknown,
+): { data: T | null | undefined; errors: readonly GitLabGraphQLError[] } | undefined {
+	if (!isJsonObject(value)) return undefined;
+
+	const { data, errors } = value;
+	if (data != null && !isJsonObject(data)) return undefined;
+	if (errors !== undefined && (!Array.isArray(errors) || !errors.every(isGraphQLError))) return undefined;
+
+	return { data: data as T | null | undefined, errors: errors ?? [] };
+}
 
 function unconfirmed(): GitLabIssueWriteFailure {
 	return { ok: false, reason: 'unknown', applied: 'maybe' };
@@ -37,6 +69,25 @@ export function isGitLabUrl(url: unknown): url is string {
 
 	const parsed = URL.parse(url);
 	return parsed?.origin === gitLabIssueWriteBaseUrl && !parsed.username && !parsed.password;
+}
+
+export function gitLabWriteUrlKey(value: string): string | undefined {
+	const url = URL.parse(value);
+	if (
+		(url?.protocol !== 'https:' && url?.protocol !== 'http:') ||
+		url.username ||
+		url.password ||
+		url.search ||
+		url.hash
+	) {
+		return undefined;
+	}
+
+	const path = url.pathname.replace(/\/$/, '').replace(/%[\da-f]{2}/gi, escaped => {
+		const character = String.fromCharCode(Number.parseInt(escaped.slice(1), 16));
+		return /[\w.~-]/.test(character) ? character : escaped;
+	});
+	return `${url.origin}${path}`;
 }
 
 function isProjectPath(value: unknown): value is string {
@@ -60,15 +111,16 @@ export class GitLabWriteTransport {
 		private readonly isRetired: () => boolean,
 	) {}
 
+	get selfManaged(): boolean {
+		return this.scope.providerId !== 'gitlab';
+	}
+
 	context(account: GitLabWriteAccount, project: GitLabWriteProject): GitLabIssueWriteContext {
-		const { providerId, connectionId, baseUrl } = this.scope;
-		return {
-			providerId: providerId,
-			connectionId: connectionId,
-			baseUrl: baseUrl,
-			accountId: account.id,
-			project: project,
-		};
+		const { providerId, baseUrl, connectionId } = this.scope;
+		const context = { connectionId: connectionId, accountId: account.id, project: project };
+		return providerId === 'gitlab'
+			? { ...context, providerId: providerId, baseUrl: gitLabIssueWriteBaseUrl }
+			: { ...context, providerId: providerId, baseUrl: baseUrl };
 	}
 
 	async readAccount(): Promise<GitLabWriteAccount> {
@@ -99,7 +151,9 @@ export class GitLabWriteTransport {
 		if (
 			id == null ||
 			!isProjectPath(raw.path_with_namespace) ||
-			!isGitLabUrl(raw.web_url) ||
+			!(this.selfManaged
+				? isGitLabProjectUrl(raw.web_url, this.scope.baseUrl, raw.path_with_namespace)
+				: isGitLabUrl(raw.web_url)) ||
 			typeof raw.archived !== 'boolean'
 		) {
 			throw new GitLabWriteError('unknown');
@@ -120,11 +174,13 @@ export class GitLabWriteTransport {
 		variables: Record<string, string>,
 		projects: Readonly<Partial<Record<keyof T, GitLabWriteProject>>>,
 	): Promise<T> {
-		const reply = await this.read<{ data?: T; errors?: readonly unknown[] }>('/api/graphql', {
-			method: 'POST',
-			body: JSON.stringify({ query: query, variables: variables }),
-		});
-		if (reply?.data == null || reply.errors?.length) throw new GitLabWriteError('unknown');
+		const reply = readGitLabGraphQLEnvelope<T>(
+			await this.read<unknown>('/api/graphql', {
+				method: 'POST',
+				body: JSON.stringify({ query: query, variables: variables }),
+			}),
+		);
+		if (reply?.data == null || reply.errors.length) throw new GitLabWriteError('unknown');
 
 		for (const [alias, project] of Object.entries(projects) as [keyof T, GitLabWriteProject][]) {
 			if (reply.data[alias]?.id !== `${projectGidPrefix}${project.id}`) throw new GitLabWriteError('conflict');
@@ -192,6 +248,13 @@ export class GitLabWriteTransport {
 			credentials: 'omit',
 			cache: 'no-store',
 		};
-		return this.config.fetch(`${gitLabIssueWriteBaseUrl}${path}`, request);
+		return this.config.fetch(`${this.scope.baseUrl}${path}`, request);
 	}
+}
+
+function isGitLabProjectUrl(value: unknown, baseUrl: string, fullPath: string): value is string {
+	if (typeof value !== 'string') return false;
+
+	const expected = gitLabWriteUrlKey(`${baseUrl}/${fullPath}`);
+	return expected != null && gitLabWriteUrlKey(value) === expected;
 }
