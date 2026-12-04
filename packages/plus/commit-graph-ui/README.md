@@ -369,7 +369,11 @@ The bar reads these properties:
 - Font: `--gl-graph-overview-bar-font-family`, falling back to `--gl-graph-font-family`.
 - Surface: `--gl-graph-overview-bar-background` and `--gl-graph-overview-bar-border`, falling back to
   `--gl-graph-background` and `--gl-graph-border`.
-- Pills: `--gl-graph-foreground` and `--gl-graph-focus` (which also colours the keyboard focus ring).
+- Pills: `--gl-graph-foreground` and `--gl-graph-focus` (which also colours the keyboard focus ring and the
+  selected pill's outline). `--gl-graph-overview-bar-selected-outline-width` sets that outline's width (2px by
+  default), and `--gl-graph-overview-bar-selected-outline-offset` its offset (by default the negative width, which
+  draws it inside the pill's edge; give the width as a length, since a keyword such as `thin` leaves the offset
+  at 0).
 - Indicators: `--gl-graph-overview-bar-wip` for the working-changes dot (falling back to
   `--color-graph-scroll-marker-wip`), `--gl-tracking-ahead` for the unpushed arrow, and `--gl-agent-idle-color`,
   `--gl-agent-working-color`, `--gl-agent-waiting-color` and `--gl-agent-ended-color` for the robot.

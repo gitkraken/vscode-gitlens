@@ -287,7 +287,7 @@ test('the tab stop re-homes when items shrink below the focused pill', async () 
 	assert.deepEqual(errors, []);
 });
 
-test('selecting a pill only asks the host, which owns selectedId', async () => {
+test('selecting a pill only asks the host, which owns selectedId, and its outline follows the host properties', async () => {
 	const actual = await page.evaluate(async () => {
 		bar.shadowRoot.querySelector('.pill__main[data-index="1"]').click();
 		await settle();
@@ -298,7 +298,20 @@ test('selecting a pill only asks the host, which owns selectedId', async () => {
 		bar.selectedId = 'b';
 		await settle();
 		const selected = bar.shadowRoot.querySelector('.pill--selected');
-		return { events, before, after: selected?.dataset.id, tabStops: probe().tabStops };
+		const ring = () => {
+			const style = getComputedStyle(selected);
+			return [style.outlineWidth, style.outlineOffset];
+		};
+		bar.style.setProperty('--gl-graph-focus', 'rgb(0, 0, 255)');
+		const rings = [ring()];
+		bar.style.setProperty('--gl-graph-overview-bar-selected-outline-width', '1px');
+		rings.push(ring());
+		bar.style.setProperty('--gl-graph-overview-bar-selected-outline-offset', '0px');
+		rings.push(ring());
+		bar.style.removeProperty('--gl-graph-overview-bar-selected-outline-width');
+		bar.style.removeProperty('--gl-graph-overview-bar-selected-outline-offset');
+		bar.style.removeProperty('--gl-graph-focus');
+		return { events, before, after: selected?.dataset.id, tabStops: probe().tabStops, rings };
 	});
 	assert.deepEqual(actual.events, [
 		{ name: 'select', detail: { id: 'b', branchName: 'feature', repoPath: '/repo-b' }, cancelable: false },
@@ -306,6 +319,11 @@ test('selecting a pill only asks the host, which owns selectedId', async () => {
 	assert.deepEqual(actual.before, { selectedId: undefined, outlined: 0 });
 	assert.equal(actual.after, 'b');
 	assert.deepEqual(actual.tabStops, ['1']);
+	assert.deepEqual(actual.rings, [
+		['2px', '-2px'],
+		['1px', '-1px'],
+		['1px', '0px'],
+	]);
 });
 
 test('a jump leg fires a non-cancelable jump shaped like gl-graph-jumptocommit', async () => {

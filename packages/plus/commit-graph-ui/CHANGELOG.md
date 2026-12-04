@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds `--gl-graph-overview-bar-selected-outline-width` and `--gl-graph-overview-bar-selected-outline-offset` to set the overview bar's selected-pill outline, which defaults to 2px drawn inside the pill as before
+
 ## [0.4.0] - 2026-12-03
 
 ### Added
