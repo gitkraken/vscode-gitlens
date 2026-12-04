@@ -1,4 +1,4 @@
-import type { GitCloudHostIntegrationId } from '../constants.js';
+import type { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
 import type { IssueTrackerWriteFailure } from './issueTrackerWrites.js';
 
 export const gitLabIssueWriteBaseUrl = 'https://gitlab.com';
@@ -7,10 +7,12 @@ export function isGitLabDecimalId(value: unknown): boolean {
 	return typeof value === 'string' && /^[1-9]\d*$/.test(value);
 }
 
-export type GitLabIssueWriteScope = {
-	providerId: GitCloudHostIntegrationId.GitLab;
+type GitLabIssueInstallation =
+	| { providerId: GitCloudHostIntegrationId.GitLab; baseUrl: typeof gitLabIssueWriteBaseUrl }
+	| { providerId: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted; baseUrl: string };
+
+export type GitLabIssueWriteScope = GitLabIssueInstallation & {
 	connectionId: string;
-	baseUrl: typeof gitLabIssueWriteBaseUrl;
 	expectedAccountId?: string;
 };
 
@@ -18,7 +20,11 @@ export type GitLabIssueCreateOptions = GitLabIssueWriteScope & { project: string
 export type GitLabIssueWriteAddress = GitLabIssueCreateOptions & { iid: string; expectedIssueId?: string };
 export type GitLabIssueWriteTargetOptions = GitLabIssueWriteAddress & { intent?: 'delete' };
 
-type GitLabIssueMutationScope = GitLabIssueWriteScope & { projectId: string; expectedAccountId: string };
+type GitLabIssueMutationScope = GitLabIssueWriteScope & {
+	projectId: string;
+	expectedProjectPath?: string;
+	expectedAccountId: string;
+};
 export type GitLabIssueDeleteOptions = GitLabIssueMutationScope & { iid: string; expectedIssueId: string };
 export type GitLabIssueWriteOptions =
 	| (GitLabIssueMutationScope & { action: 'create'; title: string; description?: string })
@@ -35,7 +41,14 @@ export type GitLabIssueWriteCapability =
 			allowed: false;
 			reason: Extract<
 				GitLabIssueWriteFailure['reason'],
-				'forbidden' | 'insufficient-scope' | 'provider-policy' | 'unsupported' | 'transition-unavailable'
+				| 'forbidden'
+				| 'conflict'
+				| 'insufficient-scope'
+				| 'provider-policy'
+				| 'unsupported'
+				| 'transition-unavailable'
+				| 'rate-limit'
+				| 'unknown'
 			>;
 	  };
 
@@ -49,7 +62,8 @@ export type GitLabIssueReceipt = {
 	state: 'opened' | 'closed';
 };
 
-export type GitLabIssueWriteContext = Omit<GitLabIssueWriteScope, 'expectedAccountId'> & {
+export type GitLabIssueWriteContext = GitLabIssueInstallation & {
+	connectionId: string;
 	accountId: string;
 	project: { id: string; fullPath: string; url: string };
 };
