@@ -244,6 +244,7 @@ export interface RowRenderContext {
 	refsContent?: readonly TemplateResult[];
 	/** Adornments slotted before the message (e.g. lane-collapse chevron, stack chip). */
 	messageAdornments?: readonly TemplateResult[];
+	authorAdornments?: readonly TemplateResult[];
 	adornmentLabel?: string;
 	formatDate?: (date: number) => string;
 	showMessageBody?: boolean;
@@ -466,12 +467,20 @@ function renderAvatar(
 			>`;
 }
 
-/** The author avatar + name (expanded author cell). No per-cell tooltip — the full-row rich
- *  hover covers author/email/date/sha/message details. At the column's min width the name can't fit,
- *  so drop it and show just the avatar (forced on even in avatar node-mode) as the identity cue. */
 function renderAuthor(row: ProcessedGraphRow, ctx: RowRenderContext, atMinWidth: boolean): TemplateResult {
-	if (atMinWidth) return html`${renderAvatar(row, ctx, true)}`;
-	return html`${renderAvatar(row, ctx)}<span class="gl-graph__author">${ctx.commit.author}</span>`;
+	if (!ctx.authorAdornments?.length) {
+		if (atMinWidth) return html`${renderAvatar(row, ctx, true)}`;
+		return html`${renderAvatar(row, ctx)}<span class="gl-graph__author">${ctx.commit.author}</span>`;
+	}
+
+	if (atMinWidth) {
+		return html`${renderAvatar(row, ctx, true)}<span class="gl-graph__author-adornments"
+				>${ctx.authorAdornments}</span
+			>`;
+	}
+	return html`${renderAvatar(row, ctx)}<span class="gl-graph__author gl-graph__author--adorned"
+			>${ctx.commit.author}</span
+		><span class="gl-graph__author-adornments">${ctx.authorAdornments}</span>`;
 }
 
 // Simplified inline markup for commit messages: `code`, **bold**, *italic* / _italic_. Deliberately
@@ -863,10 +872,6 @@ function renderZoneContent(
 	}
 }
 
-// Compact 2-line layout: the avatar spans BOTH lines (left, vertically centered); line 1 = adornments
-// + message; line 2 = inline refs, then sha (monospace, left edge) · author, with the date pushed to
-// the right edge. Workdir rows have no author/date/sha, so line 2 is their inline refs (WIP pills) or
-// omitted entirely if there are none.
 function renderListBody(
 	row: ProcessedGraphRow,
 	ctx: RowRenderContext,
@@ -875,13 +880,16 @@ function renderListBody(
 	relativeDate: string | undefined,
 ): TemplateResult {
 	const isWorkdir = row.kind === 'workdir';
-	// Line 2 carries the branch/WIP pills FIRST, then the commit metadata (sha · author … date). Workdir
-	// rows have no sha/author/date, so line 2 is just their WIP pills. Line 1 is the message alone.
 	const meta = isWorkdir
 		? nothing
-		: html`<span class="gl-graph__sha">${ctx.commit.shortSha}</span>
-				<span class="gl-graph__author">${ctx.commit.author}</span>
-				<span class="gl-graph__date gl-graph__list-date">${relativeDate ?? ''}</span>`;
+		: ctx.authorAdornments?.length
+			? html`<span class="gl-graph__sha">${ctx.commit.shortSha}</span>
+					<span class="gl-graph__author">${ctx.commit.author}</span>
+					<span class="gl-graph__author-adornments">${ctx.authorAdornments}</span>
+					<span class="gl-graph__date gl-graph__list-date">${relativeDate ?? ''}</span>`
+			: html`<span class="gl-graph__sha">${ctx.commit.shortSha}</span>
+					<span class="gl-graph__author">${ctx.commit.author}</span>
+					<span class="gl-graph__date gl-graph__list-date">${relativeDate ?? ''}</span>`;
 	const line2 =
 		!isWorkdir || inlineRefs !== nothing
 			? html`<div class="gl-graph__list-line2">${inlineRefs}${meta}</div>`

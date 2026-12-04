@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds an `author` zone for host row adornments (`RowAdornmentProvider.zone`), which draws a row's adornment after its author's name, and beside the avatar when the author column is collapsed; a profile that uses it raises the author column's minimum width from 34px to 54px
+
 ## [0.3.1] - 2026-12-03
 
 ### Fixed
