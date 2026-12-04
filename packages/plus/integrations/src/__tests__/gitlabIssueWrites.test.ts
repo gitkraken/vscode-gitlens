@@ -447,6 +447,7 @@ suite('GitLab Self-Managed issue writes', () => {
 	for (const [problem, reply] of [
 		['unavailable', () => new Response(null, { status: 503 })],
 		['malformed', () => Response.json({ data: { input: { inputFields: true }, payload: { fields: true } } })],
+		['partial', () => Response.json({ data: { input: { inputFields: [{ name: 'id' }] } } })],
 	] as const) {
 		test(`keeps state changes available when delete discovery is ${problem}`, async () => {
 			const f = await setup(undefined, selfManaged);

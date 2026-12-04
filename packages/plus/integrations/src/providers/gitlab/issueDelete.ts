@@ -22,8 +22,8 @@ const resourceAccessError =
 	"The resource that you are attempting to access does not exist or you don't have permission to perform this action";
 type DeletePermissionData = {
 	workItem?: { id?: string; userPermissions?: { deleteWorkItem?: boolean } } | null;
-	input?: { inputFields?: { name?: string }[] };
-	payload?: { fields?: { name?: string }[] };
+	input?: { inputFields?: { name?: string }[] } | null;
+	payload?: { fields?: { name?: string }[] } | null;
 };
 type DeleteIssueData = {
 	workItemDelete?: { errors?: unknown; project?: { id?: string } } | null;
@@ -76,8 +76,8 @@ export async function readSelfManagedDeleteCapability(
 	if (reply.data == null || reply.errors.length) return { allowed: false, reason: 'unknown' };
 
 	const { workItem, input, payload } = reply.data;
-	if (input == null || payload == null) return { allowed: false, reason: 'unsupported' };
-	if (!Array.isArray(input.inputFields) || !Array.isArray(payload.fields)) {
+	if (input === null || payload === null) return { allowed: false, reason: 'unsupported' };
+	if (!Array.isArray(input?.inputFields) || !Array.isArray(payload?.fields)) {
 		return { allowed: false, reason: 'unknown' };
 	}
 
