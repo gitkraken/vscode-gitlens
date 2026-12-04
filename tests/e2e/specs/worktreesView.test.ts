@@ -5,7 +5,7 @@ import * as process from 'node:process';
 import { promisify } from 'node:util';
 import type { Locator, Page } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, DefaultTimeout, expect, GitFixture, MaxTimeout } from '../baseTest.js';
 import { withoutSignInSecrets } from '../fixtures/gkSignIn.js';
 
 const execFileAsync = promisify(execFile);
@@ -126,34 +126,49 @@ async function openContextMenu(vscode: VSCodeInstance, row: Locator): Promise<Lo
 	// KEEP: a right click intermittently opens no menu on Windsurf, and the click that focuses a row also expands it
 	await row.click();
 	await vscode.page.mouse.move(0, 0);
-	await expect(row).toHaveAttribute('aria-selected', 'true', { timeout: MaxTimeout });
+	await expect(row).toHaveAttribute('aria-selected', 'true', { timeout: DefaultTimeout });
 	await vscode.page.keyboard.press('ArrowLeft');
-	await expect(row).toHaveAttribute('aria-expanded', 'false', { timeout: MaxTimeout });
+	await expect(row).toHaveAttribute('aria-expanded', 'false', { timeout: DefaultTimeout });
 	await vscode.page.keyboard.press('Shift+F10');
 	const items = vscode.page.locator('.context-view .action-item').filter({ visible: true });
-	await expect(items.first()).toBeVisible({ timeout: MaxTimeout });
+	await expect(items.first()).toBeVisible({ timeout: DefaultTimeout });
 	return items;
 }
 
 async function readContextMenu(vscode: VSCodeInstance, row: Locator): Promise<string[]> {
-	const items = await openContextMenu(vscode, row);
-	const texts = (await items.allInnerTexts()).map(t => t.trim()).filter(Boolean);
+	let texts: string[] = [];
+	// KEEP: a refresh of the tree closes its open context menu, so a menu that closed under the read is read again
+	await expect(async () => {
+		await vscode.page.keyboard.press('Escape');
+		const items = await openContextMenu(vscode, row);
+		texts = (await items.allInnerTexts()).map(t => t.trim()).filter(Boolean);
+		await expect(items.first()).toBeVisible({ timeout: 0 });
+	}).toPass({ timeout: MaxTimeout * 3 });
 	await vscode.page.keyboard.press('Escape');
-	await expect(items.first()).toBeHidden({ timeout: MaxTimeout });
 	await dismissHover(vscode.page);
 	return texts;
 }
 
 async function openDeleteWorktree(vscode: VSCodeInstance, row: Locator): Promise<void> {
 	const quickPick = vscode.gitlens.quickPick;
-	// KEEP: on Windsurf a click on a menu item intermittently runs nothing; the wizard changes nothing until confirmed
+	// KEEP: a refresh of the tree closes its open context menu and a click on a settling menu can hit a neighbour,
+	// so the item is picked by keyboard and the whole pick is retried until the wizard opens
 	await expect(async () => {
-		if (!(await quickPick.isVisible())) {
-			const items = await openContextMenu(vscode, row);
-			await items.filter({ hasText: /^Delete Worktree\.\.\.$/ }).click();
+		if (await quickPick.isVisible()) return;
+
+		const items = await openContextMenu(vscode, row);
+		const focused = items.and(vscode.page.locator('.focused'));
+		let found = false;
+		for (let i = 0, count = await items.count(); i < count * 2 && !found; i++) {
+			await vscode.page.keyboard.press('ArrowDown');
+			await expect(focused).toHaveCount(1, { timeout: DefaultTimeout });
+			found = (await focused.innerText()).trim() === 'Delete Worktree...';
 		}
+
+		expect(found, 'Delete Worktree... in the worktree menu').toBe(true);
+		await vscode.page.keyboard.press('Enter');
 		await quickPick.waitForVisible();
-	}).toPass({ timeout: MaxTimeout * 3 });
+	}).toPass({ timeout: MaxTimeout * 4 });
 	await quickPick.waitForTitle(/^Confirm Delete Worktree/);
 }
 
