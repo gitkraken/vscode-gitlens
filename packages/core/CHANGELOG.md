@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-04
+
+### Added
+
+- Adds GitLab Self-Managed merge request discovery and writes to `IntegrationManager`, including create, edit, close, reopen, direct merge and authorized permanent deletion. Operations use the selected account and installation and validate canonical project and merge request identities. Direct merge checks the current refs and project policy. Merge train projects report that direct merge is unavailable ([#6264](https://github.com/gitkraken/vscode-gitlens/issues/6264)).
+
 ## [0.65.0] - 2026-12-04
 
 ### Added
