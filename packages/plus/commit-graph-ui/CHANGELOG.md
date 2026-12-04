@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
 ### Added
 
 - Adds an `author` zone for host row adornments (`RowAdornmentProvider.zone`), which draws a row's adornment after its author's name, and beside the avatar when the author column is collapsed; a profile that uses it raises the author column's minimum width from 34px to 54px
@@ -71,7 +73,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release of the host-neutral commit graph engine (`@gitkraken/commit-graph`) and its Lit renderer (`@gitkraken/commit-graph-ui`)
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.3.1...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.4.0...HEAD
+[0.4.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.3.1...gitkraken:releases/commit-graph/v0.4.0
 [0.3.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.3.0...gitkraken:releases/commit-graph/v0.3.1
 [0.3.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.2.1...gitkraken:releases/commit-graph/v0.3.0
 [0.2.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.2.0...gitkraken:releases/commit-graph/v0.2.1
