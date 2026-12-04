@@ -101,6 +101,7 @@ export class GitService implements UnifiedDisposable {
 		watchingProvider?: FileWatchingProvider,
 		options?: {
 			watchPolling?: WatchPollingOptions;
+			canLeadRefChanges?: () => boolean;
 			readFile?: (path: string) => Promise<Uint8Array>;
 			readDirectory?: (path: string) => Promise<readonly (readonly [string, number])[]>;
 			disposables?: readonly Disposable[];
@@ -120,6 +121,7 @@ export class GitService implements UnifiedDisposable {
 			options?.verifyBaseRemeasure,
 			options?.summaryDirtyFromStatus,
 			options?.disposables,
+			options?.canLeadRefChanges,
 		);
 		GitService._instance = instance;
 		return instance;
@@ -157,10 +159,12 @@ export class GitService implements UnifiedDisposable {
 		verifyBaseRemeasure?: WorktreeSummaryServiceOptions['verifyBaseRemeasure'],
 		summaryDirtyFromStatus?: WorktreeSummaryServiceOptions['dirtyFromStatus'],
 		private readonly _disposables?: readonly Disposable[],
+		canLeadRefChanges?: () => boolean,
 	) {
 		if (watchingProvider != null) {
 			this._watchService = new RepositoryWatchService({
 				watchingProvider: watchingProvider,
+				canLeadRefChanges: canLeadRefChanges,
 				polling: watchPolling,
 				readFile: readFile,
 				readDirectory: readDirectory,

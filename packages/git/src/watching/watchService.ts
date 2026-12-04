@@ -7,6 +7,7 @@ import type { ResourceUsage } from '@gitlens/utils/resourceUsage.js';
 import { getRepositoryKey } from '@gitlens/utils/uri.js';
 import type { GitDir, RepositoryChange } from '../models/repository.js';
 import type { WatcherRepoChangeEvent } from './changeEvent.js';
+import { getRefChangeKind } from './changeEvent.js';
 import type { PollTarget } from './gitDirPoller.js';
 import { GitDirPoller } from './gitDirPoller.js';
 import type { GitIgnoreFilter } from './gitIgnoreFilter.js';
@@ -23,7 +24,7 @@ import type {
 import { createWorkingTreeNoiseFilter, workingTreeExcludes } from './watcherPatterns.js';
 import type { WatchGroupHooks } from './watchGroup.js';
 import { WatchGroup } from './watchGroup.js';
-import { RepositoryWatchSession } from './watchSession.js';
+import { defaultRepoDelay, RepositoryWatchSession } from './watchSession.js';
 
 /**
  * Cap on paths held while the gitignore filter loads. Higher than the session's own cap because these are
@@ -34,6 +35,13 @@ const maxBufferedWorkingTreePaths = 5000;
 
 const maxIgnoreCheckPaths = 1000;
 const ignoreCheckDelayMs = 100;
+const leadingRefQuietMs = 120;
+
+interface LeadingRefWindow {
+	lastRefAt: number;
+	batch?: symbol;
+	qualification?: { batch: symbol; timer: ReturnType<typeof setTimeout> };
+}
 
 type IgnorePathChecker = (paths: readonly string[], cancellation: AbortSignal) => Promise<ReadonlySet<string>>;
 
@@ -134,6 +142,7 @@ export interface WatchPollingOptions {
 
 export interface WatchServiceOptions {
 	readonly watchingProvider: FileWatchingProvider;
+	readonly canLeadRefChanges?: () => boolean;
 	/** Default debounce for repo changes when subscriber doesn't specify. Default: 250ms */
 	readonly defaultRepoDelayMs?: number;
 	/** Default debounce for working tree changes when subscriber doesn't specify. Default: 2500ms */
@@ -284,6 +293,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 	}
 
 	private readonly defaultRepoDelayMs?: number;
+	private readonly canLeadRefChanges?: () => boolean;
 	private readonly defaultWorkingTreeDelayMs?: number;
 	private readonly defaultRepoMaxWaitMs?: number;
 	private readonly defaultWorkingTreeMaxWaitMs?: number;
@@ -301,6 +311,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 
 	private readonly sessionMap = new Map<string, SessionRecord>();
 	private readonly watchGroups = new Map<string, WatchGroup>();
+	private readonly leadingRefWindows = new Map<WatchGroup, LeadingRefWindow>();
 	private readonly wtWatchers = new Map<string, WorkingTreeWatcherEntry>();
 	/**
 	 * The last git-ignored directory read under each filter's current rules, kept across a working-tree watcher's
@@ -315,6 +326,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		this.provider = options.watchingProvider;
 		this.trackedPruning = this.provider.supportsTrackedGitIgnorePaths === true;
 		this.defaultRepoDelayMs = options.defaultRepoDelayMs;
+		this.canLeadRefChanges = options.canLeadRefChanges;
 		this.defaultWorkingTreeDelayMs = options.defaultWorkingTreeDelayMs;
 		this.defaultRepoMaxWaitMs = options.defaultRepoMaxWaitMs;
 		this.defaultWorkingTreeMaxWaitMs = options.defaultWorkingTreeMaxWaitMs;
@@ -346,6 +358,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		this.sessionMap.clear();
 
 		for (const group of this.watchGroups.values()) {
+			this.clearLeadingRefWindow(group);
 			group.dispose();
 		}
 		this.watchGroups.clear();
@@ -389,6 +402,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		} else {
 			const session = new RepositoryWatchSession({
 				repoPath: repoPath,
+				leadingRefChanges: this.canLeadRefChanges != null,
 				defaultRepoDelayMs: this.defaultRepoDelayMs,
 				defaultWorkingTreeDelayMs: this.defaultWorkingTreeDelayMs,
 				defaultRepoMaxWaitMs: this.defaultRepoMaxWaitMs,
@@ -590,6 +604,9 @@ export class RepositoryWatchService implements UnifiedDisposable {
 	/** Suspend all sessions and mark the service suspended so late-joining sessions start suspended */
 	suspendAll(): void {
 		this._suspended = true;
+		for (const group of this.leadingRefWindows.keys()) {
+			this.clearLeadingRefWindow(group);
+		}
 		for (const record of this.sessionMap.values()) {
 			record.session.suspend();
 		}
@@ -644,9 +661,77 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		if (group == null) return;
 
 		if (group.sessions.size === 0) {
+			this.clearLeadingRefWindow(group);
 			group.dispose();
 			this.watchGroups.delete(commonGitDir);
 		}
+	}
+
+	private leadingObservationBatch(group: WatchGroup): symbol {
+		let window = this.leadingRefWindows.get(group);
+		if (window == null) {
+			window = { lastRefAt: -Infinity };
+			this.leadingRefWindows.set(group, window);
+		}
+		if (window.batch == null) {
+			window.batch = Symbol();
+			const active = window;
+			queueMicrotask(() => {
+				active.batch = undefined;
+			});
+		}
+
+		return window.batch;
+	}
+
+	private considerLeadingRefFlush(group: WatchGroup, batch: symbol): void {
+		const window = this.leadingRefWindows.get(group);
+		if (window == null) return;
+
+		const now = performance.now();
+		const idle = now - window.lastRefAt >= defaultRepoDelay;
+		window.lastRefAt = now;
+		if (window.qualification != null) {
+			if (window.qualification.batch !== batch) {
+				clearTimeout(window.qualification.timer);
+				window.qualification = undefined;
+			}
+			return;
+		}
+
+		if (!idle || this.canLeadRefChanges?.() !== true) return;
+
+		window.qualification = {
+			batch: batch,
+			timer: setTimeout(() => {
+				window.qualification = undefined;
+				if (this.canLeadRefChanges?.()) {
+					this.flushLeadingRefChanges(group);
+				}
+			}, leadingRefQuietMs),
+		};
+	}
+
+	private flushLeadingRefChanges(group: WatchGroup): void {
+		const ready: { session: RepositoryWatchSession; observedAt: number }[] = [];
+		for (const path of group.sessions.keys()) {
+			const session = this.sessionMap.get(path)?.session;
+			if (session == null) return;
+
+			const observedAt = session.leadingRefOrdinal;
+			if (observedAt == null) return;
+
+			ready.push({ session: session, observedAt: observedAt });
+		}
+
+		for (const { session, observedAt } of ready) {
+			session.flushLeadingRefChanges(observedAt);
+		}
+	}
+
+	private clearLeadingRefWindow(group: WatchGroup): void {
+		clearTimeout(this.leadingRefWindows.get(group)?.qualification?.timer);
+		this.leadingRefWindows.delete(group);
 	}
 
 	private connectToWatchGroup(record: SessionRecord): void {
@@ -662,6 +747,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 				overflow?: boolean,
 				configBranches?: ReadonlySet<string>,
 				movedWorktree?: string,
+				polled?: boolean,
 			): void => {
 				const entry = this.wtWatchers.get(session.repoPath);
 				const indexMayHaveChanged = changes.includes('index') || changes.includes('head');
@@ -679,7 +765,22 @@ export class RepositoryWatchService implements UnifiedDisposable {
 				if (overflow) {
 					session.pushUnfencedRepoChanges(changes);
 				} else {
-					session.pushRepoChanges(changes, ref, configBranches, movedWorktree);
+					let batch: symbol | undefined;
+					let namedRef = false;
+					if (this.canLeadRefChanges != null && !this._suspended && !polled && changes.length === 1) {
+						const refName = ref || undefined;
+						const refKind = refName?.startsWith('refs/') ? getRefChangeKind(refName) : undefined;
+						namedRef =
+							changes[0] === refKind &&
+							(refKind === 'heads' || refKind === 'remotes' || refKind === 'tags');
+						if (namedRef || changes[0] === 'index') {
+							batch = this.leadingObservationBatch(group);
+						}
+					}
+					session.pushRepoChanges(changes, ref, configBranches, movedWorktree, batch);
+					if (batch != null && namedRef) {
+						this.considerLeadingRefFlush(group, batch);
+					}
 				}
 
 				// A working tree nothing watches is read again whenever the index or HEAD says it may have moved
