@@ -4,7 +4,7 @@ import * as process from 'node:process';
 import { promisify } from 'node:util';
 import type { Locator, Page } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, DefaultTimeout, expect, GitFixture, MaxTimeout } from '../baseTest.js';
 import { withoutSignInSecrets } from '../fixtures/gkSignIn.js';
 
 const execFileAsync = promisify(execFile);
@@ -124,6 +124,55 @@ async function clickInlineAction(vscode: VSCodeInstance, name: string, action: s
 	const row = branchRow(vscode, name);
 	await row.hover();
 	await row.locator(`.actions .action-label[aria-label^="${action}"]`).click();
+}
+
+async function retry<T>(attempt: () => Promise<T>, timeout: number): Promise<T> {
+	const deadline = Date.now() + timeout;
+	for (;;) {
+		try {
+			return await attempt();
+		} catch (ex) {
+			if (Date.now() > deadline) throw ex;
+		}
+	}
+}
+
+async function openContextMenu(vscode: VSCodeInstance, row: Locator): Promise<Locator> {
+	// KEEP: a right click intermittently opens no menu on Windsurf, and the click that focuses a row may expand it
+	await row.click();
+	await vscode.page.mouse.move(0, 0);
+	await expect(row).toHaveAttribute('aria-selected', 'true', { timeout: DefaultTimeout });
+	if ((await row.getAttribute('aria-expanded')) === 'true') {
+		await vscode.page.keyboard.press('ArrowLeft');
+		await expect(row).toHaveAttribute('aria-expanded', 'false', { timeout: DefaultTimeout });
+	}
+
+	await vscode.page.keyboard.press('Shift+F10');
+	const items = vscode.page.locator('.context-view .action-item').filter({ visible: true });
+	await expect(items.first()).toBeVisible({ timeout: DefaultTimeout });
+	return items;
+}
+
+async function runFromContextMenu(vscode: VSCodeInstance, row: Locator, item: string): Promise<void> {
+	const quickPick = vscode.gitlens.quickPick;
+	// KEEP: a refresh of the tree closes its open context menu and a click on a settling menu can hit a neighbour,
+	// so the item is picked by keyboard and the whole pick is retried until the wizard opens
+	await retry(async () => {
+		if (await quickPick.isVisible()) return;
+
+		const items = await openContextMenu(vscode, row);
+		const focused = items.and(vscode.page.locator('.focused'));
+		let found = false;
+		for (let i = 0, count = await items.count(); i < count * 2 && !found; i++) {
+			await vscode.page.keyboard.press('ArrowDown');
+			await expect(focused).toHaveCount(1, { timeout: DefaultTimeout });
+			found = (await focused.innerText()).trim() === item;
+		}
+
+		expect(found, `${item} in the context menu`).toBe(true);
+		await vscode.page.keyboard.press('Enter');
+		await quickPick.waitForVisible();
+	}, MaxTimeout * 4);
 }
 
 async function collapseOtherSideBarPanes(vscode: VSCodeInstance): Promise<void> {
@@ -269,7 +318,7 @@ test.describe('Branches view', () => {
 		try {
 			await clickInlineAction(vscode, 'feature', 'Switch to Branch...');
 			await quickPick.waitForVisible();
-			await quickPick.waitForTitle('Confirm Switch to Branch feature');
+			await quickPick.waitForTitle(/^Confirm Switch to Branch feature\b/);
 			await quickPick.selectItem(/^Switch to Branch/);
 
 			await expect
@@ -295,19 +344,14 @@ test.describe('Branches view', () => {
 		const before = await localBranches(vscode);
 		expect(before, 'fixture: to-delete exists').toContain('to-delete');
 
-		await branchRow(vscode, 'to-delete').click({ button: 'right' });
-		await vscode.page
-			.locator('.context-view .action-item')
-			.filter({ visible: true, hasText: /^Delete Branch\.\.\.$/ })
-			.click();
-		await quickPick.waitForVisible();
+		await runFromContextMenu(vscode, branchRow(vscode, 'to-delete'), 'Delete Branch...');
 		await quickPick.waitForTitle(/^Confirm Delete Branch/);
 		await expect(await quickPick.getVisibleItem(/^Delete Branch/)).toContainText('to-delete');
 		await quickPick.selectItem(/^Delete Branch/);
+		// KEEP: the wizard closes only once the whole command has run
+		await quickPick.waitForHidden(MaxTimeout * 3);
 
-		await expect
-			.poll(() => localBranches(vscode), { timeout: MaxTimeout })
-			.toEqual(before.filter(b => b !== 'to-delete'));
+		expect(await localBranches(vscode)).toEqual(before.filter(b => b !== 'to-delete'));
 		await expect(branchRow(vscode, 'to-delete')).toBeHidden({ timeout: MaxTimeout });
 		await expect(sectionCount(vscode)).toHaveText(`(${before.length - 1})`, { timeout: MaxTimeout });
 	});
