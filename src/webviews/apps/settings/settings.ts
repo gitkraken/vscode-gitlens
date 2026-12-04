@@ -193,7 +193,7 @@ export class GlSettingsApp extends SignalWatcherWebviewApp {
 						}),
 					() =>
 						settings.onAnchorRequested(e => {
-							actions.openAnchor(e.anchor);
+							actions.openAnchor(e.anchor, e.remotesRequest);
 						}),
 					// Shared-service events feeding the Cloud Integrations & AI panels (and the Autolinks banner)
 					() =>
@@ -245,7 +245,7 @@ export class GlSettingsApp extends SignalWatcherWebviewApp {
 				s.scope.set('user');
 			}
 			if (context.anchor) {
-				actions.openAnchor(context.anchor);
+				actions.openAnchor(context.anchor, context.remotesRequest);
 			}
 			s.loading.set(false);
 
