@@ -142,17 +142,14 @@ export class OpenFileOnRemoteCommand extends ActiveEditorCommand {
 			}
 
 			let sha = args.sha ?? gitUri.sha;
+			let targetRemoteName: string | undefined;
 
-			if (args.branchOrTag == null && sha != null && !isSha(sha) && remotes.length !== 0) {
+			if (args.branchOrTag == null && sha != null && !isSha(sha)) {
 				const [remoteName, branchName] = splitSingle(sha, '/');
-				if (branchName != null) {
-					const remote = remotes.find((r: GitRemote) => r.name === remoteName);
-					if (remote != null) {
-						args.branchOrTag = branchName;
-						sha = undefined;
-
-						remotes = [remote];
-					}
+				if (branchName != null && (await svc.remotes.getRemotes()).some(r => r.name === remoteName)) {
+					args.branchOrTag = branchName;
+					sha = undefined;
+					targetRemoteName = remoteName;
 				}
 			}
 
@@ -185,6 +182,7 @@ export class OpenFileOnRemoteCommand extends ActiveEditorCommand {
 					);
 					if (pick == null) return;
 
+					targetRemoteName = undefined;
 					if (pick.refType === 'branch') {
 						branch = pick;
 						args.branchOrTag = undefined;
@@ -203,8 +201,8 @@ export class OpenFileOnRemoteCommand extends ActiveEditorCommand {
 						const name = branch.remote ? branch.name : branch.upstream!.name;
 						args.branchOrTag = getBranchNameWithoutRemote(name);
 
-						const remoteName = getRemoteNameFromBranchName(name);
-						const remote = remotes.find((r: GitRemote) => r.name === remoteName);
+						targetRemoteName = getRemoteNameFromBranchName(name);
+						const remote = remotes.find((r: GitRemote) => r.name === targetRemoteName);
 						if (remote != null) {
 							remotes = [remote];
 						}
@@ -224,6 +222,7 @@ export class OpenFileOnRemoteCommand extends ActiveEditorCommand {
 				},
 				repoPath: gitUri.repoPath,
 				remotes: remotes,
+				remote: targetRemoteName,
 				clipboard: args.clipboard,
 			}));
 		} catch (ex) {
