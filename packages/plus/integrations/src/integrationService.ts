@@ -305,9 +305,7 @@ const maxSmallIntegerV8 = 2 ** 30 - 1; // Max number that can be stored in V8's 
 const resourceLookupTimeoutMs = 10 * 1000;
 
 // KEEP: the writer arrives as a factory so the extension's bundle, which never creates one, does not carry it.
-export type GitLabMergeRequestWriterFactory = (
-	transport: GitLabWriteTransport<GitLabMergeRequestWriteScope>,
-) => GitLabMergeRequestWriter;
+export type GitLabMergeRequestWriterFactory = (transport: GitLabWriteTransport) => GitLabMergeRequestWriter;
 
 export class IntegrationService implements Disposable, IntegrationManager, RepositoryResolutionContext {
 	get onDidChange(): Event<ConfiguredIntegrationsChangeEvent> {
@@ -2136,6 +2134,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		) {
 			return gitLabWriteFailure('unsupported');
 		}
+
 		const baseUrl = typeof scope.baseUrl === 'string' ? scope.baseUrl : '';
 		const selfManaged = providerId === GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted;
 		if (

@@ -1,6 +1,6 @@
 import type { ProviderAuthenticationSession } from '../../authentication/models.js';
 import { sessionExpiry } from '../../authentication/models.js';
-import { GitSelfManagedHostIntegrationId } from '../../constants.js';
+import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../../constants.js';
 import type {
 	GitLabIssueWriteContext,
 	GitLabIssueWriteFailure,
@@ -52,10 +52,10 @@ export function isGitLabProjectRef(value: unknown): value is string {
 	return isGitLabDecimalId(value) || isProjectPath(value);
 }
 
-export class GitLabWriteTransport<S extends GitLabIssueWriteScope = GitLabIssueWriteScope> {
+export class GitLabWriteTransport {
 	constructor(
 		private readonly config: Pick<ProviderApiConfig, 'fetch'>,
-		private readonly scope: S,
+		private readonly scope: GitLabIssueWriteScope,
 		private readonly session: ProviderAuthenticationSession,
 		private readonly isCurrent: () => Promise<boolean>,
 		private readonly isRetired: () => boolean,
@@ -65,18 +65,12 @@ export class GitLabWriteTransport<S extends GitLabIssueWriteScope = GitLabIssueW
 		return this.scope.providerId === GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted;
 	}
 
-	context(
-		account: GitLabWriteAccount,
-		project: GitLabWriteProject,
-	): Pick<S, 'providerId' | 'connectionId' | 'baseUrl'> & Pick<GitLabIssueWriteContext, 'accountId' | 'project'> {
-		const { providerId, connectionId, baseUrl } = this.scope;
-		return {
-			providerId: providerId,
-			connectionId: connectionId,
-			baseUrl: baseUrl,
-			accountId: account.id,
-			project: project,
-		};
+	context(account: GitLabWriteAccount, project: GitLabWriteProject): GitLabIssueWriteContext {
+		const { providerId, baseUrl, connectionId } = this.scope;
+		const context = { connectionId: connectionId, accountId: account.id, project: project };
+		return providerId === GitCloudHostIntegrationId.GitLab
+			? { ...context, providerId: providerId, baseUrl: gitLabIssueWriteBaseUrl }
+			: { ...context, providerId: providerId, baseUrl: baseUrl };
 	}
 
 	async readAccount(): Promise<GitLabWriteAccount> {
@@ -107,7 +101,9 @@ export class GitLabWriteTransport<S extends GitLabIssueWriteScope = GitLabIssueW
 		if (
 			id == null ||
 			!isProjectPath(raw.path_with_namespace) ||
-			!isGitLabProjectUrl(raw.web_url, this.scope.baseUrl, raw.path_with_namespace) ||
+			!(this.selfManaged
+				? isGitLabProjectUrl(raw.web_url, this.scope.baseUrl, raw.path_with_namespace)
+				: isGitLabUrl(raw.web_url)) ||
 			typeof raw.archived !== 'boolean'
 		) {
 			throw new GitLabWriteError('unknown');
@@ -127,29 +123,11 @@ export class GitLabWriteTransport<S extends GitLabIssueWriteScope = GitLabIssueW
 		query: string,
 		variables: Record<string, string>,
 		projects: Readonly<Partial<Record<keyof T, GitLabWriteProject>>>,
-		optionalFields?: readonly string[],
 	): Promise<T> {
-		const reply = await this.read<{
-			data?: T;
-			errors?: { extensions?: { code?: string; fieldName?: string; typeName?: string } }[];
-		}>('/api/graphql', {
+		const reply = await this.read<{ data?: T; errors?: readonly unknown[] }>('/api/graphql', {
 			method: 'POST',
 			body: JSON.stringify({ query: query, variables: variables }),
 		});
-		if (
-			optionalFields != null &&
-			Array.isArray(reply?.errors) &&
-			reply.errors.length &&
-			reply.errors.every(
-				error =>
-					(error?.extensions?.code === 'undefinedField' &&
-						optionalFields.includes(error.extensions.fieldName ?? '')) ||
-					(error?.extensions?.code === 'variableRequiresValidType' &&
-						optionalFields.includes(error.extensions.typeName ?? '')),
-			)
-		) {
-			throw new GitLabWriteError('unsupported');
-		}
 		if (reply?.data == null || reply.errors?.length) throw new GitLabWriteError('unknown');
 
 		for (const [alias, project] of Object.entries(projects) as [keyof T, GitLabWriteProject][]) {
@@ -225,6 +203,5 @@ export class GitLabWriteTransport<S extends GitLabIssueWriteScope = GitLabIssueW
 function isGitLabProjectUrl(value: unknown, baseUrl: string, fullPath: string): value is string {
 	if (typeof value !== 'string') return false;
 
-	const url = URL.parse(value);
-	return url != null && url.href.replace(/\/$/, '') === `${baseUrl}/${fullPath}`;
+	return URL.parse(value)?.href.replace(/\/$/, '') === `${baseUrl}/${fullPath}`;
 }

@@ -82,6 +82,7 @@ async function setup(
 		accountId: 17,
 		projectSettings: { archived: false, issues_access_level: 'enabled' },
 		state: 'opened',
+		alternateState: 'opened',
 		respond: undefined as ((call: Call) => Response | undefined | Promise<Response | undefined>) | undefined,
 	};
 	runtime.http.fetch = async (input, init) => {
@@ -114,12 +115,29 @@ async function setup(
 			return Response.json({ user_id: alternate ? 18 : fixture.accountId, scopes: fixture.scopes });
 		}
 		if (path === '/api/graphql') {
-			if (String(call.body.query).startsWith('mutation ')) {
+			const query = String(call.body.query);
+			if (query.startsWith('mutation ')) {
 				assert.deepEqual(call.body.variables, { id: 'gid://gitlab/WorkItem/2007' });
 				return Response.json({
-					data: { workItemDelete: { errors: [], namespace: { fullPath: nested.path } } },
+					data: { workItemDelete: { errors: [], project: { id: 'gid://gitlab/Project/202' } } },
 				});
 			}
+			if (query.startsWith('query IssueDeletePermission')) {
+				assert.match(query, /input: __type/);
+				assert.match(query, /payload: __type/);
+				assert.deepEqual(call.body.variables, { id: 'gid://gitlab/WorkItem/2007' });
+				return Response.json({
+					data: {
+						input: { inputFields: [{ name: 'id' }] },
+						payload: { fields: [{ name: 'project' }, { name: 'errors' }] },
+						workItem: {
+							id: 'gid://gitlab/WorkItem/2007',
+							userPermissions: { deleteWorkItem: fixture.permissions.deleteWorkItem },
+						},
+					},
+				});
+			}
+
 			const variables = call.body.variables as { path: string; iid?: string; id?: string };
 			const project = variables.path === nested.path ? nested : root;
 			assert.equal(variables.path, project.path);
@@ -136,19 +154,22 @@ async function setup(
 					project: {
 						id: `gid://gitlab/Project/${project.id}`,
 						userPermissions: { createIssue: fixture.permissions.createIssue },
-						issue: {
-							id: `gid://gitlab/Issue/${issueId}`,
-							userPermissions: {
-								updateIssue: fixture.permissions.updateIssue,
-								reopenIssue: fixture.permissions.reopenIssue,
+						...(variables.iid != null && {
+							issue: {
+								id: `gid://gitlab/Issue/${issueId}`,
+								userPermissions: {
+									updateIssue: fixture.permissions.updateIssue,
+									reopenIssue: fixture.permissions.reopenIssue,
+								},
 							},
+						}),
+					},
+					...(variables.id != null && {
+						workItem: {
+							id: `gid://gitlab/WorkItem/${issueId}`,
+							userPermissions: { deleteWorkItem: fixture.permissions.deleteWorkItem },
 						},
-					},
-					workItem: {
-						id: `gid://gitlab/WorkItem/${issueId}`,
-						userPermissions: { deleteWorkItem: fixture.permissions.deleteWorkItem },
-					},
-					deletePayload: { name: 'WorkItemDeletePayload' },
+					}),
 				},
 			});
 		}
@@ -171,10 +192,11 @@ async function setup(
 		}
 		if (call.method === 'DELETE') return new Response(null, { status: 204 });
 
+		const stateKey = alternate ? 'alternateState' : 'state';
 		if (call.body.state_event === 'close') {
-			fixture.state = 'closed';
+			fixture[stateKey] = 'closed';
 		} else if (call.body.state_event === 'reopen') {
-			fixture.state = 'opened';
+			fixture[stateKey] = 'opened';
 		}
 
 		return Response.json(
@@ -184,7 +206,7 @@ async function setup(
 				iid: Number(iid),
 				title: call.body.title ?? 'Existing title',
 				description: call.body.description ?? null,
-				state: fixture.state,
+				state: fixture[stateKey],
 				web_url: `${webUrl}/-/issues/${iid}`,
 				issue_type: 'issue',
 			},
@@ -339,7 +361,7 @@ suite('GitLab Self-Managed issue writes', () => {
 		const f = await setup(undefined, selfManaged);
 		try {
 			f.respond = call =>
-				String(call.body.query).startsWith('query IssueWritePermissions')
+				String(call.body.query).startsWith('query IssueDeletePermission')
 					? Response.json({
 							errors: [{ extensions: { code: 'undefinedField', fieldName: 'deleteWorkItem' } }],
 						})
@@ -372,6 +394,81 @@ suite('GitLab Self-Managed issue writes', () => {
 				reason: 'unknown',
 				applied: 'maybe',
 			});
+			assert.equal(f.mutations().length, 1);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('keeps state changes available when delete discovery is temporarily unavailable', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.respond = call =>
+				String(call.body.query).startsWith('query IssueDeletePermission')
+					? new Response(null, { status: 503 })
+					: undefined;
+			const options = await f.manager.getGitLabIssueWriteOptions(selectedAddress);
+			assert.ok(options.ok);
+			assert.deepEqual(options.capabilities.delete, { allowed: false, reason: 'unknown' });
+			assert.deepEqual(options.capabilities.close, { allowed: true });
+
+			assert.ok((await f.manager.writeGitLabIssue({ ...selectedIssue, action: 'close' })).ok);
+			assert.deepEqual(
+				f.mutations().map(call => call.method),
+				['PUT'],
+			);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('does not advertise deletion without an acknowledgement that identifies the project', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.respond = call =>
+				String(call.body.query).startsWith('query IssueDeletePermission')
+					? Response.json({
+							data: {
+								input: { inputFields: [{ name: 'id' }] },
+								payload: { fields: [{ name: 'namespace' }, { name: 'errors' }] },
+								workItem: {
+									id: 'gid://gitlab/WorkItem/2007',
+									userPermissions: { deleteWorkItem: true },
+								},
+							},
+						})
+					: undefined;
+			const options = await f.manager.getGitLabIssueWriteOptions(selectedAddress);
+			assert.ok(options.ok);
+			assert.deepEqual(options.capabilities.delete, { allowed: false, reason: 'unsupported' });
+			assert.deepEqual(await f.manager.deleteGitLabIssue(selectedIssue), {
+				ok: false,
+				reason: 'unsupported',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(f.mutations(), []);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('reports a resource access error during delete as a definite refusal', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.respond = call =>
+				String(call.body.query).startsWith('mutation ')
+					? Response.json({
+							data: { workItemDelete: null },
+							errors: [
+								{
+									message:
+										"The resource that you are attempting to access does not exist or you don't have permission to perform this action",
+									path: ['workItemDelete'],
+								},
+							],
+						})
+					: undefined;
+			assert.deepEqual(await f.manager.deleteGitLabIssue(selectedIssue), { ok: false, reason: 'not-found' });
 			assert.equal(f.mutations().length, 1);
 		} finally {
 			f.manager.dispose();

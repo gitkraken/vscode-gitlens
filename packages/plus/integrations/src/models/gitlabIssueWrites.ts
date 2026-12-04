@@ -7,10 +7,11 @@ export function isGitLabDecimalId(value: unknown): boolean {
 	return typeof value === 'string' && /^[1-9]\d*$/.test(value);
 }
 
-export type GitLabIssueWriteScope = (
+type GitLabIssueInstallation =
 	| { providerId: GitCloudHostIntegrationId.GitLab; baseUrl: typeof gitLabIssueWriteBaseUrl }
-	| { providerId: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted; baseUrl: string }
-) & {
+	| { providerId: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted; baseUrl: string };
+
+export type GitLabIssueWriteScope = GitLabIssueInstallation & {
 	connectionId: string;
 	expectedAccountId?: string;
 };
@@ -40,7 +41,13 @@ export type GitLabIssueWriteCapability =
 			allowed: false;
 			reason: Extract<
 				GitLabIssueWriteFailure['reason'],
-				'forbidden' | 'insufficient-scope' | 'provider-policy' | 'unsupported' | 'transition-unavailable'
+				| 'forbidden'
+				| 'insufficient-scope'
+				| 'provider-policy'
+				| 'unsupported'
+				| 'transition-unavailable'
+				| 'rate-limit'
+				| 'unknown'
 			>;
 	  };
 
@@ -54,7 +61,8 @@ export type GitLabIssueReceipt = {
 	state: 'opened' | 'closed';
 };
 
-export type GitLabIssueWriteContext = Omit<GitLabIssueWriteScope, 'expectedAccountId'> & {
+export type GitLabIssueWriteContext = GitLabIssueInstallation & {
+	connectionId: string;
 	accountId: string;
 	project: { id: string; fullPath: string; url: string };
 };

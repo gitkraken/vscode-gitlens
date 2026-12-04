@@ -171,11 +171,11 @@ abstract class GitLabIntegrationBase<ID extends GitLabIntegrationIds> extends Gi
 		return selected && { writer: new GitLabIssueWriter(selected.transport), isCurrent: selected.isCurrent };
 	}
 
-	async getWriteTransport<S extends GitLabIssueWriteScope>(
-		scope: S,
+	async getWriteTransport(
+		scope: GitLabIssueWriteScope,
 		connection: ConfiguredIntegrationDescriptor,
 		isSelectionCurrent: () => boolean,
-	): Promise<{ transport: GitLabWriteTransport<S>; isCurrent: () => Promise<boolean> } | undefined> {
+	): Promise<{ transport: GitLabWriteTransport; isCurrent: () => Promise<boolean> } | undefined> {
 		if (scope.providerId !== this.id || !isSelectionCurrent()) return undefined;
 
 		const protocol = new URL(scope.baseUrl).protocol;

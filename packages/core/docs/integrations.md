@@ -1009,8 +1009,8 @@ The same IID can identify different issues in two projects.
 
 Pass the canonical `expectedProjectPath` with a mutation to reject a renamed or moved
 project. On Self-Managed installations, permanent deletion uses the Work Item API
-and requires its effective `deleteWorkItem` permission. A server that lacks that
-permission field can still offer edits and state changes.
+and requires its effective `deleteWorkItem` permission and a delete response that
+identifies the project. Edits and state changes use their own permission check.
 
 Core reads token scopes and the project's and issue's effective permissions with the
 selected credential. Project settings and the issue's current state also affect capability.

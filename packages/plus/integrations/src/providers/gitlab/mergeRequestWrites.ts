@@ -1,4 +1,5 @@
 import * as l10n from '@vscode/l10n';
+import { GitCloudHostIntegrationId } from '../../constants.js';
 import { isGitLabDecimalId } from '../../models/gitlabIssueWrites.js';
 import type {
 	GitLabMergeBlocker,
@@ -18,7 +19,6 @@ import type {
 	GitLabMergeRequestWriteOptions,
 	GitLabMergeRequestWriteOptionsResult,
 	GitLabMergeRequestWriteResult,
-	GitLabMergeRequestWriteScope,
 	GitLabMergeRequestWriteTargetOptions,
 	GitLabMergeRequestWriteTargetResult,
 	GitLabMergeSquash,
@@ -331,7 +331,7 @@ function movedProject(
 }
 
 export class GitLabMergeRequestWriter {
-	constructor(private readonly transport: GitLabWriteTransport<GitLabMergeRequestWriteScope>) {}
+	constructor(private readonly transport: GitLabWriteTransport) {}
 
 	async getCreateOptions(
 		options: GitLabMergeRequestCreateOptions,
@@ -708,7 +708,7 @@ export class GitLabMergeRequestWriter {
 		}
 
 		return {
-			context: this.transport.context(account, target.project),
+			context: this.getContext(account, target.project),
 			sourceProject: source.project,
 			defaultBranch: target.raw.default_branch || undefined,
 			capability: capability,
@@ -727,7 +727,7 @@ export class GitLabMergeRequestWriter {
 
 		const account = await this.transport.readAccount();
 		const target = await this.transport.readProject<RestProject>(project);
-		const context = this.transport.context(account, target.project);
+		const context = this.getContext(account, target.project);
 		const raw = await this.transport.read<RestMergeRequest>(this.mergeRequestPath(target.project, { iid: iid }));
 		let mergeRequest = mergeRequestReceipt(raw, target.project, iid, expectedMergeRequestId);
 		if (mergeRequest.state === 'opened') {
@@ -747,6 +747,13 @@ export class GitLabMergeRequestWriter {
 					? lockVersion
 					: undefined,
 		};
+	}
+
+	private getContext(account: GitLabWriteAccount, project: Project): Context {
+		const context = this.transport.context(account, project);
+		if (context.providerId !== GitCloudHostIntegrationId.GitLab) throw new GitLabWriteError('unsupported');
+
+		return context;
 	}
 
 	private getWriteRefusal(
