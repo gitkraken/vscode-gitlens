@@ -8,11 +8,27 @@ import { boxSizingBase, linkBase } from '@gitlens/components/components/styles/l
 import { localizedContent } from '@gitlens/components/localizedContent.js';
 import { areEqual } from '@gitlens/utils/object.js';
 import type { CustomRemoteType, RemotesUrlsConfig } from '../../../../config.js';
+import type { SettingsRemotesRequest } from '../../../settings/protocol.js';
 import type { RemoteRuleDraft, SettingsActions } from '../actions.js';
 import type { SettingsState } from '../state.js';
 import { settingsStateContext } from '../state.js';
-import type { MatcherMode, RemoteDraft } from './settings-remotes.utils.js';
-import { findEntryIndex, isEntryLive, isPersistable, projectEntry, urlsComplete } from './settings-remotes.utils.js';
+import type { AppendState, MatcherMode, RecordedWrite, RemoteDraft } from './settings-remotes.utils.js';
+import {
+	blankDraft,
+	consumeWrite,
+	createRequestedDraft,
+	findEntryIndex,
+	findRequestedEntryIndex,
+	hasUnsavedEdits,
+	idleAppend,
+	isEntryLive,
+	isPersistable,
+	projectEntry,
+	rememberWrite,
+	requestAppend,
+	settleAppend,
+	urlsComplete,
+} from './settings-remotes.utils.js';
 import '../../shared/components/button.js';
 import '../../shared/components/checkbox/checkbox.js';
 import '@gitlens/components/components/codeIcon.js';
@@ -365,19 +381,30 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 	 * that shifted/removed the entry we're editing — see {@link willUpdate}.
 	 */
 	private _draftBaseline?: RemoteRuleDraft;
+	private _draftOrigin?: RemoteDraft;
+
+	private _append: AppendState = idleAppend;
+
+	private _recentWrites: RecordedWrite[] = [];
 
 	/** Transient notice shown when an external edit forced an open draft to be discarded. */
 	@state()
 	private _externalNotice?: string;
+
+	private _appliedRequest?: SettingsRemotesRequest;
 
 	private get remotes(): RemoteRuleDraft[] {
 		return this._state.getSettingValue<RemoteRuleDraft[]>('remotes') ?? [];
 	}
 
 	override willUpdate(): void {
-		// Reading the signal here subscribes the component, so an external `settings.json`
-		// edit to `gitlens.remotes` re-runs this reconciliation for an open persisted row.
+		// KEEP: read both signals before any early return, or their changes won't re-run this
 		const remotes = this.remotes;
+		const request = this._state.remotesRequest.get();
+		if (request != null && request !== this._appliedRequest) {
+			this._appliedRequest = request;
+			this.applyRequest(request, remotes);
+		}
 
 		// Only a persisted, open row reconciles against config — a brand-new draft owns
 		// its appended slot and has no baseline yet.
@@ -394,6 +421,13 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 			return;
 		}
 
+		// KEEP: echoes arrive in order; an unacknowledged write of this draft isn't an outside edit
+		const remaining = consumeWrite(this._recentWrites, current, Date.now());
+		if (remaining != null) {
+			this._recentWrites = remaining;
+			return;
+		}
+
 		// The slot changed to something we didn't cause. If our entry merely shifted
 		// position, follow it; otherwise it was removed or changed out from under us —
 		// discard the now-stale in-progress edit and say why.
@@ -407,6 +441,7 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 		this._draftIndex = undefined;
 		this._draftIsNew = false;
 		this._draftBaseline = undefined;
+		this._recentWrites = [];
 		this._externalNotice = l10n.t(
 			'This remote was changed outside the editor, so your unsaved edits were discarded.',
 		);
@@ -416,17 +451,57 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 		this._externalNotice = undefined;
 		// Never discard an unconfirmed new draft — just refocus it
 		if (!(this._draftIsNew && this._draft != null)) {
-			this._draft = { type: 'GitHub', matcherMode: 'domain' };
+			this._draft = { ...blankDraft };
+			this._draftOrigin = this._draft;
 			this._draftIndex = this.remotes.length;
 			this._draftIsNew = true;
 			this._draftBaseline = undefined;
+			this._recentWrites = [];
 		}
+		this.focusOpenRule();
+	};
+
+	private applyRequest(request: SettingsRemotesRequest, remotes: readonly RemoteRuleDraft[]): void {
+		const index = request.kind === 'reveal' ? findRequestedEntryIndex(remotes, request) : -1;
+		if (request.kind === 'reveal' && index === -1) return;
+
+		const alreadyOpen = request.kind === 'reveal' && this._draftIndex === index && this._draft != null;
+		const unsaved = hasUnsavedEdits(this._draft, this._draftIsNew, this._draftBaseline, this._draftOrigin);
+		if (!alreadyOpen && unsaved) {
+			this._externalNotice = l10n.t(
+				'Finish or discard the rule you are editing first. The requested rule was not opened.',
+			);
+			this.focusOpenRule();
+			return;
+		}
+
+		// KEEP: only an accepted request moves "Save for"; a refused one must not redirect the retained draft's saves
+		if (!unsaved && request.scope != null && this._state.scopes.get().some(([scope]) => scope === request.scope)) {
+			this._state.scope.set(request.scope);
+		}
+
+		if (request.kind === 'draft') {
+			this._externalNotice = undefined;
+			this._draft = createRequestedDraft(request);
+			this._draftOrigin = this._draft;
+			this._draftIndex = remotes.length;
+			this._draftIsNew = true;
+			this._draftBaseline = undefined;
+			this._recentWrites = [];
+		} else if (!alreadyOpen) {
+			this.toggleExpand(index);
+		}
+
+		this.focusOpenRule();
+	}
+
+	private focusOpenRule(): void {
 		void this.updateComplete.then(() => {
 			this.renderRoot
 				.querySelector<HTMLElement>(`.rule[data-index="${this._draftIndex}"] .rule__type gl-select`)
 				?.focus();
 		});
-	};
+	}
 
 	private toggleExpand(index: number): void {
 		this._externalNotice = undefined;
@@ -436,6 +511,7 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 			this._draftIndex = undefined;
 			this._draftIsNew = false;
 			this._draftBaseline = undefined;
+			this._recentWrites = [];
 			return;
 		}
 
@@ -451,6 +527,7 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 		this._draftIsNew = false;
 		// The persisted entry the draft is layered over; reconciliation tracks it (willUpdate)
 		this._draftBaseline = { ...entry };
+		this._recentWrites = [];
 	}
 
 	/**
@@ -461,6 +538,7 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 	private async commit(patch: Partial<RemoteDraft>): Promise<void> {
 		if (this._draft == null || this._draftIndex == null) return;
 
+		const startIndex = this._draftIndex;
 		const draft: RemoteDraft = { ...this._draft, ...patch };
 		this._draft = draft;
 
@@ -474,19 +552,41 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 		const projected = projectEntry(draft);
 
 		if (this._draftIsNew) {
+			const origin = this._draftOrigin;
+			if (origin == null) return;
+
+			// KEEP: one append in flight per new draft; the optimistic write grows `remotes`, so a second would append again
+			const request = requestAppend(this._append, origin);
+			this._append = request.state;
+			if (request.action === 'coalesce') return;
+
 			// Append at the current end, but only promote to a persisted row once the write
 			// confirms — a failed/refused write leaves `_draftIsNew` set so the append block
 			// keeps rendering the user's typed row instead of orphaning it out of every path.
 			const targetIndex = this.remotes.length;
-			if (await this.actions?.applyRemoteRule(targetIndex, projected)) {
-				this._draftIsNew = false;
-				this._draftIndex = targetIndex;
-				this._draftBaseline = projected;
+			const scope = this._state.scope.get();
+			this._recentWrites = rememberWrite(this._recentWrites, projected, Date.now());
+			const succeeded = Boolean(await this.actions?.applyRemoteRule(targetIndex, projected));
+			const current = this._draftIsNew ? this._draftOrigin : undefined;
+			const settled = settleAppend(this._append, origin, succeeded, current);
+			this._append = settled.state;
+			if (!settled.promote) return;
+
+			this._draftIsNew = false;
+			this._draftIndex = targetIndex;
+			this._draftBaseline = projected;
+			// KEEP: the rewrite uses this index, which belongs to the scope the append wrote to
+			if (settled.rewrite && this._state.scope.get() === scope) {
+				await this.commit({});
 			}
 			return;
 		}
 
-		if (await this.actions?.applyRemoteRule(this._draftIndex, projected)) {
+		this._recentWrites = rememberWrite(this._recentWrites, projected, Date.now());
+		if (await this.actions?.applyRemoteRule(startIndex, projected)) {
+			// KEEP: a request may have switched the open row mid-write; don't give it this row's baseline
+			if (this._draftIndex !== startIndex) return;
+
 			this._draftBaseline = projected;
 		}
 	}
@@ -520,6 +620,7 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 			this._draftIndex = undefined;
 			this._draftIsNew = false;
 			this._draftBaseline = undefined;
+			this._recentWrites = [];
 		} else if (this._draftIndex != null && index < this._draftIndex) {
 			// A removal before the open row shifts its config index down by one; its
 			// content is unchanged, so the baseline stays valid
@@ -753,12 +854,13 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 	}
 
 	private renderUrls(draft: RemoteDraft, index: number, incomplete: boolean) {
+		const started = Object.values(draft.urls ?? {}).some(v => typeof v === 'string' && v.trim() !== '');
 		return html`<div class="urls">
 			<span class="urls__heading">${l10n.t('URL templates')}</span>
 			${
 				incomplete
-					? html`<p class="notice notice--warning">
-							<code-icon icon="warning" aria-hidden="true"></code-icon>
+					? html`<p class="notice ${started ? 'notice--warning' : 'notice--hint'}">
+							<code-icon icon=${started ? 'warning' : 'info'} aria-hidden="true"></code-icon>
 							<span
 								>${l10n.t(
 									"Fill in every required URL template so this custom remote can resolve links — it isn't saved until they're complete.",
@@ -769,7 +871,7 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 			}
 			${urlFields.map(f => {
 				const value = (draft.urls as Record<string, string> | undefined)?.[f.key] ?? '';
-				const invalid = f.required && incomplete && !value.trim();
+				const invalid = f.required && incomplete && started && !value.trim();
 				return html`<div class="field">
 					<label class="field__label" for="remote-${index}-url-${f.key}">${f.label}</label>
 					<input

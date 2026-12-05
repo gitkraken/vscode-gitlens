@@ -20,6 +20,7 @@ import type {
 } from './constants.views.js';
 import type { GraphWalkthroughContextKeys, WalkthroughContextKeys } from './constants.walkthroughs.js';
 import type { FeaturePreviews, FeaturePreviewStatus } from './features.js';
+import type { RemoteHostType, RemoteRuleFailureReason } from './git/utils/remoteRules.utils.js';
 import type { AgentDescriptor, AgentRoute } from './plus/agents/agentDescriptor.js';
 import type { AutoRebaseUndoRefusalReason } from './plus/coretools/conflict/autoRebase.types.js';
 import type { OrganizationRole } from './plus/gk/models/organization.js';
@@ -808,6 +809,14 @@ export interface TelemetryEvents extends WebviewShowAbortedEvents, WebviewShownE
 	'remoteProviders/connected': RemoteProvidersConnectedEvent;
 	/** Sent when a local (Git remote-based) hosting provider is disconnected */
 	'remoteProviders/disconnected': RemoteProvidersDisconnectedEvent;
+	/** Sent when the remote setup flow starts for a remote GitLens doesn't recognize */
+	'remoteProviders/setup/started': RemoteProvidersSetupStartedEvent;
+	/** Sent when the user chooses what runs on an unrecognized remote's host, or cancels the remote setup flow */
+	'remoteProviders/setup/action': RemoteProvidersSetupActionEvent;
+	/** Sent when the remote setup flow finishes handling a chosen host type */
+	'remoteProviders/setup/completed': RemoteProvidersSetupCompletedEvent;
+	/** Sent when the user undoes a remote rule or a "no web interface" mark */
+	'remoteProviders/setup/undone': RemoteProvidersSetupUndoneEvent;
 
 	/** Sent when the workspace's repositories change */
 	'repositories/changed': RepositoriesChangedEvent;
@@ -3309,6 +3318,33 @@ interface RemoteProvidersDisconnectedEvent {
 	'hostingProvider.key': string;
 	/** @deprecated */
 	'remoteProviders.key': string;
+}
+
+interface RemoteProvidersSetupStartedEvent {
+	/** Whether the remote's host looks like an SSH config alias */
+	alias: boolean;
+	/** Whether the remote's URL reordered the suggested host types */
+	hinted: boolean;
+	unrecognizedCount: number;
+}
+
+interface RemoteProvidersSetupActionEvent {
+	action: 'hostType' | 'custom' | 'noWebInterface' | 'cancelled';
+	type?: RemoteHostType;
+}
+
+interface RemoteProvidersSetupCompletedEvent {
+	/** `unverified` means the rule couldn't be verified offline and the user was sent to Custom Remotes; `notPickedUp` means the rule was saved but the remote didn't resolve in time */
+	result: 'linked' | 'shadowed' | 'unverified' | 'notPickedUp';
+	type: RemoteHostType;
+	/** The settings scope the rule was written to */
+	target?: 'user' | 'workspace' | 'workspaceFolder';
+	/** Why the rule couldn't be verified, when `result` is `unverified` */
+	reason?: RemoteRuleFailureReason;
+}
+
+interface RemoteProvidersSetupUndoneEvent {
+	kind: 'rule' | 'noWebInterface';
 }
 
 interface RepositoryEventData {

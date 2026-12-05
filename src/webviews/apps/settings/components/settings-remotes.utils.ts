@@ -1,5 +1,6 @@
 import { areEqual } from '@gitlens/utils/object.js';
 import type { RemotesUrlsConfig } from '../../../../config.js';
+import type { SettingsRemotesRequest } from '../../../settings/protocol.js';
 import type { RemoteRuleDraft } from '../actions.js';
 
 export type MatcherMode = 'domain' | 'regex';
@@ -99,4 +100,101 @@ export function projectEntry(draft: RemoteDraft): RemoteRuleDraft {
 	}
 
 	return entry;
+}
+
+export function createRequestedDraft(request: Extract<SettingsRemotesRequest, { kind: 'draft' }>): RemoteDraft {
+	const draft: RemoteDraft = { type: request.type, matcherMode: request.regex ? 'regex' : 'domain' };
+	if (request.regex) {
+		draft.regex = request.regex;
+	} else if (request.domain) {
+		draft.domain = request.domain;
+	}
+
+	if (request.name) {
+		draft.name = request.name;
+	}
+
+	return draft;
+}
+
+export function findRequestedEntryIndex(
+	entries: readonly RemoteRuleDraft[],
+	request: Extract<SettingsRemotesRequest, { kind: 'reveal' }>,
+): number {
+	const regex = request.regex;
+	const domain = request.domain?.toLowerCase();
+	if (!regex && !domain) return -1;
+
+	return entries.findIndex(
+		entry => (!regex || entry.regex === regex) && (!domain || entry.domain?.toLowerCase() === domain),
+	);
+}
+
+export const blankDraft: RemoteDraft = { type: 'GitHub', matcherMode: 'domain' };
+
+export function hasUnsavedEdits(
+	draft: RemoteDraft | undefined,
+	isNew: boolean,
+	baseline: RemoteRuleDraft | undefined,
+	origin?: RemoteDraft,
+): boolean {
+	if (draft == null) return false;
+	if (isNew) return !areEqual(draft, origin ?? blankDraft);
+	if (baseline == null) return false;
+
+	const baselineDraft: RemoteDraft = { ...baseline, matcherMode: baseline.regex ? 'regex' : 'domain' };
+	return !areEqual(projectEntry(draft), projectEntry(baselineDraft));
+}
+
+export type AppendState = { readonly origin?: object; readonly dirty: boolean };
+
+export const idleAppend: AppendState = { dirty: false };
+
+export function requestAppend(
+	state: AppendState,
+	origin: object,
+): { action: 'start' | 'coalesce'; state: AppendState } {
+	if (state.origin === origin) return { action: 'coalesce', state: { origin: origin, dirty: true } };
+
+	return { action: 'start', state: { origin: origin, dirty: false } };
+}
+
+export function settleAppend(
+	state: AppendState,
+	origin: object,
+	succeeded: boolean,
+	current: object | undefined,
+): { state: AppendState; promote: boolean; rewrite: boolean } {
+	const next = state.origin === origin ? idleAppend : state;
+	const promote = succeeded && current === origin;
+	return { state: next, promote: promote, rewrite: promote && state.origin === origin && state.dirty };
+}
+
+const maxRecentWrites = 3;
+export const recentWriteWindowMs = 5000;
+
+export type RecordedWrite = { readonly entry: RemoteRuleDraft; readonly at: number };
+
+function live(recent: readonly RecordedWrite[], now: number): RecordedWrite[] {
+	return recent.filter(w => now - w.at <= recentWriteWindowMs);
+}
+
+export function rememberWrite(
+	recent: readonly RecordedWrite[],
+	written: RemoteRuleDraft,
+	now: number,
+): RecordedWrite[] {
+	return [...live(recent, now), { entry: written, at: now }].slice(-maxRecentWrites);
+}
+
+export function consumeWrite(
+	recent: readonly RecordedWrite[],
+	current: RemoteRuleDraft | undefined,
+	now: number,
+): RecordedWrite[] | undefined {
+	if (current == null) return undefined;
+
+	const fresh = live(recent, now);
+	const index = fresh.findIndex(w => areEqual(w.entry, current));
+	return index === -1 ? undefined : fresh.slice(index + 1);
 }

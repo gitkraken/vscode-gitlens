@@ -11,9 +11,11 @@ import { formatPlural } from '@gitlens/utils/plural.js';
 import { pad, splitSingle } from '@gitlens/utils/string.js';
 import { GlyphChars } from '../constants.js';
 import type { Container } from '../container.js';
+import type { GlRepository } from '../git/models/repository.js';
 import { findCommitFile } from '../git/utils/-webview/commit.utils.js';
 import { showGenericErrorMessage } from '../messages.js';
 import { showRemoteProviderPicker } from '../quickpicks/remoteProviderPicker.js';
+import { showRemoteSetupFlow } from '../quickpicks/remoteSetupPicker.js';
 import { command } from '../system/-webview/command.js';
 import { GlCommandBase } from './commandBase.js';
 
@@ -39,8 +41,37 @@ export class OpenOnRemoteCommand extends GlCommandBase {
 		super(['gitlens.openOnRemote'], ['gitlens.openInRemote']);
 	}
 
-	async execute(args?: OpenOnRemoteCommandArgs): Promise<void> {
+	execute(args?: OpenOnRemoteCommandArgs): Promise<void> {
+		return this.run(args, false);
+	}
+
+	private async run(args: OpenOnRemoteCommandArgs | undefined, retried: boolean): Promise<void> {
 		if (args?.resource == null) return;
+
+		const repo = getRepository(this.container, args);
+		const repoRemotes = repo != null ? await repo.git.remotes.getRemotes() : [];
+		const target = args.remote ?? getBranchResourceRemoteName(ensureArray(args.resource), repoRemotes);
+
+		if (!retried && repo != null) {
+			const result = await this.setUpRemoteIfNeeded(
+				repo,
+				repoRemotes,
+				target ?? getCreatePullRequestResourceRemoteName(ensureArray(args.resource)),
+				args,
+			);
+			if (result.action === 'linked') {
+				return this.run(
+					{
+						resource: args.resource,
+						repoPath: repo.path,
+						remote: result.remote,
+						clipboard: args.clipboard,
+					},
+					true,
+				);
+			}
+			if (result.action === 'stop') return;
+		}
 
 		let remotes =
 			'remotes' in args
@@ -49,12 +80,8 @@ export class OpenOnRemoteCommand extends GlCommandBase {
 						.getRepositoryService(args.repoPath)
 						.remotes.getRemotesWithProviders({ sort: true });
 
-		if (args.remote != null) {
-			const filtered = remotes.filter((r: GitRemote) => r.name === args.remote);
-			// Only filter if we get some results
-			if (remotes.length > 0) {
-				remotes = filtered;
-			}
+		if (target != null) {
+			remotes = remotes.filter((r: GitRemote) => r.name === target);
 		}
 
 		async function processResource(this: OpenOnRemoteCommand, resource: RemoteResource) {
@@ -278,4 +305,58 @@ export class OpenOnRemoteCommand extends GlCommandBase {
 			void showGenericErrorMessage(l10n.t('Unable to open in remote provider'));
 		}
 	}
+
+	private async setUpRemoteIfNeeded(
+		repo: GlRepository,
+		remotes: GitRemote[],
+		target: string | undefined,
+		args: OpenOnRemoteCommandArgs,
+	): Promise<{ action: 'continue' } | { action: 'stop' } | { action: 'linked'; remote: string }> {
+		if (target != null) {
+			if (remotes.find(r => r.name === target)?.provider != null) return { action: 'continue' };
+		} else if (remotes.some(r => r.provider != null)) {
+			return { action: 'continue' };
+		}
+
+		const result = await showRemoteSetupFlow(this.container, repo, {
+			remote: target,
+			source: { source: 'remoteProvider', detail: 'openOnRemote' },
+			onAskAgain: () => void this.run(args, false),
+		});
+		switch (result.status) {
+			case 'linked':
+				return { action: 'linked', remote: result.remote.name };
+			case 'nothingToSetUp':
+				return { action: result.reason === 'recognized' ? 'continue' : 'stop' };
+			default:
+				return { action: 'stop' };
+		}
+	}
+}
+
+function getRepository(container: Container, args: OpenOnRemoteCommandArgs): GlRepository | undefined {
+	const repoPath =
+		('repoPath' in args ? args.repoPath : undefined) ??
+		('remotes' in args ? args.remotes[0]?.repoPath : undefined) ??
+		ensureArray(args.resource).find(r => r.type === RemoteResourceType.CreatePullRequest)?.repoPath;
+	return repoPath != null ? container.git.getRepository(repoPath) : undefined;
+}
+
+function getBranchResourceRemoteName(resources: RemoteResource[], remotes: GitRemote[]): string | undefined {
+	let name: string | undefined;
+	for (const resource of resources) {
+		if (resource.type !== RemoteResourceType.Branch) continue;
+
+		const [remoteName, branchName] = splitSingle(resource.branch, '/');
+		if (branchName == null || !remotes.some(r => r.name === remoteName)) return undefined;
+		if (name != null && name !== remoteName) return undefined;
+
+		name = remoteName;
+	}
+
+	return name;
+}
+
+function getCreatePullRequestResourceRemoteName(resources: RemoteResource[]): string | undefined {
+	return resources.find(r => r.type === RemoteResourceType.CreatePullRequest)?.head.remote.name;
 }

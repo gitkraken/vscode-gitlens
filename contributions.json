@@ -1073,6 +1073,9 @@
 				]
 			}
 		},
+		"gitlens.clearRemoteNoWebInterface": {
+			"label": "Unmark Remote as Having No Web Interface"
+		},
 		"gitlens.closeUnchangedFiles": {
 			"label": "Close Unchanged Files",
 			"commandPalette": "gitlens:enabled",
@@ -7688,6 +7691,9 @@
 				]
 			}
 		},
+		"gitlens.setRemoteNoWebInterface": {
+			"label": "Mark Remote as Having No Web Interface"
+		},
 		"gitlens.settings.refresh": {
 			"label": "Refresh",
 			"icon": "$(refresh)",
@@ -7700,6 +7706,10 @@
 					}
 				]
 			}
+		},
+		"gitlens.setUpRemoteProvider": {
+			"label": "Set Up Remote Provider...",
+			"commandPalette": "gitlens:repos:withRemotes && !gitlens:untrusted"
 		},
 		"gitlens.setUpstream:graph": {
 			"label": "Set Upstream...",

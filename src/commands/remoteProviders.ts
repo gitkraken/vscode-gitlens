@@ -1,4 +1,4 @@
-import { l10n } from 'vscode';
+import { l10n, window } from 'vscode';
 import type { GitCommit } from '@gitlens/git/models/commit.js';
 import { GitRemote } from '@gitlens/git/models/remote.js';
 import { first } from '@gitlens/utils/iterable.js';
@@ -7,11 +7,22 @@ import type { Container } from '../container.js';
 import type { GlRepository } from '../git/models/repository.js';
 import {
 	getBestRemoteWithIntegration,
+	getNoWebInterfaceRemotes,
+	getRemoteHostDomain,
 	getRemoteIntegration,
+	getUnrecognizedRemotes,
+	isRemoteHostNoWebInterface,
 	remoteSupportsIntegration,
 	setRemoteAsDefault,
 } from '../git/utils/-webview/remote.utils.js';
 import { ensureIntegrationConnectAllowed } from '../plus/integrations/utils/-webview/integration.utils.js';
+import type { RemoteSetupResult } from '../quickpicks/remoteSetupPicker.js';
+import {
+	markRemoteHostNoWebInterface,
+	showRemoteSetupChooser,
+	showRemoteSetupFlow,
+	unmarkRemoteHostNoWebInterface,
+} from '../quickpicks/remoteSetupPicker.js';
 import { showRepositoryPicker } from '../quickpicks/repositoryPicker.js';
 import { command } from '../system/-webview/command.js';
 import { createMarkdownCommandLink } from '../system/commands.js';
@@ -120,6 +131,111 @@ export class ConnectRemoteProviderCommand extends GlCommandBase {
 		}
 		return connected;
 	}
+}
+
+export interface SetUpRemoteProviderCommandArgs {
+	repoPath?: string;
+	remote?: string;
+	source?: Source;
+}
+
+@command()
+export class SetUpRemoteProviderCommand extends GlCommandBase {
+	constructor(private readonly container: Container) {
+		super('gitlens.setUpRemoteProvider', undefined, { returnResult: true });
+	}
+
+	async execute(args?: SetUpRemoteProviderCommandArgs): Promise<RemoteSetupResult> {
+		const source: Source = args?.source ?? { source: 'commandPalette' };
+
+		if (args?.repoPath == null) return this.chooseRemote(source);
+
+		const repo = this.container.git.getRepository(args.repoPath);
+		if (repo?.path !== args.repoPath) {
+			void window.showInformationMessage(l10n.t('Repository is not open in the current window'));
+			return { status: 'nothingToSetUp', reason: 'missing' };
+		}
+
+		if (args.remote == null) {
+			const [unrecognized, marked] = await Promise.all([
+				getUnrecognizedRemotes(repo),
+				getNoWebInterfaceRemotes(repo),
+			]);
+			if (!unrecognized.length && marked.length) {
+				return showRemoteSetupChooser(this.container, [], marked, source);
+			}
+		}
+
+		return showRemoteSetupFlow(this.container, repo, { remote: args.remote, source: source });
+	}
+
+	private async chooseRemote(source: Source): Promise<RemoteSetupResult> {
+		const repos = [...this.container.git.openRepositories];
+		const [unrecognized, marked] = await Promise.all([
+			Promise.all(repos.map(r => getUnrecognizedRemotes(r))).then(u => u.flat()),
+			Promise.all(repos.map(r => getNoWebInterfaceRemotes(r))).then(m => m.flat()),
+		]);
+
+		if (!unrecognized.length && !marked.length) {
+			void window.showInformationMessage(l10n.t('GitLens recognizes every remote that has a web interface.'));
+			return { status: 'nothingToSetUp', reason: 'recognized' };
+		}
+
+		if (unrecognized.length === 1 && !marked.length) {
+			const [{ remote }] = unrecognized;
+			const repo = this.container.git.getRepository(remote.repoPath);
+			if (repo == null) return { status: 'cancelled' };
+
+			return showRemoteSetupFlow(this.container, repo, { remote: remote.name, source: source });
+		}
+
+		return showRemoteSetupChooser(this.container, unrecognized, marked, source);
+	}
+}
+
+export interface RemoteNoWebInterfaceCommandArgs {
+	repoPath: string;
+	remote: string;
+	source?: Source;
+}
+
+@command()
+export class SetRemoteNoWebInterfaceCommand extends GlCommandBase {
+	constructor(private readonly container: Container) {
+		super('gitlens.setRemoteNoWebInterface');
+	}
+
+	async execute(args?: RemoteNoWebInterfaceCommandArgs): Promise<void> {
+		const domain = await getRemoteHostDomainFromArgs(this.container, args);
+		if (domain == null || isRemoteHostNoWebInterface(domain)) return;
+
+		this.container.telemetry.sendEvent('remoteProviders/setup/action', { action: 'noWebInterface' }, args?.source);
+		await markRemoteHostNoWebInterface(this.container, domain, args?.source);
+	}
+}
+
+@command()
+export class ClearRemoteNoWebInterfaceCommand extends GlCommandBase {
+	constructor(private readonly container: Container) {
+		super('gitlens.clearRemoteNoWebInterface');
+	}
+
+	async execute(args?: RemoteNoWebInterfaceCommandArgs): Promise<void> {
+		const domain = await getRemoteHostDomainFromArgs(this.container, args);
+		if (domain == null || !isRemoteHostNoWebInterface(domain)) return;
+
+		await unmarkRemoteHostNoWebInterface(this.container, domain, args?.source);
+	}
+}
+
+async function getRemoteHostDomainFromArgs(
+	container: Container,
+	args: RemoteNoWebInterfaceCommandArgs | undefined,
+): Promise<string | undefined> {
+	if (args?.repoPath == null || args.remote == null) return undefined;
+
+	const remote = await container.git.getRepositoryService(args.repoPath).remotes.getRemote(args.remote);
+	return remote != null ? getRemoteHostDomain(remote) : undefined;
 }
 
 export interface DisconnectRemoteProviderCommandArgs {

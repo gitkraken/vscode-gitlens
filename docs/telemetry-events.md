@@ -7286,6 +7286,57 @@ void
 }
 ```
 
+### remoteProviders/setup/action
+
+> Sent when the user chooses what runs on an unrecognized remote's host, or cancels the remote setup flow
+
+```typescript
+{
+  'action': 'cancelled' | 'custom' | 'hostType' | 'noWebInterface',
+  'type': 'AzureDevOps' | 'BitbucketServer' | 'Gerrit' | 'GitHub' | 'GitLab' | 'Gitea'
+}
+```
+
+### remoteProviders/setup/completed
+
+> Sent when the remote setup flow finishes handling a chosen host type
+
+```typescript
+{
+  // Why the rule couldn't be verified, when `result` is `unverified`
+  'reason': 'no-provider' | 'no-repo' | 'wrong-type',
+  // `unverified` means the rule couldn't be verified offline and the user was sent to Custom Remotes; `notPickedUp` means the rule was saved but the remote didn't resolve in time
+  'result': 'linked' | 'notPickedUp' | 'shadowed' | 'unverified',
+  // The settings scope the rule was written to
+  'target': 'user' | 'workspace' | 'workspaceFolder',
+  'type': 'AzureDevOps' | 'BitbucketServer' | 'Gerrit' | 'GitHub' | 'GitLab' | 'Gitea'
+}
+```
+
+### remoteProviders/setup/started
+
+> Sent when the remote setup flow starts for a remote GitLens doesn't recognize
+
+```typescript
+{
+  // Whether the remote's host looks like an SSH config alias
+  'alias': boolean,
+  // Whether the remote's URL reordered the suggested host types
+  'hinted': boolean,
+  'unrecognizedCount': number
+}
+```
+
+### remoteProviders/setup/undone
+
+> Sent when the user undoes a remote rule or a "no web interface" mark
+
+```typescript
+{
+  'kind': 'noWebInterface' | 'rule'
+}
+```
+
 ### repositories/changed
 
 > Sent when the workspace's repositories change

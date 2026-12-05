@@ -34,6 +34,10 @@ const configTypeMap: Record<string, RemoteProviderId> = {
 	GitLab: 'gitlab',
 };
 
+export function customRemoteTypeToProviderId(type: string): RemoteProviderId | undefined {
+	return Object.hasOwn(configTypeMap, type) ? configTypeMap[type] : undefined;
+}
+
 /**
  * Converts user-configured custom remotes and cloud self-managed host integrations
  * into library-compatible {@link RemoteProviderConfig} entries.

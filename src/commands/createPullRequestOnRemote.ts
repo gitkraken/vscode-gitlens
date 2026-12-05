@@ -7,6 +7,8 @@ import { getRepositoryKey } from '@gitlens/utils/uri.js';
 import type { Source } from '../constants.telemetry.js';
 import type { Container } from '../container.js';
 import { getBranchAssociatedPullRequest, getBranchMergeTarget } from '../git/utils/-webview/branch.utils.js';
+import { getRemoteHostDomain } from '../git/utils/-webview/remote.utils.js';
+import { showRemoteSetupFlow } from '../quickpicks/remoteSetupPicker.js';
 import { getRepositoryOrShowPicker } from '../quickpicks/repositoryPicker.js';
 import { command, executeCommand } from '../system/-webview/command.js';
 import { GlCommandBase } from './commandBase.js';
@@ -57,7 +59,27 @@ export class CreatePullRequestOnRemoteCommand extends GlCommandBase {
 			};
 		}
 
-		const compareRemote = await repo.git.remotes.getRemote(args.remote);
+		let compareRemote = await repo.git.remotes.getRemote(args.remote);
+		if (
+			// KEEP: the lookup can fall back to another repo; never write a rule for one not asked for
+			args.repoPath === repo.path &&
+			compareRemote != null &&
+			compareRemote.provider == null &&
+			getRemoteHostDomain(compareRemote) != null
+		) {
+			const retryArgs = { ...args };
+			const result = await showRemoteSetupFlow(this.container, repo, {
+				remote: args.remote,
+				source: { source: 'remoteProvider', detail: 'createPullRequest' },
+				onAskAgain: () => void this.execute(retryArgs),
+			});
+			if (result.status !== 'linked' && !(result.status === 'nothingToSetUp' && result.reason === 'recognized')) {
+				return;
+			}
+
+			compareRemote = await repo.git.remotes.getRemote(args.remote);
+		}
+
 		if (compareRemote?.provider == null) {
 			void window.showErrorMessage(
 				l10n.t(

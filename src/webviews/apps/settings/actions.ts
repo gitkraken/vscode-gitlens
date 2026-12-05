@@ -4,6 +4,7 @@ import type { NotificationSettings } from '@gitlens/notifications/models.js';
 import type { AutolinkConfig, Config, CustomRemoteType, RemotesUrlsConfig } from '../../../config.js';
 import { isCustomConfigKey } from '../../protocol.js';
 import type { ScopedAiModelInfo } from '../../rpc/services/types.js';
+import type { SettingsRemotesRequest } from '../../settings/protocol.js';
 import type {
 	GenerateFormatPreviewParams,
 	GenerateFormatPreviewResult,
@@ -65,10 +66,12 @@ export class SettingsActions {
 		this.state.selectedCategoryId.set(id);
 		// Navigating away retires any deep-link highlight
 		this.state.anchorKey.set(undefined);
+		// KEEP: a remounted Custom Remotes editor would re-apply a request still held here
+		this.state.remotesRequest.set(undefined);
 	}
 
 	/** Handles a deep-link anchor (category ids, legacy section ids, or setting keys) from the host. */
-	openAnchor(anchor: string): void {
+	openAnchor(anchor: string, remotesRequest?: SettingsRemotesRequest): void {
 		const target = anchorToCategory(anchor);
 		if (target == null) return;
 
@@ -77,6 +80,9 @@ export class SettingsActions {
 			// The nonce distinguishes repeat requests for the same anchor so the
 			// detail pane re-scrolls to the control each time
 			this.state.anchorKey.set({ key: target.key, nonce: ++this._anchorNonce });
+		}
+		if (remotesRequest != null) {
+			this.state.remotesRequest.set(remotesRequest);
 		}
 	}
 
@@ -88,6 +94,7 @@ export class SettingsActions {
 		this.state.query.set(query);
 		// Searching takes over highlighting from any deep-link anchor
 		this.state.anchorKey.set(undefined);
+		this.state.remotesRequest.set(undefined);
 		// Keep the detail pane in sync with the filtered rail: when the active
 		// category is filtered out of the results, move selection to the first
 		// match so the pane never shows a category the rail has hidden.

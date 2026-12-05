@@ -2859,6 +2859,11 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 				);
 				this._data.updateState();
 			}
+
+			if (e.keys.includes('remotes:noWebInterface')) {
+				void this.notifyDidChangeRepoConnection();
+			}
+
 			return;
 		}
 
