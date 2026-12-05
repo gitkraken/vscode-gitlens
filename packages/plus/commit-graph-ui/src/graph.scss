@@ -417,6 +417,23 @@ gl-commit-graph {
 		white-space: pre-line;
 	}
 
+	.gl-graph__tooltip-lines {
+		display: flex;
+		flex-direction: column;
+		gap: 0.2rem;
+	}
+
+	.gl-graph__tooltip-line {
+		display: inline-flex;
+		gap: 0.5rem;
+		align-items: center;
+	}
+
+	.gl-graph__tooltip-detail {
+		font-size: var(--gl-font-sm);
+		color: var(--gl-graph-muted-foreground);
+	}
+
 	.gl-graph__tooltip-icon {
 		flex-shrink: 0;
 

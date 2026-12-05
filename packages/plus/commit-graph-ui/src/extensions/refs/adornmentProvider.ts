@@ -332,9 +332,7 @@ function firstRefMetadata<T>(
 export function renderPullRequestTooltipCard(pr: PullRequestMetadata): TemplateResult {
 	const label = `#${pr.id}`;
 	const { icon, modifier } = pullRequestGlyph(pr);
-	// The date is whichever of merged/closed/updated applies (see the producer), so it MUST be labelled by
-	// state — unlabelled, the same "2 hours ago" silently means three different things. Likewise the name
-	// is the pull request's author, never an assignee, and "Opened by" holds for every state.
+	// KEEP: label the date by state; unlabelled, a merged, closed and updated date all read the same.
 	const relativeDate = pr.date != null ? relativeTime(pr.date) : undefined;
 	const meta = pr.author
 		? relativeDate != null
@@ -358,7 +356,7 @@ export function renderPullRequestTooltipCard(pr: PullRequestMetadata): TemplateR
 				class="gl-graph__ref-metadata-card-icon gl-graph__ref-metadata-card-icon--${modifier}"
 				icon=${icon}
 			></code-icon>
-			<span class="gl-graph__ref-metadata-card-title">${pr.title}</span>
+			${pr.title ? html`<span class="gl-graph__ref-metadata-card-title">${pr.title}</span>` : nothing}
 			<span class="gl-graph__ref-metadata-card-id">${label}</span>
 		</div>
 		${meta != null ? html`<div class="gl-graph__ref-metadata-card-meta">${meta}</div>` : nothing}
@@ -380,7 +378,7 @@ export function renderIssueTooltipCard(issue: IssueMetadata): TemplateResult {
 	return html`<div class="gl-graph__ref-metadata-card">
 		<div class="gl-graph__ref-metadata-card-head">
 			<code-icon class="gl-graph__ref-metadata-card-icon" icon="issues"></code-icon>
-			<span class="gl-graph__ref-metadata-card-title">${issue.title}</span>
+			${issue.title ? html`<span class="gl-graph__ref-metadata-card-title">${issue.title}</span>` : nothing}
 			<span class="gl-graph__ref-metadata-card-id">${issue.displayId}</span>
 		</div>
 		<div class="gl-graph__ref-metadata-card-meta">${issue.issueTrackerType}</div>
@@ -388,6 +386,15 @@ export function renderIssueTooltipCard(issue: IssueMetadata): TemplateResult {
 }
 
 export function renderAssociatedItemTooltipCard(item: AssociatedItemMetadata): TemplateResult {
+	if (item.action != null && item.action.trim().length > 0) {
+		return html`<div class="gl-graph__ref-metadata-card">
+			<div class="gl-graph__ref-metadata-card-head">
+				<span class="gl-graph__ref-metadata-card-title">${item.action}</span>
+			</div>
+			${item.title ? html`<div class="gl-graph__ref-metadata-card-meta">${item.title}</div>` : nothing}
+		</div>`;
+	}
+
 	return html`<div class="gl-graph__ref-metadata-card">
 		<div class="gl-graph__ref-metadata-card-head">
 			${renderHostIcon(item.icon || 'link', 'gl-graph__ref-metadata-card-icon')}
@@ -914,56 +921,67 @@ function renderOnePill(
 	</span>`;
 }
 
-// Contextual jump tooltip, returned in two forms:
-//  - `label`: the VISUAL tooltip body shown after "Jump to <cloud|vm icon>" — the branch + the non-zero
-//    ahead/behind summary (behind first, matching the stats pill), e.g. "origin/main · 18 behind, 1 ahead".
-//  - `aria`: the accessible name (the icon isn't readable), spelling the side out — e.g. "Jump to Upstream
-//    origin/main · 18 behind, 1 ahead". Diverged branches list both counts; clean ones just one.
-function trackingLabel(
+type TrackingStats = { ahead: number; behind: number } | undefined;
+
+function trackingTooltip(
 	targetType: 'Upstream' | 'Local',
 	name: string | undefined,
-	stats: { ahead: number; behind: number } | undefined,
-): string {
+	stats: TrackingStats,
+): { branch: string; detail: string | undefined; full: string } {
 	const branch =
 		name != null && name.length > 0
 			? name
 			: targetType === 'Upstream'
 				? l10n.t('upstream branch')
 				: l10n.t('local branch');
-	if (stats == null || (stats.behind <= 0 && stats.ahead <= 0)) return branch;
+	if (stats == null || (stats.behind <= 0 && stats.ahead <= 0)) {
+		return { branch: branch, detail: undefined, full: branch };
+	}
 
 	if (stats.behind > 0 && stats.ahead > 0) {
-		return l10n.t('{0} · {1} behind, {2} ahead', branch, stats.behind, stats.ahead);
+		return {
+			branch: branch,
+			detail: l10n.t('{0} behind, {1} ahead', stats.behind, stats.ahead),
+			full: l10n.t('{0} · {1} behind, {2} ahead', branch, stats.behind, stats.ahead),
+		};
 	}
 
 	return stats.behind > 0
-		? l10n.t('{0} · {1} behind', branch, stats.behind)
-		: l10n.t('{0} · {1} ahead', branch, stats.ahead);
+		? {
+				branch: branch,
+				detail: l10n.t('{0} behind', stats.behind),
+				full: l10n.t('{0} · {1} behind', branch, stats.behind),
+			}
+		: {
+				branch: branch,
+				detail: l10n.t('{0} ahead', stats.ahead),
+				full: l10n.t('{0} · {1} ahead', branch, stats.ahead),
+			};
 }
 
 function jumpTooltip(
 	targetType: 'Upstream' | 'Local',
 	name: string | undefined,
-	stats: { ahead: number; behind: number } | undefined,
-): { label: string; aria: string } {
-	const label = trackingLabel(targetType, name, stats);
+	stats: TrackingStats,
+): { label: string; detail: string | undefined; aria: string } {
+	const { branch, detail, full } = trackingTooltip(targetType, name, stats);
 	return {
-		label: label,
-		aria: targetType === 'Upstream' ? l10n.t('Jump to Upstream {0}', label) : l10n.t('Jump to Local {0}', label),
+		label: branch,
+		detail: detail,
+		aria: targetType === 'Upstream' ? l10n.t('Jump to Upstream {0}', full) : l10n.t('Jump to Local {0}', full),
 	};
 }
 
-// Tooltip for the non-interactive ahead/behind status (counterpart not reachable for a jump) — same
-// "<branch> · N behind, M ahead" body as the jump tooltip but WITHOUT the "Jump to" action.
 function upstreamStatusTooltip(
 	targetType: 'Upstream' | 'Local',
 	name: string | undefined,
-	stats: { ahead: number; behind: number } | undefined,
-): { label: string; aria: string } {
-	const label = trackingLabel(targetType, name, stats);
+	stats: TrackingStats,
+): { label: string; detail: string | undefined; aria: string } {
+	const { branch, detail, full } = trackingTooltip(targetType, name, stats);
 	return {
-		label: label,
-		aria: targetType === 'Upstream' ? l10n.t('Upstream {0}', label) : l10n.t('Local {0}', label),
+		label: branch,
+		detail: detail,
+		aria: targetType === 'Upstream' ? l10n.t('Upstream {0}', full) : l10n.t('Local {0}', full),
 	};
 }
 
@@ -978,22 +996,6 @@ function missingUpstreamTooltip(name: string | undefined): { label: string; aria
 		: { label: l10n.t('upstream branch is gone'), aria: l10n.t('Upstream upstream branch is gone') };
 }
 
-/**
- * The split pill's upstream segment, linking the primary ref to its tracked counterpart:
- *  - IN SYNC (`upstreamOnRow` set — the upstream remote sits on this same row): a static combined
- *    segment with the cloud glyph + a sync indicator, NOT clickable (nothing to navigate to).
- *  - OUT OF SYNC, counterpart reachable (via `resolveJump`): the WHOLE segment is a button (cloud/local
- *    glyph + ahead/behind stats + a directional arrow) that jumps to the counterpart's row.
- *  - OUT OF SYNC, counterpart NOT loaded/displayed: a NON-interactive status span (glyph + ahead/behind
- *    stats, no jump arrow). The ahead/behind comes from `getUpstream` and must NOT vanish just because
- *    the jump target scrolled out of the loaded set (that was the "stats disappear on scroll" bug).
- *  - GONE (`getUpstream` reports `missing`): the upstream existed and was deleted on the remote. A
- *    status only, like the case above — there's no counterpart to diff against or jump to, so this
- *    never takes the button form. Same linked-ref glyph, plus the `error` glyph in the missing-upstream
- *    color every other GitLens surface uses for this state (`gl-tracking-pill`'s `.state--missing`).
- * Renders nothing only when the ref has neither ahead/behind stats, a reachable counterpart, nor a gone
- * upstream to report.
- */
 function renderUpstreamSegment(
 	ref: ParsedRef,
 	fromSha: Sha,
@@ -1004,17 +1006,11 @@ function renderUpstreamSegment(
 ): TemplateResult | typeof nothing {
 	if (hooks == null) return nothing;
 
-	// In sync: the upstream remote is co-located on this row → same commit ⇒ always in sync, so no
-	// sync/ahead-behind indicator is needed. Instead label the cloud with the remote it tracks: the owner
-	// alone when the branch names match (`origin`), or the full `owner/branch` when the upstream branch
-	// name differs (`origin/trunk`).
 	if (upstreamOnRow != null) {
 		const owner = upstreamOnRow.owner ?? '';
 		const full = owner.length > 0 ? `${owner}/${upstreamOnRow.name}` : upstreamOnRow.name;
 		const label = upstreamOnRow.name === ref.name ? owner : full;
-		// An absorbed upstream is neither the primary pill nor a popover row, so this segment is the ONLY
-		// place its edge-pin can surface. Interactive on the primary pill; a bare glyph in a popover row,
-		// which is `role="menuitem"` where a nested button is invalid and unreachable under roving focus.
+		// KEEP: a bare pin glyph in a popover row; its `role="menuitem"` can't hold a nested button.
 		const pinnedRefId = hooks.getPinnedRefId?.();
 		const edgePinned = pinnedRefId != null && upstreamOnRow.id === pinnedRefId;
 		return renderNamedSegment(
@@ -1037,23 +1033,12 @@ function renderUpstreamSegment(
 	const stats = hooks.getUpstream(ref);
 	const jump = hooks.resolveJump(ref, fromSha);
 
-	// The id the RAW upstream metadata object is keyed on (same one `getUpstream` reads) — lets a
-	// double-click on this segment resolve the full object back up (pull/push routing on the host).
 	const metadataId = hooks.getUpstreamMetadataId(ref);
 
-	// Leading glyph = the LINKED ref's kind: a head links to its remote upstream (cloud); a remote links
-	// to the local branch tracking it (the local-branch `vm` glyph).
 	const linkIcon = ref.kind === 'head' ? 'cloud' : 'vm';
 
-	// Gone: checked BEFORE the "nothing to show" bail below, since a gone upstream has no ahead/behind
-	// and (being gone) is never resolvable as a jump target either — without this check it would fall
-	// through to "renders nothing", same as no upstream at all.
-	//
-	// HEAD ONLY. "Gone" is a fact about a LOCAL branch's upstream, and the metadata is keyed on the local
-	// head — so a remote pill reads its tracking local's `missing` flag, which says nothing about the
-	// remote itself. It is also self-contradictory: a rendered remote pill means that remote ref exists
-	// on a row, so it plainly is not gone. Rendering it there would label an existing branch "gone" (and,
-	// with no `upstreamName` on that side, as the bare "local branch is gone").
+	// KEEP: before the nothing-to-show bail, and head only: a remote pill reads its tracking local's `missing`,
+	// which would label an existing remote gone.
 	if (stats?.missing && ref.kind === 'head') {
 		const missingTip = missingUpstreamTooltip(ref.upstreamName);
 		return html`<span
@@ -1068,7 +1053,6 @@ function renderUpstreamSegment(
 		</span>`;
 	}
 
-	// Nothing to show: no ahead/behind AND no reachable counterpart to jump to.
 	const hasStats = stats != null && (stats.ahead > 0 || stats.behind > 0);
 	if (!hasStats && jump == null) return nothing;
 
@@ -1082,9 +1066,7 @@ function renderUpstreamSegment(
 				></gl-tracking-pill>`
 			: nothing;
 
-	// Counterpart not in the loaded/displayed set → no jump, but STILL show the ahead/behind (it comes
-	// from `getUpstream`, not from what's scrolled into view). A non-interactive status span with the
-	// linked-ref glyph + stats; the jump button (below) only renders when the target is reachable.
+	// KEEP: show ahead/behind even when the counterpart isn't loaded to jump to.
 	if (jump == null) {
 		const statusTip = upstreamStatusTooltip(
 			ref.kind === 'head' ? 'Upstream' : 'Local',
@@ -1095,6 +1077,7 @@ function renderUpstreamSegment(
 			class="gl-graph__ref-pill-upstream"
 			aria-label=${statusTip.aria}
 			data-tooltip=${statusTip.label}
+			data-tooltip-detail=${statusTip.detail ?? nothing}
 			data-ref-metadata-type="upstream"
 			data-ref-id=${metadataId ?? nothing}
 		>
@@ -1104,10 +1087,6 @@ function renderUpstreamSegment(
 	}
 
 	const tip = jumpTooltip(ref.kind === 'head' ? 'Upstream' : 'Local', jump.name, stats);
-	// The whole segment is the jump affordance (button): the linked-ref glyph + the download jump glyph
-	// sit ADJACENT (the affordance reads as one unit), then the ahead/behind status follows. The tooltip
-	// renders "Jump to <cloud|vm icon> <branch>" inline (data-tooltip-action + -icon); the aria-label
-	// spells the side out (Upstream/Local) for screen readers, since the glyph isn't readable.
 	return html`<button
 		id=${jumpId ?? nothing}
 		class="gl-graph__ref-pill-upstream gl-graph__ref-pill-upstream--jump"
@@ -1117,6 +1096,7 @@ function renderUpstreamSegment(
 		data-tooltip-action=${l10n.t('Jump to')}
 		data-tooltip-icon=${linkIcon}
 		data-tooltip=${tip.label}
+		data-tooltip-detail=${tip.detail ?? nothing}
 		data-ref-metadata-type="upstream"
 		data-ref-id=${metadataId ?? nothing}
 		@click=${(e: Event) => {

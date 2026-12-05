@@ -124,9 +124,10 @@ pill. It is asked for only when the host lists `associated` in `enabledRefMetada
 item as a chip after the pull request and issue chips, and it behaves like them: its icon at rest, its icon and
 `title` in the expanded pill, a hover card, a single click firing `gl-graph-refdoubleclick` with `metadata.type`
 `associated`, and a place in the pill's accessible name. `label` is the chip's accessible name and falls back to
-`title`. `icon` is a `GraphHostIcon`: a codicon name (`link` when unset or empty), or a `GraphSvgIcon` of plain SVG data
-(`viewBox`, optional root `attrs`, and `nodes`, each a `path`, `circle`, `ellipse`, `rect`, `line`, `polyline` or
-`polygon` with its `attrs`). Only the attributes `GraphSvgAttrs` lists are drawn, and a node with any other tag is
+`title`. `action`, when set, is the verb a click performs ("Open task"): the hover card then leads with it, drops the
+icon and shows `title` on a smaller second line. `icon` is a `GraphHostIcon`: a codicon name (`link` when unset or
+empty), or a `GraphSvgIcon` of plain SVG data (`viewBox`, optional root `attrs`, and `nodes`, each a `path`,
+`circle`, `ellipse`, `rect`, `line`, `polyline` or `polygon` with its `attrs`). Only the attributes `GraphSvgAttrs` lists are drawn, and a node with any other tag is
 skipped. Set `fill` or `stroke` to `currentColor` to follow the theme. Reuse the same icon object across answers: the
 surface keeps one rendering per icon object, so treat an icon as immutable and send a new object to change it.
 
