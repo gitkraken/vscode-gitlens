@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import { parseSync } from 'oxc-parser';
 import { extractTarGz } from './extractTarGz.mjs';
 
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
@@ -31,8 +32,54 @@ async function packAndExtract(pkg, packDir, consumerDir) {
 	const packedRoot = join(scopeDir, pkg.name);
 	await rename(join(scopeDir, 'package'), packedRoot);
 	await assertNoDeclarationMaps(packedRoot, pkg.name);
+	await assertLatin1TaggedTemplates(packedRoot, pkg.name);
 
 	return join(packDir, tarball);
+}
+
+// SEE: Kepler's production build minifies ASCII-only and fails on any character past U+00FF; escaping
+// cannot reach tagged template text (Lit `css`/`html`), so a host's build breaks on one there.
+async function assertLatin1TaggedTemplates(packedRoot, label) {
+	const offenders = [];
+
+	for await (const file of walkFiles(packedRoot)) {
+		if (!file.endsWith('.js')) continue;
+
+		const code = await readFile(file, 'utf8');
+		const visit = node => {
+			if (node == null || typeof node !== 'object') return;
+			if (Array.isArray(node)) {
+				node.forEach(visit);
+				return;
+			}
+
+			if (node.type === 'TaggedTemplateExpression') {
+				for (const quasi of node.quasi.quasis) {
+					const chars = [...quasi.value.raw];
+					const at = chars.findIndex(char => char.codePointAt(0) > 0xff);
+					if (at === -1) continue;
+
+					const line = code.slice(0, quasi.start).split('\n').length;
+					const context = chars.slice(Math.max(0, at - 40), at + 20).join('');
+					offenders.push(
+						`${relative(packedRoot, file)}:${line}: U+${chars[at].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')} in ${JSON.stringify(context)}`,
+					);
+				}
+			}
+			for (const key in node) {
+				if (key !== 'parent') {
+					visit(node[key]);
+				}
+			}
+		};
+		visit(parseSync(file, code).program);
+	}
+
+	if (offenders.length > 0) {
+		throw new Error(
+			`${label} ships ${offenders.length} tagged template part(s) with a character past U+00FF; write it as an escape or an HTML entity, or drop it from the CSS comment:\n${offenders.join('\n')}`,
+		);
+	}
 }
 
 /** The tarball ships no `src/`, and unlike a JS source map, a declaration map cannot embed its sources —

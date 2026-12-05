@@ -563,7 +563,7 @@ function renderMessageContent(message: string, showBody: boolean): TemplateResul
 	const bodyText = showBody && body ? body.replace(/\s+/g, ' ').trim() : '';
 	result = html`<span class="gl-graph__message-subject">${renderInlineMarkup(summary)}</span>${
 			bodyText
-				? html`<span class="gl-graph__message-sep">•</span
+				? html`<span class="gl-graph__message-sep">&bull;</span
 						><span class="gl-graph__message-body">${renderInlineMarkup(bodyText)}</span>`
 				: nothing
 		}`;
@@ -703,7 +703,7 @@ function renderChangesViz(mode: ChangesColumnMode, stats: RowStats, compact: boo
 			// deletions read as a true minus at this weight. `compact` abbreviates long counts (1840 → 1.8k).
 			return html`<span class="gl-graph__changes-numbers"
 				><span class="gl-graph__changes-added">+${formatChangesLines(additions, compact)}</span
-				><span class="gl-graph__changes-deleted">−${formatChangesLines(deletions, compact)}</span></span
+				><span class="gl-graph__changes-deleted">&minus;${formatChangesLines(deletions, compact)}</span></span
 			>`;
 		case 'squares': {
 			const squares = computeChangesSquares(additions, deletions);
