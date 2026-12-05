@@ -17,6 +17,8 @@ import { GitLabMergeRequestWriter } from './providers/gitlab/mergeRequestWrites.
 import { isLinearIssueWriteScope, LinearIssueWriter } from './providers/linearIssueWrites.js';
 import { LinearIssueWriteTransport, toLinearIssueWriteFailure } from './providers/linearIssueWriteTransport.js';
 import { createProviderApiRequest } from './providers/providerApiClient.js';
+import { isTrelloCardWriteScope, TrelloCardWriter } from './providers/trelloCardWrites.js';
+import { toTrelloCardWriteFailure, TrelloCardWriteTransport } from './providers/trelloCardWriteTransport.js';
 
 export type { Autolink, AutolinkReference, DynamicAutolinkReference, RefSet } from '@gitlens/git/models/autolink.js';
 export type { ProviderReference } from '@gitlens/git/models/remoteProvider.js';
@@ -126,6 +128,24 @@ export type {
 	LinearIssueWriteTargetOptions,
 } from './models/linearIssueWrites.js';
 export type {
+	TrelloCardCreateOptions,
+	TrelloCardCreateOptionsResult,
+	TrelloCardDeleteOptions,
+	TrelloCardDeleteResult,
+	TrelloCardMutationTarget,
+	TrelloCardReceipt,
+	TrelloCardWriteAccount,
+	TrelloCardWriteBoard,
+	TrelloCardWriteCapability,
+	TrelloCardWriteFailure,
+	TrelloCardWriteList,
+	TrelloCardWriteOptions,
+	TrelloCardWriteOptionsResult,
+	TrelloCardWriteResult,
+	TrelloCardWriteScope,
+	TrelloCardWriteTargetOptions,
+} from './models/trelloCardWrites.js';
+export type {
 	AzurePullRequestCreateCapabilityOptions,
 	AzurePullRequestCreateCapabilityResult,
 	AzurePullRequestMergeStrategy,
@@ -231,6 +251,8 @@ export type {
 export function createIntegrationManager(ctx: IntegrationManagerContext): IntegrationManager {
 	const http = ctx.http;
 	const linearRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent, true);
+	const trelloRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent);
+	const activeTrelloWrites = new Set<string>();
 	return createIntegrationService(toIntegrationServiceContext(ctx), {
 		gitLabIssue: transport => new GitLabIssueWriter(transport),
 		gitLabMergeRequest: transport => new GitLabMergeRequestWriter(transport),
@@ -238,6 +260,12 @@ export function createIntegrationManager(ctx: IntegrationManagerContext): Integr
 			create: connection => new LinearIssueWriter(new LinearIssueWriteTransport(linearRequest, connection)),
 			validateScope: isLinearIssueWriteScope,
 			toFailure: toLinearIssueWriteFailure,
+		},
+		trelloCard: {
+			create: connection =>
+				new TrelloCardWriter(new TrelloCardWriteTransport(trelloRequest, connection), activeTrelloWrites),
+			validateScope: isTrelloCardWriteScope,
+			toFailure: toTrelloCardWriteFailure,
 		},
 	});
 }
