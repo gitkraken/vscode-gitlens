@@ -397,6 +397,15 @@ export interface RunOptions<TEncoding = BufferEncoding | 'buffer'> {
 
 const bufferExceededRegex = /stdout maxBuffer( length)? exceeded/;
 
+export function withoutTrace2EventLines(text: string): string {
+	if (!text.includes('{"event":')) return text;
+
+	return text
+		.split('\n')
+		.filter(line => !line.startsWith('{"event":'))
+		.join('\n');
+}
+
 type ExitCodeOnlyRunOptions<TEncoding = BufferEncoding | 'buffer'> = RunOptions<TEncoding> & { exitCodeOnly: true };
 
 export function run(
@@ -705,8 +714,10 @@ export function runSpawn<T extends string | Buffer>(
 			if (code !== 0 || signal) {
 				const stdio = getStdio<string>(errorEncoding);
 				const { stdout, stderr } = stdio instanceof Promise ? await stdio : stdio;
-				if (stderr.length && !options?.quiet && scope?.enabled('debug')) {
-					scope?.warn(`[EXEC] '${command} ${args.join(' ')}' \u2022 ${stderr}`);
+				const loggedStderr =
+					!options?.quiet && scope?.enabled('debug') ? withoutTrace2EventLines(stderr) : undefined;
+				if (loggedStderr) {
+					scope?.warn(`[EXEC] '${command} ${args.join(' ')}' \u2022 ${loggedStderr}`);
 				}
 
 				if (signal === 'SIGTERM') {
@@ -742,10 +753,12 @@ export function runSpawn<T extends string | Buffer>(
 
 			const stdio = getStdio<T>(encoding);
 			const { stdout, stderr } = stdio instanceof Promise ? await stdio : stdio;
-			if (stderr.length && !options?.quiet && scope?.enabled('debug')) {
-				scope?.warn(
-					`[EXEC] '${command} ${args.join(' ')}' \u2022 ${typeof stderr === 'string' ? stderr : stderr.toString()}`,
-				);
+			const loggedStderr =
+				stderr.length && !options?.quiet && scope?.enabled('debug')
+					? withoutTrace2EventLines(typeof stderr === 'string' ? stderr : stderr.toString())
+					: undefined;
+			if (loggedStderr) {
+				scope?.warn(`[EXEC] '${command} ${args.join(' ')}' \u2022 ${loggedStderr}`);
 			}
 
 			// The guard above already rejected every non-zero and every signalled close, so this is a clean
