@@ -453,7 +453,7 @@ suite('StatusGitSubProvider — generation-stamped dedup', () => {
 });
 
 /** Resolves each `git.run` immediately, recording the full argv so a test can assert exact CLI flags. */
-function createArgvRecordingGit(stdout: string = porcelainV2('main')) {
+function createArgvRecordingGit(stdout: string = porcelainV2('main'), stderr = '') {
 	const calls: { options: Record<string, unknown>; args: string[] }[] = [];
 	const git = {
 		options: { gitTimeout: 60000 },
@@ -463,7 +463,7 @@ function createArgvRecordingGit(stdout: string = porcelainV2('main')) {
 			calls.push({ options: options, args: args });
 			return Promise.resolve({
 				stdout: stdout,
-				stderr: '',
+				stderr: stderr,
 				exitCode: 0,
 				completion: { status: 'exited', code: 0 },
 			});
@@ -576,6 +576,110 @@ suite('StatusGitSubProvider.getStatus — untracked/branch options', () => {
 		await Promise.all([provider.getStatus(repoPath), provider.getStatus(repoPath, { untracked: 'no' })]);
 
 		assert.strictEqual(calls.length, 2, 'a non-default variant must not join the default run');
+	});
+});
+
+suite('StatusGitSubProvider.getStatus — stale index entries', () => {
+	const sid = '20261205T231000.948122Z-H42fc07b6-P00312b02';
+	const changedStatus = [
+		porcelainV2('main'),
+		'1 .M N... 100644 100644 100644 abc1234 def5678 changed.txt\n',
+		'1 M. N... 100644 100644 100644 abc1234 def5678 staged.txt\n',
+		'? untracked.txt\n',
+	].join('');
+
+	function trace2Data(key: string, value: number): string {
+		return `{"event":"data","sid":"${sid}","thread":"main","category":"index","key":"${key}","value":"${value}"}\n`;
+	}
+
+	function statMisses(misses: number): string {
+		return trace2Data('preload/sum_lstat', 1500) + trace2Data('refresh/sum_lstat', misses);
+	}
+
+	let cache: Cache;
+
+	setup(() => {
+		cache = new Cache();
+	});
+
+	teardown(() => {
+		cache.dispose();
+	});
+
+	function createRefreshingProvider(git: Git, afterWrites: boolean) {
+		const reads: [string, number][] = [];
+		const provider = new StatusGitSubProvider({ config: undefined } as unknown as GitServiceContext, git, cache, {
+			indexRefresher: {
+				afterWrites: afterWrites,
+				scheduleAfterStaleRead: (checkoutPath: string, stale: number) => reads.push([checkoutPath, stale]),
+			},
+		} as unknown as CliGitProviderInternal);
+		return { provider: provider, reads: reads };
+	}
+
+	test('reports the stat misses beyond the tracked files changed in the working tree, asking git for trace2', async () => {
+		const { git, calls } = createArgvRecordingGit(changedStatus, statMisses(4));
+		const { provider, reads } = createRefreshingProvider(git, true);
+
+		await provider.getStatus(repoPath);
+
+		assert.deepStrictEqual(calls[0].options.env, { GIT_OPTIONAL_LOCKS: '0', GIT_TRACE2_EVENT: '1' });
+		assert.deepStrictEqual(reads, [[repoPath, 3]]);
+	});
+
+	test('reports 0 when every stat miss is a tracked file changed in the working tree', async () => {
+		const { git } = createArgvRecordingGit(changedStatus, statMisses(1));
+		const { provider, reads } = createRefreshingProvider(git, true);
+
+		await provider.getStatus(repoPath);
+
+		assert.deepStrictEqual(reads, [[repoPath, 0]]);
+	});
+
+	test('reports nothing without trace2 output, or when git counted every entry for want of a preload', async () => {
+		for (const stderr of ['', trace2Data('refresh/sum_lstat', 1500)]) {
+			const { git } = createArgvRecordingGit(changedStatus, stderr);
+			const { provider, reads } = createRefreshingProvider(git, true);
+
+			await provider.getStatus(repoPath);
+
+			assert.deepStrictEqual(reads, [], JSON.stringify(stderr));
+		}
+	});
+
+	test('asks for no trace2 and reports nothing with the option off, nor for a read of one path', async () => {
+		const off = createArgvRecordingGit(changedStatus, statMisses(4));
+		const offProvider = createRefreshingProvider(off.git, false);
+		await offProvider.provider.getStatus(repoPath);
+
+		const scoped = createArgvRecordingGit(changedStatus, statMisses(4));
+		const scopedProvider = createRefreshingProvider(scoped.git, true);
+		await scopedProvider.provider.getStatusForFile(repoPath, `${repoPath}/changed.txt`, { renames: false });
+
+		for (const { calls } of [off, scoped]) {
+			assert.deepStrictEqual(calls[0].options.env, { GIT_OPTIONAL_LOCKS: '0' });
+		}
+		assert.deepStrictEqual([...offProvider.reads, ...scopedProvider.reads], []);
+	});
+
+	test("rejects with git's own message, without the trace2 events it asked for", async () => {
+		const fatal = 'fatal: not a git repository (or any of the parent directories): .git';
+		const git = {
+			options: { gitTimeout: 60000 },
+			supports: () => Promise.resolve(true),
+			run: () =>
+				Promise.reject(
+					new GitError(new RunError({ message: 'failed', code: 128 }, '', `${statMisses(0)}${fatal}\n`)),
+				),
+		} as unknown as Git;
+		const { provider } = createRefreshingProvider(git, true);
+
+		await assert.rejects(provider.getStatus(repoPath), (ex: unknown) => {
+			assert.ok(ex instanceof GitError);
+			assert.strictEqual(ex.message, fatal);
+			assert.strictEqual(ex.exitCode, 128);
+			return true;
+		});
 	});
 });
 

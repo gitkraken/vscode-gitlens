@@ -49,7 +49,7 @@ import { getChangesForCommand, leadingCommand, scanLeadingOptions } from './comm
 import { EventLoopMonitor } from './eventLoopMonitor.js';
 import { CancelledRunError, RunError } from './exec.errors.js';
 import type { ProcessSpawner, ProcessSpawnOptions, RunOptions, RunResult } from './exec.js';
-import { endStdin, fsExists, runSpawn } from './exec.js';
+import { endStdin, fsExists, runSpawn, withoutTrace2EventLines } from './exec.js';
 import type { GitCommandPriority, GitResult, GitRunOptions, GitSpawnOptions } from './exec.types.js';
 import type { FilteredGitFeatures, GitFeatureOrPrefix, GitFeatures } from './features.js';
 import { gitFeaturesByVersion } from './features.js';
@@ -2282,13 +2282,14 @@ export class Git {
 			} catch {}
 		}
 
+		const exMessage = ex != null ? withoutTrace2EventLines(ex.message) : undefined;
 		if (ex != null) {
 			Logger.error(
 				undefined,
 				`${formatLoggableScopeBlock(id ? `GIT:\u2190${id}` : 'GIT')} ${command} \u00b7 ${
 					isCancellationError(ex)
 						? `cancelled${ex.reason != null ? ` (${ex.reason === 'aborted' ? 'cancellation' : ex.reason})` : ''}`
-						: (ex.message || String(ex) || '')
+						: (exMessage || ex.name)
 								.trim()
 								.replace(/fatal:\s*/g, '')
 								.replace(/\r?\n|\r/g, ' \u00b7 ')
@@ -2309,7 +2310,9 @@ export class Git {
 			`${duration}ms`,
 		)} ${command}${status}`;
 		if (ex != null) {
-			this.options.logger?.error(`${logMessage} \u2022 FAILED\n${String(ex)}`);
+			this.options.logger?.error(
+				`${logMessage} \u2022 FAILED\n${exMessage === ex.message ? String(ex) : `${ex.name}: ${exMessage}`}`,
+			);
 		} else {
 			this.options.logger?.info(`${logMessage} \u2022 completed`);
 		}

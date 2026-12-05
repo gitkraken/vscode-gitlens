@@ -6,6 +6,7 @@ export {
 	run,
 	RunError,
 	runSpawn,
+	withoutTrace2EventLines,
 } from '@gitlens/utils/env/node/exec.js';
 export type {
 	ProcessSpawner,

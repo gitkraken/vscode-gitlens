@@ -26,8 +26,10 @@ function fakeClock(startMs: number) {
 		/** Moves the clock to `atMs` and fires the oldest timer still waiting */
 		fire: function (atMs: number) {
 			current = atMs;
-			timers.find(t => !t.cancelled)?.fn();
-			timers.shift();
+			const index = timers.findIndex(t => !t.cancelled);
+			const timer = timers[index];
+			timers.splice(0, index + 1);
+			timer?.fn();
 		},
 	};
 }
@@ -491,6 +493,223 @@ suite('IndexRefresher', () => {
 				}),
 				/merge refused/,
 			);
+		});
+	});
+
+	suite('scheduleAfterStaleRead', () => {
+		function staleReadRefresher(options?: { paused?: boolean }) {
+			const { git, runs, releases } = heldGit();
+			const clock = fakeClock(20_000);
+			const refresher = new IndexRefresher({
+				git: git,
+				afterWrites: true,
+				now: clock.now,
+				setTimer: clock.setTimer,
+				statIndexMtimeMs: async () => 10_100,
+				hasPausedOperation: async () => options?.paused ?? false,
+			});
+			const finishRun = async () => {
+				releases.shift()?.();
+				await refresher.pending('/wt');
+				await flush();
+			};
+			return { refresher: refresher, clock: clock, runs: runs, releases: releases, finishRun: finishRun };
+		}
+
+		test('waits for 2 s without another stale read, then schedules once', async () => {
+			const { refresher, clock, runs, finishRun } = staleReadRefresher();
+
+			refresher.scheduleAfterStaleRead('/wt', 40);
+			refresher.scheduleAfterStaleRead('/wt', 50);
+			await flush();
+			assert.deepStrictEqual(
+				clock.timers.map(t => [t.ms, t.cancelled]),
+				[
+					[2_000, true],
+					[2_000, false],
+				],
+			);
+			assert.strictEqual(runs.length, 0);
+
+			clock.fire(22_000);
+			await flush();
+			assert.strictEqual(runs.length, 1);
+			await finishRun();
+		});
+
+		test('backs off from reads of no more than the count it last refreshed for, a higher one schedules, and a read of 0 cancels a wait', async () => {
+			const { refresher, clock, runs, finishRun } = staleReadRefresher();
+
+			refresher.scheduleAfterStaleRead('/wt', 40);
+			clock.fire(22_000);
+			await flush();
+			await finishRun();
+
+			refresher.scheduleAfterStaleRead('/wt', 40);
+			refresher.scheduleAfterStaleRead('/wt', 39);
+			assert.strictEqual(clock.timers.length, 0, 'the refresh left the same count or fewer');
+
+			refresher.scheduleAfterStaleRead('/wt', 41);
+			refresher.scheduleAfterStaleRead('/wt', 0);
+			assert.deepStrictEqual(
+				clock.timers.map(t => t.cancelled),
+				[true],
+			);
+
+			refresher.scheduleAfterStaleRead('/wt', 40);
+			clock.fire(32_000);
+			await flush();
+			assert.strictEqual(runs.length, 2);
+			await finishRun();
+		});
+
+		test('retries the count it last refreshed for after 30 s, doubling the back-off with each repeat', async () => {
+			const { refresher, clock, runs, finishRun } = staleReadRefresher();
+
+			refresher.scheduleAfterStaleRead('/wt', 40);
+			clock.fire(22_000);
+			await flush();
+			await finishRun();
+
+			for (const [backedOffUntil, refreshAt] of [
+				[52_000, 54_000],
+				[114_000, 116_000],
+			]) {
+				clock.fire(backedOffUntil - 1);
+				refresher.scheduleAfterStaleRead('/wt', 40);
+				assert.strictEqual(clock.timers.length, 0, `backed off before ${backedOffUntil}`);
+
+				clock.fire(backedOffUntil);
+				refresher.scheduleAfterStaleRead('/wt', 40);
+				clock.fire(refreshAt);
+				await flush();
+				await finishRun();
+			}
+			assert.strictEqual(runs.length, 3);
+		});
+
+		test('reads at a floor no refresh clears wait out a back-off that keeps doubling across a higher read', async () => {
+			const { refresher, clock, runs, finishRun } = staleReadRefresher();
+
+			refresher.scheduleAfterStaleRead('/wt', 2);
+			clock.fire(22_000);
+			await flush();
+			await finishRun();
+
+			clock.fire(30_000);
+			refresher.scheduleAfterStaleRead('/wt', 3);
+			clock.fire(32_000);
+			await flush();
+			await finishRun();
+			assert.strictEqual(runs.length, 2);
+
+			for (const at of [33_000, 62_000, 91_999]) {
+				clock.fire(at);
+				refresher.scheduleAfterStaleRead('/wt', 2);
+				assert.strictEqual(clock.timers.length, 0, `backed off at ${at}`);
+			}
+
+			clock.fire(92_000);
+			refresher.scheduleAfterStaleRead('/wt', 2);
+			clock.fire(94_000);
+			await flush();
+			await finishRun();
+			assert.strictEqual(runs.length, 3);
+
+			clock.fire(213_999);
+			refresher.scheduleAfterStaleRead('/wt', 2);
+			assert.strictEqual(clock.timers.length, 0, 'the back-off doubled again, to 120 s');
+		});
+
+		test('a stale read, or the end of its wait, while a refresh is pending schedules no second one', async () => {
+			const { refresher, clock, runs, releases } = staleReadRefresher();
+
+			refresher.scheduleAfterStaleRead('/wt', 40);
+			refresher.schedule('/wt');
+			refresher.scheduleAfterStaleRead('/wt', 50);
+			clock.fire(22_000);
+			await flush();
+			releases.shift()?.();
+			await flush();
+
+			assert.strictEqual(runs.length, 1);
+			assert.strictEqual(refresher.pending('/wt'), undefined);
+			assert.strictEqual(clock.timers.length, 0);
+		});
+
+		test('a wait begun before a refresh that has since ended schedules no second one', async () => {
+			const { refresher, clock, runs, finishRun } = staleReadRefresher();
+
+			refresher.scheduleAfterStaleRead('/wt', 40);
+			refresher.schedule('/wt');
+			await flush();
+			await finishRun();
+			clock.fire(22_000);
+			await flush();
+
+			assert.strictEqual(runs.length, 1);
+		});
+
+		test('puts off a refresh due within 10 s of the last one rather than dropping it', async () => {
+			const { refresher, clock, runs, finishRun } = staleReadRefresher();
+
+			refresher.scheduleAfterStaleRead('/wt', 40);
+			clock.fire(22_000);
+			await flush();
+			await finishRun();
+
+			refresher.scheduleAfterStaleRead('/wt', 50);
+			clock.fire(25_500);
+			await flush();
+			assert.strictEqual(runs.length, 1);
+			assert.deepStrictEqual(
+				clock.timers.map(t => t.ms),
+				[6_500],
+			);
+
+			clock.fire(32_000);
+			await flush();
+			assert.strictEqual(runs.length, 2);
+			await finishRun();
+		});
+
+		test('schedules nothing for a checkout with a paused operation', async () => {
+			const { refresher, clock, runs } = staleReadRefresher({ paused: true });
+
+			refresher.scheduleAfterStaleRead('/wt', 40);
+			clock.fire(22_000);
+			await flush();
+
+			assert.strictEqual(runs.length, 0);
+			assert.strictEqual(refresher.pending('/wt'), undefined);
+		});
+
+		test('dispose cancels a wait for stale reads to go quiet', async () => {
+			const { refresher, clock, runs } = staleReadRefresher();
+
+			refresher.scheduleAfterStaleRead('/wt', 40);
+			refresher.dispose();
+			clock.fire(22_000);
+			await flush();
+
+			assert.deepStrictEqual(
+				clock.timers.map(t => t.cancelled),
+				[true],
+			);
+			assert.strictEqual(runs.length, 0);
+		});
+
+		test('schedules nothing without the option', async () => {
+			const { git, runs } = heldGit();
+			const clock = fakeClock(20_000);
+			const refresher = new IndexRefresher({ git: git, ...settled, setTimer: clock.setTimer });
+
+			refresher.scheduleAfterStaleRead('/wt', 40);
+			await flush();
+
+			assert.strictEqual(clock.timers.length, 0);
+			assert.strictEqual(runs.length, 0);
+			assert.strictEqual(refresher.pending('/wt'), undefined);
 		});
 	});
 });

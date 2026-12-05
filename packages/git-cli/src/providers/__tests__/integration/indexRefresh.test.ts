@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
 import { rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import * as sinon from 'sinon';
 import { normalizePath } from '@gitlens/utils/path.js';
 import type { TestRepo } from './helpers.js';
 import {
@@ -347,6 +348,69 @@ suite('Index refresh', () => {
 			await repo.provider.pausedOps.abortPausedOperation(repo.path);
 
 			assert.ok(repo.provider.indexRefresher.pending(repo.path), 'the abort reset the conflicted file');
+		});
+	});
+
+	suite('after a stale read', () => {
+		test('a status of a worktree a shell `git worktree add` left stale refreshes it, and the next status finds it trusted', async () => {
+			const timers: (() => void)[] = [];
+			const repo = createTestRepo({
+				refreshIndexAfterWrites: true,
+				indexRefresh: {
+					now: () => Date.now(),
+					setTimer: fn => {
+						timers.push(fn);
+						return () => {};
+					},
+				},
+			});
+			const worktreeParent = makeTempDir('gitlens-index-refresh-');
+			try {
+				for (let i = 0; i < 1100; i++) {
+					writeFileSync(join(repo.path, `file-${i}.txt`), `${i}\n`);
+				}
+				git(repo.path, 'add', '.');
+				git(repo.path, 'commit', '-q', '-m', 'enough files for git to preload the index');
+				const worktreePath = join(worktreeParent, 'wt');
+				git(repo.path, 'worktree', 'add', '-q', '-b', 'feature', worktreePath);
+
+				const past = new Date(Date.now() - 10_000);
+				for (const name of git(worktreePath, 'ls-files').split('\n').filter(Boolean)) {
+					utimesSync(join(worktreePath, name), past, past);
+				}
+				utimesSync(
+					git(worktreePath, 'rev-parse', '--path-format=absolute', '--git-path', 'index').trim(),
+					past,
+					past,
+				);
+
+				const refresher = repo.provider.indexRefresher;
+				const reads = sinon.spy(refresher, 'scheduleAfterStaleRead');
+				const schedule = refresher.schedule.bind(refresher);
+				const scheduled = new Promise<void>(resolve => {
+					sinon.stub(refresher, 'schedule').callsFake(path => {
+						schedule(path);
+						resolve();
+					});
+				});
+
+				const stale = await repo.provider.status.getStatus(worktreePath);
+				assert.strictEqual(stale?.files.length, 0);
+				assert.deepStrictEqual(reads.args, [[worktreePath, 1101]]);
+				assert.strictEqual(timers.length, 1, 'waits for reads to go quiet');
+
+				timers.shift()?.();
+				await scheduled;
+				await refresher.pending(worktreePath);
+
+				await repo.provider.status.getStatus(worktreePath);
+				assert.deepStrictEqual(reads.lastCall.args, [worktreePath, 0]);
+				assert.strictEqual(timers.length, 0);
+			} finally {
+				sinon.restore();
+				repo.cleanup();
+				rmSync(worktreeParent, { recursive: true, force: true });
+			}
 		});
 	});
 
