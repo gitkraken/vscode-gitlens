@@ -27,6 +27,35 @@ function cloudSession(id: string, overrides?: Partial<ProviderAuthenticationSess
 const githubDescriptor = { domain: 'github.com', scopes: ['repo'] };
 
 suite('ConfiguredIntegrationService relationship currency', () => {
+	test('preserves local and cloud credentials when secret storage is temporarily unavailable', async () => {
+		const runtime = createFakeRuntime();
+		const service = new ConfiguredIntegrationService(runtime);
+		const getSecret = runtime.storage.getSecret;
+		const failure = new Error('Secret storage unavailable');
+		try {
+			for (const cloud of [true, false]) {
+				const id = cloud ? GitCloudHostIntegrationId.GitHub : GitCloudHostIntegrationId.GitLab;
+				const session = cloudSession('saved', { cloud: cloud, domain: cloud ? 'github.com' : 'gitlab.com' });
+				await service.storeSession(id, session);
+				const descriptor = { connectionId: session.id, cloud: cloud, domain: session.domain, scopes: ['repo'] };
+				runtime.storage.getSecret = async () => {
+					throw failure;
+				};
+				await assert.rejects(service.getStoredSession(id, descriptor), error => error === failure);
+				assert.ok(
+					service
+						.getConfigured(id)
+						.some(connection => connection.id === session.id && connection.cloud === cloud),
+				);
+
+				runtime.storage.getSecret = getSecret;
+				assert.equal((await service.getStoredSession(id, descriptor))?.accessToken, session.accessToken);
+			}
+		} finally {
+			service.dispose();
+		}
+	});
+
 	test('two hydrated services preserve secondary accounts, primary promotion and other providers on disk', async () => {
 		const runtime = createFakeRuntime();
 		const first = new ConfiguredIntegrationService(runtime);
