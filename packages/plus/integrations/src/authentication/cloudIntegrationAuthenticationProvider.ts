@@ -514,7 +514,7 @@ export class CloudIntegrationAuthenticationProvider<
 			// primary/legacy connection id so existing single-connection storage keys are preserved.
 			id: session.id ?? fallbackId,
 			accessToken: session.accessToken,
-			scopes: descriptor.scopes,
+			scopes: session.scopes ? session.scopes.split(',') : descriptor.scopes,
 			account: {
 				id: '',
 				label: '',

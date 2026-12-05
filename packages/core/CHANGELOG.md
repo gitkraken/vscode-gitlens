@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds Asana task write discovery, point reads by GID or URL, creation, editing, completion, same-project section moves, and confirmed deletion to `IntegrationManager`; task receipts include the assignee and a subtask's inherited projects ([#6275](https://github.com/gitkraken/vscode-gitlens/issues/6275)).
+
+### Changed
+
+- Changes refreshed cloud integration sessions to report the scopes the GitKraken backend stores for the connection instead of the integration's default scopes ([#6275](https://github.com/gitkraken/vscode-gitlens/issues/6275)).
+
 ## [0.68.0] - 2026-12-05
 
 ### Added
