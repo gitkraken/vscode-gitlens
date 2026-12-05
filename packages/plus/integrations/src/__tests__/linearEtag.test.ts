@@ -31,6 +31,7 @@ type RawIssue = {
 	createdAt: string;
 	updatedAt: string | null;
 	archivedAt: string | null;
+	trashed: true | null;
 	description: string | null;
 	creator: null;
 	assignee: null;
@@ -61,6 +62,7 @@ function linearIssue(
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: options?.updatedAt === undefined ? '2026-01-02T00:00:00.000Z' : options.updatedAt,
 		archivedAt: options?.archivedAt ?? null,
+		trashed: null,
 		description: 'Details',
 		creator: null,
 		assignee: null,
@@ -82,6 +84,7 @@ interface RecordedRequest {
 	authorization: string | undefined;
 	/** The identifier a full read asked for. */
 	identifier?: string;
+	trashId?: string;
 	/** The team key a cheap check asked for. */
 	teamKey?: string;
 	/** The numbers a cheap check asked for. */
@@ -127,6 +130,8 @@ function fakeLinear(
 		};
 		if (query.includes('query GetIssue(')) {
 			request.identifier = variables.identifier as string;
+		} else if (query.includes('query GetLinearIssueTrashStatus(')) {
+			request.trashId = variables.id as string;
 		} else if (query.includes('query GetIssuesEtagFields(')) {
 			request.teamKey = variables.teamKey as string;
 			request.numbers = variables.numbers as number[];
@@ -137,6 +142,13 @@ function fakeLinear(
 
 		const overridden = options?.respond?.(request);
 		if (overridden != null) return Promise.resolve(overridden);
+
+		if (request.trashId != null) {
+			const issue = issues.find(i => i.id === request.trashId);
+			return Promise.resolve(
+				jsonResponse(200, { data: { issue: issue == null ? null : { id: issue.id, trashed: issue.trashed } } }),
+			);
+		}
 
 		if (request.identifier != null) {
 			const asked = request.identifier.toUpperCase();
@@ -150,7 +162,7 @@ function fakeLinear(
 			.reverse()
 			.map(i => {
 				const node: Record<string, unknown> = {};
-				for (const field of ['identifier', 'number', 'updatedAt', 'archivedAt'] as const) {
+				for (const field of ['identifier', 'number', 'updatedAt', 'archivedAt', 'trashed'] as const) {
 					if (selects(query, field)) {
 						node[field] = i[field];
 					}
@@ -213,7 +225,8 @@ function fulfilled<T>(slots: BatchSlot<T>[] | undefined): T[] {
 
 const cheapChecks = (requests: RecordedRequest[]) => requests.filter(r => r.numbers != null);
 const fullReads = (requests: RecordedRequest[]) => requests.filter(r => r.identifier != null);
-const kinds = (requests: RecordedRequest[]) => requests.map(r => (r.numbers != null ? 'cheap' : 'full'));
+const kinds = (requests: RecordedRequest[]) =>
+	requests.map(r => (r.numbers != null ? 'cheap' : r.trashId != null ? 'trash' : 'full'));
 
 /** The etags a full read hands back, by caller key, to send on a second call. */
 async function seedEtags(
@@ -224,6 +237,96 @@ async function seedEtags(
 	assert.equal(result.fetchFailed, undefined);
 	return new Map(result.items.filter(i => i.etag != null).map(i => [i.key, i.etag!]));
 }
+
+suite('Linear issue trash status', () => {
+	const resource = { id: 'workspace-1', key: 'ENG', name: 'Engineering' };
+	const archivedAt = '2026-02-01T00:00:00.000Z';
+
+	for (const [status, archive, trashed] of [
+		['active', null, null],
+		['archived', archivedAt, null],
+		['trashed', archivedAt, true],
+	] as const) {
+		test(`reads the issue by identifier when ${status}`, async () => {
+			const runtime = createFakeRuntime();
+			const issue = { ...linearIssue('ENG-1', { archivedAt: archive }), trashed: trashed };
+			const requests = fakeLinear(runtime, [issue]);
+			const { manager, linear } = await connectedLinear(runtime);
+			try {
+				const result = await linear.getIssueResult(resource, issue.identifier);
+				assert.equal(result?.error, undefined);
+				assert.equal(result?.value?.state, trashed ? undefined : archive ? 'closed' : 'opened');
+				assert.deepEqual(kinds(requests), archive ? ['full', 'trash'] : ['full']);
+				if (archive) {
+					assert.equal(requests[1].trashId, issue.id);
+					assert.equal(requests[1].authorization, requests[0].authorization);
+				}
+
+				requests.length = 0;
+				const batch = await manager.getIssuesBatch({
+					providerId: IssuesCloudHostIntegrationId.Linear,
+					targets: [target(issue.identifier)],
+				});
+				assert.equal(batch.fetchFailed, undefined);
+				assert.equal(batch.items.length, 1);
+				assert.equal(batch.items[0].issue?.closed, trashed ? undefined : archive != null);
+				assert.deepEqual(kinds(requests), archive ? ['full', 'trash'] : ['full']);
+			} finally {
+				manager.dispose();
+			}
+		});
+	}
+
+	for (const body of [
+		{ errors: [{ message: 'Unavailable' }] },
+		{ data: { issue: { id: 'wrong', trashed: true } } },
+		{ data: { issue: null } },
+	]) {
+		test(`refuses an archived point read when the trash check returns ${JSON.stringify(body)}`, async () => {
+			const runtime = createFakeRuntime();
+			const issue = linearIssue('ENG-1', { archivedAt: archivedAt });
+			const requests = fakeLinear(runtime, [issue], {
+				respond: request => (request.trashId != null ? jsonResponse(200, body) : undefined),
+			});
+			const { manager, linear } = await connectedLinear(runtime);
+			try {
+				const result = await linear.getIssueResult(resource, issue.identifier);
+				assert.ok(result?.error);
+				assert.equal(result.value, undefined);
+				assert.deepEqual(kinds(requests), ['full', 'trash']);
+
+				const batch = await linear.getIssuesByResourceIdBatchResult([target(issue.identifier)]);
+				assert.ok(batch?.error, 'the batch with only a failed target returns an error');
+				assert.equal(batch.value, undefined);
+			} finally {
+				manager.dispose();
+			}
+		});
+	}
+
+	test('answers absence from an explicitly trashed etag row without a full read', async () => {
+		const runtime = createFakeRuntime();
+		const issue = linearIssue('ENG-1');
+		const requests = fakeLinear(runtime, [issue]);
+		const { manager } = await connectedLinear(runtime);
+		try {
+			const etags = await seedEtags(manager, [target(issue.identifier)]);
+			issue.archivedAt = archivedAt;
+			issue.trashed = true;
+			requests.length = 0;
+
+			const batch = await manager.getIssuesBatch({
+				providerId: IssuesCloudHostIntegrationId.Linear,
+				targets: [target(issue.identifier, { etag: etags.get(issue.identifier) })],
+			});
+			assert.deepEqual(batch.items, [{ key: issue.identifier }]);
+			assert.equal(batch.fetchFailed, undefined);
+			assert.deepEqual(kinds(requests), ['cheap']);
+		} finally {
+			manager.dispose();
+		}
+	});
+});
 
 suite('Linear cheap etag check', () => {
 	suite('agreement: a full read and a cheap check of the same issue compute the same etag', () => {
@@ -279,7 +382,10 @@ suite('Linear cheap etag check', () => {
 				assert.equal(full.closed, c.closed, 'the full read maps the state as expected');
 				assert.equal(issueEtag(cheap, []), issueEtag(issueEtagFieldsFromShape(full), []));
 				assert.equal(cheap.updatedDate.getTime(), new Date(c.updatedAt).getTime());
-				assert.deepEqual(kinds(requests), ['full', 'cheap']);
+				assert.deepEqual(
+					kinds(requests),
+					c.archivedAt == null ? ['full', 'cheap'] : ['full', 'trash', 'cheap'],
+				);
 				assert.deepEqual(cheapChecks(requests)[0].numbers, [1]);
 				assert.equal(cheapChecks(requests)[0].teamKey, 'ENG');
 
@@ -911,7 +1017,7 @@ suite('Linear cheap etag check', () => {
 				assert.match(body, new RegExp(`\\$${name}\\b`), `$${name} is used`);
 			}
 
-			for (const field of ['number', 'updatedAt', 'archivedAt', 'state', 'type']) {
+			for (const field of ['number', 'updatedAt', 'archivedAt', 'trashed', 'state', 'type']) {
 				assert.ok(selects(cheap.query, field), `selects ${field}`);
 			}
 

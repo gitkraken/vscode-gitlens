@@ -14,6 +14,9 @@ import type { IntegrationManagerContext } from './managerContext.js';
 import { toIntegrationServiceContext } from './managerContext.js';
 import { GitLabIssueWriter } from './providers/gitlab/issueWrites.js';
 import { GitLabMergeRequestWriter } from './providers/gitlab/mergeRequestWrites.js';
+import { isLinearIssueWriteScope, LinearIssueWriter } from './providers/linearIssueWrites.js';
+import { LinearIssueWriteTransport, toLinearIssueWriteFailure } from './providers/linearIssueWriteTransport.js';
+import { createProviderApiRequest } from './providers/providerApiClient.js';
 
 export type { Autolink, AutolinkReference, DynamicAutolinkReference, RefSet } from '@gitlens/git/models/autolink.js';
 export type { ProviderReference } from '@gitlens/git/models/remoteProvider.js';
@@ -108,6 +111,20 @@ export type {
 	IssueTrackerWriteTargetOptions,
 	IssueTrackerWriteTargetResult,
 } from './models/issueTrackerWrites.js';
+export type {
+	LinearIssueCreateOptions,
+	LinearIssueCreateOptionsResult,
+	LinearIssueDeleteOptions,
+	LinearIssueDeleteResult,
+	LinearIssueMutationTarget,
+	LinearIssueReceipt,
+	LinearIssueWorkflowState,
+	LinearIssueWriteOptions,
+	LinearIssueWriteOptionsResult,
+	LinearIssueWriteResult,
+	LinearIssueWriteScope,
+	LinearIssueWriteTargetOptions,
+} from './models/linearIssueWrites.js';
 export type {
 	AzurePullRequestCreateCapabilityOptions,
 	AzurePullRequestCreateCapabilityResult,
@@ -212,9 +229,16 @@ export type {
  * own VS Code subscriptions.
  */
 export function createIntegrationManager(ctx: IntegrationManagerContext): IntegrationManager {
+	const http = ctx.http;
+	const linearRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent, true);
 	return createIntegrationService(toIntegrationServiceContext(ctx), {
-		issue: transport => new GitLabIssueWriter(transport),
-		mergeRequest: transport => new GitLabMergeRequestWriter(transport),
+		gitLabIssue: transport => new GitLabIssueWriter(transport),
+		gitLabMergeRequest: transport => new GitLabMergeRequestWriter(transport),
+		linearIssue: {
+			create: connection => new LinearIssueWriter(new LinearIssueWriteTransport(linearRequest, connection)),
+			validateScope: isLinearIssueWriteScope,
+			toFailure: toLinearIssueWriteFailure,
+		},
 	});
 }
 

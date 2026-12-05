@@ -11,6 +11,7 @@ import {
 export function createProviderApiRequest(
 	fetch: (input: string | URL, init?: RequestInit) => Promise<Response>,
 	userAgent?: string,
+	parseGraphQLErrorBody = false,
 ): ProviderRequestFunction {
 	return async <T>({ url, ...options }: ProviderRequestOptions): Promise<ProviderRequestResponse<T>> => {
 		try {
@@ -19,7 +20,12 @@ export function createProviderApiRequest(
 					...options,
 					headers: { ...(userAgent != null ? { 'User-Agent': userAgent } : {}), ...options.headers },
 				});
-				return parseFetchResponseForApi<T>(response, () => hasAuthorization(options.headers), url);
+				return parseFetchResponseForApi<T>(
+					response,
+					() => hasAuthorization(options.headers),
+					url,
+					parseGraphQLErrorBody,
+				);
 			});
 		} catch (ex) {
 			throw markRequestError(ex, { url: url, method: options.method });
@@ -31,6 +37,7 @@ export async function parseFetchResponseForApi<T>(
 	response: Response,
 	sentCredential?: () => boolean,
 	requestUrl = response.url,
+	parseGraphQLErrorBody = false,
 ): Promise<ProviderRequestResponse<T>> {
 	const contentType = (response.headers.get('content-type') || '').toLowerCase();
 
@@ -53,11 +60,11 @@ export async function parseFetchResponseForApi<T>(
 
 	const headers = Object.fromEntries(response.headers.entries());
 	try {
-		if (!response.ok && requestUrl === 'https://api.github.com/graphql') {
+		if (!response.ok && (parseGraphQLErrorBody || requestUrl === 'https://api.github.com/graphql')) {
 			// KEEP: GraphQL execution evidence can arrive with a missing or incorrect media type.
 			body = await response.json();
 			if (body == null || typeof body !== 'object' || Array.isArray(body)) {
-				throw new Error('Expected a GitHub GraphQL response object.');
+				throw new Error('Expected a GraphQL response object.');
 			}
 		} else if (contentType.startsWith('application/json')) {
 			const text = await response.text();

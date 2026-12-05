@@ -12,7 +12,11 @@ import { getScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { mapSettledBounded } from '@gitlens/utils/promise.js';
 import { PromiseCache } from '@gitlens/utils/promiseCache.js';
 import type { IntegrationAuthenticationProviderDescriptor } from '../authentication/integrationAuthenticationProvider.js';
-import type { ConnectionResource, ProviderAuthenticationSession } from '../authentication/models.js';
+import type {
+	ConfiguredIntegrationDescriptor,
+	ConnectionResource,
+	ProviderAuthenticationSession,
+} from '../authentication/models.js';
 import { toTokenWithInfo } from '../authentication/models.js';
 import { toCollectionScopeFailure } from '../collectionMetadata.js';
 import { IssuesCloudHostIntegrationId } from '../constants.js';
@@ -35,6 +39,7 @@ import { IssueFilter } from '../providerFilters.js';
 import type { IssueEtagFields } from '../reads/etag.js';
 import type { LinearIssueEtagNode } from './linearIssuesEtag.js';
 import { linearIssuesEtagMaxNumbers, toLinearIssueEtagFields } from './linearIssuesEtag.js';
+import type { LinearIssueWriteConnection } from './linearIssueWriteTransport.js';
 import { providersMetadata } from './metadata.js';
 import type {
 	ProviderApiCollectionResult,
@@ -105,6 +110,21 @@ function viewerScope(viewerId: string, filters: IssueFilter[] | undefined): Line
 }
 
 export class LinearIntegration extends IssuesIntegration<IssuesCloudHostIntegrationId.Linear> {
+	async getIssueWriteConnection(
+		connection: ConfiguredIntegrationDescriptor,
+		isSelectionCurrent: () => boolean,
+	): Promise<LinearIssueWriteConnection | undefined> {
+		if (!isSelectionCurrent()) return undefined;
+
+		const { id, cloud } = connection;
+		const session = await this.resolveReadSessionOrThrow(id, undefined, cloud);
+		if (session?.id !== id || session.cloud !== cloud || !session.accessToken) return undefined;
+
+		const tracked = this.trackWriteSession(session, { cloud: cloud, observeHostChanges: true });
+		const isRetired = () => !isSelectionCurrent() || !this.isIntegrationAccessEnabled() || tracked.isRetired();
+		return { session: session, isCurrent: tracked, isRetired: isRetired };
+	}
+
 	/**
 	 * Built from the teams, so it follows them: rebuilt when the team list changes or the caches are dropped, and once
 	 * {@link isAutolinkSetExpired}: older than the TTL, or than a shorter retry delay when the organization or the teams
@@ -961,11 +981,7 @@ export class LinearIntegration extends IssuesIntegration<IssuesCloudHostIntegrat
 		id: string,
 		_resourceUrl: string | undefined,
 	): Promise<Issue | undefined> {
-		const api = await this.getProvidersApi();
-		const result = await api.getIssue(toTokenWithInfo(this.id, session), {
-			resourceId: resourceId,
-			number: id,
-		});
+		const result = await this.getVisibleProviderIssue(session, resourceId, id);
 		return result && fromProviderIssue(result, this, { projection: 'batch' });
 	}
 
@@ -975,11 +991,8 @@ export class LinearIntegration extends IssuesIntegration<IssuesCloudHostIntegrat
 	 * per issue. A request that throws rejects only its own targets' slots, with its error classified as the full
 	 * read's would be.
 	 *
-	 * Never proves an absence. The query filters by the team's CURRENT key and asks for archived issues too, but the
-	 * full read's `issue(id:)` may also resolve an identifier the issue no longer carries (its team was renamed, or it
-	 * moved to another team), so an issue the query leaves out may still exist. Its target's slot is rejected, as is a
-	 * target whose identifier isn't a team key and a number, so the full read decides. When no target was answered and
-	 * nothing failed, the check declines instead, so a batch of only such targets costs a full read, not a failure.
+	 * An explicitly trashed issue proves absence. A missing row cannot prove it because Linear's full point read can
+	 * resolve an old identifier after a team rename or move.
 	 */
 	protected override async getProviderIssuesEtagFieldsByResourceId(
 		session: ProviderAuthenticationSession,
@@ -1054,8 +1067,14 @@ export class LinearIntegration extends IssuesIntegration<IssuesCloudHostIntegrat
 				for (const [number, indices] of entries) {
 					const issue = byNumber.get(number);
 					let slot: PromiseSettledResult<IssueEtagFields | undefined>;
-					if (issue == null) {
+					if (
+						typeof issue?.identifier !== 'string' ||
+						issue.identifier.toUpperCase() !== `${teamKey}-${number}`
+					) {
 						slot = { status: 'rejected', reason: new Error(`Linear did not return ${teamKey}-${number}`) };
+					} else if (issue.trashed === true) {
+						slot = { status: 'fulfilled', value: undefined };
+						answered = true;
 					} else {
 						try {
 							slot = { status: 'fulfilled', value: toLinearIssueEtagFields(issue) };
@@ -1081,17 +1100,27 @@ export class LinearIntegration extends IssuesIntegration<IssuesCloudHostIntegrat
 		resource: ResourceDescriptor,
 		id: string,
 	): Promise<ProviderIssue | undefined> {
-		const api = await this.getProvidersApi();
 		if (!isIssueResourceDescriptor(resource)) {
 			Logger.error(undefined, 'getProviderIssue: resource is not an IssueResourceDescriptor');
 			return undefined;
 		}
 
-		return api.getIssue(toTokenWithInfo(this.id, session), {
-			resourceId: resource.id,
-			number: id,
-		});
+		return this.getVisibleProviderIssue(session, resource.id, id);
 	}
+
+	private async getVisibleProviderIssue(
+		session: ProviderAuthenticationSession,
+		resourceId: string,
+		id: string,
+	): Promise<ProviderIssue | undefined> {
+		const api = await this.getProvidersApi();
+		const token = toTokenWithInfo(this.id, session);
+		const issue = await api.getIssue(token, { resourceId: resourceId, number: id });
+		if (issue?.closedDate != null && (await api.getLinearIssueTrashed(token, issue.id))) return undefined;
+
+		return issue;
+	}
+
 	private getIssueAutolinkLikeUrl(issue: ProviderIssue): string | null {
 		const url = issue.url;
 		if (url == null) return null;
