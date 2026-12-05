@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-05
+
 ### Added
 
 - Adds Asana task write discovery, point reads by GID or URL, creation, editing, completion, same-project section moves, and confirmed deletion to `IntegrationManager`; task receipts include the assignee and a subtask's inherited projects ([#6275](https://github.com/gitkraken/vscode-gitlens/issues/6275)).
