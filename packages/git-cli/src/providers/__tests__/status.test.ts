@@ -78,6 +78,13 @@ function createDeferredGit(gitTimeout = 60000) {
 			entry.settled = true;
 			entry.resolve(porcelainV2(runLabel));
 		},
+		fail: function (index: number, error: Error): void {
+			const entry = pending[index];
+			if (entry.settled) return;
+
+			entry.settled = true;
+			entry.reject(error);
+		},
 	};
 }
 
@@ -173,6 +180,81 @@ suite('StatusGitSubProvider — generation-stamped dedup', () => {
 		// Same generation, but the in-flight entry is gone — `git status` is a point-in-time read and must
 		// never be served from a settled cache here.
 		void provider.getStatus(repoPath);
+		await flush();
+		assert.strictEqual(fake.runs, 2);
+	});
+
+	test('a reuseGeneration read answers from a reuseGeneration read that settled in this generation, a default one neither leaves nor reuses one', async () => {
+		const fake = createDeferredGit();
+		const provider = createProvider(cache, fake.git);
+
+		const first = provider.getStatus(repoPath, { untracked: 'normal' });
+		await flush();
+		fake.settle(0, 'run1');
+		await first;
+
+		const second = provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
+		await flush();
+		assert.strictEqual(fake.runs, 2, 'a default read leaves nothing to reuse');
+		fake.settle(1, 'run2');
+		await second;
+
+		const reused = await provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
+		assert.strictEqual(fake.runs, 2, 'no third `git status` for the same options in the same generation');
+		assert.strictEqual(reused?.branch, 'run2');
+
+		void provider.getStatus(repoPath, { untracked: 'normal' });
+		await flush();
+		assert.strictEqual(fake.runs, 3, 'a default read stays point-in-time');
+	});
+
+	test('a reuseGeneration read under another spelling of the path re-reads once the generation advances', async () => {
+		const fake = createDeferredGit();
+		const provider = createProvider(cache, fake.git);
+
+		const first = provider.getStatus(`${repoPath}/`, { untracked: 'normal', reuseGeneration: true });
+		await flush();
+		fake.settle(0, 'before');
+		await first;
+
+		cache.onWorkingTreeChanged(repoPath);
+		void provider.getStatus(`${repoPath}/`, { untracked: 'normal', reuseGeneration: true });
+		await flush();
+		assert.strictEqual(fake.runs, 2);
+	});
+
+	test('a reuseGeneration read re-reads once the cache resets or the generation advances', async () => {
+		const fake = createDeferredGit();
+		const provider = createProvider(cache, fake.git);
+
+		const first = provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
+		await flush();
+		fake.settle(0, 'before');
+		await first;
+
+		cache.reset();
+		const afterReset = provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
+		await flush();
+		assert.strictEqual(fake.runs, 2, 'a reset clock must not match a read from before it');
+		fake.settle(1, 'afterReset');
+		assert.strictEqual((await afterReset)?.branch, 'afterReset');
+
+		cache.onWorkingTreeChanged(repoPath);
+		void provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
+		await flush();
+		assert.strictEqual(fake.runs, 3, 'a change must not be answered by the pre-change read');
+	});
+
+	test('a failed read is never reused', async () => {
+		const fake = createDeferredGit();
+		const provider = createProvider(cache, fake.git);
+
+		const first = provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
+		await flush();
+		fake.fail(0, new Error('index.lock exists'));
+		await assert.rejects(first);
+
+		void provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
 		await flush();
 		assert.strictEqual(fake.runs, 2);
 	});

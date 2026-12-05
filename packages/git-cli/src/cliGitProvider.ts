@@ -217,10 +217,14 @@ export class CliGitProvider implements GitProvider {
 		this._git.bindHeadReader(path => readHeadState(path, this.context.fs, this._cache));
 		// Bound even with no folder registered, so a `Git` shared with another provider never keeps that one's folders
 		this._git.bindIgnoredWorktreeRootsReader(path => this.getIgnoredWorktreeRoots(path));
-		this._unregisterListener = this._cache.onDidUnregisterRepoPath(repoPath =>
-			this._git.clearPendingCommands([repoPath]),
-		);
-		this._resetListener = this._cache.onDidReset(() => this._git.clearPendingCommands());
+		this._unregisterListener = this._cache.onDidUnregisterRepoPath(repoPath => {
+			this._git.clearPendingCommands([repoPath]);
+			this._status?.clearSettledStatuses(repoPath);
+		});
+		this._resetListener = this._cache.onDidReset(() => {
+			this._git.clearPendingCommands();
+			this._status?.clearSettledStatuses();
+		});
 	}
 
 	/** The underlying cache instance (for repo path registration, etc.) */

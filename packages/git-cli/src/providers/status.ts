@@ -7,7 +7,7 @@ import { GitStatus } from '@gitlens/git/models/status.js';
 import type { GitStatusFile } from '@gitlens/git/models/statusFile.js';
 import type { GitStatusSubProvider, GitWorkingChangesState } from '@gitlens/git/providers/status.js';
 import type { GitCommandPriority, GitErrorHandling } from '@gitlens/git/run.types.js';
-import { raceWithTimeout } from '@gitlens/utils/cancellation.js';
+import { CancellationError, raceWithTimeout } from '@gitlens/utils/cancellation.js';
 import { debug } from '@gitlens/utils/decorators/log.js';
 import { createDisposable } from '@gitlens/utils/disposable.js';
 import { chunkByStringLength } from '@gitlens/utils/iterable.js';
@@ -17,7 +17,7 @@ import { getSettledValue } from '@gitlens/utils/promise.js';
 import { PromiseMap } from '@gitlens/utils/promiseCache.js';
 import { iterateByDelimiter } from '@gitlens/utils/string.js';
 import type { Uri } from '@gitlens/utils/uri.js';
-import { toFsPath } from '@gitlens/utils/uri.js';
+import { getRepositoryKey, toFsPath } from '@gitlens/utils/uri.js';
 import type { CliGitProviderInternal } from '../cliGitProvider.js';
 import type { GitResult } from '../exec/exec.types.js';
 import type { Git } from '../exec/git.js';
@@ -64,6 +64,15 @@ function getStatusReadKey(options?: { untracked?: 'no' | 'normal' | 'all'; branc
 	return `getStatus:${parts.join(':')}`;
 }
 
+interface StatusStamp {
+	readonly generation: number;
+	readonly closeGeneration: number;
+}
+
+function isSameStatusStamp(a: StatusStamp, b: StatusStamp): boolean {
+	return a.generation === b.generation && a.closeGeneration === b.closeGeneration;
+}
+
 /**
  * Whether `stream` yields anything, stopping at the first chunk. A stream the time limit killed rejects with the same
  * `CancellationError` a timed-out `git.run` (and the backstop above) reject with.
@@ -91,6 +100,7 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 	/** In-flight reads, keyed by `<read>\0<repoPath>\0<generation>`. `PromiseMap` (not a bare Map) so joiners
 	 *  get per-caller cancellation: the shared run aborts only when ALL current callers do. */
 	private readonly _pendingReads = new PromiseMap<string, unknown>();
+	private readonly _settledStatuses = new Map<string, { stamp: StatusStamp; status: GitStatus | undefined }>();
 
 	/**
 	 * Single-flight for point-in-time reads of mutable working-tree state — replaces `@gate`, which dedups on
@@ -155,22 +165,73 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 			force?: boolean;
 			untracked?: 'no' | 'normal' | 'all';
 			branch?: false;
+			reuseGeneration?: boolean;
 		},
 		cancellation?: AbortSignal,
 	): Promise<GitStatus | undefined> {
 		if (repoPath == null) return Promise.resolve(undefined);
 
-		// `-u` already means `-uall`, so an explicit `'all'` shares the default run
+		// SEE: git-status(1), git 2.56.1: a bare `-u` means `-uall`
 		const opts = options?.untracked === 'all' ? { ...options, untracked: undefined } : options;
+		const read = getStatusReadKey(opts);
+		const repoKey = getRepositoryKey(repoPath);
+		const settledKey = `${read}\0${repoKey}`;
+
+		if (opts?.reuseGeneration && !opts.force) {
+			if (cancellation?.aborted) return Promise.reject(new CancellationError());
+
+			const settled = this._settledStatuses.get(settledKey);
+			if (settled != null) {
+				if (isSameStatusStamp(settled.stamp, this.getStatusStamp(repoKey))) {
+					return Promise.resolve(settled.status);
+				}
+
+				this._settledStatuses.delete(settledKey);
+			}
+		}
 
 		return this.dedupeByStatusGeneration(
-			repoPath,
-			getStatusReadKey(opts),
-			(correlationKey, signal) =>
-				this.getStatusCore(repoPath, { ...opts, correlationKey: correlationKey }, signal),
+			repoKey,
+			read,
+			(correlationKey, signal) => {
+				const stamp = this.getStatusStamp(repoKey);
+				return this.getStatusCore(repoPath, { ...opts, correlationKey: correlationKey }, signal).then(
+					status => ({ stamp: stamp, status: status, aborted: signal?.aborted === true }),
+				);
+			},
 			cancellation,
 			opts?.force,
-		);
+		).then(settled => {
+			if (
+				opts?.reuseGeneration &&
+				!settled.aborted &&
+				isSameStatusStamp(settled.stamp, this.getStatusStamp(repoKey))
+			) {
+				this._settledStatuses.set(settledKey, { stamp: settled.stamp, status: settled.status });
+			}
+			return settled.status;
+		});
+	}
+
+	private getStatusStamp(repoKey: string): StatusStamp {
+		return {
+			generation: this.cache.getStatusGeneration(repoKey),
+			closeGeneration: this.cache.getCloseGeneration(repoKey),
+		};
+	}
+
+	clearSettledStatuses(repoPath?: string): void {
+		if (repoPath == null) {
+			this._settledStatuses.clear();
+			return;
+		}
+
+		const suffix = `\0${getRepositoryKey(repoPath)}`;
+		for (const key of this._settledStatuses.keys()) {
+			if (key.endsWith(suffix)) {
+				this._settledStatuses.delete(key);
+			}
+		}
 	}
 
 	private async getStatusCore(

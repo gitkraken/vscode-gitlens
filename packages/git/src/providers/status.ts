@@ -22,6 +22,8 @@ export interface GitStatusSubProvider {
 			untracked?: 'no' | 'normal' | 'all';
 			/** `false` omits `--branch`, computing no upstream ahead/behind; the result's `branch`, `sha`, `upstream` and `detached` are then not read and mean nothing */
 			branch?: false;
+			/** Answers from a read with the same options, also made with it, that settled in the current status generation, without running git; ignored with `force`. Only for callers the watcher drives, since it advances the generation on every change */
+			reuseGeneration?: boolean;
 		},
 		cancellation?: AbortSignal,
 	): Promise<GitStatus | undefined>;
