@@ -19,12 +19,15 @@ import { iterateByDelimiter } from '@gitlens/utils/string.js';
 import type { Uri } from '@gitlens/utils/uri.js';
 import { getRepositoryKey, toFsPath } from '@gitlens/utils/uri.js';
 import type { CliGitProviderInternal } from '../cliGitProvider.js';
+import { CancelledRunError, RunError } from '../exec/exec.errors.js';
+import { withoutTrace2EventLines } from '../exec/exec.js';
 import type { GitResult } from '../exec/exec.types.js';
 import type { Git } from '../exec/git.js';
 import {
 	defaultExceptionHandler,
 	defaultGitTimeout,
 	gitConfigsStatus,
+	GitError,
 	GitErrors,
 	maxGitCliLength,
 } from '../exec/git.js';
@@ -87,6 +90,71 @@ async function hasOutput(stream: AsyncGenerator<string>): Promise<boolean> {
 	}
 
 	return false;
+}
+
+const trace2SidRegex = /"sid":"([^"]+)"/;
+const trace2ValueRegex = /"value":"(\d+)"/;
+
+// SEE: git 2.56.1 trace2: `refresh/sum_lstat` counts stat misses only after `preload/sum_lstat` (1000+ entries,
+// `core.preloadIndex` on), else every entry; a submodule's status adds its own events under a child `sid`
+function parseIndexStatMisses(stderr: string | undefined): number | undefined {
+	if (!stderr?.includes('"key":"refresh/sum_lstat"')) return undefined;
+
+	let sid: string | undefined;
+	let preloaded = false;
+	for (const line of iterateByDelimiter(stderr, '\n')) {
+		const lineSid = trace2SidRegex.exec(line)?.[1];
+		if (lineSid == null) continue;
+
+		sid ??= lineSid;
+		if (lineSid !== sid) continue;
+
+		if (line.includes('"key":"preload/sum_lstat"')) {
+			preloaded = true;
+		} else if (line.includes('"key":"refresh/sum_lstat"')) {
+			const value = trace2ValueRegex.exec(line)?.[1];
+			return preloaded && value != null ? Number(value) : undefined;
+		}
+	}
+	return undefined;
+}
+
+function withoutTrace2Events(ex: unknown): unknown {
+	if (!(ex instanceof GitError) || !(ex.original instanceof RunError) || ex.original instanceof CancelledRunError) {
+		return ex;
+	}
+
+	const { original } = ex;
+	const stderr = withoutTrace2EventLines(original.stderr);
+	return new GitError(
+		new RunError(
+			{
+				message: original.message,
+				cmd: original.cmd,
+				killed: original.killed,
+				code: original.code,
+				signal: original.signal,
+				syscall: original.syscall,
+			},
+			original.stdout,
+			stderr,
+		),
+	);
+}
+
+function countWorkingTreeChanges(files: readonly GitStatusFile[]): number {
+	let count = 0;
+	for (const file of files) {
+		const status = file.workingTreeStatus;
+		if (
+			status != null &&
+			status !== GitFileWorkingTreeStatus.Untracked &&
+			status !== GitFileWorkingTreeStatus.Ignored
+		) {
+			count++;
+		}
+	}
+	return count;
 }
 
 export class StatusGitSubProvider implements GitStatusSubProvider {
@@ -245,28 +313,44 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 		cancellation?: AbortSignal,
 	): Promise<GitStatus | undefined> {
 		const porcelainVersion = (await this.git.supports('git:status:porcelain-v2')) ? 2 : 1;
+		const indexRefresher = this.provider.indexRefresher;
+		const traceIndexRefresh = indexRefresher?.afterWrites === true;
 
-		const result = await this.statusCore(
-			repoPath,
-			porcelainVersion,
-			{
-				similarityThreshold: this.context.config?.commits.similarityThreshold,
-				priority: options?.priority,
-				correlationKey: options?.correlationKey,
-				untracked: options?.untracked,
-				branch: options?.branch,
-				errors: 'throw',
-			},
-			cancellation,
-		);
+		let result: GitResult;
+		try {
+			result = await this.statusCore(
+				repoPath,
+				porcelainVersion,
+				{
+					similarityThreshold: this.context.config?.commits.similarityThreshold,
+					priority: options?.priority,
+					correlationKey: options?.correlationKey,
+					untracked: options?.untracked,
+					branch: options?.branch,
+					errors: 'throw',
+					traceIndexRefresh: traceIndexRefresh,
+				},
+				cancellation,
+			);
+		} catch (ex) {
+			throw traceIndexRefresh ? withoutTrace2Events(ex) : ex;
+		}
 		const status = parseGitStatus(result.stdout, repoPath, porcelainVersion);
 
+		if (traceIndexRefresh) {
+			const misses = parseIndexStatMisses(result.stderr);
+			if (misses != null) {
+				indexRefresher.scheduleAfterStaleRead(
+					repoPath,
+					Math.max(0, misses - countWorkingTreeChanges(status?.files ?? [])),
+				);
+			}
+		}
+
 		if (options?.branch === false) {
-			// Without `--branch` a clean tree prints nothing at all, which the parser reads as no status
 			if (status == null && result.completion.status === 'exited' && result.exitCode === 0) {
 				return new GitStatus(normalizePath(repoPath), '', '', []);
 			}
-			// No branch name either, which `GitStatus` reads as detached, so there is no paused rebase to look up
 			return status;
 		}
 
@@ -382,6 +466,7 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 			untracked?: 'no' | 'normal' | 'all';
 			branch?: false;
 			errors?: GitErrorHandling;
+			traceIndexRefresh?: boolean;
 		},
 		cancellation?: AbortSignal,
 		...pathspecs: string[]
@@ -397,7 +482,7 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 			);
 		}
 
-		// `-z` so a name git would C-quote (`"`, `\`, tab, newline) comes as it is on disk
+		// SEE: git-status(1), git 2.56.1: without `-z`, a path holding `"`, `\`, a tab or a newline comes C-quoted
 		params.push('-z');
 
 		return this.git.run(
@@ -405,7 +490,9 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 				cwd: repoPath,
 				cancellation: cancellation,
 				configs: gitConfigsStatus,
-				env: { GIT_OPTIONAL_LOCKS: '0' },
+				env: options?.traceIndexRefresh
+					? { GIT_OPTIONAL_LOCKS: '0', GIT_TRACE2_EVENT: '1' }
+					: { GIT_OPTIONAL_LOCKS: '0' },
 				correlationKey: options?.correlationKey,
 				...(options?.errors != null ? { errors: options.errors } : undefined),
 				...(options?.priority != null ? { priority: options.priority } : undefined),

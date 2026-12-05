@@ -100,7 +100,13 @@ export interface CliGitProviderOptions {
 	 * it, so later status and diff reads stop re-hashing the files written in the index's second. A write that stops on
 	 * conflicts refreshes too, since the files it rewrote first are read the most while the conflicts are resolved. Off
 	 * by default: each costs a status of the whole checkout, worth it only where that checkout will be read again.
-	 * `scheduleIndexRefresh` runs either way.
+	 * `scheduleIndexRefresh` runs either way. It also refreshes a checkout once a `getStatus` read of it finds index
+	 * entries git had to re-check, which covers git run outside core: after 2 seconds without another such read, at most
+	 * once per checkout per 10 seconds, and never while a rebase, merge, cherry-pick or revert is paused. After such a
+	 * refresh, reads finding no more entries than it ran for retry it only after 30 seconds, a back-off that doubles with
+	 * each such refresh up to 30 minutes and resets only on a read finding none, so entries no refresh clears (each clean
+	 * submodule's) cost a refresh twice an hour at most. That count comes from git's trace2 output, which those reads ask
+	 * for only with this on; a checkout with fewer than 1000 index entries, or with `core.preloadIndex` off, gives none.
 	 */
 	refreshIndexAfterWrites?: boolean;
 	/** The clock and timer behind the background index refresh, for tests; the real ones by default */
@@ -157,10 +163,6 @@ export class CliGitProvider implements GitProvider {
 	private readonly _resetListener: { dispose(): void };
 
 	constructor(options: CliGitProviderOptions) {
-		// Every typed write announces itself through `onReset`, so the provider clears its own state there
-		// rather than trusting each host to: a host with no handler still reads fresh after a write. A write
-		// hard-evicts, so a caller after it never joins a read that started before it; watcher-driven clears
-		// reach `Cache.clearCaches` directly and keep sharing in-flight reads.
 		const hostHooks = options.context.hooks;
 		this._hostHooks = hostHooks;
 		this.context = {
@@ -170,6 +172,7 @@ export class CliGitProvider implements GitProvider {
 				cache: {
 					...hostHooks?.cache,
 					onReset: (repoPath, ...types) => {
+						// KEEP: evict, not clear: a read after a write must never join one that started before it
 						this._cache.evictCaches(repoPath, ...types);
 						if (resetDropsPendingRuns(types)) {
 							this._git.clearPendingCommands(this.getRepositoryPaths(repoPath));
@@ -193,8 +196,6 @@ export class CliGitProvider implements GitProvider {
 			options.git ??
 			new Git(options.locator, {
 				...options.gitOptions,
-				// The workspace flag, when the context has one, answers for every path; otherwise the host's own
-				// per-path predicate (`gitOptions.isTrusted`) stands, so a multi-repository host can refuse one repository
 				isTrusted:
 					options.context.workspace?.isTrusted != null
 						? () => options.context.workspace!.isTrusted!
@@ -207,15 +208,15 @@ export class CliGitProvider implements GitProvider {
 			afterWrites: options.refreshIndexAfterWrites,
 			git: this._git,
 			statIndexMtimeMs: checkoutPath => this.statIndexMtimeMs(checkoutPath),
+			hasPausedOperation: checkoutPath => this.hasCheckoutPausedOperation(checkoutPath),
 		});
 
-		// Wires a raw `git.run({ notify })` call back to this provider's own cache/host announcement —
-		// unconditionally, so a host-supplied `options.git` gets bound exactly like one we construct here.
+		// KEEP: bind a host-supplied `options.git` too, exactly like one constructed here
 		this._git.bindChangeNotifier((repoPaths, changes, sharedPaths, named) =>
 			this.notifyChangedCore(repoPaths, changes, undefined, sharedPaths, named),
 		);
 		this._git.bindHeadReader(path => readHeadState(path, this.context.fs, this._cache));
-		// Bound even with no folder registered, so a `Git` shared with another provider never keeps that one's folders
+		// KEEP: bind even with no folder registered, so a `Git` shared with another provider never keeps its folders
 		this._git.bindIgnoredWorktreeRootsReader(path => this.getIgnoredWorktreeRoots(path));
 		this._unregisterListener = this._cache.onDidUnregisterRepoPath(repoPath => {
 			this._git.clearPendingCommands([repoPath]);
@@ -251,6 +252,14 @@ export class CliGitProvider implements GitProvider {
 		} catch {
 			return undefined;
 		}
+	}
+
+	private async hasCheckoutPausedOperation(checkoutPath: string): Promise<boolean> {
+		if (this._cache.gitDir.get(checkoutPath) == null && !(await fsExists(path.join(checkoutPath, '.git')))) {
+			return false;
+		}
+
+		return this.pausedOps.hasPausedOperation(checkoutPath);
 	}
 
 	get onDidChangeMergeTargets(): Event<MergeTargetsChangeEvent> {

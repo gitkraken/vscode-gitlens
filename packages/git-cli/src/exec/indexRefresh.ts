@@ -8,9 +8,15 @@ export interface IndexRefresherOptions {
 	/** The index file's modified time; `undefined` when it can't be read (no checkout, no index) */
 	statIndexMtimeMs: (checkoutPath: string) => Promise<number | undefined>;
 	/**
-	 * Whether {@link IndexRefresher.refreshAfter} refreshes after core's own writes; off by default, since each refresh is
-	 * a status of the whole checkout, worth it only where that checkout will be read again. {@link IndexRefresher.schedule}
-	 * runs either way.
+	 * Whether the checkout has a rebase, merge, cherry-pick or revert paused, read without running git; a refresh after
+	 * a stale read skips such a checkout. Without it, none is taken to be paused.
+	 */
+	hasPausedOperation?: (checkoutPath: string) => Promise<boolean>;
+	/**
+	 * Whether {@link IndexRefresher.refreshAfter} refreshes after core's own writes, and
+	 * {@link IndexRefresher.scheduleAfterStaleRead} after a status read that found entries git had to re-check; off by
+	 * default, since each refresh is a status of the whole checkout, worth it only where that checkout will be read
+	 * again. {@link IndexRefresher.schedule} runs either way.
 	 */
 	afterWrites?: boolean;
 	now?: () => number;
@@ -39,6 +45,17 @@ interface Entry {
  */
 export const indexRefreshTimeoutMs = 10 * 60 * 1000;
 
+const staleReadQuietMs = 2_000;
+const staleReadRefreshIntervalMs = 10_000;
+const staleReadRepeatMinMs = 30_000;
+const staleReadRepeatMaxMs = 30 * 60 * 1000;
+
+interface StaleReadRefresh {
+	stale: number;
+	retryAt: number;
+	backoffMs: number;
+}
+
 function setUnrefTimer(fn: () => void, ms: number): () => void {
 	const timer = setTimeout(fn, ms);
 	timer.unref();
@@ -57,9 +74,11 @@ function setUnrefTimer(fn: () => void, ms: number): () => void {
  * The refresh waits until the clock is in a later second than the index file's: one that rewrote the index in the same
  * second as the last file written would leave the entries racy all the same. It is a `status`, not `update-index
  * --refresh`: the latter holds the index lock for the whole re-hash, so a writer in the checkout meanwhile (a reset, a
- * first `git add`) would fail with "index.lock exists", whereas a status locks only for the short write at the end and
- * skips that write, still exiting 0, when someone else holds the lock. Optional locks are forced on for it because that
- * write is the whole point, applied over the inherited environment so a user's own `GIT_OPTIONAL_LOCKS=0` can't defeat it.
+ * first `git add`) would fail with "index.lock exists". A status skips its write, still exiting 0, when someone else
+ * holds the lock, but a writer starting while the status holds it still fails. Optional locks are forced on for it
+ * because that write is the whole point, applied over the inherited environment so a user's own `GIT_OPTIONAL_LOCKS=0`
+ * can't defeat it.
+ * SEE: strace, git 2.56.1: status takes index.lock after its re-hash and holds it to the end (~20 ms on 11.7k files)
  *
  * One queue per checkout: a schedule while the refresh is waiting joins it, since the status hasn't read the tree yet,
  * and the wait is taken again from the index as that write left it; one while the status runs causes exactly one more
@@ -68,6 +87,9 @@ function setUnrefTimer(fn: () => void, ms: number): () => void {
  */
 export class IndexRefresher {
 	private readonly _entries = new Map<string, Entry>();
+	private readonly _staleReadWaits = new Map<string, () => void>();
+	private readonly _staleReadRefreshedAt = new Map<string, number>();
+	private readonly _staleReadRefreshedFor = new Map<string, StaleReadRefresh>();
 	private _disposed = false;
 	private readonly _now: () => number;
 	private readonly _setTimer: (fn: () => void, ms: number) => () => void;
@@ -83,6 +105,14 @@ export class IndexRefresher {
 		for (const entry of this._entries.values()) {
 			entry.cancelWait?.();
 		}
+		for (const cancel of this._staleReadWaits.values()) {
+			cancel();
+		}
+		this._staleReadWaits.clear();
+	}
+
+	get afterWrites(): boolean {
+		return this.options.afterWrites === true;
 	}
 
 	/** The refresh waiting or running for a checkout, if any */
@@ -118,6 +148,48 @@ export class IndexRefresher {
 	}
 
 	/**
+	 * Takes a status read's count of the checkout's index entries git had to re-check that a refresh could make trusted
+	 * (`stale`), and schedules a refresh once 2 seconds pass without another such read, so the refresh's lock doesn't
+	 * land between a writer's own chained commands. At most one per checkout per 10 seconds: a read whose wait ends
+	 * sooner is put off to then, dropped only when another refresh of the checkout ends first. When the wait ends, it
+	 * schedules nothing while the checkout has a paused rebase, merge, cherry-pick or revert (see
+	 * {@link IndexRefresherOptions.hasPausedOperation}).
+	 *
+	 * A read of 0 cancels a waiting refresh. Once a refresh is scheduled after a stale read, a read of no more entries than
+	 * the fewest counted since schedules nothing until a back-off ends: 30 seconds, doubling with each such refresh up to
+	 * 30 minutes, and reset only by a read of 0. A read of more is new work and schedules as above. Entries a refresh
+	 * can't make trusted, such as each clean submodule's, would otherwise refresh the checkout every 10 seconds,
+	 * while a refresh that failed or found the index locked is still retried. A read while a refresh of the checkout
+	 * waits or runs (see {@link IndexRefresher.pending}) is ignored, and a wait begun before that refresh ended schedules
+	 * nothing, since that refresh may make the read's entries trusted. Without {@link IndexRefresherOptions.afterWrites},
+	 * it schedules nothing. Never throws.
+	 */
+	scheduleAfterStaleRead(checkoutPath: string, stale: number): void {
+		if (!this.options.afterWrites || this._disposed) return;
+
+		const key = normalizePath(checkoutPath);
+		if (this._entries.has(key)) return;
+
+		if (stale <= 0) {
+			this._staleReadRefreshedFor.delete(key);
+			this._staleReadWaits.get(key)?.();
+			this._staleReadWaits.delete(key);
+			return;
+		}
+
+		const last = this._staleReadRefreshedFor.get(key);
+		if (last != null && stale <= last.stale) {
+			last.stale = stale;
+			if (this._now() < last.retryAt) return;
+		}
+
+		this._staleReadWaits.get(key)?.();
+		this._staleReadWaits.delete(key);
+
+		this.waitForStaleReads(key, checkoutPath, stale, staleReadQuietMs);
+	}
+
+	/**
 	 * Runs a write, then schedules a refresh when it rewrote the checkout's index, which is the sign that it rewrote
 	 * files; a write that touched none (already up to date, a switch to the commit already checked out) leaves the index
 	 * alone and schedules none. A write that fails is checked the same way before its error is rethrown untouched: a
@@ -140,6 +212,39 @@ export class IndexRefresher {
 		}
 	}
 
+	private waitForStaleReads(key: string, checkoutPath: string, stale: number, ms: number): void {
+		this._staleReadWaits.set(
+			key,
+			this._setTimer(() => {
+				this._staleReadWaits.delete(key);
+				void this.refreshAfterStaleReads(key, checkoutPath, stale);
+			}, ms),
+		);
+	}
+
+	private async refreshAfterStaleReads(key: string, checkoutPath: string, stale: number): Promise<void> {
+		if (this._entries.has(key)) return;
+
+		const refreshedAt = this._staleReadRefreshedAt.get(key);
+		const wait = refreshedAt != null ? refreshedAt + staleReadRefreshIntervalMs - this._now() : 0;
+		if (wait > 0) {
+			this.waitForStaleReads(key, checkoutPath, stale, wait);
+			return;
+		}
+
+		try {
+			if (await this.options.hasPausedOperation?.(checkoutPath)) return;
+			if (this._disposed || this._staleReadWaits.has(key) || this._entries.has(key)) return;
+
+			const now = this._now();
+			const last = this._staleReadRefreshedFor.get(key);
+			const backoffMs = last != null ? Math.min(last.backoffMs * 2, staleReadRepeatMaxMs) : staleReadRepeatMinMs;
+			this._staleReadRefreshedAt.set(key, now);
+			this._staleReadRefreshedFor.set(key, { stale: stale, retryAt: now + backoffMs, backoffMs: backoffMs });
+			this.schedule(checkoutPath);
+		} catch {}
+	}
+
 	private async scheduleIfIndexRewritten(checkoutPath: string, writeStartedAt: number): Promise<void> {
 		try {
 			const mtimeMs = await this.options.statIndexMtimeMs(checkoutPath);
@@ -157,9 +262,10 @@ export class IndexRefresher {
 				await this.refreshOnce(entry);
 			} while (entry.again && !this._disposed);
 		} catch {
-			// Best-effort: a failed refresh only leaves the entries as untrusted as they were
 		} finally {
 			this._entries.delete(key);
+			this._staleReadWaits.get(key)?.();
+			this._staleReadWaits.delete(key);
 		}
 	}
 
