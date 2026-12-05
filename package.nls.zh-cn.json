@@ -171,7 +171,6 @@
 	"command.gitlens.changeUpstream:graph.title": "更改上游...",
 	"command.gitlens.changeUpstream:views.title": "更改上游...",
 	"command.gitlens.clearFileAnnotations.title": "清除文件注释",
-	"command.gitlens.clearRemoteNoWebInterface.title": "取消将远程标记为无 Web 界面",
 	"command.gitlens.closeUnchangedFiles.title": "关闭未更改的文件",
 	"command.gitlens.compareHeadWith.title": "比较 HEAD 与...",
 	"command.gitlens.compareWith.title": "比较引用...",

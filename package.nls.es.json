@@ -171,7 +171,6 @@
 	"command.gitlens.changeUpstream:graph.title": "Cambiar upstream...",
 	"command.gitlens.changeUpstream:views.title": "Cambiar upstream...",
 	"command.gitlens.clearFileAnnotations.title": "Borrar anotaciones del archivo",
-	"command.gitlens.clearRemoteNoWebInterface.title": "Quitar la marca de sin interfaz web del remoto",
 	"command.gitlens.closeUnchangedFiles.title": "Cerrar archivos sin cambios",
 	"command.gitlens.compareHeadWith.title": "Comparar HEAD con...",
 	"command.gitlens.compareWith.title": "Comparar referencias...",

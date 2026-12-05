@@ -21,7 +21,6 @@ import {
 	markRemoteHostNoWebInterface,
 	showRemoteSetupChooser,
 	showRemoteSetupFlow,
-	unmarkRemoteHostNoWebInterface,
 } from '../quickpicks/remoteSetupPicker.js';
 import { showRepositoryPicker } from '../quickpicks/repositoryPicker.js';
 import { command } from '../system/-webview/command.js';
@@ -211,20 +210,6 @@ export class SetRemoteNoWebInterfaceCommand extends GlCommandBase {
 
 		this.container.telemetry.sendEvent('remoteProviders/setup/action', { action: 'noWebInterface' }, args?.source);
 		await markRemoteHostNoWebInterface(this.container, domain, args?.source);
-	}
-}
-
-@command()
-export class ClearRemoteNoWebInterfaceCommand extends GlCommandBase {
-	constructor(private readonly container: Container) {
-		super('gitlens.clearRemoteNoWebInterface');
-	}
-
-	async execute(args?: RemoteNoWebInterfaceCommandArgs): Promise<void> {
-		const domain = await getRemoteHostDomainFromArgs(this.container, args);
-		if (domain == null || !isRemoteHostNoWebInterface(domain)) return;
-
-		await unmarkRemoteHostNoWebInterface(this.container, domain, args?.source);
 	}
 }
 

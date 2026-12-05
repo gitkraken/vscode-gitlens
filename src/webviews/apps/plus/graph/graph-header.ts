@@ -29,6 +29,7 @@ import type {
 	GraphExcludedRef,
 	GraphExcludeRefs,
 	GraphRefOptData,
+	GraphRepository,
 	GraphSearchResults,
 	GraphWipState,
 	State,
@@ -61,6 +62,7 @@ import type { SidebarActions } from './sidebar/sidebarState.js';
 import { isGraphSearchResultsError, shouldRestoreSearchQuery } from './stateProvider.js';
 import { actionButton, linkBase } from './styles/graph.css.js';
 import { graphHeaderControlStyles, titlebarStyles } from './styles/header.css.js';
+import { getFeaturedUnrecognizedRemote } from './utils/remoteSetup.utils.js';
 import { countOpenRepositories, getSelectedRepoPath, worktreeDisplayName } from './utils/repository.utils.js';
 import '../../shared/components/button.js';
 import '@gitlens/components/components/codeIcon.js';
@@ -1160,7 +1162,7 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 		);
 	}
 
-	private renderTitlebarHeaderRow(repo: RepositoryShape | undefined) {
+	private renderTitlebarHeaderRow(repo: GraphRepository | undefined) {
 		const hasMultipleRepositories = countOpenRepositories(this.graphState.repositories) > 1;
 
 		const { allowed, branch, branchState, config, lastFetched, worktreePerspective } = this.graphState;
@@ -1203,6 +1205,7 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 					.repository=${repo}
 					?multi-repo=${hasMultipleRepositories}
 					?no-remote=${branchState?.hasRemotes === false}
+					.unrecognizedRemote=${repo != null ? getFeaturedUnrecognizedRemote(repo) : undefined}
 					.branch=${capsuleBranch}
 					?focused=${this.isScopedToCurrentBranch}
 					?scoped=${this.isWorktreeScoped}

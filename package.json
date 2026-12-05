@@ -7570,10 +7570,6 @@
 				"icon": "$(gitlens-gitlens-filled)"
 			},
 			{
-				"command": "gitlens.clearRemoteNoWebInterface",
-				"title": "%command.gitlens.clearRemoteNoWebInterface.title%"
-			},
-			{
 				"command": "gitlens.closeUnchangedFiles",
 				"title": "%command.gitlens.closeUnchangedFiles.title%",
 				"category": "%command.category%"
@@ -14144,10 +14140,6 @@
 				{
 					"command": "gitlens.clearFileAnnotations",
 					"when": "resource in gitlens:tabs:blameable && (gitlens:window:annotated || resource in gitlens:tabs:annotated)"
-				},
-				{
-					"command": "gitlens.clearRemoteNoWebInterface",
-					"when": "false"
 				},
 				{
 					"command": "gitlens.closeUnchangedFiles",

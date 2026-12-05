@@ -77,8 +77,11 @@ export function shouldFoldRepoName(name: string, fits: (candidate: string) => bo
 export function getProviderMarkAction(
 	provider: { url?: string; integration?: { connected: boolean } } | undefined,
 	folded: boolean,
+	needsSetup: boolean,
 ): ProviderMarkAction {
-	if (folded || provider?.url == null || provider.integration?.connected === false) return 'openPopover';
+	if (folded || needsSetup || provider?.url == null || provider.integration?.connected === false) {
+		return 'openPopover';
+	}
 
 	return 'openProvider';
 }
