@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- The published styles and templates no longer hold characters past U+00FF in Lit template text, which a host's ASCII-only minifier cannot escape; Kepler's production build rejected them
+
 ## [0.5.2] - 2026-12-04
 
 ### Changed
