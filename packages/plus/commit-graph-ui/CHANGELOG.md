@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-05
+
 ### Added
 
 - `action` on associated items: the verb a click on the chip performs, shown as the first line of its hover card above the item's title
@@ -121,7 +123,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release of the host-neutral commit graph engine (`@gitkraken/commit-graph`) and its Lit renderer (`@gitkraken/commit-graph-ui`)
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.4...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.5...HEAD
+[0.5.5]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.4...gitkraken:releases/commit-graph/v0.5.5
 [0.5.4]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.3...gitkraken:releases/commit-graph/v0.5.4
 [0.5.3]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.2...gitkraken:releases/commit-graph/v0.5.3
 [0.5.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.1...gitkraken:releases/commit-graph/v0.5.2
