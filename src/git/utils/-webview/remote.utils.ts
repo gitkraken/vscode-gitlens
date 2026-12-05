@@ -415,7 +415,7 @@ export function getNoWebInterfaceRemotes(repo: GlRepository): Promise<Unrecogniz
 }
 
 async function getRemotesWithoutProvider(repo: GlRepository, noWebInterface: boolean): Promise<UnrecognizedRemote[]> {
-	const remotes = await repo.git.remotes.getRemotes();
+	const remotes = await repo.git.remotes.getRemotes({ sort: true });
 	const primary =
 		remotes.find(r => r.default) ??
 		remotes.find(r => r.name === 'origin') ??
@@ -443,40 +443,30 @@ export interface AddedRemoteRule {
 	undo(): Promise<boolean>;
 }
 
-function getRemoteRulesForTarget(
-	repo: GlRepository,
-	target: ConfigurationTarget,
-): { target: ConfigurationTarget; value: RemotesConfigLike[] | undefined } {
+export function getRemoteRulesTarget(repo: GlRepository): ConfigurationTarget {
+	const inspect = configuration.inspect('remotes', repo.folder?.uri);
+	if (inspect?.workspaceFolderValue !== undefined) return ConfigurationTarget.WorkspaceFolder;
+	if (inspect?.workspaceValue !== undefined) return ConfigurationTarget.Workspace;
+
+	return ConfigurationTarget.Global;
+}
+
+function getRemoteRulesForTarget(repo: GlRepository, target: ConfigurationTarget) {
 	const inspect = configuration.inspect('remotes', repo.folder?.uri);
 	switch (target) {
 		case ConfigurationTarget.WorkspaceFolder:
-			return { target: target, value: inspect?.workspaceFolderValue ?? undefined };
+			return inspect?.workspaceFolderValue;
 		case ConfigurationTarget.Workspace:
-			return { target: target, value: inspect?.workspaceValue ?? undefined };
+			return inspect?.workspaceValue;
 		default:
-			return { target: target, value: inspect?.globalValue ?? undefined };
+			return inspect?.globalValue;
 	}
 }
 
 export async function addRemoteRule(repo: GlRepository, rule: RemotesConfigLike): Promise<AddedRemoteRule> {
-	const inspect = configuration.inspect('remotes', repo.folder?.uri);
-	const target =
-		inspect?.workspaceFolderValue !== undefined
-			? ConfigurationTarget.WorkspaceFolder
-			: inspect?.workspaceValue !== undefined
-				? ConfigurationTarget.Workspace
-				: ConfigurationTarget.Global;
-
-	const before = getRemoteRulesForTarget(repo, target).value;
-
-	const written: RemotesConfigLike = {
-		type: rule.type,
-		...(rule.regex != null ? { regex: rule.regex } : undefined),
-		...(rule.domain != null ? { domain: rule.domain } : undefined),
-		...(rule.name ? { name: rule.name } : undefined),
-		...(rule.protocol && rule.protocol !== 'https' ? { protocol: rule.protocol } : undefined),
-		...(rule.urls != null ? { urls: rule.urls } : undefined),
-	};
+	const target = getRemoteRulesTarget(repo);
+	const before = getRemoteRulesForTarget(repo, target);
+	const written: RemotesConfigLike = { ...rule };
 
 	const scope = repo.folder?.uri;
 	await configuration.updateAny('gitlens.remotes', [...(before ?? []), written], target, scope);
@@ -484,14 +474,14 @@ export async function addRemoteRule(repo: GlRepository, rule: RemotesConfigLike)
 	return {
 		target: target,
 		undo: async () => {
-			const current = getRemoteRulesForTarget(repo, target).value;
+			const current = getRemoteRulesForTarget(repo, target);
 			const index = current?.findIndex(r => areEqual(r, written)) ?? -1;
 			if (current == null || index === -1) return false;
 
 			const next = current.filter((_, i) => i !== index);
 			await configuration.updateAny(
 				'gitlens.remotes',
-				next.length === 0 && before === undefined ? undefined : next,
+				next.length === 0 && before == null ? before : next,
 				target,
 				scope,
 			);

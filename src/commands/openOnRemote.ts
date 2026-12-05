@@ -59,18 +59,18 @@ export class OpenOnRemoteCommand extends GlCommandBase {
 				target ?? getCreatePullRequestResourceRemoteName(ensureArray(args.resource)),
 				args,
 			);
-			if (result === 'linked') {
+			if (result.action === 'linked') {
 				return this.run(
 					{
 						resource: args.resource,
 						repoPath: repo.path,
-						remote: args.remote,
+						remote: result.remote,
 						clipboard: args.clipboard,
 					},
 					true,
 				);
 			}
-			if (result === 'stop') return;
+			if (result.action === 'stop') return;
 		}
 
 		let remotes =
@@ -311,11 +311,11 @@ export class OpenOnRemoteCommand extends GlCommandBase {
 		remotes: GitRemote[],
 		target: string | undefined,
 		args: OpenOnRemoteCommandArgs,
-	): Promise<'linked' | 'stop' | 'continue'> {
+	): Promise<{ action: 'continue' } | { action: 'stop' } | { action: 'linked'; remote: string }> {
 		if (target != null) {
-			if (remotes.find(r => r.name === target)?.provider != null) return 'continue';
+			if (remotes.find(r => r.name === target)?.provider != null) return { action: 'continue' };
 		} else if (remotes.some(r => r.provider != null)) {
-			return 'continue';
+			return { action: 'continue' };
 		}
 
 		const result = await showRemoteSetupFlow(this.container, repo, {
@@ -325,11 +325,11 @@ export class OpenOnRemoteCommand extends GlCommandBase {
 		});
 		switch (result.status) {
 			case 'linked':
-				return 'linked';
+				return { action: 'linked', remote: result.remote.name };
 			case 'nothingToSetUp':
-				return result.reason === 'recognized' ? 'continue' : 'stop';
+				return { action: result.reason === 'recognized' ? 'continue' : 'stop' };
 			default:
-				return 'stop';
+				return { action: 'stop' };
 		}
 	}
 }
