@@ -80,7 +80,7 @@ import { requestJiraIssueByKey, requestJiraIssuesEtagFields } from './jiraIssueB
 import { JiraIssueWriteError } from './jiraIssueWriteErrors.js';
 import { JiraIssueWriter } from './jiraIssueWrites.js';
 import type { LinearIssueEtagNode } from './linearIssuesEtag.js';
-import { requestLinearIssuesEtagFields } from './linearIssuesEtag.js';
+import { requestLinearIssuesEtagFields, requestLinearIssueTrashed } from './linearIssuesEtag.js';
 import type { PagingMode } from './metadata.js';
 import { providersMetadata } from './metadata.js';
 import type {
@@ -1647,6 +1647,17 @@ export class ProvidersApi implements Disposable {
 			return await requestLinearIssuesEtagFields(this.request, tokenWithInfo.accessToken, teamKey, numbers);
 		} catch (e) {
 			return this.handleProviderError<LinearIssueEtagNode[]>(tokenWithInfo, e);
+		}
+	}
+
+	async getLinearIssueTrashed(
+		tokenWithInfo: TokenWithInfo<IssuesCloudHostIntegrationId.Linear>,
+		id: string,
+	): Promise<boolean> {
+		try {
+			return await requestLinearIssueTrashed(this.request, tokenWithInfo.accessToken, id);
+		} catch (e) {
+			return this.handleProviderError<boolean>(tokenWithInfo, e);
 		}
 	}
 

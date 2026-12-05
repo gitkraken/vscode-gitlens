@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds Linear issue writes to `IntegrationManager`, including team and workflow discovery, create, edit, transition, and recoverable deletion. Linear point and batch reads now treat trashed issues as absent ([#6273](https://github.com/gitkraken/vscode-gitlens/issues/6273)).
+
 ## [0.66.0] - 2026-12-04
 
 ### Added

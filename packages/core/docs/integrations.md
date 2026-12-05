@@ -325,7 +325,8 @@ The hosts with a cheap check select only the change state:
   leaves out a key it can't answer (deleted, not visible, malformed or moved), so such a key falls through to its own
   full read, whose 404 is what proves an absence.
 - **Linear** (the tracker form of `getIssuesBatch`): one query per team per 50 issues, archived ones included, where
-  the full read sends one request per issue. The query matches the team's current key, while the full read may also
+  the full read checks each issue by ID. An archived issue gets one additional check for its trash status.
+  Trash is a proven absence in either read. The query matches the team's current key, while the full read may also
   resolve an identifier the issue no longer carries (its team was renamed, or it moved), so an issue the query leaves
   out, or an identifier that isn't a team key and a number, falls through to its own full read, which decides whether
   it is absent. The check also reads each issue's GitHub sync links (`syncedWith`) with their coordinates, so a link
@@ -1189,6 +1190,62 @@ and `messages` from Jira. A scope mismatch returns `insufficient-scope` without 
 credential. `mutationDispatched: false` means Core stopped before sending the write. Treat
 `applied: 'maybe'` as uncertain and reconcile the issue state before retrying. A successful delete
 requires Jira's `204` acknowledgement. Jira can also return `404` when visibility changes. [Jira Cloud REST v2 issue operations](https://developer.atlassian.com/cloud/jira/platform/rest/v2/api-group-issues/)
+
+### Linear issue writes
+
+Import the Linear methods and types from `@gitkraken/core-gitlens/plus/integrations/index.js`. Every
+request identifies the `connectionId` and the expected Linear `organizationId`. Use the live workspace
+ID from Linear discovery. Success results include the viewer's `accountId` and the workspace's
+`id`, `urlKey`, `url` and `name`. Pass `expectedAccountId` to verify a previously observed viewer
+and `expectedOrganizationUrlKey` to verify the workspace slug case-insensitively.
+
+| Method                                         | Input beyond the workspace and connection                                               | Success                                                                                                            |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `getLinearIssueCreateOptions`                  | Team UUID (`teamId`) or exact canonical `teamKey`                                       | Team ID, key and name, plus its live workflow states.                                                              |
+| `getLinearIssueWriteOptions`                   | Issue identifier or UUID (`issue`), optional `teamId` and `expectedIssueId`             | Canonical issue, valid workflow states and explicit unknown edit/delete permissions.                               |
+| `resolveLinearIssueWriteTarget`                | Same as `getLinearIssueWriteOptions`                                                    | Fresh canonical issue and account identity for confirmation or revalidation.                                       |
+| `writeLinearIssue` with `action: 'create'`     | `teamId`, nonblank `title`, optional Markdown `description` and `stateId`               | Created issue receipt.                                                                                             |
+| `writeLinearIssue` with `action: 'edit'`       | `teamId`, `issue`, `expectedIssueId`, at least one of `title` or `description`          | Updated issue receipt.                                                                                             |
+| `writeLinearIssue` with `action: 'transition'` | `teamId`, `issue`, `expectedIssueId`, `stateId`                                         | Updated issue receipt.                                                                                             |
+| `deleteLinearIssue`                            | `teamId`, `issue`, `expectedIssueId`, `expectedAccountId`, `expectedOrganizationUrlKey` | Pre-delete issue receipt and `deletion.trashed: true`, with `deletion.archivedAt` when Linear returns a timestamp. |
+
+The team lookup works independently of the first page of the general team listing. Workflow
+discovery fails if the state list cannot be read in full. State entries contain `id`, `name`, Linear's
+`type` and the normalized `category`. Creation and transitions accept live state UUIDs belonging to
+the selected team. Reserved duplicate states require an issue relation and are excluded from these
+options. An omitted initial state lets Linear choose its default. On edit, an omitted description
+retains the current value and an empty string clears it.
+
+An issue receipt contains the canonical UUID, identifier, URL, title, update timestamp, team and
+current state. Issue discovery and target resolution return the issue's live team. Supply `teamId`
+to require a matching team on these reads. Edit, transition and delete require both the team and the
+expected issue UUID and dispatch by canonical UUID. Issue identifiers must match the issue's current
+identifier case-insensitively. A moved or renamed identifier returns `conflict`; use the UUID in
+`issue` to address the issue by its stable ID. A supplied workspace slug or team mismatch also returns
+`conflict`. A viewer mismatch returns `forbidden`. Linear evaluates access on each
+mutation. GitKraken's OAuth configuration requests `read`, `write`, `issues:create` and
+`comments:create`; issue creation, including an initial state, and issue updates use the write grant.
+An explicit OAuth scope refusal returns `insufficient-scope`; account or policy denials return
+`forbidden`.
+
+Deletion moves the issue and accessible unarchived sub-issues to the trash. Linear retains them for
+30 days. Archiving retains issues outside the active list, and immediate permanent deletion requires
+workspace entity-management permission. An issue in the trash returns `not-found` during write
+option discovery, target resolution and mutation preflight, even if Linear still returns it by ID.
+Point and batch issue reads also treat trashed issues as absent. Archived issues outside the trash
+read as closed. If their trash status cannot be verified, the read fails.
+Receipts include `archivedAt` when available. Archive-only issues remain addressable and Linear
+evaluates mutation permissions. A successful create or update response can carry `trashed: true`
+if Linear reports the issue in the trash in that receipt. Resolve the issue again before asking for
+confirmation and carry the confirmed issue, team, viewer and workspace slug into
+`deleteLinearIssue`. Linear has no atomic team precondition for these mutations.
+
+Failures share `IssueTrackerWriteFailure`. `mutationDispatched: false` identifies a refusal before
+sending the mutation. If `applied: 'maybe'` is present, reconcile the outcome before another write.
+Core sends each mutation once. See [Linear's GraphQL API](https://linear.app/developers/graphql),
+[OAuth scopes](https://linear.app/developers/oauth-2-0-authentication),
+[GraphQL schema](https://studio.apollographql.com/public/Linear-API/variant/current/schema/reference/objects/Mutation)
+and [delete and archive guidance](https://linear.app/docs/delete-archive-issues).
 
 ### Azure DevOps Services work item writes
 
