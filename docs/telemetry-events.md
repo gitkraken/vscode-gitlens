@@ -7303,6 +7303,8 @@ void
 
 ```typescript
 {
+  // Why the rule couldn't be verified, when `result` is `unverified`
+  'reason': 'no-provider' | 'no-repo' | 'wrong-type',
   // `unverified` means the rule couldn't be verified offline and the user was sent to Custom Remotes; `notPickedUp` means the rule was saved but the remote didn't resolve in time
   'result': 'linked' | 'notPickedUp' | 'shadowed' | 'unverified',
   // The settings scope the rule was written to

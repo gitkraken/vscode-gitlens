@@ -60,7 +60,13 @@ export class CreatePullRequestOnRemoteCommand extends GlCommandBase {
 		}
 
 		let compareRemote = await repo.git.remotes.getRemote(args.remote);
-		if (compareRemote == null || (compareRemote.provider == null && getRemoteHostDomain(compareRemote) != null)) {
+		if (
+			// KEEP: the lookup can fall back to another repo; never write a rule for one not asked for
+			args.repoPath === repo.path &&
+			compareRemote != null &&
+			compareRemote.provider == null &&
+			getRemoteHostDomain(compareRemote) != null
+		) {
 			const retryArgs = { ...args };
 			const result = await showRemoteSetupFlow(this.container, repo, {
 				remote: args.remote,

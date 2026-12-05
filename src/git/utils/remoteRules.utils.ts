@@ -14,7 +14,7 @@ export type RemoteRuleVerification =
 	| { status: 'shadowed'; by: RemotesConfigLike; index: number }
 	| { status: 'failed'; reason: 'no-provider' | 'wrong-type' | 'no-repo' };
 
-type RemoteRuleFailureReason = Extract<RemoteRuleVerification, { status: 'failed' }>['reason'];
+export type RemoteRuleFailureReason = Extract<RemoteRuleVerification, { status: 'failed' }>['reason'];
 
 const remoteHostTypes: readonly RemoteHostType[] = [
 	'GitHub',
@@ -31,7 +31,7 @@ const bitbucketServerContextPathRegex = /^(.+?)\/scm\/./i;
 const portRegex = /:\d+$/;
 const sshPortRegex = /^ssh:\/\/(?:[^/]*@)?(?:\[[^\]/]*\]|[^/:]*):(\d+)\//;
 
-export function getRemoteHostTypes(remote: GitRemote): RemoteHostType[] {
+export function getRemoteHostTypes(remote: GitRemote): { types: RemoteHostType[]; hinted: number } {
 	const hinted = new Set<RemoteHostType>();
 	for (const { url } of remote.urls) {
 		const path = `/${parseGitRemoteUrl(url)[2]}`;
@@ -48,7 +48,10 @@ export function getRemoteHostTypes(remote: GitRemote): RemoteHostType[] {
 		}
 	}
 
-	return [...remoteHostTypes.filter(t => hinted.has(t)), ...remoteHostTypes.filter(t => !hinted.has(t))];
+	return {
+		types: [...remoteHostTypes.filter(t => hinted.has(t)), ...remoteHostTypes.filter(t => !hinted.has(t))],
+		hinted: hinted.size,
+	};
 }
 
 export function isLikelySshAlias(remote: GitRemote): boolean {

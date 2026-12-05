@@ -1,4 +1,4 @@
-import type { Disposable, MessageItem } from 'vscode';
+import type { MessageItem } from 'vscode';
 import { ConfigurationTarget, l10n, ThemeIcon, Uri, window, workspace } from 'vscode';
 import type { GitRemote } from '@gitlens/git/models/remote.js';
 import type { RemoteProvider } from '@gitlens/git/models/remoteProvider.js';
@@ -21,6 +21,7 @@ import {
 	getEffectiveRemoteRules,
 	getNoWebInterfaceRemotes,
 	getRemoteHostDomain,
+	getRemoteRulesTarget,
 	getUnrecognizedRemotes,
 	setRemoteHostNoWebInterface,
 } from '../git/utils/-webview/remote.utils.js';
@@ -32,7 +33,6 @@ import {
 	verifyRemoteRule,
 } from '../git/utils/remoteRules.utils.js';
 import { executeCommand } from '../system/-webview/command.js';
-import { configuration } from '../system/-webview/configuration.js';
 import { getQuickPickIgnoreFocusOut } from '../system/-webview/vscode.js';
 import { openTextEditor } from '../system/-webview/vscode/editors.js';
 import type { SettingsRemotesRequest } from '../webviews/settings/protocol.js';
@@ -62,6 +62,15 @@ type RemoteSetupChoice =
 	| { readonly action: 'noWebInterface' };
 
 type RemoteAliasChoice = RemoteSetupChoice | { readonly action: 'realHost' };
+
+interface LinkedConfirmation {
+	readonly domain: string;
+	readonly type: RemoteHostType;
+	readonly rule: RemotesConfigLike;
+	readonly added: AddedRemoteRule;
+	readonly scope: RemoteRulesScope;
+	readonly source: Source;
+}
 
 const remoteHostTypeIcons: Record<RemoteHostType, string> = {
 	GitHub: 'gitlens-provider-github',
@@ -95,24 +104,23 @@ export async function showRemoteSetupFlow(
 	} else {
 		if (!unrecognized.length) return explainNothingToSetUp(container, repo, options);
 
-		target =
-			unrecognized.find(r => r.primary) ??
-			(unrecognized.length === 1 ? unrecognized[0] : await pickUnrecognizedRemote(unrecognized));
-		if (target == null) return { status: 'cancelled' };
+		target = unrecognized.find(r => r.primary) ?? (unrecognized.length === 1 ? unrecognized[0] : undefined);
+		if (target == null) return showRemoteSetupChooser(container, unrecognized, [], source);
 	}
 
 	const alias = isLikelySshAlias(target.remote);
-	const types = alias ? [] : getRemoteHostTypes(target.remote);
+	const { types, hinted } = alias ? { types: [], hinted: 0 } : getRemoteHostTypes(target.remote);
 
 	container.telemetry.sendEvent(
 		'remoteProviders/setup/started',
-		{ alias: alias, hinted: hasHostTypeHint(types), unrecognizedCount: unrecognized.length },
+		{ alias: alias, hinted: hinted !== 0, unrecognizedCount: unrecognized.length },
 		source,
 	);
 
-	let choice = alias ? await pickAliasChoice(target) : await pickHostChoice(target, types);
+	let choice = alias ? await pickAliasChoice(target) : await pickHostChoice(target, types, hinted);
 	if (choice?.action === 'realHost') {
-		choice = await pickHostChoice(target, getRemoteHostTypes(target.remote));
+		const real = getRemoteHostTypes(target.remote);
+		choice = await pickHostChoice(target, real.types, real.hinted);
 	}
 
 	container.telemetry.sendEvent(
@@ -193,13 +201,13 @@ export async function showRemoteSetupChooser(
 			{ remote: r, askAgain: false },
 		),
 	);
-	if (unrecognized.length) {
+	if (unrecognized.length && marked.length) {
 		items.push(createQuickPickSeparator(l10n.t('Hosts Marked as Having No Web Interface')));
 	}
 	items.push(...createNoWebInterfaceHostItems(marked, getRepoName, m => ({ remote: m, askAgain: true })));
 
 	const pick = await showQuickPickOfT(
-		unrecognized.length ? l10n.t('Set Up a Remote') : l10n.t('Hosts Marked as Having No Web Interface'),
+		unrecognized.length ? l10n.t('Set Up Remote Provider') : l10n.t('Hosts Marked as Having No Web Interface'),
 		unrecognized.length
 			? l10n.t("Choose a remote GitLens doesn't recognize")
 			: l10n.t('No remote needs setup. Choose a host to ask about again'),
@@ -335,7 +343,11 @@ async function setUpRemoteHostType(
 	}
 
 	if (verification.status === 'failed') {
-		container.telemetry.sendEvent('remoteProviders/setup/completed', { result: 'unverified', type: type }, source);
+		container.telemetry.sendEvent(
+			'remoteProviders/setup/completed',
+			{ result: 'unverified', type: type, reason: verification.reason },
+			source,
+		);
 
 		const label = getRemoteHostTypeLabel(type);
 		const opened = openRemotesSettings(repo, getEffectiveRemoteRulesScope(repo), {
@@ -435,15 +447,6 @@ async function findRemoteWithProvider(
 	return remote?.provider != null ? (remote as GitRemote<RemoteProvider>) : undefined;
 }
 
-interface LinkedConfirmation {
-	readonly domain: string;
-	readonly type: RemoteHostType;
-	readonly rule: RemotesConfigLike;
-	readonly added: AddedRemoteRule;
-	readonly scope: RemoteRulesScope;
-	readonly source: Source;
-}
-
 async function showLinkedConfirmation(
 	container: Container,
 	repo: GlRepository,
@@ -452,9 +455,8 @@ async function showLinkedConfirmation(
 ): Promise<void> {
 	const { domain, type, rule, scope, source } = confirmation;
 
-	const example = await getCommitExampleLink(repo, provider);
-	const linked = getLinkedMessage(scope, domain, getRemoteHostTypeLabel(type));
-	const message = example != null ? `${linked} ${example}` : linked;
+	const example = await getCommitExample(repo, provider);
+	const message = getLinkedMessage(scope, domain, getRemoteHostTypeLabel(type), example);
 
 	const undo: MessageItem = { title: l10n.t('Undo') };
 	const edit: MessageItem = { title: l10n.t('Edit Rule') };
@@ -469,7 +471,7 @@ async function showLinkedConfirmation(
 	if (result === undo) {
 		await undoAddedRemoteRule(container, confirmation);
 	} else if (result === edit) {
-		openRemoteRule(repo, scope, rule);
+		openRemoteRule(repo, getEffectiveRemoteRulesScope(repo), rule);
 	} else if (result != null && result === connect && integrationId != null) {
 		void executeCommand<ConnectCloudIntegrationsCommandArgs>('gitlens.plus.cloudIntegrations.connect', {
 			integrationIds: [integrationId],
@@ -547,7 +549,10 @@ async function showNoWebInterfaceConfirmation(
 	await unmarkRemoteHostNoWebInterface(container, domain, source);
 }
 
-async function getCommitExampleLink(repo: GlRepository, provider: RemoteProvider): Promise<string | undefined> {
+async function getCommitExample(
+	repo: GlRepository,
+	provider: RemoteProvider,
+): Promise<{ sha: string; url: string } | undefined> {
 	let url: string | undefined;
 	let sha: string;
 	try {
@@ -560,32 +565,66 @@ async function getCommitExampleLink(repo: GlRepository, provider: RemoteProvider
 	}
 	if (!url) return undefined;
 
-	return l10n.t(
-		'Example: [commit {0}]({1})',
-		shortenRevision(sha),
-		url.replace(/[()]/g, c => (c === '(' ? '%28' : '%29')),
-	);
+	return { sha: shortenRevision(sha), url: url.replace(/[()]/g, c => (c === '(' ? '%28' : '%29')) };
 }
 
-function getLinkedMessage(scope: RemoteRulesScope, domain: string, label: string): string {
+function getLinkedMessage(
+	scope: RemoteRulesScope,
+	domain: string,
+	label: string,
+	example?: { sha: string; url: string },
+): string {
 	switch (scope) {
 		case 'workspaceFolder':
-			return l10n.t('{0} is now set up as {1} in your workspace folder settings.', domain, label);
+			return example != null
+				? l10n.t(
+						'{0} is now set up as {1} in your workspace folder settings. Example: [commit {2}]({3})',
+						domain,
+						label,
+						example.sha,
+						example.url,
+					)
+				: l10n.t('{0} is now set up as {1} in your workspace folder settings.', domain, label);
 		case 'workspace':
-			return l10n.t('{0} is now set up as {1} in your workspace settings.', domain, label);
+			return example != null
+				? l10n.t(
+						'{0} is now set up as {1} in your workspace settings. Example: [commit {2}]({3})',
+						domain,
+						label,
+						example.sha,
+						example.url,
+					)
+				: l10n.t('{0} is now set up as {1} in your workspace settings.', domain, label);
 		default:
-			return l10n.t('{0} is now set up as {1} in your user settings.', domain, label);
+			return example != null
+				? l10n.t(
+						'{0} is now set up as {1} in your user settings. Example: [commit {2}]({3})',
+						domain,
+						label,
+						example.sha,
+						example.url,
+					)
+				: l10n.t('{0} is now set up as {1} in your user settings.', domain, label);
 	}
 }
 
 function getShadowedMessage(scope: RemoteRulesScope, domain: string): string {
 	switch (scope) {
 		case 'workspaceFolder':
-			return l10n.t('An existing rule for {0} in your workspace folder settings takes precedence.', domain);
+			return l10n.t(
+				"An existing rule for {0} in your workspace folder settings matches this remote first, so a new rule wouldn't apply.",
+				domain,
+			);
 		case 'workspace':
-			return l10n.t('An existing rule for {0} in your workspace settings takes precedence.', domain);
+			return l10n.t(
+				"An existing rule for {0} in your workspace settings matches this remote first, so a new rule wouldn't apply. Review it in Custom Remotes.",
+				domain,
+			);
 		default:
-			return l10n.t('An existing rule for {0} in your user settings takes precedence.', domain);
+			return l10n.t(
+				"An existing rule for {0} in your user settings matches this remote first, so a new rule wouldn't apply. Review it in Custom Remotes.",
+				domain,
+			);
 	}
 }
 
@@ -611,11 +650,7 @@ function getRemoteHostTypeLabel(type: RemoteHostType): string {
 }
 
 function getEffectiveRemoteRulesScope(repo: GlRepository): RemoteRulesScope {
-	const inspect = configuration.inspect('remotes', repo.folder?.uri);
-	if (inspect?.workspaceFolderValue !== undefined) return getWorkspaceFolderScope();
-	if (inspect?.workspaceValue !== undefined) return 'workspace';
-
-	return 'user';
+	return toRemoteRulesScope(getRemoteRulesTarget(repo));
 }
 
 function toRemoteRulesScope(target: ConfigurationTarget): RemoteRulesScope {
@@ -658,19 +693,6 @@ function openRemotesSettings(
 	return 'settings';
 }
 
-function pickUnrecognizedRemote(unrecognized: UnrecognizedRemote[]): Promise<UnrecognizedRemote | undefined> {
-	return showQuickPickOfT(
-		l10n.t('Set Up a Remote'),
-		l10n.t("Choose a remote GitLens doesn't recognize"),
-		unrecognized.map(r =>
-			createQuickPickItemOfT(
-				{ label: r.remote.name, description: r.domain, iconPath: new ThemeIcon('cloud') },
-				r,
-			),
-		),
-	);
-}
-
 function pickNoWebInterfaceHost(
 	container: Container,
 	marked: readonly NoWebInterfaceRemote[],
@@ -711,9 +733,18 @@ function getRepoNameResolver(
 	container: Container,
 	remotes: readonly NoWebInterfaceRemote[],
 ): (remote: NoWebInterfaceRemote) => string | undefined {
-	if (new Set(remotes.map(r => r.remote.repoPath)).size < 2) return () => undefined;
+	const repos = new Map<string, GlRepository | undefined>(
+		remotes.map(r => [r.remote.repoPath, container.git.getRepository(r.remote.repoPath)]),
+	);
+	if (repos.size < 2) return () => undefined;
 
-	return r => container.git.getRepository(r.remote.repoPath)?.name;
+	const names = Array.from(repos.values(), r => r?.name);
+	if (new Set(names).size === names.length) return r => repos.get(r.remote.repoPath)?.name;
+
+	return r => {
+		const repo = repos.get(r.remote.repoPath);
+		return repo != null ? workspace.asRelativePath(repo.uri, true) : undefined;
+	};
 }
 
 function pickAliasChoice(target: UnrecognizedRemote): Promise<RemoteAliasChoice | undefined> {
@@ -725,7 +756,7 @@ function pickAliasChoice(target: UnrecognizedRemote): Promise<RemoteAliasChoice 
 				{
 					label: l10n.t('Set Up Custom URLs...'),
 					detail: l10n.t(
-						"Templates must use the real host's URLs; pull requests and other host features stay off",
+						"Enter the real host's URL templates in Custom Remotes; pull requests and other host features stay off",
 					),
 					iconPath: new ThemeIcon('gear'),
 				},
@@ -745,17 +776,16 @@ function pickAliasChoice(target: UnrecognizedRemote): Promise<RemoteAliasChoice 
 	);
 }
 
-function hasHostTypeHint(types: RemoteHostType[]): boolean {
-	return types.length !== 0 && types[0] !== 'GitHub';
-}
-
-function pickHostChoice(target: UnrecognizedRemote, types: RemoteHostType[]): Promise<RemoteSetupChoice | undefined> {
-	const hinted = hasHostTypeHint(types);
+function pickHostChoice(
+	target: UnrecognizedRemote,
+	types: RemoteHostType[],
+	hinted: number,
+): Promise<RemoteSetupChoice | undefined> {
 	const items: (QuickPickItemOfT<RemoteSetupChoice> | QuickPickSeparator)[] = types.map((type, index) =>
 		createQuickPickItemOfT<RemoteSetupChoice>(
 			{
 				label: getRemoteHostTypeLabel(type),
-				description: hinted && index === 0 ? l10n.t('suggested by the URL') : undefined,
+				description: index < hinted ? l10n.t('suggested by the URL') : undefined,
 				iconPath: new ThemeIcon(remoteHostTypeIcons[type]),
 			},
 			{ action: 'hostType', type: type },
@@ -795,35 +825,13 @@ async function showQuickPickOfT<T>(
 	placeholder: string,
 	items: (QuickPickItemOfT<T> | QuickPickSeparator)[],
 ): Promise<T | undefined> {
-	const quickpick = window.createQuickPick<QuickPickItemOfT<T> | QuickPickSeparator>();
-	quickpick.ignoreFocusOut = getQuickPickIgnoreFocusOut();
+	const pick = await window.showQuickPick(items, {
+		title: title,
+		placeHolder: placeholder,
+		ignoreFocusOut: getQuickPickIgnoreFocusOut(),
+		matchOnDescription: true,
+		matchOnDetail: true,
+	});
 
-	const disposables: Disposable[] = [];
-
-	try {
-		const pick = await new Promise<QuickPickItemOfT<T> | undefined>(resolve => {
-			disposables.push(
-				quickpick.onDidHide(() => resolve(undefined)),
-				quickpick.onDidAccept(() => {
-					const [active] = quickpick.activeItems;
-					if (active != null && 'item' in active) {
-						resolve(active);
-					}
-				}),
-			);
-
-			quickpick.title = title;
-			quickpick.placeholder = placeholder;
-			quickpick.matchOnDescription = true;
-			quickpick.matchOnDetail = true;
-			quickpick.items = items;
-
-			quickpick.show();
-		});
-
-		return pick?.item;
-	} finally {
-		quickpick.dispose();
-		disposables.forEach(d => void d.dispose());
-	}
+	return pick != null && 'item' in pick ? pick.item : undefined;
 }

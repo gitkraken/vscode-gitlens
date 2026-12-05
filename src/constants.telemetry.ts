@@ -20,7 +20,7 @@ import type {
 } from './constants.views.js';
 import type { GraphWalkthroughContextKeys, WalkthroughContextKeys } from './constants.walkthroughs.js';
 import type { FeaturePreviews, FeaturePreviewStatus } from './features.js';
-import type { RemoteHostType } from './git/utils/remoteRules.utils.js';
+import type { RemoteHostType, RemoteRuleFailureReason } from './git/utils/remoteRules.utils.js';
 import type { AgentDescriptor, AgentRoute } from './plus/agents/agentDescriptor.js';
 import type { AutoRebaseUndoRefusalReason } from './plus/coretools/conflict/autoRebase.types.js';
 import type { OrganizationRole } from './plus/gk/models/organization.js';
@@ -3339,6 +3339,8 @@ interface RemoteProvidersSetupCompletedEvent {
 	type: RemoteHostType;
 	/** The settings scope the rule was written to */
 	target?: 'user' | 'workspace' | 'workspaceFolder';
+	/** Why the rule couldn't be verified, when `result` is `unverified` */
+	reason?: RemoteRuleFailureReason;
 }
 
 interface RemoteProvidersSetupUndoneEvent {
