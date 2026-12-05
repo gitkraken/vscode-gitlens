@@ -135,6 +135,7 @@ export async function toRepositoryShapeWithProvider(
 				: undefined,
 			supportedFeatures: remote.provider.supportedFeatures,
 			url: await getRemoteProviderUrl(remote.provider, { type: RemoteResourceType.Repo }),
+			displayPath: remote.provider.displayPath,
 			bestRemoteName: remote.name,
 		};
 		if (provider.integration?.id == null) {

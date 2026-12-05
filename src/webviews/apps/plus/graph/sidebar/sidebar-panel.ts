@@ -2938,25 +2938,6 @@ would expose the graph through fade or at the gap left by the translate). */
 		this._actions?.executeAction(command, node.contextData as string | undefined, args);
 	}
 
-	/**
-	 * Focuses (scopes) the graph onto the action's branch, or unfocuses when that branch is already
-	 * the live scope. Mirrors the header's jump-to-ref button: a scope on any OTHER branch retargets
-	 * rather than clearing. Identity by `branchRef` — the one scope field the anchor resolver never
-	 * rewrites, and the only one that separates a local branch from a same-named remote one.
-	 *
-	 * Doubles as the worktree row's "Scope to Worktree" handler when `args.origin.kind === 'worktree'`:
-	 * sets the PERSPECTIVE synchronously, reports the scope-in gesture via `graph/worktrees/worktreeAction`
-	 * telemetry, then focuses the branch too only when `graph.scopeBehavior` is `'scopeAndFocus'`. Only the
-	 * scope-IN direction is reported, matching the tree-item table's "this action ran" semantics — an
-	 * un-scope isn't a new invocation of the Scope action.
-	 *
-	 * The toggle-off exit identifies the row by `args.worktreePath`, present on BOTH dual-verb payloads,
-	 * but only the SCOPE verb may act on a live perspective — which is why `args.verb` is threaded through
-	 * rather than inferred from `args.origin`. See `resolveWorktreeGesture`'s `perspectiveExit`.
-	 *
-	 * `location` is threaded from the caller rather than assumed: `'inline'` for both the button click and
-	 * the row's own double-click, since neither is the host's right-click context menu.
-	 */
 	private focusRef(args: FocusRefActionArgs | undefined, location: 'inline' | 'contextMenu'): void {
 		if (args == null) return;
 

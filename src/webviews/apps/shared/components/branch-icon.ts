@@ -36,7 +36,7 @@ export class GlBranchIcon extends LitElement {
 		svg {
 			width: 100%;
 			height: 100%;
-			margin-top: -0.2rem;
+			margin-top: var(--gl-branch-icon-offset-y, -0.2rem);
 			vertical-align: middle;
 		}
 	`;
@@ -59,7 +59,12 @@ export class GlBranchIcon extends LitElement {
 	@property({ type: Boolean, attribute: 'is-default' })
 	isDefault: boolean = false;
 
+	@property({ type: Boolean, attribute: 'no-tooltip' })
+	noTooltip: boolean = false;
+
 	override render(): unknown {
+		if (this.noTooltip) return this.renderIcon();
+
 		return html`<gl-tooltip placement="bottom"
 			>${this.renderIcon()}<span slot="content">${this.renderTooltipContent()}</span></gl-tooltip
 		>`;
@@ -131,102 +136,15 @@ export class GlBranchIcon extends LitElement {
 	}
 
 	private renderTooltipContent() {
-		const branchName = this.branch ? renderBranchName(this.branch) : undefined;
+		const status = localizedContent(
+			getBranchStatusMessage(this.status, Boolean(this.branch), Boolean(this.upstream)),
+			{
+				branch: this.branch ? renderBranchName(this.branch) : undefined,
+				upstream: this.upstream ? renderBranchName(this.upstream) : undefined,
+			},
+		);
 
-		let tooltip;
-		const upstream = this.upstream ? renderBranchName(this.upstream) : undefined;
-		switch (this.status) {
-			case 'diverged':
-				tooltip = localizedContent(
-					this.branch
-						? this.upstream
-							? l10n.t('{branch} has diverged from {upstream}')
-							: l10n.t('{branch} has diverged from its upstream')
-						: this.upstream
-							? l10n.t('Branch has diverged from {upstream}')
-							: l10n.t('Branch has diverged from its upstream'),
-					{ branch: branchName, upstream: upstream },
-				);
-				break;
-			case 'behind':
-				tooltip = localizedContent(
-					this.branch
-						? this.upstream
-							? l10n.t('{branch} is behind {upstream}')
-							: l10n.t('{branch} is behind its upstream')
-						: this.upstream
-							? l10n.t('Branch is behind {upstream}')
-							: l10n.t('Branch is behind its upstream'),
-					{ branch: branchName, upstream: upstream },
-				);
-				break;
-			case 'ahead':
-				tooltip = localizedContent(
-					this.branch
-						? this.upstream
-							? l10n.t('{branch} is ahead of {upstream}')
-							: l10n.t('{branch} is ahead of its upstream')
-						: this.upstream
-							? l10n.t('Branch is ahead of {upstream}')
-							: l10n.t('Branch is ahead of its upstream'),
-					{ branch: branchName, upstream: upstream },
-				);
-				break;
-			case 'missingUpstream':
-				tooltip = localizedContent(
-					this.branch
-						? this.upstream
-							? l10n.t('{branch} is missing its upstream {upstream}')
-							: l10n.t('{branch} is missing its upstream')
-						: this.upstream
-							? l10n.t('Branch is missing its upstream {upstream}')
-							: l10n.t('Branch is missing its upstream'),
-					{ branch: branchName, upstream: upstream },
-				);
-				break;
-			case 'upToDate':
-				tooltip = localizedContent(
-					this.branch
-						? this.upstream
-							? l10n.t('{branch} is up to date with {upstream}')
-							: l10n.t('{branch} is up to date with its upstream')
-						: this.upstream
-							? l10n.t('Branch is up to date with {upstream}')
-							: l10n.t('Branch is up to date with its upstream'),
-					{ branch: branchName, upstream: upstream },
-				);
-				break;
-			case 'local':
-				tooltip = localizedContent(
-					this.branch
-						? l10n.t("{branch} is a local branch which hasn't been published")
-						: l10n.t("Branch is a local branch which hasn't been published"),
-					{ branch: branchName, upstream: upstream },
-				);
-				break;
-			case 'remote':
-				tooltip = localizedContent(
-					this.branch ? l10n.t('{branch} is a remote branch') : l10n.t('Branch is a remote branch'),
-					{ branch: branchName, upstream: upstream },
-				);
-				break;
-			case 'detached':
-				tooltip = localizedContent(
-					this.branch
-						? l10n.t('{branch} is in a detached state, i.e. checked out to a commit or tag')
-						: l10n.t('Branch is in a detached state, i.e. checked out to a commit or tag'),
-					{ branch: branchName, upstream: upstream },
-				);
-				break;
-			default:
-				tooltip = localizedContent(
-					this.branch ? l10n.t('{branch} is in an unknown state') : l10n.t('Branch is in an unknown state'),
-					{ branch: branchName, upstream: upstream },
-				);
-				break;
-		}
-
-		tooltip = html`<p>${tooltip}</p>`;
+		let tooltip = html`<p>${status}</p>`;
 		if (this.worktree) {
 			if (this.hasChanges) {
 				tooltip = html`${tooltip}
@@ -240,5 +158,66 @@ export class GlBranchIcon extends LitElement {
 				<p>${l10n.t('Has working (uncommitted) changes')}</p>`;
 		}
 		return tooltip;
+	}
+}
+
+export function getBranchStatusMessage(
+	status: GitBranchStatus | undefined,
+	hasBranch: boolean,
+	hasUpstream: boolean,
+): string {
+	switch (status) {
+		case 'diverged':
+			return hasBranch
+				? hasUpstream
+					? l10n.t('{branch} has diverged from {upstream}')
+					: l10n.t('{branch} has diverged from its upstream')
+				: hasUpstream
+					? l10n.t('Branch has diverged from {upstream}')
+					: l10n.t('Branch has diverged from its upstream');
+		case 'behind':
+			return hasBranch
+				? hasUpstream
+					? l10n.t('{branch} is behind {upstream}')
+					: l10n.t('{branch} is behind its upstream')
+				: hasUpstream
+					? l10n.t('Branch is behind {upstream}')
+					: l10n.t('Branch is behind its upstream');
+		case 'ahead':
+			return hasBranch
+				? hasUpstream
+					? l10n.t('{branch} is ahead of {upstream}')
+					: l10n.t('{branch} is ahead of its upstream')
+				: hasUpstream
+					? l10n.t('Branch is ahead of {upstream}')
+					: l10n.t('Branch is ahead of its upstream');
+		case 'missingUpstream':
+			return hasBranch
+				? hasUpstream
+					? l10n.t('{branch} is missing its upstream {upstream}')
+					: l10n.t('{branch} is missing its upstream')
+				: hasUpstream
+					? l10n.t('Branch is missing its upstream {upstream}')
+					: l10n.t('Branch is missing its upstream');
+		case 'upToDate':
+			return hasBranch
+				? hasUpstream
+					? l10n.t('{branch} is up to date with {upstream}')
+					: l10n.t('{branch} is up to date with its upstream')
+				: hasUpstream
+					? l10n.t('Branch is up to date with {upstream}')
+					: l10n.t('Branch is up to date with its upstream');
+		case 'local':
+			return hasBranch
+				? l10n.t("{branch} is a local branch which hasn't been published")
+				: l10n.t("Branch is a local branch which hasn't been published");
+		case 'remote':
+			return hasBranch ? l10n.t('{branch} is a remote branch') : l10n.t('Branch is a remote branch');
+		case 'detached':
+			return hasBranch
+				? l10n.t('{branch} is in a detached state, i.e. checked out to a commit or tag')
+				: l10n.t('Branch is in a detached state, i.e. checked out to a commit or tag');
+		default:
+			return hasBranch ? l10n.t('{branch} is in an unknown state') : l10n.t('Branch is in an unknown state');
 	}
 }

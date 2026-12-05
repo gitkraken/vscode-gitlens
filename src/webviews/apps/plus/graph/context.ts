@@ -200,22 +200,9 @@ export interface AppState extends State {
 	 */
 	clearScope(): void;
 
-	/**
-	 * Sets the worktree perspective optimistically and fires the rebind RPC immediately, ahead of any
-	 * focus/anchor IPC. Same `path` as the live perspective is a no-op, which keeps a same-worktree
-	 * re-focus from re-firing the RPC. `options.branchName` renders optimistically on the branch pill
-	 * until the rebind's `state.branch` push confirms the same repo.
-	 */
 	setWorktreePerspective(path: string, options?: { branchName?: string }): void;
 
-	/**
-	 * Clears the worktree perspective, rebinding the graph back onto its home repository. No-op when no
-	 * perspective is live.
-	 *
-	 * `restoreScopeOnRefusal` is for callers that clear the FOCUS in the same gesture (the branch pill's ✕
-	 * full exit): a refused clear restores the perspective, and the scope handed over here is restored
-	 * alongside it rather than the exit landing half-way. Capture it BEFORE the `clearScope()` that follows.
-	 */
+	// KEEP: a caller that also clears the focus captures restoreScopeOnRefusal before its clearScope()
 	clearWorktreePerspective(options?: { restoreScopeOnRefusal?: GraphScope }): void;
 
 	/**
