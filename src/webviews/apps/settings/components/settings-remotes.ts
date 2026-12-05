@@ -421,7 +421,7 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 			return;
 		}
 
-		// KEEP: writes echo in order; an unacknowledged write of this draft isn't an outside edit, and acknowledging it retires it and older ones
+		// KEEP: echoes arrive in order; an unacknowledged write of this draft isn't an outside edit
 		const remaining = consumeWrite(this._recentWrites, current, Date.now());
 		if (remaining != null) {
 			this._recentWrites = remaining;
