@@ -215,6 +215,8 @@ export interface AssociatedItemMetadata {
 	title: string;
 	/** Accessible name; falls back to `title`. */
 	label?: string;
+	/** The verb a click on the chip performs; shown as the card's first line, above `title`. */
+	action?: string;
 	icon?: GraphHostIcon;
 }
 

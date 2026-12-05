@@ -25,6 +25,11 @@ const pillTooltipSegmentClasses = [
 	'gl-graph__ref-pill-associated',
 ] as const;
 
+function tooltipKey(target: HTMLElement): string {
+	const { tooltip, tooltipDetail, tooltipAction, tooltipIcon, refMetadataType, refId } = target.dataset;
+	return [tooltip, tooltipDetail, tooltipAction, tooltipIcon, refMetadataType, refId].join('\0');
+}
+
 /**
  * Shared delegated tooltip: ONE `<gl-popover trigger="manual">` retargeted per hover instead of a
  * tooltip per cell — rows carry a plain `data-tooltip` string and the host anchors + shows the single
@@ -40,6 +45,7 @@ export class DelegatedTooltipController implements ReactiveController {
 	// webview's top-left corner (no reference) as it animated out — especially the jump tooltip, whose
 	// anchor (the expand overlay's copy) loses its layout box the instant the pill un-hovers.
 	private _anchor?: HTMLElement;
+	private _shownKey = '';
 	private _open = false;
 	private _text = '';
 	private _icon = '';
@@ -65,16 +71,12 @@ export class DelegatedTooltipController implements ReactiveController {
 		this._clearHideTimer();
 	}
 
-	// Resolve + show the delegated tooltip for a `data-tooltip` element. Shared by the
-	// pointer (`onPointerOverTooltip`) and keyboard (`showForFocus`) paths.
 	showForTarget(target: HTMLElement): void {
-		// The rail's popover is a separate element from ours — showing here must close it, or both stay up.
+		// KEEP: close the rail's popover here, or both stay up.
 		this.deps.hideScrollMarkerTooltip();
 
-		if (target === this._anchor) {
-			// Re-entering the same anchor (still open, or just-closed within the keep window): cancel the
-			// pending hide/clear and re-open in place — content is still set, so no re-fetch/flash. Also
-			// dedupes a coincident hover+focus on one element (the host anchors one tooltip at a time).
+		const key = tooltipKey(target);
+		if (target === this._anchor && key === this._shownKey) {
 			if (this._hideTimer != null) {
 				clearTimeout(this._hideTimer);
 				this._hideTimer = undefined;
@@ -84,6 +86,7 @@ export class DelegatedTooltipController implements ReactiveController {
 
 			return;
 		}
+		this._shownKey = key;
 
 		const metadataType = target.dataset.refMetadataType;
 		if (metadataType === 'pullRequest' || metadataType === 'issue' || metadataType === 'associated') {
@@ -100,16 +103,32 @@ export class DelegatedTooltipController implements ReactiveController {
 			return;
 		}
 
-		// Targets can opt into a side placement (e.g. the right-edge scroll markers anchor to the
-		// LEFT), a leading icon (codicon name), and a faster reveal — those show near-instantly;
-		// row-cell tooltips keep the longer dwell so they don't flash while scanning.
 		const placement = target.dataset.tooltipPlacement === 'left' ? 'left' : 'top';
 		const delay = placement === 'left' ? 60 : 280;
 		const icon = target.dataset.tooltipIcon ?? '';
-		// `data-tooltip-action` opts into an INLINE icon: "<action> <icon> <text>" (the glyph stands in
-		// for a word — e.g. the split pill's cloud=Upstream / vm=Local). The accessible name stays in
-		// the element's aria-label, which spells the word out for screen readers.
 		const action = target.dataset.tooltipAction;
+		const detail = target.dataset.tooltipDetail ?? '';
+		if (detail.length > 0) {
+			const line =
+				action != null && action.length > 0 && icon.length > 0
+					? html`${action}
+							<code-icon class="gl-graph__tooltip-icon" icon=${icon}></code-icon>
+							${text}`
+					: icon.length > 0
+						? html`<code-icon class="gl-graph__tooltip-icon" icon=${icon}></code-icon>${text}`
+						: text;
+			this.showContent(
+				target,
+				html`<span class="gl-graph__tooltip-lines"
+					><span class="gl-graph__tooltip-line">${line}</span
+					><span class="gl-graph__tooltip-detail">${detail}</span></span
+				>`,
+				placement,
+				delay,
+			);
+			return;
+		}
+
 		if (action != null && action.length > 0 && icon.length > 0) {
 			this.showContent(
 				target,

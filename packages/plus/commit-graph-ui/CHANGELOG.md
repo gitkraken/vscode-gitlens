@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- `action` on associated items: the verb a click on the chip performs, shown as the first line of its hover card above the item's title
+
+### Changed
+
+- The tracking tooltips on a branch's upstream and local segments show the ahead and behind counts on a second, smaller line under the branch name
+
+### Fixed
+
+- A pull request or issue hover card without a title keeps its icon and number on one line
+- Hovering an element again after its tooltip text changed, such as a branch's ahead and behind counts after a fetch, shows the new text instead of reopening the old tooltip
+
 ## [0.5.4] - 2026-12-04
 
 ### Fixed
