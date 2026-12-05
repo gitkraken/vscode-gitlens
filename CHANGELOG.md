@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Fixes hover cards in the _Commit Graph_, such as the ones on _Pull_ and _Push_, coming back after you click the control they belong to &mdash; a card now stays closed until you move the pointer away ([#6228](https://github.com/gitkraken/vscode-gitlens/issues/6228))
 - Fixes staging and unstaging from views, _Inspect_ and the _Commit Graph_ failing silently when another Git process (such as an AI agent) holds the repository's index lock &mdash; GitLens now waits longer for the lock and, if it's still held, shows an error with a _Retry_ action ([#6352](https://github.com/gitkraken/vscode-gitlens/issues/6352))
 - Fixes _Merge Stack_ and _Rebase Stack_ counting pull requests in a stack that have already merged &mdash; after lower layers merge, merging a layer from the _Commit Graph_, _Launchpad_ or a branch's card now confirms only the pull requests it will actually merge ([#6408](https://github.com/gitkraken/vscode-gitlens/issues/6408))
 - Fixes GitLens silently failing when Git can't be found or used &mdash; blame, history and repositories disappeared without the error explaining why; GitLens now shows it, and setting `git.path` to a working Git restores everything without reloading the window ([#6343](https://github.com/gitkraken/vscode-gitlens/issues/6343))
