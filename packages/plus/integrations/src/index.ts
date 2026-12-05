@@ -12,6 +12,8 @@ import { createIntegrationService } from './integrationService.js';
 import type { IntegrationManager } from './manager.js';
 import type { IntegrationManagerContext } from './managerContext.js';
 import { toIntegrationServiceContext } from './managerContext.js';
+import { AsanaTaskWriter, isAsanaTaskWriteScope } from './providers/asanaTaskWrites.js';
+import { AsanaTaskWriteTransport, toAsanaTaskWriteFailure } from './providers/asanaTaskWriteTransport.js';
 import { GitLabIssueWriter } from './providers/gitlab/issueWrites.js';
 import { GitLabMergeRequestWriter } from './providers/gitlab/mergeRequestWrites.js';
 import { isLinearIssueWriteScope, LinearIssueWriter } from './providers/linearIssueWrites.js';
@@ -127,6 +129,28 @@ export type {
 	LinearIssueWriteScope,
 	LinearIssueWriteTargetOptions,
 } from './models/linearIssueWrites.js';
+export type {
+	AsanaTaskAssignee,
+	AsanaTaskCreateOptions,
+	AsanaTaskCreateOptionsResult,
+	AsanaTaskDeleteOptions,
+	AsanaTaskDeleteResult,
+	AsanaTaskMembership,
+	AsanaTaskMutationTarget,
+	AsanaTaskReceipt,
+	AsanaTaskWriteAccount,
+	AsanaTaskWriteAccountResult,
+	AsanaTaskWriteCapability,
+	AsanaTaskWriteFailure,
+	AsanaTaskWriteOptions,
+	AsanaTaskWriteOptionsResult,
+	AsanaTaskWriteProject,
+	AsanaTaskWriteResult,
+	AsanaTaskWriteScope,
+	AsanaTaskWriteSection,
+	AsanaTaskWriteTargetOptions,
+	AsanaTaskWriteWorkspace,
+} from './models/asanaTaskWrites.js';
 export type {
 	TrelloCardCreateOptions,
 	TrelloCardCreateOptionsResult,
@@ -252,8 +276,16 @@ export function createIntegrationManager(ctx: IntegrationManagerContext): Integr
 	const http = ctx.http;
 	const linearRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent, true);
 	const trelloRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent);
+	const asanaRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent);
 	const activeTrelloWrites = new Set<string>();
+	const activeAsanaWrites = new Set<string>();
 	return createIntegrationService(toIntegrationServiceContext(ctx), {
+		asanaTask: {
+			create: connection =>
+				new AsanaTaskWriter(new AsanaTaskWriteTransport(asanaRequest, connection), activeAsanaWrites),
+			validateScope: isAsanaTaskWriteScope,
+			toFailure: toAsanaTaskWriteFailure,
+		},
 		gitLabIssue: transport => new GitLabIssueWriter(transport),
 		gitLabMergeRequest: transport => new GitLabMergeRequestWriter(transport),
 		linearIssue: {
