@@ -1736,3 +1736,27 @@ test('a leading author adornment sits before the avatar and name, keeps a slot t
 	assert.ok(near(list.a.name - list.a.sha, list.b.name - list.b.sha));
 	assert.deepEqual(errors, []);
 });
+
+test('resizing the graph across the list threshold raises no ResizeObserver loop error', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const loops = [];
+		document.body.style.margin = '0';
+		const graph = await mountGraph(chain('c', 3000), { lanes: true, refs: true });
+		graph.style.height = '600px';
+		graph.querySelector('lit-virtualizer').scrollTop = 2000;
+		await settle(graph);
+		window.addEventListener('error', e => {
+			if (e.message.includes('ResizeObserver loop')) loops.push(e.message);
+		});
+		const heights = [];
+		for (const width of [800, 400, 800, 400, 800, 400]) {
+			graph.style.width = `${width}px`;
+			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			heights.push(graph.querySelector('.gl-graph__row').getBoundingClientRect().height);
+		}
+		return { heights, loops };
+	});
+	assert.deepEqual(actual, { heights: [24, 44, 24, 44, 24, 44], loops: [] });
+	assert.deepEqual(errors, []);
+});

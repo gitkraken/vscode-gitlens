@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Resizing the graph across the width where it switches between its list and table layouts no longer raises a "ResizeObserver loop completed with undelivered notifications" error, which failed host test runs that treat page errors as failures
+
 ## [0.5.3] - 2026-12-04
 
 ### Fixed
