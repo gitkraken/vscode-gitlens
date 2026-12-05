@@ -1602,14 +1602,6 @@ export class GraphStateProvider implements Disposable {
 		this.reconcileWorktreeRebind(path);
 	}
 
-	/**
-	 * Clears the worktree perspective, rebinding the graph back onto its home repository. No-op when no
-	 * perspective is live — mirrors {@link clearScope}.
-	 *
-	 * `restoreScopeOnRefusal` is for callers that clear the FOCUS alongside the perspective (the branch
-	 * pill's ✕ full exit): a refused clear brings the perspective back, and the focus has to come back with
-	 * it or the exit half-lands. Pass the live scope, captured BEFORE the `clearScope()` that follows.
-	 */
 	clearWorktreePerspective(options?: { restoreScopeOnRefusal?: AppState['scope'] }): void {
 		if (this.worktreePerspective == null) return;
 

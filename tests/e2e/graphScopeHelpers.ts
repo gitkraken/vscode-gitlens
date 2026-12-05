@@ -201,19 +201,13 @@ export async function isFocusTinted(webview: FrameLocator): Promise<boolean> {
 	return classes.includes('titlebar__row--scoped');
 }
 
-/** The header's branch pill. While scoped it names the BOUND worktree's branch. */
 export function branchPill(webview: FrameLocator): Locator {
-	return webview.locator('gl-ref-button.ref-button-group__ref').first();
+	return webview.locator('gl-location-capsule button.branch').first();
 }
 
-/**
- * The ✕ on the header's branch pill — "Unscope Worktree", the full exit (perspective AND focus).
- *
- * Scoped to the titlebar: the side bar's own Scope action takes the same label on the row that is
- * currently scoped, so an unscoped lookup matches two different affordances.
- */
+// KEEP: scoped to the titlebar; the side bar's Scope action takes the same label on the scoped row
 export function unscopeWorktreeButton(webview: FrameLocator): Locator {
-	return titlebar(webview).locator('button[aria-label="Unscope Worktree"]');
+	return titlebar(webview).locator('button[aria-label^="Unscope Worktree"]');
 }
 
 /** The search row's mode chip — the branch-FOCUS indicator. */

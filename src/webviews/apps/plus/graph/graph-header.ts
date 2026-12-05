@@ -18,6 +18,8 @@ import type { SearchOperatorsLongForm, SearchQuery } from '@gitlens/git/models/s
 import { getPullRequestDisplayStatus, getPullRequestNumberFromUrl } from '@gitlens/git/utils/pullRequest.utils.js';
 import { parseSearchQuery } from '@gitlens/git/utils/search.utils.js';
 import { debounce } from '@gitlens/utils/decorators/debounce.js';
+import type { Disposable } from '@gitlens/utils/disposable.js';
+import type { OverlayEntry } from '@gitlens/utils/keys/keybinding.js';
 import { hasTruthyKeys } from '@gitlens/utils/object.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import { wait } from '@gitlens/utils/promise.js';
@@ -32,7 +34,8 @@ import type {
 	State,
 } from '../../../plus/graph/protocol.js';
 import { notifyService } from '../../shared/actions/rpc.js';
-import type { RepoButtonGroupClickEvent } from '../../shared/components/repo-button-group.js';
+import type { LocationCapsuleBranch } from '../../shared/components/location-capsule.js';
+import { getBranchStatus, getChangesTotal } from '../../shared/components/locationCapsule.utils.js';
 import type { GlSearchBox } from '../../shared/components/search/search-box.js';
 import type {
 	SearchModeChangeEventDetail,
@@ -40,8 +43,6 @@ import type {
 } from '../../shared/components/search/search-input.js';
 import type { SubscriptionContextState } from '../../shared/contexts/subscription.js';
 import { subscriptionContext } from '../../shared/contexts/subscription.js';
-import type { WebviewContext } from '../../shared/contexts/webview.js';
-import { webviewContext } from '../../shared/contexts/webview.js';
 import { waitForFocusSettled } from '../../shared/focus.js';
 import { providerIconName } from '../../shared/git-utils.js';
 import { emitTelemetrySentEvent } from '../../shared/telemetry.js';
@@ -50,6 +51,7 @@ import { getDisplayedMode, isGraphFiltered } from './components/gl-graph-scope-p
 import type { GlGraphScopePopover } from './components/gl-graph-scope-popover.js';
 import { graphServicesContext, graphStateContext } from './context.js';
 import type { GraphNavigationOptions, GraphNavigationResult } from './graph-wrapper/graph-wrapper.js';
+import { HeaderCollapseController } from './headerCollapseController.js';
 import { compareGraphRefOpts, getHiddenRefLabel } from './hiddenRefs.utils.js';
 import type { SearchActions } from './search/searchActions.js';
 import { searchActionsContext } from './search/searchContext.js';
@@ -59,7 +61,6 @@ import { isGraphSearchResultsError, shouldRestoreSearchQuery } from './stateProv
 import { actionButton, linkBase } from './styles/graph.css.js';
 import { graphHeaderControlStyles, titlebarStyles } from './styles/header.css.js';
 import { countOpenRepositories, getSelectedRepoPath, worktreeDisplayName } from './utils/repository.utils.js';
-import '../../shared/components/branch-name.js';
 import '../../shared/components/button.js';
 import '@gitlens/components/components/codeIcon.js';
 import '../../shared/components/menu/menu-divider.js';
@@ -70,8 +71,7 @@ import '@gitlens/components/components/overlays/popover.js';
 import '@gitlens/components/components/overlays/tooltip.js';
 import '../../shared/components/radio/radio.js';
 import '../../shared/components/radio/radio-group.js';
-import '../../shared/components/ref-button.js';
-import '../../shared/components/repo-button-group.js';
+import '../../shared/components/location-capsule.js';
 import '../../shared/components/actions/action-nav.js';
 import '../../shared/components/rich/issue-pull-request.js';
 import '../../shared/components/search/search-box.js';
@@ -180,12 +180,10 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 	@consume({ context: searchActionsContext, subscribe: true })
 	private _searchActions!: SearchActions;
 
-	@consume({ context: webviewContext })
-	private _webview!: WebviewContext;
-
 	@state() private aiAllowed = true;
 
 	private readonly _modifiers = new ModifierKeysController(this);
+	private readonly _collapse = new HeaderCollapseController(this);
 
 	// The wrapper-owned load/select/reveal boundary, passed from graph-app. It resolves only after the
 	// selected row's rendered visibility is current, so search never needs to poll graph state.
@@ -214,6 +212,9 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 	@property({ type: Boolean, attribute: 'has-selected-commit' })
 	hasSelectedCommit = false;
 
+	@property({ attribute: false })
+	pushOverlay?: (entry: OverlayEntry) => Disposable;
+
 	/** The app's coach-mark gate (see `coachMarksEligible` in graph-app), mirrored so the first-scope
 	 *  tip can't open before the graph is on screen. */
 	@property({ type: Boolean, attribute: 'graph-ready' })
@@ -232,20 +233,10 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 		return Object.values(this.graphState.excludeRefs ?? {}).sort(compareGraphRefOpts);
 	}
 
-	/** Whether the live scope is focused on the current branch — the state that makes a plain
-	 *  jump-to-ref click unfocus rather than focus. Identity by `branchRef`, the one scope field the
-	 *  anchor resolver never rewrites (it backfills the merge base and tip SHAs). Detached HEAD never
-	 *  matches: `setScope` rejects detached scopes, so there's nothing to unfocus. An unknown branch id
-	 *  reads as "not focused" so the click focuses rather than matching on `undefined`. */
 	private get isScopedToCurrentBranch(): boolean {
 		const { scope, branch, worktreePerspective } = this.graphState;
 		if (scope == null) return false;
 
-		// While a worktree perspective's rebind is in flight, `branch` still describes the OLD binding and
-		// the scope is still keyed under the OLD repo path (it's re-stamped onto the worktree only once the
-		// rebind lands), so neither id can match yet. Compare by NAME against the perspective's own branch
-		// until the two converge — the same optimism as the pill label, so this toggle lights up on the same
-		// frame as the scope chip below it.
 		if (
 			worktreePerspective?.branchName != null &&
 			getSelectedRepoPath(this.graphState) !== worktreePerspective.path
@@ -258,16 +249,10 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 		return scope.branchRef === branch.id;
 	}
 
-	/** True when the graph is worktree-PERSPECTIVED — re-bound onto that worktree entirely (HEAD markers,
-	 *  WIP primary, action cwd), independent of the branch FOCUS projection (`scope`). Drives the
-	 *  whole-titlebar tint (`titlebar--worktree-scoped`, set in `render()`) and the matching highlight on
-	 *  the top-row branch button, so both read as the same signal. */
 	private get isWorktreeScoped(): boolean {
 		return this.graphState.worktreePerspective != null;
 	}
 
-	/** Display name for a worktree path — used by both the scoped pill's tooltip/accessible name and the
-	 *  scope-transition live-region announcement. */
 	private worktreeDisplayName(path: string): string {
 		return worktreeDisplayName(this.graphState.repositories, path);
 	}
@@ -416,20 +401,7 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 		);
 	}
 
-	private handleJumpToRef(e: MouseEvent) {
-		// Alt: open the scope menu into the Focus Branch pane so the user can pick a branch to focus.
-		if (e.altKey) {
-			emitTelemetrySentEvent(this, { name: 'graph/action/jumpTo', data: { alt: true } });
-			void this.scopePopoverEl?.openToFocusBranch();
-			return;
-		}
-
-		// Plain: toggle the graph's focus (scope) on the current branch. Unfocus only when the live scope
-		// IS the current branch — the button names the current branch, so a scope on any other branch
-		// retargets to it instead of clearing. `clearScope` reports the unfocus itself
-		// (`graph/scope/cleared`), so `jumpTo` stays reserved for clicks that focus. Only record the
-		// action when it actually proceeds — a no-op click (e.g. detached HEAD, no current branch)
-		// shouldn't count.
+	private handleToggleFocus(): void {
 		if (this.isScopedToCurrentBranch) {
 			this.graphState.clearScope();
 			return;
@@ -438,6 +410,28 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 		if (this.scopeToCurrentBranch()) {
 			emitTelemetrySentEvent(this, { name: 'graph/action/jumpTo', data: { alt: false } });
 		}
+	}
+
+	private handleFocusOnABranch(): void {
+		emitTelemetrySentEvent(this, { name: 'graph/action/jumpTo', data: { alt: true } });
+		void this.scopePopoverEl?.openToFocusBranch();
+	}
+
+	private handleSwitchBranch(): void {
+		const services = this._services;
+		if (services == null) return;
+
+		void (async () => {
+			// KEEP: wait for the click's focus grant first; a picker opened mid-grant is dismissed
+			await waitForFocusSettled();
+			notifyService(services.commands, 'commands/switchToAnotherBranch', svc =>
+				svc.executeScoped('gitlens.switchToAnotherBranch:graph'),
+			);
+		})();
+	}
+
+	private handleJumpToWip(): void {
+		this.dispatchEvent(new CustomEvent('jump-to-wip', { bubbles: true, composed: true }));
 	}
 
 	private scopeToCurrentBranch(): boolean {
@@ -461,29 +455,10 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 		return true;
 	}
 
-	/** The `gl-unscope` glyph on the worktree-scoped branch pill — a full "exit this worktree context":
-	 *  clears the PERSPECTIVE AND any FOCUS, however the focus was reached, since jumping home while
-	 *  silently keeping a projection would be surprising leftover state. The chip's unscope button is the
-	 *  deliberate asymmetric counterpart: focus is the subordinate mode, so clearing it never drops the
-	 *  perspective.
-	 *
-	 *  Both halves come BACK together too: a refused unscope restores the perspective, and the focus rides
-	 *  along as the restore target, or a failed exit would strip the projection off a graph that never
-	 *  actually left the worktree. */
 	private handleUnscopeWorktree(): void {
 		if (this.graphState.worktreePerspective == null) return;
 
-		// An action that removes the focused element must move focus with it: the unscope button unrenders
-		// once the perspective clears, dropping focus to <body>. `gl-ref-button` has no delegatesFocus,
-		// tabindex or focus() override of its own, so retarget `.jump-to-ref` — a real `gl-button` sibling
-		// that stays rendered and has a working public `focus()`. Guarded to a KEYBOARD activation of the
-		// unscope button, so a mouse click elsewhere doesn't steal focus from wherever it already was.
-		const clearButton = this.renderRoot.querySelector<HTMLElement>('.ref-button-group__clear');
-		if (this.shadowRoot?.activeElement === clearButton) {
-			this.renderRoot.querySelector<HTMLElement>('.jump-to-ref')?.focus();
-		}
-
-		// Captured before the clear below, which is what makes it a restorable snapshot.
+		// KEEP: read before the clears below; it is the snapshot a refused unscope restores
 		const scope = this.graphState.scope;
 		this.graphState.clearWorktreePerspective({ restoreScopeOnRefusal: scope });
 		this.graphState.clearScope();
@@ -1116,29 +1091,19 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 	}
 
 	@debounce(250)
-	private onRepositorySelectorClicked(e: CustomEvent<RepoButtonGroupClickEvent>) {
-		switch (e.detail.part) {
-			case 'label': {
-				const services = this._services;
-				if (services == null) break;
+	private onCapsuleSwitchRepository(): void {
+		const services = this._services;
+		if (services == null || this.graphState.loading) return;
 
-				// Wait for a pending click focus grant to land before opening the quick pick —
-				// opening it mid-grant races the webview regaining focus after the picker shows,
-				// which dismisses it (see `waitForFocusSettled`).
-				void (async () => {
-					await waitForFocusSettled();
-					notifyService(services.pickers, 'pickers/chooseRepository', svc => svc.chooseRepository());
-				})();
-				break;
-			}
+		void (async () => {
+			// KEEP: wait for the click's focus grant first; a picker opened mid-grant is dismissed
+			await waitForFocusSettled();
+			notifyService(services.pickers, 'pickers/chooseRepository', svc => svc.chooseRepository());
+		})();
+	}
 
-			case 'icon':
-				emitTelemetrySentEvent(e.target!, {
-					name: 'graph/action/openRepoOnRemote',
-					data: {},
-				});
-				break;
-		}
+	private onCapsuleOpenOnRemote(): void {
+		emitTelemetrySentEvent(this, { name: 'graph/action/openRepoOnRemote', data: {} });
 	}
 
 	@query('gl-search-box')
@@ -1183,215 +1148,108 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 	}
 
 	private renderTitlebarHeaderRow(repo: RepositoryShape | undefined) {
-		// Count the repositories the user actually has OPEN, which is exactly what the picker lists —
-		// worktrees opened as workspace folders are genuine switch targets and count; only the
-		// bound-but-closed entry a rebind injects doesn't. The button group always renders: with a single
-		// entry it collapses to the provider icon on its own (`hideLabel` in `repo-button-group.ts`).
 		const hasMultipleRepositories = countOpenRepositories(this.graphState.repositories) > 1;
 
-		const { allowed, branch, branchState, config, lastFetched, loading, worktreePerspective } = this.graphState;
-		// Names what a plain jump-to-ref click will do, so the label can't drift from the behavior.
-		const focusLabel = this.isScopedToCurrentBranch
-			? l10n.t('Unfocus Current Branch')
-			: l10n.t('Focus on Current Branch');
+		const { allowed, branch, branchState, config, lastFetched, worktreePerspective } = this.graphState;
 
-		// Optimistic pill label: while a perspective is set but its rebind push hasn't landed, show the
-		// perspective's OWN branch name — `branch` is still the OLD binding's until the push confirms the
-		// new one. Reduces to plain `branch` the instant the shapes match.
 		const pillBranch =
 			worktreePerspective?.branchName != null && branch != null && repo?.path !== worktreePerspective.path
 				? { ...branch, name: worktreePerspective.branchName }
 				: branch;
 
-		// The scoped worktree's display name + path, surfaced in both the pill's tooltip and its accessible
-		// name so the worktree identity isn't carried by color alone. `worktreePerspective`, not `repo`, is
-		// the source: it's set synchronously by the gesture, ahead of the rebind push that moves `repo`.
 		const worktreeScopedName =
 			this.isWorktreeScoped && worktreePerspective != null
 				? this.worktreeDisplayName(worktreePerspective.path)
 				: undefined;
-		// The accessible name REPLACES the one the slotted `<gl-ref-name>` would otherwise give this
-		// button, so the branch — the single most informative part, and the only part that matters in the
-		// unscoped case — has to be folded in rather than swapped out for the scope state.
-		const pillBranchLabel =
-			pillBranch?.name != null
-				? worktreeScopedName != null
-					? l10n.t('Switch Branch in Worktree — {0}', pillBranch.name)
-					: l10n.t('Switch Branch — {0}', pillBranch.name)
-				: worktreeScopedName != null
-					? l10n.t('Switch Branch in Worktree...')
-					: l10n.t('Switch Branch...');
-		const pillAriaLabel =
-			worktreeScopedName != null
-				? l10n.t('{0}, scoped to worktree {1}', pillBranchLabel, worktreeScopedName)
-				: pillBranchLabel;
 
-		// The window's HOME worktree name, for the unscope tooltip's "returns to X" line. Falls back to a
-		// nameless phrasing when `homeRepositoryPath` hasn't arrived yet (it's optional on `State`).
 		const homeName =
 			this.graphState.homeRepositoryPath != null
 				? this.worktreeDisplayName(this.graphState.homeRepositoryPath)
 				: undefined;
 
-		// While the optimistic pill hasn't converged, the PR chip, ahead/behind and worktree adornments
-		// would describe the PREVIOUS branch under the NEW name — suppress them rather than show stale
-		// state. Converges the instant `repo` catches up.
 		const pillConverged = worktreePerspective == null || repo?.path === worktreePerspective.path;
 		const pillPr = pillConverged ? branchState?.pr : undefined;
 		const pillWorktree = pillConverged ? branchState?.worktree : false;
 
+		const showLocation = Boolean(allowed && repo);
+		const wipStats = showLocation ? this.primaryWipState?.workDirStats : undefined;
+		const capsuleBranch: LocationCapsuleBranch | undefined =
+			showLocation && pillBranch != null
+				? {
+						name: pillBranch.name,
+						upstream: pillConverged ? pillBranch.upstream?.name : undefined,
+						status: pillConverged ? getBranchStatus(pillBranch, branchState) : undefined,
+						worktree: pillWorktree ?? false,
+						hasChanges: getChangesTotal(wipStats) > 0,
+					}
+				: undefined;
+
 		return html`<div class="titlebar__row titlebar__row--wrap">
 			<div class="titlebar__group">
-				<gl-repo-button-group
-					?disabled=${loading || !hasMultipleRepositories}
-					.hasMultipleRepositories=${hasMultipleRepositories}
+				<gl-location-capsule
 					.repository=${repo}
-					.source=${{ source: 'graph' } as const}
-					@gl-click=${this.onRepositorySelectorClicked}
-					><span slot="tooltip">
-						${l10n.t('Switch to Another Repository...')}
-						<hr />
-						${repo?.name}
-					</span></gl-repo-button-group
+					?multi-repo=${hasMultipleRepositories}
+					?no-remote=${branchState?.hasRemotes === false}
+					.branch=${capsuleBranch}
+					?focused=${this.isScopedToCurrentBranch}
+					?scoped=${this.isWorktreeScoped}
+					.scopedName=${worktreeScopedName}
+					.changes=${wipStats}
+					.pushOverlay=${this.pushOverlay}
+					@gl-capsule-open-on-remote=${this.onCapsuleOpenOnRemote}
+					@gl-capsule-switch-repository=${this.onCapsuleSwitchRepository}
+					@gl-capsule-toggle-focus=${this.handleToggleFocus}
+					@gl-capsule-focus-branch=${this.handleFocusOnABranch}
+					@gl-capsule-unscope=${this.handleUnscopeWorktree}
+					@gl-capsule-changes=${this.handleJumpToWip}
 				>
-				${when(
-					allowed && repo,
-					() => html`
-						<span><code-icon icon="chevron-right"></code-icon></span>
-						${when(pillPr, pr => {
-							const prNumber = getPullRequestNumberFromUrl(pr.url) ?? pr.id;
-							const { status: prStatus, queueStatus } = getPullRequestDisplayStatus(pr);
-							return html`
-								<gl-popover placement="bottom">
-									<button
-										slot="anchor"
-										type="button"
-										class="action-button"
-										@click=${() => this.onOpenPullRequest(pr)}
-									>
-										<issue-pull-request
-											type="pr"
-											identifier=${`#${prNumber}`}
-											status=${prStatus}
-											.queueStatus=${queueStatus}
-											.stack=${pr.stack}
-											compact
-										></issue-pull-request>
-									</button>
-									<div slot="content">
-										<issue-pull-request
-											type="pr"
-											name=${pr.title}
-											url=${pr.url}
-											identifier=${`#${prNumber}`}
-											status=${prStatus}
-											.queueStatus=${queueStatus}
-											.stack=${pr.stack}
-											.author=${pr.author?.name}
-											date-label="updated"
-											.date=${pr.updatedDate}
-											.dateFormat=${config?.dateFormat}
-											.dateStyle=${config?.dateStyle}
-										>
-										</issue-pull-request>
-									</div>
-								</gl-popover>
-							`;
-						})}
-						<div
-							class="ref-button-group ${this.isWorktreeScoped ? 'ref-button-group--worktree-scoped' : ''}"
-						>
-							<gl-ref-button
-								class="ref-button-group__ref"
-								href=${this._webview.createCommandLink('gitlens.switchToAnotherBranch:')}
-								icon
-								.ref=${pillBranch}
-								?worktree=${pillWorktree}
-								aria-label=${pillAriaLabel}
-							>
-								<div slot="tooltip">
-									${
-										worktreeScopedName != null
-											? html`<div class="scope-banner">
-														<code-icon icon="gl-scope"></code-icon>
-														<span class="scope-banner__text">
-															<span class="scope-banner__label"
-																>${l10n.t('Scoped to Worktree')}</span
-															>
-															<span class="scope-banner__name"
-																>${worktreeScopedName}</span
-															>
-														</span>
-													</div>
-													${l10n.t('Switch Branch in Worktree...')}
-													<hr />
-													<gl-branch-name .name=${pillBranch?.name}></gl-branch-name>${
-														worktreePerspective != null
-															? html`<div class="scope-path">
-																	<code-icon icon="folder"></code-icon>
-																	<span>${worktreePerspective.path}</span>
-																</div>`
-															: ''
-													}`
-											: html`${l10n.t('Switch Branch...')}
-													<hr />
-													<gl-branch-name .name=${pillBranch?.name}></gl-branch-name>${
-														pillWorktree ? html`<i> (${l10n.t('in a worktree')})</i> ` : ''
-													}`
-									}
-								</div>
-							</gl-ref-button>
+					${when(showLocation && pillPr, pr => this.renderPullRequestPill(pr, config))}
+					${when(capsuleBranch, branch => this.renderBranchMenuItems(branch.status === 'detached'))}
+					${when(
+						this.isWorktreeScoped,
+						() => html`<div slot="unscope-tooltip">
 							${when(
-								this.isWorktreeScoped,
-								() => html`
-									<gl-tooltip class="ref-button-group__clear-tooltip" placement="bottom">
-										<button
-											type="button"
-											class="ref-button-group__clear"
-											aria-label=${l10n.t('Unscope Worktree')}
-											@click=${this.handleUnscopeWorktree}
-										>
-											<code-icon icon="gl-unscope"></code-icon>
-										</button>
-										<div slot="content">
-											${l10n.t('Unscope Worktree')}
-											<hr />
-											${
-												homeName != null
-													? localizedContent(l10n.t('Returns to {home} {activeWorktree}'), {
-															home: html`<strong>${homeName}</strong>`,
-															activeWorktree: html`<i>${l10n.t('(active worktree)')}</i>`,
-														})
-													: l10n.t('Returns to your active worktree')
-											}
-										</div>
-									</gl-tooltip>
-								`,
+								worktreeScopedName,
+								name =>
+									html`<div class="scope-banner">
+										<code-icon icon="gl-scope"></code-icon>
+										<span class="scope-banner__text">
+											<span class="scope-banner__label">${l10n.t('Scoped to Worktree')}</span>
+											<span class="scope-banner__name">${name}</span>
+										</span>
+									</div>`,
 							)}
-						</div>
-						<gl-graph-coachmark
+							${l10n.t('Unscope Worktree')}
+							<hr />
+							${
+								homeName != null
+									? localizedContent(l10n.t('Returns to {home} {activeWorktree}'), {
+											home: html`<strong>${homeName}</strong>`,
+											activeWorktree: html`<i>${l10n.t('(active worktree)')}</i>`,
+										})
+									: l10n.t('Returns to your active worktree')
+							}
+							${when(
+								worktreePerspective,
+								perspective =>
+									html`<div class="scope-path">
+										<code-icon icon="folder"></code-icon>
+										<span>${perspective.path}</span>
+									</div>`,
+							)}
+						</div>`,
+					)}
+				</gl-location-capsule>
+				${when(
+					showLocation,
+					() =>
+						html`<gl-graph-coachmark
 							mark="worktreeScoped"
 							placement="bottom-start"
-							.anchor=${() => this.renderRoot.querySelector<HTMLElement>('.ref-button-group') ?? undefined}
+							.anchor=${() => this.renderRoot.querySelector<HTMLElement>('gl-location-capsule') ?? undefined}
 							.bodyContext=${{ worktreeName: worktreeScopedName }}
 							?auto-show=${this.graphReady && worktreeScopedName != null && pillConverged}
-						></gl-graph-coachmark>
-						<gl-button
-							class="jump-to-ref ${this.isScopedToCurrentBranch ? 'jump-to-ref--active' : ''}"
-							appearance="toolbar"
-							aria-label=${focusLabel}
-							@click=${this.handleJumpToRef}
-						>
-							<code-icon icon="target"></code-icon>
-							<span slot="tooltip">
-								${
-									this._modifiers.altKey
-										? html`${l10n.t('Focus on a Branch...')}`
-										: html`${focusLabel}<br />${l10n.t('[{0}] Focus on a Branch...', getAltKeySymbol())}`
-								}
-							</span>
-						</gl-button>
-					`,
+						></gl-graph-coachmark>`,
 				)}
 			</div>
 			<div class="titlebar__group">
@@ -1404,6 +1262,7 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 							.lastFetched=${lastFetched}
 							.wipState=${this.primaryWipState}
 							.state=${this.graphState}
+							.pushOverlay=${this.pushOverlay}
 						></gl-git-actions-buttons>
 					`,
 				)}
@@ -1414,6 +1273,101 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 				<gl-graph-account-indicator></gl-graph-account-indicator>
 			</div>
 		</div>`;
+	}
+
+	private renderPullRequestPill(pr: NonNullable<NonNullable<State['branchState']>['pr']>, config: State['config']) {
+		const prNumber = getPullRequestNumberFromUrl(pr.url) ?? pr.id;
+		const { status: prStatus, queueStatus } = getPullRequestDisplayStatus(pr);
+		return html`<gl-popover slot="pull-request" placement="bottom">
+			<button slot="anchor" type="button" class="action-button" @click=${() => this.onOpenPullRequest(pr)}>
+				<issue-pull-request
+					type="pr"
+					identifier=${`#${prNumber}`}
+					status=${prStatus}
+					.queueStatus=${queueStatus}
+					.stack=${pr.stack}
+					compact
+				></issue-pull-request>
+			</button>
+			<div slot="content">
+				<issue-pull-request
+					type="pr"
+					name=${pr.title}
+					url=${pr.url}
+					identifier=${`#${prNumber}`}
+					status=${prStatus}
+					.queueStatus=${queueStatus}
+					.stack=${pr.stack}
+					.author=${pr.author?.name}
+					date-label="updated"
+					.date=${pr.updatedDate}
+					.dateFormat=${config?.dateFormat}
+					.dateStyle=${config?.dateStyle}
+				>
+				</issue-pull-request>
+			</div>
+		</gl-popover>`;
+	}
+
+	private renderBranchMenuItems(detached: boolean) {
+		const modifier = getAltKeySymbol();
+		const focused = this.isScopedToCurrentBranch;
+
+		return html`<menu-item
+				slot="branch-menu"
+				role="menuitem"
+				class="branch-menu-item"
+				@click=${this.handleSwitchBranch}
+			>
+				<code-icon icon="gl-switch"></code-icon>
+				<span class="branch-menu-item__label"
+					>${this.isWorktreeScoped ? l10n.t('Switch Branch in Worktree...') : l10n.t('Switch Branch...')}</span
+				>
+			</menu-item>
+			${when(
+				!detached,
+				() =>
+					html`<menu-item
+						slot="branch-menu"
+						role="menuitem"
+						class="branch-menu-item"
+						@click=${this.handleToggleFocus}
+					>
+						<code-icon icon="target"></code-icon>
+						<span class="branch-menu-item__label"
+							>${focused ? l10n.t('Unfocus Current Branch') : l10n.t('Focus on Current Branch')}</span
+						>
+						<span class="branch-menu-item__hint branch-menu-item__hint--pointer" aria-hidden="true"
+							>${l10n.t({ message: 'Click', comment: ['Shortcut hint: a mouse click'] })}</span
+						>
+						<span class="branch-menu-item__hint branch-menu-item__hint--keyboard" aria-hidden="true"
+							>${l10n.t({ message: 'Enter', comment: ['The Enter key'] })}</span
+						>
+					</menu-item>`,
+			)}
+			<menu-item slot="branch-menu" role="menuitem" class="branch-menu-item" @click=${this.handleFocusOnABranch}>
+				<code-icon icon="target"></code-icon>
+				<span class="branch-menu-item__label">${l10n.t('Focus on a Branch...')}</span>
+				<span class="branch-menu-item__hint branch-menu-item__hint--pointer" aria-hidden="true"
+					>${l10n.t({ message: '{0}+click', args: [modifier], comment: ['{0} is the Alt key'] })}</span
+				>
+				<span class="branch-menu-item__hint branch-menu-item__hint--keyboard" aria-hidden="true"
+					>${l10n.t({ message: '{0}+Enter', args: [modifier], comment: ['{0} is the Alt key'] })}</span
+				>
+			</menu-item>
+			${when(
+				this.isWorktreeScoped,
+				() =>
+					html`<menu-item
+						slot="branch-menu"
+						role="menuitem"
+						class="branch-menu-item"
+						@click=${this.handleUnscopeWorktree}
+					>
+						<code-icon icon="gl-unscope"></code-icon>
+						<span class="branch-menu-item__label">${l10n.t('Unscope Worktree')}</span>
+					</menu-item>`,
+			)}`;
 	}
 
 	private renderHiddenRefs(excludeRefs: GraphExcludeRefs | undefined) {

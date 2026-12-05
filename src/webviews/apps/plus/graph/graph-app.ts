@@ -2081,6 +2081,7 @@ export class GraphApp extends SignalWatcher(LitElement) {
 							class="graph__header"
 							?graph-ready=${this.coachMarksEligible}
 							.navigateToCommit=${this.navigateToCommit}
+							.pushOverlay=${this.pushOverlay}
 							.detailsVisible=${detailsVisible}
 							.detailsEffectiveLocation=${this.effectiveDetailsLocation}
 							.detailsLocation=${this.graphState.config?.detailsLocation ?? 'auto'}

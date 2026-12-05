@@ -41,6 +41,10 @@ export class GlGraphLaunchpadIndicator extends SignalWatcher(LitElement) {
 				display: inline-flex;
 			}
 
+			:host([compact]) .action-button__more {
+				display: none;
+			}
+
 			/* One grid cell holds the rocket and every state overlay (spinner, badge, dot), so no state changes the pill's width. */
 			.rocket {
 				display: inline-grid;
@@ -167,6 +171,9 @@ the rocket's own em box (1em = 1.6rem): the 1.2rem badge centers 0.69em in from 
 
 	@property({ attribute: false })
 	repoPath?: string;
+
+	@property({ type: Boolean, reflect: true })
+	compact = false;
 
 	@consume({ context: graphLaunchpadContext, subscribe: true })
 	private _state?: GraphLaunchpadState;
