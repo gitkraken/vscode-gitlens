@@ -19,6 +19,7 @@ import { emitTelemetrySentEvent } from '../../shared/telemetry.js';
 import { graphServicesContext, graphStateContext } from './context.js';
 import type { GraphIntentCopy } from './intentCopy.js';
 import { getIntentCopy, getIntentSourceDetail, getIntentTelemetryDetail } from './intentCopy.js';
+import { getFeaturedUnrecognizedRemote } from './utils/remoteSetup.utils.js';
 import '../../shared/components/button.js';
 import '../../shared/components/card/card.js';
 import '@gitlens/components/components/codeIcon.js';
@@ -1264,7 +1265,7 @@ export class GlGraphAccessAccount extends SignalWatcher(LitElement) {
 			}
 		}
 
-		const remote = remotes?.find(r => r.primary) ?? (repo.provider == null ? remotes?.[0] : undefined);
+		const remote = getFeaturedUnrecognizedRemote(repo);
 		if (remote == null) return undefined;
 
 		return { repoId: repo.id, repoPath: repo.path, remote: remote, linked: false };

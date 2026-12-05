@@ -8,7 +8,11 @@ import type { GitBranchStatus } from '@gitlens/git/models/branch.js';
 import type { Disposable } from '@gitlens/utils/disposable.js';
 import type { OverlayEntry } from '@gitlens/utils/keys/keybinding.js';
 import { formatPlural, getPluralLocale } from '@gitlens/utils/plural.js';
-import type { ConnectRemoteProviderCommandArgs } from '../../../../commands/remoteProviders.js';
+import type {
+	ConnectRemoteProviderCommandArgs,
+	RemoteNoWebInterfaceCommandArgs,
+	SetUpRemoteProviderCommandArgs,
+} from '../../../../commands/remoteProviders.js';
 import type { RepositoryShape } from '../../../../git/models/repositoryShape.js';
 import { createCommandLink } from '../../../../system/commands.js';
 import { providerIconName } from '../git-utils.js';
@@ -84,6 +88,9 @@ export class GlLocationCapsule extends GlElement {
 
 	@property({ type: Boolean, attribute: 'no-remote' })
 	noRemote = false;
+
+	@property({ attribute: false })
+	unrecognizedRemote?: { readonly name: string; readonly domain: string };
 
 	@property({ attribute: false })
 	branch?: LocationCapsuleBranch;
@@ -404,7 +411,10 @@ export class GlLocationCapsule extends GlElement {
 	}
 
 	private readonly onProviderClick = (): void => {
-		if (getProviderMarkAction(this.repository?.provider, this.isRepoFolded) === 'openProvider') {
+		if (
+			getProviderMarkAction(this.repository?.provider, this.isRepoFolded, this.unrecognizedRemote != null) ===
+			'openProvider'
+		) {
 			this.emit('gl-capsule-open-on-remote');
 			return;
 		}
@@ -590,23 +600,32 @@ export class GlLocationCapsule extends GlElement {
 		}
 
 		const provider = repo.provider;
+		const needsSetup = this.unrecognizedRemote != null;
 		const multiRepo = this.multiRepo;
 		const folded = this.isRepoFolded;
-		const action = multiRepo ? 'openPopover' : getProviderMarkAction(provider, folded);
+		const action = multiRepo ? 'openPopover' : getProviderMarkAction(provider, folded, needsSetup);
 		const connected = provider?.integration?.connected;
-		const badge = connected === true ? 'connected' : connected === false ? 'disconnected' : undefined;
+		const badge = needsSetup
+			? 'warning'
+			: connected === true
+				? 'connected'
+				: connected === false
+					? 'disconnected'
+					: undefined;
 
 		const glyph = html`<span class="provider__glyph">
 			<code-icon
 				class="provider__icon${badge != null ? ` provider__icon--${badge}` : ''}"
-				icon=${provider != null ? providerIconName(provider.icon) : 'gl-repository'}
+				icon=${provider != null && !needsSetup ? providerIconName(provider.icon) : 'gl-repository'}
 			></code-icon>
 			${
-				badge === 'connected'
-					? html`<span class="provider__dot"></span>`
-					: badge === 'disconnected'
-						? html`<span class="provider__badge"><code-icon icon="plug" size="9"></code-icon></span>`
-						: nothing
+				badge === 'warning'
+					? html`<span class="provider__warn"></span>`
+					: badge === 'connected'
+						? html`<span class="provider__dot"></span>`
+						: badge === 'disconnected'
+							? html`<span class="provider__badge"><code-icon icon="plug" size="9"></code-icon></span>`
+							: nothing
 			}
 		</span>`;
 
@@ -690,6 +709,13 @@ export class GlLocationCapsule extends GlElement {
 	}
 
 	private getProviderLabel(repo: RepositoryShape, action: ProviderMarkAction): string {
+		const remote = this.unrecognizedRemote;
+		if (remote != null) {
+			return this.multiRepo
+				? l10n.t("{0}. {1} on {2} isn't set up", repo.name, remote.name, remote.domain)
+				: l10n.t("{0} on {1} isn't set up. Show remote setup", remote.name, remote.domain);
+		}
+
 		const provider = repo.provider;
 		if (provider == null) return this.noRemote ? l10n.t('{0}. No remote.', repo.name) : repo.name;
 
@@ -732,9 +758,10 @@ export class GlLocationCapsule extends GlElement {
 					${provider?.displayPath ? html`<small class="card-muted">${provider.displayPath}</small>` : nothing}
 				</div>
 			</div>
+			${this.renderRepoSetup(repo)}
 			${
 				provider == null
-					? this.noRemote
+					? this.noRemote && this.unrecognizedRemote == null
 						? html`<p class="repo-card__none card-muted">${l10n.t('No remote')}</p>`
 						: nothing
 					: provider.url != null
@@ -752,6 +779,49 @@ export class GlLocationCapsule extends GlElement {
 					: nothing
 			}
 		</div>`;
+	}
+
+	private renderRepoSetup(repo: RepositoryShape) {
+		const remote = this.unrecognizedRemote;
+		if (remote == null) return nothing;
+
+		return html`<hr />
+			<div class="repo-card__status">
+				<code-icon class="repo-card__warning" icon="warning"></code-icon>
+				<div>
+					<p>${l10n.t('{0} · {1} · Not set up', remote.name, remote.domain)}</p>
+					<small class="card-muted"
+						>${l10n.t(
+							"GitLens doesn't recognize this host, so links, avatars, and pull requests from {0} are off.",
+							remote.name,
+						)}</small
+					>
+					<div class="repo-card__setup">
+						<gl-button
+							href=${createCommandLink<SetUpRemoteProviderCommandArgs>('gitlens.setUpRemoteProvider', {
+								repoPath: repo.path,
+								remote: remote.name,
+								source: { source: 'graph', detail: 'header' },
+							})}
+							>${l10n.t('Set Up Remote...')}</gl-button
+						>
+						<gl-button
+							appearance="secondary"
+							tooltip=${l10n.t('Stop asking about {0} in every repository', remote.domain)}
+							href=${createCommandLink<RemoteNoWebInterfaceCommandArgs>(
+								'gitlens.setRemoteNoWebInterface',
+								{
+									repoPath: repo.path,
+									remote: remote.name,
+									source: { source: 'graph', detail: 'header' },
+								},
+							)}
+							>${l10n.t('No Web Interface')}</gl-button
+						>
+					</div>
+				</div>
+			</div>
+			${repo.provider?.url != null ? html`<hr />` : nothing}`;
 	}
 
 	private renderRepoConnection(repo: RepositoryShape, provider: NonNullable<RepositoryShape['provider']>) {

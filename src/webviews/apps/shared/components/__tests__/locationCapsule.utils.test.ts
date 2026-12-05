@@ -198,29 +198,41 @@ suite('Location Capsule Utils Test Suite', () => {
 
 		test('opens the provider when connected or without integration support', () => {
 			assert.strictEqual(
-				getProviderMarkAction({ url: url, integration: { connected: true } }, false),
+				getProviderMarkAction({ url: url, integration: { connected: true } }, false, false),
 				'openProvider',
 			);
-			assert.strictEqual(getProviderMarkAction({ url: url }, false), 'openProvider');
+			assert.strictEqual(getProviderMarkAction({ url: url }, false, false), 'openProvider');
 		});
 
 		test('opens the popover when not connected', () => {
 			assert.strictEqual(
-				getProviderMarkAction({ url: url, integration: { connected: false } }, false),
+				getProviderMarkAction({ url: url, integration: { connected: false } }, false, false),
 				'openPopover',
 			);
 		});
 
 		test('opens the popover without a provider or a provider url', () => {
-			assert.strictEqual(getProviderMarkAction(undefined, false), 'openPopover');
-			assert.strictEqual(getProviderMarkAction({ integration: { connected: true } }, false), 'openPopover');
+			assert.strictEqual(getProviderMarkAction(undefined, false, false), 'openPopover');
+			assert.strictEqual(
+				getProviderMarkAction({ integration: { connected: true } }, false, false),
+				'openPopover',
+			);
 		});
 
 		test('opens the popover when the repo is folded into the mark', () => {
 			assert.strictEqual(
-				getProviderMarkAction({ url: url, integration: { connected: true } }, true),
+				getProviderMarkAction({ url: url, integration: { connected: true } }, true, false),
 				'openPopover',
 			);
+		});
+
+		test('opens the popover when the default remote needs setup, even when another remote resolves', () => {
+			assert.strictEqual(
+				getProviderMarkAction({ url: url, integration: { connected: true } }, false, true),
+				'openPopover',
+			);
+			assert.strictEqual(getProviderMarkAction({ url: url }, false, true), 'openPopover');
+			assert.strictEqual(getProviderMarkAction(undefined, false, true), 'openPopover');
 		});
 	});
 

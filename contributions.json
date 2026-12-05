@@ -1073,9 +1073,6 @@
 				]
 			}
 		},
-		"gitlens.clearRemoteNoWebInterface": {
-			"label": "Unmark Remote as Having No Web Interface"
-		},
 		"gitlens.closeUnchangedFiles": {
 			"label": "Close Unchanged Files",
 			"commandPalette": "gitlens:enabled",

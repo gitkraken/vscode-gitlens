@@ -153,7 +153,8 @@ export const locationCapsuleStyles = css`
 		line-height: 1;
 	}
 
-	.provider__icon--connected {
+	.provider__icon--connected,
+	.provider__icon--warning {
 		-webkit-mask-image: radial-gradient(circle at 1.4rem 1.4rem, transparent 0.5rem, #000 0.55rem);
 		mask-image: radial-gradient(circle at 1.4rem 1.4rem, transparent 0.5rem, #000 0.55rem);
 	}
@@ -163,7 +164,8 @@ export const locationCapsuleStyles = css`
 		mask-image: radial-gradient(circle at 1.4rem 1.4rem, transparent 0.75rem, #000 0.8rem);
 	}
 
-	.provider__dot {
+	.provider__dot,
+	.provider__warn {
 		position: absolute;
 		right: -0.15rem;
 		bottom: -0.15rem;
@@ -172,6 +174,10 @@ export const locationCapsuleStyles = css`
 		pointer-events: none;
 		background-color: var(--gl-indicator-color, green);
 		border-radius: 50%;
+	}
+
+	.provider__warn {
+		background-color: var(--gl-color-feedback-warning-quiet-fg);
 	}
 
 	.provider__badge {
@@ -349,12 +355,31 @@ export const locationCapsuleStyles = css`
 		margin: 0;
 	}
 
+	.repo-card__status > div {
+		min-width: 0;
+	}
+
 	.repo-card__status p {
 		margin: 0;
 	}
 
+	.repo-card__status .repo-card__warning {
+		color: var(--gl-color-feedback-warning-quiet-fg);
+	}
+
 	.repo-card__connect {
 		margin-block: 0.6rem;
+	}
+
+	.repo-card__setup {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--gl-space-6);
+		margin-block: var(--gl-space-6);
+	}
+
+	.repo-card__setup gl-button {
+		max-width: 100%;
 	}
 
 	.card-row {
