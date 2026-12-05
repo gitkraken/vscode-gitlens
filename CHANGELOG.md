@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Changes a click on the branch in the _Commit Graph_ header to focus the graph on that branch &mdash; hovering or focusing the branch shows its full name, its status and its actions, including _Switch Branch..._ ([#6228](https://github.com/gitkraken/vscode-gitlens/issues/6228))
 - Changes the _Commit Graph_ header's git actions to one action that fits the branch's state &mdash; _Pull_, _Push_, _Publish_, _Resolve Conflicts_ or _Continue_, or _Fetch_ when nothing else needs doing &mdash; with the rest, the jump links and auto-fetch in its menu; _Fetch_, and _Force Push_ when the branch has diverged, stay beside it while there's room ([#6228](https://github.com/gitkraken/vscode-gitlens/issues/6228))
 - Changes the _Commit Graph_ header to make room for the branch name in narrow views, such as the side bar &mdash; the actions shorten first and the branch name is shortened in the middle last ([#6228](https://github.com/gitkraken/vscode-gitlens/issues/6228))
+- Adds a _Layout_ button to the _Commit Graph_ header that shows or hides the side bar, minimap and details panel, sets where the details panel docks, and saves, applies or resets the default layout &mdash; in narrow views, such as the side bar, the separate layout buttons fold into it so they are no longer cut off ([#6228](https://github.com/gitkraken/vscode-gitlens/issues/6228))
 
 ### Fixed
 

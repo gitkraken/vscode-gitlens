@@ -581,6 +581,9 @@ export class GraphStateProvider implements Disposable {
 	accessor allowRepoSwitch: State['allowRepoSwitch'];
 
 	@signalState()
+	accessor hasSavedDefaultLayout: State['hasSavedDefaultLayout'];
+
+	@signalState()
 	accessor avatars: State['avatars'];
 
 	@signalState()

@@ -561,6 +561,7 @@ export interface State extends WebviewState<'gitlens.graph' | 'gitlens.views.gra
 	/** True when the workspace has both public and private repos, so a gated (private) repo can offer
 	 *  switching to a public one. Independent of `allowed` — the gate only surfaces it when shown. */
 	allowRepoSwitch?: boolean;
+	hasSavedDefaultLayout?: boolean;
 	/** App-owned state slot; never travels on a push. Filled by `GraphAvatarsService` responses. */
 	avatars?: GraphAvatars;
 	loading?: boolean;
