@@ -6,7 +6,12 @@ import { trace } from '@gitlens/utils/decorators/log.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { getScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { mapBounded, mapSettledBounded } from '@gitlens/utils/promise.js';
-import type { ProviderAuthenticationSession, SessionPublication } from '../authentication/models.js';
+import type {
+	ConfiguredIntegrationDescriptor,
+	ProviderAuthenticationSession,
+	SessionPublication,
+} from '../authentication/models.js';
+import { ObservedAuthenticationProvider } from '../authentication/observedAuthenticationProvider.js';
 import { failsEveryScope } from '../collectionMetadata.js';
 import type { IntegrationIds } from '../constants.js';
 import { IssuesCloudHostIntegrationId } from '../constants.js';
@@ -162,6 +167,49 @@ export abstract class IssuesIntegration<
 	}
 
 	protected clearDiscoveryCaches(): void {}
+
+	protected async getPinnedWriteSession(
+		connection: ConfiguredIntegrationDescriptor,
+		isSelectionCurrent: () => boolean,
+		accept?: (session: ProviderAuthenticationSession) => boolean,
+	): Promise<
+		| { session: ProviderAuthenticationSession; isCurrent: () => Promise<boolean>; isRetired: () => boolean }
+		| undefined
+	> {
+		if (!isSelectionCurrent()) return undefined;
+
+		const { id, cloud } = connection;
+		const provider = await this.authenticationService.get(this.id);
+		const capture =
+			provider instanceof ObservedAuthenticationProvider
+				? provider.captureRelationshipSession({
+						...this.authProviderDescriptor,
+						connectionId: id,
+						cloud: cloud,
+					})
+				: undefined;
+		const session = await this.resolveReadSessionOrThrow(id, undefined, cloud);
+		if (session?.id !== id || session.cloud !== cloud || !session.accessToken) return undefined;
+		if (accept != null && !accept(session)) return undefined;
+
+		const tracked = this.trackWriteSession(session, { cloud: cloud, observeHostChanges: true });
+		const currency =
+			capture?.(session) ??
+			(await this.authenticationService.trackStoredRelationshipSession(this.id, session, {
+				throwOnLookupError: true,
+			}));
+		if (currency == null) return undefined;
+
+		return {
+			session: session,
+			isCurrent: currency.verify,
+			isRetired: () =>
+				!isSelectionCurrent() ||
+				!this.isIntegrationAccessEnabled() ||
+				tracked.isRetired() ||
+				!currency.isCurrent(),
+		};
+	}
 
 	override dispose(): void {
 		this._discoveryDisposed = true;

@@ -29,6 +29,18 @@ import type {
 	SupportedCloudIntegrationIds,
 } from './constants.js';
 import type {
+	AsanaTaskCreateOptions,
+	AsanaTaskCreateOptionsResult,
+	AsanaTaskDeleteOptions,
+	AsanaTaskDeleteResult,
+	AsanaTaskWriteAccountResult,
+	AsanaTaskWriteOptions,
+	AsanaTaskWriteOptionsResult,
+	AsanaTaskWriteResult,
+	AsanaTaskWriteScope,
+	AsanaTaskWriteTargetOptions,
+} from './models/asanaTaskWrites.js';
+import type {
 	AzurePullRequestCreateCapabilityOptions,
 	AzurePullRequestCreateCapabilityResult,
 	AzurePullRequestWriteOptions,
@@ -1410,6 +1422,12 @@ export interface IntegrationManager {
 	resolveLinearIssueWriteTarget(options: LinearIssueWriteTargetOptions): Promise<LinearIssueWriteResult>;
 	writeLinearIssue(options: LinearIssueWriteOptions): Promise<LinearIssueWriteResult>;
 	deleteLinearIssue(options: LinearIssueDeleteOptions): Promise<LinearIssueDeleteResult>;
+
+	getAsanaTaskWriteAccount(options: AsanaTaskWriteScope): Promise<AsanaTaskWriteAccountResult>;
+	getAsanaTaskCreateOptions(options: AsanaTaskCreateOptions): Promise<AsanaTaskCreateOptionsResult>;
+	resolveAsanaTaskWriteTarget(options: AsanaTaskWriteTargetOptions): Promise<AsanaTaskWriteOptionsResult>;
+	writeAsanaTask(options: AsanaTaskWriteOptions): Promise<AsanaTaskWriteResult>;
+	deleteAsanaTask(options: AsanaTaskDeleteOptions): Promise<AsanaTaskDeleteResult>;
 
 	getTrelloCardCreateOptions(options: TrelloCardCreateOptions): Promise<TrelloCardCreateOptionsResult>;
 	getTrelloCardWriteOptions(options: TrelloCardWriteTargetOptions): Promise<TrelloCardWriteOptionsResult>;

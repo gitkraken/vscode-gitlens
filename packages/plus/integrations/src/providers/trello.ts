@@ -7,7 +7,6 @@ import { PromiseCache } from '@gitlens/utils/promiseCache.js';
 import type { IntegrationAuthenticationProviderDescriptor } from '../authentication/integrationAuthenticationProvider.js';
 import type { ConfiguredIntegrationDescriptor, ProviderAuthenticationSession } from '../authentication/models.js';
 import { toTokenWithInfo } from '../authentication/models.js';
-import { ObservedAuthenticationProvider } from '../authentication/observedAuthenticationProvider.js';
 import { IssuesCloudHostIntegrationId } from '../constants.js';
 import { IntegrationReadUnavailableError } from '../errors.js';
 import type { IssuesForProjectOptions, ProjectIssuesDrain } from '../models/issueReads.js';
@@ -31,35 +30,18 @@ export class TrelloIntegration extends IssuesIntegration<IssuesCloudHostIntegrat
 		connection: ConfiguredIntegrationDescriptor,
 		isSelectionCurrent: () => boolean,
 	): Promise<TrelloCardWriteConnection | undefined> {
-		if (!isSelectionCurrent()) return undefined;
+		const pinned = await this.getPinnedWriteSession(connection, isSelectionCurrent, session =>
+			Boolean(this.appKeyFor(session)),
+		);
+		const appKey = pinned != null ? this.appKeyFor(pinned.session) : undefined;
+		if (pinned == null || !appKey) return undefined;
 
-		const { id, cloud } = connection;
-		const provider = await this.authenticationService.get(this.id);
-		const capture =
-			provider instanceof ObservedAuthenticationProvider
-				? provider.captureRelationshipSession({
-						...this.authProviderDescriptor,
-						connectionId: id,
-						cloud: cloud,
-					})
-				: undefined;
-		const session = await this.resolveReadSessionOrThrow(id, undefined, cloud);
-		if (session?.id !== id || session.cloud !== cloud || !session.accessToken) return undefined;
-
-		const appKey = this.appKeyFor(session);
-		if (!appKey) return undefined;
-
-		const tracked = this.trackWriteSession(session, { cloud: cloud, observeHostChanges: true });
-		const currency =
-			capture?.(session) ??
-			(await this.authenticationService.trackStoredRelationshipSession(this.id, session, {
-				throwOnLookupError: true,
-			}));
-		if (currency == null) return undefined;
-
-		const isRetired = () =>
-			!isSelectionCurrent() || !this.isIntegrationAccessEnabled() || tracked.isRetired() || !currency.isCurrent();
-		return { appKey: appKey, accessToken: session.accessToken, isCurrent: currency.verify, isRetired: isRetired };
+		return {
+			appKey: appKey,
+			accessToken: pinned.session.accessToken,
+			isCurrent: pinned.isCurrent,
+			isRetired: pinned.isRetired,
+		};
 	}
 
 	override get id(): IssuesCloudHostIntegrationId.Trello {

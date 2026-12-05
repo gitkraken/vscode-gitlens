@@ -8,7 +8,7 @@ import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { PromiseCache } from '@gitlens/utils/promiseCache.js';
 import type { IntegrationAuthenticationProviderDescriptor } from '../authentication/integrationAuthenticationProvider.js';
-import type { ProviderAuthenticationSession } from '../authentication/models.js';
+import type { ConfiguredIntegrationDescriptor, ProviderAuthenticationSession } from '../authentication/models.js';
 import { toTokenWithInfo } from '../authentication/models.js';
 import { throwIfCallerContractError, toCollectionScopeFailure } from '../collectionMetadata.js';
 import { IntegrationReadUnavailableError, toError } from '../errors.js';
@@ -20,6 +20,7 @@ import type {
 	SearchMyIssuesOptions,
 } from '../models/issueReads.js';
 import { groupProjectIssuesSearches, IssuesIntegration } from '../models/issuesIntegration.js';
+import type { AsanaTaskWriteConnection } from './asanaTaskWriteTransport.js';
 import { providersMetadata } from './metadata.js';
 import type { ProviderApiCollectionResult, ProviderIssue } from './models.js';
 import { fromProviderIssue, toIssueProviderState, toIssueShape, toProviderIssueStates } from './models.js';
@@ -43,6 +44,21 @@ export interface AsanaProjectDescriptor extends IssueResourceDescriptor {
 
 export class AsanaIntegration extends IssuesIntegration<AsanaIntegrationId> {
 	readonly authProvider: IntegrationAuthenticationProviderDescriptor = authProvider;
+
+	async getTaskWriteConnection(
+		connection: ConfiguredIntegrationDescriptor,
+		isSelectionCurrent: () => boolean,
+	): Promise<AsanaTaskWriteConnection | undefined> {
+		const pinned = await this.getPinnedWriteSession(connection, isSelectionCurrent);
+		if (pinned == null) return undefined;
+
+		return {
+			accessToken: pinned.session.accessToken,
+			scopes: pinned.session.scopes,
+			isCurrent: pinned.isCurrent,
+			isRetired: pinned.isRetired,
+		};
+	}
 
 	override get id(): AsanaIntegrationId {
 		return metadata.id;
