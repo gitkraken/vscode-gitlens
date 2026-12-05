@@ -1109,6 +1109,7 @@ export class GlCommitGraph extends LitElement {
 	// The ref find widget, held so opening it can hand over focus (it owns the input).
 	private refFindRef: Ref<GraphRefFinderElement> = createRef();
 	private resizeObserver?: ResizeObserver;
+	private pendingContainerWidthFrame?: number;
 	// Stable `keyFunction` + `layout` so the virtualizer never re-runs its (async) layout-config
 	// chain on incidental updates. `renderItem` is deliberately RE-created each render (see
 	// render()) so the virtualizer re-renders visible rows when per-row state (selection, focus,
@@ -1792,16 +1793,28 @@ export class GlCommitGraph extends LitElement {
 			// OWN entry for the container width rather than trusting entry order — a virtualizer-only resize
 			// would otherwise report the scroller's width as the container's.
 			const self = entries.find(e => e.target === this);
-			const width = self?.contentRect.width ?? this.containerWidth;
-			if (width !== this.containerWidth) {
-				this.containerWidth = width;
-				// Abort any in-flight reveal slide: a resize re-solves the grouped cap/widths, and the
-				// armed width transition would ease those (then snap mid-flight on disarm) instead of
-				// tracking the resize 1:1. (A PENDING debounced reveal stays armed — it re-evaluates
-				// against the resized cap when it fires, which is exactly right.)
-				this.cancelLaneReveal();
+			if (self != null) {
+				const width = self.contentRect.width;
+				if (this.pendingContainerWidthFrame != null) {
+					cancelAnimationFrame(this.pendingContainerWidthFrame);
+					this.pendingContainerWidthFrame = undefined;
+				}
+				if (width !== this.containerWidth) {
+					const current = this.containerWidth;
+					if (
+						current > 0 &&
+						this.activeRevealSha == null &&
+						width < listAutoBelow !== current < listAutoBelow
+					) {
+						this.pendingContainerWidthFrame = requestAnimationFrame(() => {
+							this.pendingContainerWidthFrame = undefined;
+							this.applyContainerWidth(width);
+						});
+					} else {
+						this.applyContainerWidth(width);
+					}
+				}
 			}
-			// The scrollbar gutter can change with the container size.
 			this.measureScrollbarWidth();
 			// Cache the scroller viewport height — it only changes on resize, so per-frame readers (the
 			// minimap day-range) use the cache instead of forcing layout with a live clientHeight read.
@@ -1890,6 +1903,10 @@ export class GlCommitGraph extends LitElement {
 		this._peekOpen = false;
 		this.resizeObserver?.disconnect();
 		this.resizeObserver = undefined;
+		if (this.pendingContainerWidthFrame != null) {
+			cancelAnimationFrame(this.pendingContainerWidthFrame);
+			this.pendingContainerWidthFrame = undefined;
+		}
 		this.virtualizerRef.value?.removeEventListener('scroll', this.onScroll);
 		this._heldScrollTop = undefined;
 		this.clearScrolling.cancel();
@@ -5109,6 +5126,12 @@ export class GlCommitGraph extends LitElement {
 	private laneRevealSweep: LaneSweep | undefined;
 	// Placement the last render committed — the placement-change reveal cancel in updateRenderState.
 	private lastRevealPlacement: GraphPlacement | undefined;
+
+	private applyContainerWidth(width: number): void {
+		// KEEP: a resize re-solves grouped widths; an armed reveal transition would ease them instead of tracking 1:1.
+		this.containerWidth = width;
+		this.cancelLaneReveal();
+	}
 
 	// Abort an in-flight reveal slide: disarm the transition class + slide-end timer and drop the sweep
 	// range. Every path that takes over the offset (manual h-scroll, placement change, resize) routes here
