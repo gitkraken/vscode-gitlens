@@ -406,6 +406,15 @@ square icon button. */
 	@property({ type: String, attribute: 'aria-label' })
 	override ariaLabel: string | null = null;
 
+	@property({ type: String, attribute: 'aria-description' })
+	override ariaDescription: string | null = null;
+
+	@property({ type: String, attribute: 'aria-expanded' })
+	override ariaExpanded: string | null = null;
+
+	@property({ type: String, attribute: 'aria-haspopup' })
+	override ariaHasPopup: string | null = null;
+
 	override connectedCallback(): void {
 		super.connectedCallback?.();
 
@@ -458,6 +467,9 @@ square icon button. */
 			return html`<a
 				class="control"
 				aria-label=${ifDefined(this.ariaLabel)}
+				aria-description=${ifDefined(this.ariaDescription)}
+				aria-expanded=${ifDefined(this.ariaExpanded)}
+				aria-haspopup=${ifDefined(this.ariaHasPopup)}
 				tabindex="${ifDefined(this.disabled === false ? undefined : -1)}"
 				href=${this.href}
 				@keypress=${(e: KeyboardEvent) => this.onLinkKeypress(e)}
@@ -468,6 +480,9 @@ square icon button. */
 			class="control"
 			role=${ifDefined(this.role)}
 			aria-label=${ifDefined(this.ariaLabel)}
+			aria-description=${ifDefined(this.ariaDescription)}
+			aria-expanded=${ifDefined(this.ariaExpanded)}
+			aria-haspopup=${ifDefined(this.ariaHasPopup)}
 			aria-checked=${ifDefined(this.ariaChecked)}
 			?disabled=${this.disabled}
 		>
