@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Adds an optional `options.force` to `createTag` on the git tags sub-provider, passing `--force` to `git tag` so an existing tag can be moved (git, git-cli) ([#4256](https://github.com/gitkraken/vscode-gitlens/issues/4256))
 
+## [0.68.0] - 2026-12-05
+
 ### Added
 
 - Adds Trello card write discovery, creation, editing, same-board moves, archiving, restoration, and confirmed permanent deletion to `IntegrationManager` ([#6274](https://github.com/gitkraken/vscode-gitlens/issues/6274)).
