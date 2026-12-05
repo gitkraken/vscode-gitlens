@@ -60,7 +60,7 @@ export class GlWipStats extends LitElement {
 				--code-icon-v-align: middle;
 
 				color: var(--gl-stat-added);
-				/* Same half-pixel-high ink bias the add/remove glyphs carry (see commit-stats.ts) —
+				/* Same half-pixel-high ink bias the add/remove glyphs carry (see commit-stats.ts) -
 				   the check's ink hangs above its baseline, so drop it onto the optical center. */
 				transform: translateY(0.5px);
 			}
@@ -86,7 +86,7 @@ export class GlWipStats extends LitElement {
 				vertical-align: middle;
 			}
 
-			/* Leading icon inside the pill capsule (icon attribute) — order: -1 puts it ahead of
+			/* Leading icon inside the pill capsule (icon attribute) - order: -1 puts it ahead of
 			   commit-stats' own .stat spans in its flex layout even though it's a LATER slotted child
 			   there (DOM order alone would land it after them; see commit-stats.ts's render, which
 			   places the stats before the slot). Muted: it names the surface (a worktree), not a count,

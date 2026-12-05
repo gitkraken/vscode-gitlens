@@ -566,7 +566,7 @@ const changesModeOptions: readonly { mode: ChangesColumnMode; label: string }[] 
 const changesModeGlyphs: Record<ChangesColumnMode, TemplateResult> = {
 	numbers: html`<span class="gl-graph__changes-mode-glyph-numbers"
 		><span class="gl-graph__changes-mode-glyph-added">+N</span
-		><span class="gl-graph__changes-mode-glyph-deleted">−N</span></span
+		><span class="gl-graph__changes-mode-glyph-deleted">&minus;N</span></span
 	>`,
 	squares: html`<span class="gl-graph__changes-mode-glyph-squares"
 		>${(['added', 'added', 'added', 'added', 'deleted'] as const).map(
