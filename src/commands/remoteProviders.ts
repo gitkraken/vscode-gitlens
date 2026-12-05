@@ -147,57 +147,49 @@ export class SetUpRemoteProviderCommand extends GlCommandBase {
 
 	async execute(args?: SetUpRemoteProviderCommandArgs): Promise<RemoteSetupResult> {
 		const source: Source = args?.source ?? { source: 'commandPalette' };
-		const fromPalette = source.source === 'commandPalette';
 
-		let repo: GlRepository | undefined;
-		if (args?.repoPath != null) {
-			repo = this.container.git.getRepository(args.repoPath);
-			if (repo == null) {
-				void window.showInformationMessage(l10n.t('Repository is not open in the current window'));
-				return { status: 'nothingToSetUp', reason: 'missing' };
-			}
+		if (args?.repoPath == null) return this.chooseRemote(source);
 
-			if (args.remote == null) {
-				const [unrecognized, marked] = await Promise.all([
-					getUnrecognizedRemotes(repo),
-					getNoWebInterfaceRemotes(repo),
-				]);
-				if (marked.length && (fromPalette || !unrecognized.length)) {
-					return showRemoteSetupChooser(this.container, unrecognized, marked, source);
-				}
-			}
-		} else {
-			const repos = [...this.container.git.openRepositories];
+		const repo = this.container.git.getRepository(args.repoPath);
+		if (repo?.path !== args.repoPath) {
+			void window.showInformationMessage(l10n.t('Repository is not open in the current window'));
+			return { status: 'nothingToSetUp', reason: 'missing' };
+		}
+
+		if (args.remote == null) {
 			const [unrecognized, marked] = await Promise.all([
-				Promise.all(repos.map(r => getUnrecognizedRemotes(r))),
-				Promise.all(repos.map(r => getNoWebInterfaceRemotes(r))).then(m => m.flat()),
+				getUnrecognizedRemotes(repo),
+				getNoWebInterfaceRemotes(repo),
 			]);
-			const candidates = repos.filter((_, i) => unrecognized[i].length !== 0);
-			if (marked.length && (fromPalette || !candidates.length)) {
-				return showRemoteSetupChooser(this.container, unrecognized.flat(), marked, source);
-			}
-
-			if (!candidates.length) {
-				void window.showInformationMessage(l10n.t('GitLens recognizes every remote that has a web interface.'));
-				return { status: 'nothingToSetUp', reason: 'recognized' };
-			}
-
-			if (candidates.length === 1) {
-				repo = candidates[0];
-			} else {
-				const best = this.container.git.getBestRepository();
-				repo = await showRepositoryPicker(
-					this.container,
-					l10n.t('Set Up Remote Provider'),
-					l10n.t("Choose a repository with a remote GitLens doesn't recognize"),
-					candidates,
-					{ picked: best != null && candidates.includes(best) ? best : undefined },
-				);
-				if (repo == null) return { status: 'cancelled' };
+			if (!unrecognized.length && marked.length) {
+				return showRemoteSetupChooser(this.container, [], marked, source);
 			}
 		}
 
-		return showRemoteSetupFlow(this.container, repo, { remote: args?.remote, source: source });
+		return showRemoteSetupFlow(this.container, repo, { remote: args.remote, source: source });
+	}
+
+	private async chooseRemote(source: Source): Promise<RemoteSetupResult> {
+		const repos = [...this.container.git.openRepositories];
+		const [unrecognized, marked] = await Promise.all([
+			Promise.all(repos.map(r => getUnrecognizedRemotes(r))).then(u => u.flat()),
+			Promise.all(repos.map(r => getNoWebInterfaceRemotes(r))).then(m => m.flat()),
+		]);
+
+		if (!unrecognized.length && !marked.length) {
+			void window.showInformationMessage(l10n.t('GitLens recognizes every remote that has a web interface.'));
+			return { status: 'nothingToSetUp', reason: 'recognized' };
+		}
+
+		if (unrecognized.length === 1 && !marked.length) {
+			const [{ remote }] = unrecognized;
+			const repo = this.container.git.getRepository(remote.repoPath);
+			if (repo == null) return { status: 'cancelled' };
+
+			return showRemoteSetupFlow(this.container, repo, { remote: remote.name, source: source });
+		}
+
+		return showRemoteSetupChooser(this.container, unrecognized, marked, source);
 	}
 }
 

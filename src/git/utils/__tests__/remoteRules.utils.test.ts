@@ -410,10 +410,9 @@ suite('Remote Rules Test Suite', () => {
 
 		for (const { name, fetchUrl, pushUrl, first } of cases) {
 			test(`orders by ${name}`, () => {
-				assert.deepStrictEqual(getRemoteHostTypes(createRemote(fetchUrl, pushUrl)), [
-					...first,
-					...defaultOrder.filter(t => !first.includes(t)),
-				]);
+				const result = getRemoteHostTypes(createRemote(fetchUrl, pushUrl));
+				assert.deepStrictEqual(result.types, [...first, ...defaultOrder.filter(t => !first.includes(t))]);
+				assert.strictEqual(result.hinted, first.length);
 			});
 		}
 	});
