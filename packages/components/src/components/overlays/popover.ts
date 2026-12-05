@@ -118,6 +118,19 @@ function isShadowIncludingAncestor(possibleAncestor: Node, node: Node): boolean 
 	return false;
 }
 
+function isFlatTreeAncestor(possibleAncestor: Node, node: Node): boolean {
+	let current: Node | null = node;
+	while (current != null) {
+		if (current === possibleAncestor) return true;
+
+		current =
+			(current instanceof Element ? current.assignedSlot : null) ??
+			current.parentNode ??
+			(current instanceof ShadowRoot ? current.host : null);
+	}
+	return false;
+}
+
 function parseResizeHandles(value: string | undefined): ResizeHandle[] {
 	if (!value) return [];
 
@@ -448,6 +461,7 @@ export class GlPopover extends GlElement {
 
 	private closeWatcher!: CloseWatcher | null;
 	private hoverTimeout!: ReturnType<typeof setTimeout>;
+	private hoverSuppressedUntilLeave = false;
 	private resizeObserver?: ResizeObserver;
 
 	@query('#popover')
@@ -746,6 +760,7 @@ export class GlPopover extends GlElement {
 
 	/** Hides the popover */
 	async hide(): Promise<void> {
+		clearTimeout(this.hoverTimeout);
 		this._triggeredBy = undefined;
 		if (!this.open) return undefined;
 
@@ -758,7 +773,7 @@ export class GlPopover extends GlElement {
 
 	private readonly handleTriggerBlur = (e: FocusEvent) => {
 		if (this.open && (this.hasTrigger('focus') || this.hasTrigger('focus-visible'))) {
-			if (e.relatedTarget && this.contains(e.relatedTarget as Node)) return;
+			if (e.relatedTarget instanceof Node && isFlatTreeAncestor(this, e.relatedTarget)) return;
 
 			void this.hide();
 		}
@@ -807,6 +822,11 @@ export class GlPopover extends GlElement {
 		) {
 			this.suppressed = true;
 			void this.hide();
+		}
+
+		if (this.hasTrigger('hover') && !this.hasTrigger('click') && !e.composedPath().includes(this.body)) {
+			this.hoverSuppressedUntilLeave = true;
+			clearTimeout(this.hoverTimeout);
 		}
 	};
 
@@ -872,7 +892,7 @@ export class GlPopover extends GlElement {
 	};
 
 	private readonly handleMouseOver = () => {
-		if (this.hasTrigger('hover')) {
+		if (this.hasTrigger('hover') && !this.hoverSuppressedUntilLeave) {
 			clearTimeout(this.hoverTimeout);
 
 			const delay = parseDuration(getComputedStyle(this).getPropertyValue('--show-delay'));
@@ -880,7 +900,11 @@ export class GlPopover extends GlElement {
 		}
 	};
 
-	private readonly handleMouseOut = () => {
+	private readonly handleMouseOut = (e: MouseEvent) => {
+		if (!(e.relatedTarget instanceof Node) || !isFlatTreeAncestor(this, e.relatedTarget)) {
+			this.hoverSuppressedUntilLeave = false;
+		}
+
 		if (this.hasTrigger('hover')) {
 			clearTimeout(this.hoverTimeout);
 
