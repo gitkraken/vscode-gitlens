@@ -5,14 +5,16 @@ import type { IssueResourceDescriptor, ResourceDescriptor } from '@gitlens/git/m
 import { isIssueResourceDescriptor } from '@gitlens/git/utils/resourceDescriptor.utils.js';
 import { PromiseCache } from '@gitlens/utils/promiseCache.js';
 import type { IntegrationAuthenticationProviderDescriptor } from '../authentication/integrationAuthenticationProvider.js';
-import type { ProviderAuthenticationSession } from '../authentication/models.js';
+import type { ConfiguredIntegrationDescriptor, ProviderAuthenticationSession } from '../authentication/models.js';
 import { toTokenWithInfo } from '../authentication/models.js';
+import { ObservedAuthenticationProvider } from '../authentication/observedAuthenticationProvider.js';
 import { IssuesCloudHostIntegrationId } from '../constants.js';
 import { IntegrationReadUnavailableError } from '../errors.js';
 import type { IssuesForProjectOptions, ProjectIssuesDrain } from '../models/issueReads.js';
 import { IssuesIntegration } from '../models/issuesIntegration.js';
 import { providersMetadata } from './metadata.js';
 import { fromProviderIssue, toIssueShape } from './models.js';
+import type { TrelloCardWriteConnection } from './trelloCardWriteTransport.js';
 
 const metadata = providersMetadata[IssuesCloudHostIntegrationId.Trello];
 const authProvider = Object.freeze({ id: metadata.id, scopes: metadata.scopes });
@@ -24,6 +26,41 @@ export interface TrelloBoardDescriptor extends IssueResourceDescriptor {}
 
 export class TrelloIntegration extends IssuesIntegration<IssuesCloudHostIntegrationId.Trello> {
 	readonly authProvider: IntegrationAuthenticationProviderDescriptor = authProvider;
+
+	async getCardWriteConnection(
+		connection: ConfiguredIntegrationDescriptor,
+		isSelectionCurrent: () => boolean,
+	): Promise<TrelloCardWriteConnection | undefined> {
+		if (!isSelectionCurrent()) return undefined;
+
+		const { id, cloud } = connection;
+		const provider = await this.authenticationService.get(this.id);
+		const capture =
+			provider instanceof ObservedAuthenticationProvider
+				? provider.captureRelationshipSession({
+						...this.authProviderDescriptor,
+						connectionId: id,
+						cloud: cloud,
+					})
+				: undefined;
+		const session = await this.resolveReadSessionOrThrow(id, undefined, cloud);
+		if (session?.id !== id || session.cloud !== cloud || !session.accessToken) return undefined;
+
+		const appKey = this.appKeyFor(session);
+		if (!appKey) return undefined;
+
+		const tracked = this.trackWriteSession(session, { cloud: cloud, observeHostChanges: true });
+		const currency =
+			capture?.(session) ??
+			(await this.authenticationService.trackStoredRelationshipSession(this.id, session, {
+				throwOnLookupError: true,
+			}));
+		if (currency == null) return undefined;
+
+		const isRetired = () =>
+			!isSelectionCurrent() || !this.isIntegrationAccessEnabled() || tracked.isRetired() || !currency.isCurrent();
+		return { appKey: appKey, accessToken: session.accessToken, isCurrent: currency.verify, isRetired: isRetired };
+	}
 
 	override get id(): IssuesCloudHostIntegrationId.Trello {
 		return IssuesCloudHostIntegrationId.Trello;

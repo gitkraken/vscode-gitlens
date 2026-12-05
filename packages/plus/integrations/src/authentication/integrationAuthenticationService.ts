@@ -124,17 +124,19 @@ export class IntegrationAuthenticationService implements Disposable {
 	async trackStoredRelationshipSession(
 		id: IntegrationIds,
 		session: ProviderAuthenticationSession,
+		options?: { throwOnLookupError?: boolean },
 	): Promise<RelationshipSessionGuard | undefined> {
 		const isCurrent = await this.configuredIntegrationService.captureStoredRelationshipCurrency(id, session);
 		return isCurrent == null
 			? undefined
-			: { isCurrent: isCurrent, verify: this.trackStoredSession(id, session, true) };
+			: { isCurrent: isCurrent, verify: this.trackStoredSession(id, session, true, options?.throwOnLookupError) };
 	}
 
 	trackStoredSession(
 		id: IntegrationIds,
 		session: ProviderAuthenticationSession,
 		checkExpiry = false,
+		throwOnLookupError = false,
 	): TrackedSession {
 		const store = this.configuredIntegrationService;
 		const mark = store.getStoredWriteMark();
@@ -142,9 +144,8 @@ export class IntegrationAuthenticationService implements Disposable {
 		const isCurrent = async () => {
 			if (store.isStoredWriteRetiredSince(id, session, mark)) return false;
 
-			const current = await store
-				.peekStoredSession(id, session.id, session.cloud ?? false, session.domain)
-				.catch(() => undefined);
+			const lookup = store.peekStoredSession(id, session.id, session.cloud ?? false, session.domain);
+			const current = await (throwOnLookupError ? lookup : lookup.catch(() => undefined));
 			return (
 				current != null &&
 				!store.isStoredWriteRetiredSince(id, session, mark) &&

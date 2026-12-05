@@ -117,6 +117,16 @@ import type {
 	SearchMyPullRequestsOptions,
 } from './models/publicIntegration.js';
 import type {
+	TrelloCardCreateOptions,
+	TrelloCardCreateOptionsResult,
+	TrelloCardDeleteOptions,
+	TrelloCardDeleteResult,
+	TrelloCardWriteOptions,
+	TrelloCardWriteOptionsResult,
+	TrelloCardWriteResult,
+	TrelloCardWriteTargetOptions,
+} from './models/trelloCardWrites.js';
+import type {
 	WorkItemAddress,
 	WorkItemCreateOptions,
 	WorkItemCreateOptionsResult,
@@ -1400,6 +1410,12 @@ export interface IntegrationManager {
 	resolveLinearIssueWriteTarget(options: LinearIssueWriteTargetOptions): Promise<LinearIssueWriteResult>;
 	writeLinearIssue(options: LinearIssueWriteOptions): Promise<LinearIssueWriteResult>;
 	deleteLinearIssue(options: LinearIssueDeleteOptions): Promise<LinearIssueDeleteResult>;
+
+	getTrelloCardCreateOptions(options: TrelloCardCreateOptions): Promise<TrelloCardCreateOptionsResult>;
+	getTrelloCardWriteOptions(options: TrelloCardWriteTargetOptions): Promise<TrelloCardWriteOptionsResult>;
+	resolveTrelloCardWriteTarget(options: TrelloCardWriteTargetOptions): Promise<TrelloCardWriteOptionsResult>;
+	writeTrelloCard(options: TrelloCardWriteOptions): Promise<TrelloCardWriteResult>;
+	deleteTrelloCard(options: TrelloCardDeleteOptions): Promise<TrelloCardDeleteResult>;
 
 	getIssueTrackerCreateOptions(options: IssueTrackerCreateOptions): Promise<IssueTrackerCreateOptionsResult>;
 	getIssueTrackerIssueWriteOptions(

@@ -175,6 +175,18 @@ import type {
 } from './models/linearIssueWrites.js';
 import type { IntegrationKey, IntegrationResult, SearchMyPullRequestsOptions } from './models/publicIntegration.js';
 import type {
+	TrelloCardCreateOptions,
+	TrelloCardCreateOptionsResult,
+	TrelloCardDeleteOptions,
+	TrelloCardDeleteResult,
+	TrelloCardWriteFailure,
+	TrelloCardWriteOptions,
+	TrelloCardWriteOptionsResult,
+	TrelloCardWriteResult,
+	TrelloCardWriteScope,
+	TrelloCardWriteTargetOptions,
+} from './models/trelloCardWrites.js';
+import type {
 	AzureServerWorkItemWriteScope,
 	WorkItemAddress,
 	WorkItemCreateOptions,
@@ -237,6 +249,9 @@ import type {
 	PullRequestFilter,
 } from './providers/models.js';
 import type { ProvidersApi } from './providers/providersApi.js';
+import type { TrelloIntegration } from './providers/trello.js';
+import type { isTrelloCardWriteScope, TrelloCardWriter } from './providers/trelloCardWrites.js';
+import type { toTrelloCardWriteFailure, TrelloCardWriteConnection } from './providers/trelloCardWriteTransport.js';
 import { providerFanOutConcurrency } from './providers/utils/providerPaging.js';
 import { getAutolinkReferences } from './reads/autolinks.js';
 import { broadenIssues } from './reads/broaden.js';
@@ -325,6 +340,11 @@ type IntegrationWriterFactories = {
 		create: (connection: LinearIssueWriteConnection) => LinearIssueWriter;
 		validateScope: typeof isLinearIssueWriteScope;
 		toFailure: typeof toLinearIssueWriteFailure;
+	};
+	trelloCard: {
+		create: (connection: TrelloCardWriteConnection) => TrelloCardWriter;
+		validateScope: typeof isTrelloCardWriteScope;
+		toFailure: typeof toTrelloCardWriteFailure;
 	};
 };
 
@@ -2225,6 +2245,65 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 			const integration = (await this.get(providerId)) as LinearIntegration | undefined;
 			const connection = await integration?.getIssueWriteConnection(selection.connection, selection.isCurrent);
+			if (connection == null) return { ok: false, reason: 'no-connection', mutationDispatched: false };
+
+			const writer = factory.create(connection);
+			const result = await run(writer);
+			if (access === 'read') {
+				await writer.verify();
+			}
+
+			return result;
+		} catch (ex) {
+			return factory.toFailure(ex);
+		}
+	}
+
+	getTrelloCardCreateOptions(options: TrelloCardCreateOptions): Promise<TrelloCardCreateOptionsResult> {
+		const input = { ...options };
+		return this.withTrelloCardWriter(input, 'read', writer => writer.getCreateOptions(input));
+	}
+
+	getTrelloCardWriteOptions(options: TrelloCardWriteTargetOptions): Promise<TrelloCardWriteOptionsResult> {
+		return this.resolveTrelloCardWriteTarget(options);
+	}
+
+	resolveTrelloCardWriteTarget(options: TrelloCardWriteTargetOptions): Promise<TrelloCardWriteOptionsResult> {
+		const input = { ...options };
+		return this.withTrelloCardWriter(input, 'read', writer => writer.resolveTarget(input));
+	}
+
+	writeTrelloCard(options: TrelloCardWriteOptions): Promise<TrelloCardWriteResult> {
+		const input = { ...options };
+		return this.withTrelloCardWriter(input, 'write', writer => writer.write(input));
+	}
+
+	deleteTrelloCard(options: TrelloCardDeleteOptions): Promise<TrelloCardDeleteResult> {
+		const input = { ...options };
+		return this.withTrelloCardWriter(input, 'write', writer => writer.delete(input));
+	}
+
+	private async withTrelloCardWriter<T>(
+		options: TrelloCardWriteScope,
+		access: 'read' | 'write',
+		run: (writer: TrelloCardWriter) => Promise<T>,
+	): Promise<T | TrelloCardWriteFailure> {
+		const factory = this.writers?.trelloCard;
+		if (factory == null) return { ok: false, reason: 'unsupported', mutationDispatched: false };
+		if (!factory.validateScope(options, access === 'write')) {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false };
+		}
+
+		try {
+			const providerId = IssuesCloudHostIntegrationId.Trello;
+			const selection = await this.configuredIntegrationService.captureConnectionSelection(
+				providerId,
+				options.connectionId,
+			);
+			if (!selection?.isCurrent()) return { ok: false, reason: 'no-connection', mutationDispatched: false };
+
+			const integration = (await this.get(providerId)) as TrelloIntegration | undefined;
+			const connection = await integration?.getCardWriteConnection(selection.connection, selection.isCurrent);
 			if (connection == null) return { ok: false, reason: 'no-connection', mutationDispatched: false };
 
 			const writer = factory.create(connection);

@@ -1108,11 +1108,11 @@ export class ConfiguredIntegrationService implements Disposable {
 		sessionId: string,
 		cloud: boolean = false,
 	): Promise<StoredSession | undefined> {
+		const sessionJSON = await this.ctx.storage.getSecret(this.getSecretKey(id, sessionId, cloud));
+		if (this._disposed) return undefined;
+
 		let storedSession: StoredSession | undefined;
 		try {
-			const sessionJSON = await this.ctx.storage.getSecret(this.getSecretKey(id, sessionId, cloud));
-			if (this._disposed) return undefined;
-
 			if (sessionJSON) {
 				storedSession = JSON.parse(sessionJSON);
 				if (storedSession != null) {
