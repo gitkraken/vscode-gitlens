@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds `reuseGeneration?: boolean` to `getStatus`. With it, a read answers without running git from one with the same options, also made with it, that already settled in the current status generation. Without it, reads stay point-in-time. It is meant for callers the watcher drives, since the watcher advances the generation on every working-tree change (git, git-cli)
+- Adds `summaryDirtyFromStatus` to `createCliGitService` (and `dirtyFromStatus` to `WorktreeSummaryServiceOptions`). With it, a subscribed worktree's summary reads its dirty flag with `git status --porcelain=v2 -unormal` (through `getStatus` with `reuseGeneration`), not `git diff --quiet HEAD` plus `ls-files --others`. A host that also calls `getStatus({ untracked: 'normal', reuseGeneration: true })` on each working-tree change then costs one status per change instead of two reads; on a 13k-file checkout the dirty re-read was a third of all git processes per change. Off by default, since a full status costs more than the early-exiting `git diff --quiet` unless the host shares it. With it, a submodule holding only untracked files makes a subscribed summary dirty, as `git status` reports it (git, git-cli)
+
 ## [0.69.0] - 2026-12-05
 
 ### Added

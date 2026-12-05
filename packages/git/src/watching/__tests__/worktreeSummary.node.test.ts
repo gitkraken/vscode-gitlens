@@ -9,6 +9,8 @@ import { fileUri, getRepositoryKey } from '@gitlens/utils/uri.js';
 import type { MergeTargetsChangeEvent } from '../../cache.js';
 import { Cache } from '../../cache.js';
 import type { GitDir, RepositoryChange } from '../../models/repository.js';
+import { GitStatus } from '../../models/status.js';
+import { GitStatusFile } from '../../models/statusFile.js';
 import type { AheadOfBaseTier } from '../../providers/branches.js';
 import type { RepositoryService } from '../../repositoryService.js';
 import type { GitResult } from '../../run.types.js';
@@ -195,6 +197,8 @@ class FakeRepository {
 	/** The commit each carry past a commit was told the previous answer was measured from */
 	readonly afterCommitsMeasuredFrom: (string | undefined)[] = [];
 	readonly signals: (AbortSignal | undefined)[] = [];
+	readonly statusReads: { untracked?: string; reuseGeneration?: boolean }[] = [];
+	workingChangesReads = 0;
 	/** The branch each base read was asked about, in order (`undefined` for a detached HEAD) */
 	readonly baseBranches: (string | undefined)[] = [];
 	/** Every read, in the order it started */
@@ -319,10 +323,26 @@ class FakeRepository {
 				},
 			},
 			status: {
+				getStatus: async (
+					options?: { untracked?: string; reuseGeneration?: boolean },
+					signal?: AbortSignal,
+				) => {
+					this.statusReads.push({ ...options });
+					await this.enter('dirty', signal);
+					const files: GitStatusFile[] = [];
+					if (this.state.dirty) {
+						files.push(new GitStatusFile(this.service.path, '.', 'M', 'src/a.ts'));
+					}
+					if (this.state.untracked) {
+						files.push(new GitStatusFile(this.service.path, '?', '?', 'src/new.ts'));
+					}
+					return new GitStatus(this.service.path, this.state.branch ?? '', this.state.sha ?? '', files);
+				},
 				hasWorkingChanges: async (
 					options?: { staged?: boolean; unstaged?: boolean; untracked?: boolean },
 					signal?: AbortSignal,
 				) => {
+					this.workingChangesReads++;
 					if (options?.staged === false && options.unstaged === false) {
 						return options.untracked !== false && this.state.untracked;
 					}
@@ -405,6 +425,7 @@ function createHarness(options?: {
 	polling?: WatchPollingOptions;
 	verifyBaseRemeasure?: WorktreeSummaryServiceOptions['verifyBaseRemeasure'];
 	stat?: WorktreeSummaryServiceOptions['stat'];
+	dirtyFromStatus?: boolean;
 	/** The provider promises each working-tree watch reports itself live, which {@link Harness.startWorkingTree} does */
 	callsOnDidStart?: boolean;
 }): Harness {
@@ -438,6 +459,7 @@ function createHarness(options?: {
 		getCommonPath: options?.getCommonPath,
 		stat: options?.stat,
 		verifyBaseRemeasure: options?.verifyBaseRemeasure,
+		dirtyFromStatus: options?.dirtyFromStatus,
 	});
 
 	const session = (): RepositoryWatchSession => {
@@ -1088,11 +1110,15 @@ describe('WorktreeSummaryService', () => {
 		 */
 		const probeForBase: ReadCounts = { ...probeOnly, remotes: 1 };
 
-		function setup(options?: { callsOnDidStart?: boolean }): { h: Harness; touchIndex: () => void } {
+		function setup(options?: { callsOnDidStart?: boolean; dirtyFromStatus?: boolean }): {
+			h: Harness;
+			touchIndex: () => void;
+		} {
 			const files = new Map<string, { mtime: number; size: number }>([[indexPath, { mtime: 1, size: 100 }]]);
 			const h = createHarness({
 				stat: path => Promise.resolve(files.get(normalizePath(path))),
 				callsOnDidStart: options?.callsOnDidStart,
+				dirtyFromStatus: options?.dirtyFromStatus,
 			});
 			return {
 				h: h,
@@ -1991,7 +2017,7 @@ describe('WorktreeSummaryService', () => {
 			});
 
 			it('reads the dirty flag for a working-tree change before the watch goes live', async () => {
-				const { h } = setup({ callsOnDidStart: true });
+				const { h } = setup({ callsOnDidStart: true, dirtyFromStatus: true });
 				const first = await h.service.getSummary(repoPath);
 				const sub = h.service.subscribe(repoPath);
 				const fired: WorktreeSummary[] = [];
@@ -2001,6 +2027,11 @@ describe('WorktreeSummaryService', () => {
 				assert.deepStrictEqual(await readsAfter(h, () => h.pushWorkingTree()), onlyDirty);
 				assert.strictEqual(sub.dirtyReadAt, undefined);
 				assert.deepStrictEqual(fired, [first, first]);
+				assert.strictEqual(
+					h.repo.statusReads.at(-1)?.reuseGeneration,
+					false,
+					'no status read is reused while the watch that advances its clock is not live',
+				);
 			});
 
 			it('reads the dirty flag at once when the working-tree watch was already live', async () => {
@@ -2109,6 +2140,18 @@ describe('WorktreeSummaryService', () => {
 				assert.deepStrictEqual(counts, probeAndDirty);
 				assert.strictEqual(snapshot?.summary.dirty, true);
 				assert.strictEqual(snapshot.dirtyReadAt, undefined);
+			});
+
+			it('reads the dirty flag afresh for a snapshot asking for it before the live watch rescans', async () => {
+				const { h } = setup({ callsOnDidStart: true, dirtyFromStatus: true });
+				await h.service.getSummary(repoPath);
+				const sub = h.service.subscribe(repoPath);
+				await h.service.getSummary(repoPath);
+				h.startWorkingTree();
+
+				await h.service.getSummarySnapshot(repoPath, { probeDirty: true });
+				assert.strictEqual(h.repo.statusReads[0]?.reuseGeneration, false);
+				sub.dispose();
 			});
 
 			it('reads the dirty flag for a snapshot asking for it that a subscription answers', async t => {
@@ -3024,9 +3067,67 @@ describe('WorktreeSummaryService', () => {
 		});
 	});
 
+	describe('dirty read', () => {
+		it('reads a subscribed worktree from the status a host reads, and an unsubscribed one without it', async t => {
+			const h = createHarness({ dirtyFromStatus: true });
+			t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+			t.mock.method(performance, 'now', () => Date.now());
+			await h.service.getSummary(repoPath);
+			assert.ok(h.repo.workingChangesReads > 0, 'an unsubscribed read checks for working changes');
+			assert.deepStrictEqual(h.repo.statusReads, [], 'an unsubscribed read reads no status');
+
+			const sub = h.service.subscribe(repoPath);
+			await h.service.getSummary(repoPath);
+			const workingChangesReads = h.repo.workingChangesReads;
+			assert.strictEqual(sub.current?.dirty, false);
+			assert.deepStrictEqual(
+				h.repo.statusReads,
+				[{ untracked: 'normal', reuseGeneration: false }],
+				'the first read under a subscription predates any change its watch saw, so it reuses nothing',
+			);
+
+			const dirtyAfterChange = async (dirty: boolean) => {
+				h.repo.state.dirty = dirty;
+				h.pushWorkingTree();
+				t.mock.timers.tick(10);
+				await h.service.getSummary(repoPath);
+				return sub.current?.dirty;
+			};
+			assert.strictEqual(await dirtyAfterChange(true), true);
+			assert.strictEqual(await dirtyAfterChange(false), false);
+			assert.deepStrictEqual(h.repo.statusReads.slice(1), [
+				{ untracked: 'normal', reuseGeneration: true },
+				{ untracked: 'normal', reuseGeneration: true },
+			]);
+			assert.strictEqual(
+				h.repo.workingChangesReads,
+				workingChangesReads,
+				'no working-changes check once subscribed',
+			);
+		});
+
+		it('reads a subscribed worktree without a status unless the host opts in', async t => {
+			const h = createHarness();
+			t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+			t.mock.method(performance, 'now', () => Date.now());
+			const sub = h.service.subscribe(repoPath);
+			await h.service.getSummary(repoPath);
+			const workingChangesReads = h.repo.workingChangesReads;
+
+			h.repo.state.dirty = true;
+			h.pushWorkingTree();
+			t.mock.timers.tick(10);
+			await h.service.getSummary(repoPath);
+
+			assert.strictEqual(sub.current?.dirty, true);
+			assert.ok(h.repo.workingChangesReads > workingChangesReads);
+			assert.deepStrictEqual(h.repo.statusReads, []);
+		});
+	});
+
 	describe('dirty from untracked files alone', () => {
 		async function subscribeUntracked(t: TestContext) {
-			const h = createHarness();
+			const h = createHarness({ dirtyFromStatus: true });
 			h.repo.state.untracked = true;
 			t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
 			t.mock.method(performance, 'now', () => Date.now());
@@ -3055,9 +3156,14 @@ describe('WorktreeSummaryService', () => {
 		});
 
 		it('reads the dirty flag only once more while untracked files stay', async t => {
-			const { sub, fired, dirtyReadsAfter } = await subscribeUntracked(t);
+			const { h, sub, fired, dirtyReadsAfter } = await subscribeUntracked(t);
 
 			assert.strictEqual(await dirtyReadsAfter(1_000), 1);
+			assert.deepStrictEqual(
+				h.repo.statusReads.at(-1),
+				{ untracked: 'normal', reuseGeneration: false },
+				'the recheck never answers from a status read before it',
+			);
 			assert.strictEqual(await dirtyReadsAfter(60_000), 0);
 			assert.strictEqual(sub.current?.dirty, true);
 			assert.deepStrictEqual(fired, []);

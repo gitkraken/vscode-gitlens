@@ -151,6 +151,14 @@ export interface WorktreeSummaryServiceOptions {
 	 * fail on rather than throw: a throw is taken for a failed base read. Unset, it costs one check of the option.
 	 */
 	readonly verifyBaseRemeasure?: (remeasured: AheadOfBase, full: AheadOfBase | undefined) => void;
+	/**
+	 * Reads a subscribed worktree's dirty flag from `getStatus({ untracked: 'normal', reuseGeneration: true })` rather
+	 * than `hasWorkingChanges`. Only for a host that reads that same status on every working-tree change, so the two
+	 * share one `git status`; otherwise each change costs a full status where `git diff --quiet HEAD` exits early. It
+	 * needs the provider's status clock advanced by {@link watchService}'s working-tree changes, as
+	 * `createCliGitService` does. Off by default.
+	 */
+	readonly dirtyFromStatus?: boolean;
 }
 
 /** Read groups, as bit flags so a pending set is a number rather than an allocation per event */
@@ -578,6 +586,7 @@ export class WorktreeSummaryService implements UnifiedDisposable {
 	private readonly getCommonPath: ((repoPath: string) => string | undefined) | undefined;
 	private readonly stat: WorktreeSummaryServiceOptions['stat'];
 	private readonly verifyBaseRemeasure: WorktreeSummaryServiceOptions['verifyBaseRemeasure'];
+	private readonly dirtyFromStatus: boolean;
 	private readonly mergeTargetsListener: UnifiedDisposable | undefined;
 	private _disposed = false;
 
@@ -587,6 +596,7 @@ export class WorktreeSummaryService implements UnifiedDisposable {
 		this.getCommonPath = options.getCommonPath;
 		this.stat = options.stat;
 		this.verifyBaseRemeasure = options.verifyBaseRemeasure;
+		this.dirtyFromStatus = options.dirtyFromStatus ?? false;
 		this.mergeTargetsListener = options.onDidChangeMergeTargets?.(e => this.onMergeTargetsChanged(e));
 	}
 
@@ -1339,9 +1349,7 @@ export class WorktreeSummaryService implements UnifiedDisposable {
 	private async run(entry: SummaryEntry, fields: number, baseMoves: ReadonlySet<string> | undefined): Promise<void> {
 		const { value, seed, tips } = entry;
 		const previous = value ?? seed;
-		// Fields queued during the run that left the value stale were queued against one whose groups could be trusted;
-		// read partially now, they'd clear `stale` while vouching for groups never re-read (see `queue`). A stale base
-		// alone is read only when due; `readSummary` keeps the value stale until it is
+		// KEEP: a partial read of a stale value would clear `stale` while vouching for groups it never re-read
 		if ((entry.staleFields & ~baseField) !== 0) {
 			fields |= allFields | baseConfigField;
 		} else if ((entry.staleFields & baseField) !== 0 && isBaseRetryDue(entry.baseRetry)) {
@@ -1355,6 +1363,12 @@ export class WorktreeSummaryService implements UnifiedDisposable {
 			if (repo == null) throw new Error(`No repository found for '${entry.key}'`);
 
 			const signal = entry.abort.signal;
+			const statusReuseGeneration = this.dirtyFromStatus
+				? value != null &&
+					entry.dirtyReadAt == null &&
+					!entry.untrackedDirtyRecheckDue &&
+					!this.watchService.isWorkingTreeStarting(entry.key)
+				: undefined;
 			result = await readSummary(
 				repo,
 				entry.key,
@@ -1370,10 +1384,10 @@ export class WorktreeSummaryService implements UnifiedDisposable {
 				tips?.base,
 				undefined,
 				(due, moves) => this.probeRead(repo, previous, tips, due, moves, probed, signal),
+				statusReuseGeneration,
 			);
 		} catch (ex) {
-			// Its signal aborts only as the entry is disposed, so any other cancellation is a failed read: a timeout, or
-			// git killed from outside
+			// KEEP: only a disposed entry may drop a cancellation; any other (a timeout, git killed) is a failed read
 			if (entry.disposed) return;
 
 			this.fail(entry, ex);
@@ -1410,7 +1424,6 @@ export class WorktreeSummaryService implements UnifiedDisposable {
 			return;
 		}
 
-		// The first value is published even when it reads as the seed, as the seed's own object for a host that has it
 		const summary = value == null && seed != null && summariesEqual(seed, result.summary) ? seed : result.summary;
 		entry.value = summary;
 		this.fireChange(entry, summary);
@@ -1602,6 +1615,7 @@ async function readSummary(
 	previousBaseTips: ReadonlyMap<string, string | null | undefined> | undefined,
 	probedRefs: ProbedRefs | undefined,
 	probe?: ReadProbe,
+	statusReuseGeneration?: boolean,
 ): Promise<ReadResult> {
 	if (previous == null) {
 		fields |= allFields;
@@ -1610,7 +1624,7 @@ async function readSummary(
 	let dirtyReadAt: number | undefined;
 	const startDirtyRead = (): Promise<boolean | 'untracked'> => {
 		dirtyReadAt = Date.now();
-		return readDirty(repo, signal);
+		return readDirty(repo, statusReuseGeneration, signal);
 	};
 	let dirtyRead = fields & dirtyField ? startDirtyRead() : undefined;
 
@@ -2287,11 +2301,30 @@ function baseKeysEqual(a: BaseKeys, b: BaseKeys): boolean {
 	return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 }
 
-function readDirty(repo: RepositoryService, signal: AbortSignal | undefined): Promise<boolean | 'untracked'> {
-	const read = readWorkingChanges(repo, signal);
-	// Awaited only after the branch and base reads; if one of those throws first, this rejection has no other handler
+function readDirty(
+	repo: RepositoryService,
+	statusReuseGeneration: boolean | undefined,
+	signal: AbortSignal | undefined,
+): Promise<boolean | 'untracked'> {
+	const read =
+		statusReuseGeneration != null
+			? readStatusDirty(repo, statusReuseGeneration, signal)
+			: readWorkingChanges(repo, signal);
+	// KEEP: awaited only after the branch and base reads, so one of those throwing first leaves this unhandled
 	read.catch(noop);
 	return read;
+}
+
+async function readStatusDirty(
+	repo: RepositoryService,
+	reuseGeneration: boolean,
+	signal: AbortSignal | undefined,
+): Promise<boolean | 'untracked'> {
+	const status = await repo.status.getStatus({ untracked: 'normal', reuseGeneration: reuseGeneration }, signal);
+	if (status == null) return readWorkingChanges(repo, signal);
+	if (!status.hasChanges) return false;
+
+	return status.untrackedChanges.length === status.files.length ? 'untracked' : true;
 }
 
 async function readWorkingChanges(
