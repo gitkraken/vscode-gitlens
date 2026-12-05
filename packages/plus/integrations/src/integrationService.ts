@@ -162,6 +162,17 @@ import type {
 	IssueTrackerWriteTargetOptions,
 	IssueTrackerWriteTargetResult,
 } from './models/issueTrackerWrites.js';
+import type {
+	LinearIssueCreateOptions,
+	LinearIssueCreateOptionsResult,
+	LinearIssueDeleteOptions,
+	LinearIssueDeleteResult,
+	LinearIssueWriteOptions,
+	LinearIssueWriteOptionsResult,
+	LinearIssueWriteResult,
+	LinearIssueWriteScope,
+	LinearIssueWriteTargetOptions,
+} from './models/linearIssueWrites.js';
 import type { IntegrationKey, IntegrationResult, SearchMyPullRequestsOptions } from './models/publicIntegration.js';
 import type {
 	AzureServerWorkItemWriteScope,
@@ -213,6 +224,9 @@ import type { JiraServerIntegration } from './providers/jira-server.js';
 import { toJiraIssueWriteFailure } from './providers/jiraIssueWriteErrors.js';
 import type { JiraIssueWriter } from './providers/jiraIssueWrites.js';
 import { isJiraWriteIdentifier } from './providers/jiraIssueWrites.js';
+import type { LinearIntegration } from './providers/linear.js';
+import type { isLinearIssueWriteScope, LinearIssueWriter } from './providers/linearIssueWrites.js';
+import type { LinearIssueWriteConnection, toLinearIssueWriteFailure } from './providers/linearIssueWriteTransport.js';
 import { providersMetadata } from './providers/metadata.js';
 import type {
 	IssueFilter,
@@ -304,9 +318,14 @@ export interface IntegrationConnectionChangeEvent extends ConnectionStateChangeE
 const maxSmallIntegerV8 = 2 ** 30 - 1; // Max number that can be stored in V8's smis (small integers)
 const resourceLookupTimeoutMs = 10 * 1000;
 
-type GitLabWriterFactories = {
-	issue: (transport: GitLabWriteTransport) => GitLabIssueWriter;
-	mergeRequest: (transport: GitLabWriteTransport) => GitLabMergeRequestWriter;
+type IntegrationWriterFactories = {
+	gitLabIssue: (transport: GitLabWriteTransport) => GitLabIssueWriter;
+	gitLabMergeRequest: (transport: GitLabWriteTransport) => GitLabMergeRequestWriter;
+	linearIssue: {
+		create: (connection: LinearIssueWriteConnection) => LinearIssueWriter;
+		validateScope: typeof isLinearIssueWriteScope;
+		toFailure: typeof toLinearIssueWriteFailure;
+	};
 };
 
 export class IntegrationService implements Disposable, IntegrationManager, RepositoryResolutionContext {
@@ -341,7 +360,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		private readonly authenticationService: IntegrationAuthenticationService,
 		private readonly configuredIntegrationService: ConfiguredIntegrationService,
 		private readonly ctx: IntegrationServiceContext,
-		private readonly gitLabWriters?: GitLabWriterFactories,
+		private readonly writers?: IntegrationWriterFactories,
 	) {
 		this._disposable = fromDisposables(
 			configuredIntegrationService.onWillChangeSession(({ integrationId, session, previousDomain }) => {
@@ -2058,7 +2077,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		access: 'read' | 'write',
 		run: (writer: GitLabIssueWriter) => Promise<T>,
 	): Promise<T | GitLabIssueWriteFailure> {
-		return this.withGitLabWriter(scope, access, this.gitLabWriters?.issue, run);
+		return this.withGitLabWriter(scope, access, this.writers?.gitLabIssue, run);
 	}
 
 	getGitLabMergeRequestCreateOptions(
@@ -2097,7 +2116,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		access: 'read' | 'write',
 		run: (writer: GitLabMergeRequestWriter) => Promise<T>,
 	): Promise<T | GitLabIssueWriteFailure> {
-		return this.withGitLabWriter(scope, access, this.gitLabWriters?.mergeRequest, run);
+		return this.withGitLabWriter(scope, access, this.writers?.gitLabMergeRequest, run);
 	}
 
 	private async withGitLabWriter<W, T>(
@@ -2157,6 +2176,66 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			return access === 'read' && !(await selected.isCurrent()) ? gitLabWriteFailure('no-connection') : result;
 		} catch (ex) {
 			return toGitLabPreflightFailure(ex);
+		}
+	}
+
+	getLinearIssueCreateOptions(options: LinearIssueCreateOptions): Promise<LinearIssueCreateOptionsResult> {
+		const input = { ...options };
+		return this.withLinearIssueWriter(input, 'read', writer => writer.getCreateOptions(input));
+	}
+
+	getLinearIssueWriteOptions(options: LinearIssueWriteTargetOptions): Promise<LinearIssueWriteOptionsResult> {
+		const input = { ...options };
+		return this.withLinearIssueWriter(input, 'read', writer => writer.getIssueOptions(input));
+	}
+
+	resolveLinearIssueWriteTarget(options: LinearIssueWriteTargetOptions): Promise<LinearIssueWriteResult> {
+		const input = { ...options };
+		return this.withLinearIssueWriter(input, 'read', writer => writer.resolveTarget(input));
+	}
+
+	writeLinearIssue(options: LinearIssueWriteOptions): Promise<LinearIssueWriteResult> {
+		const input = { ...options };
+		return this.withLinearIssueWriter(input, 'write', writer => writer.write(input));
+	}
+
+	deleteLinearIssue(options: LinearIssueDeleteOptions): Promise<LinearIssueDeleteResult> {
+		const input = { ...options };
+		return this.withLinearIssueWriter(input, 'write', writer => writer.delete(input));
+	}
+
+	private async withLinearIssueWriter<T>(
+		options: Omit<LinearIssueWriteScope, 'teamId'> & { teamId?: string },
+		access: 'read' | 'write',
+		run: (writer: LinearIssueWriter) => Promise<T>,
+	): Promise<T | IssueTrackerWriteFailure> {
+		const factory = this.writers?.linearIssue;
+		if (factory == null) return { ok: false, reason: 'unsupported', mutationDispatched: false };
+		if (!factory.validateScope(options, access === 'write')) {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false };
+		}
+
+		try {
+			const providerId = IssuesCloudHostIntegrationId.Linear;
+			const selection = await this.configuredIntegrationService.captureConnectionSelection(
+				providerId,
+				options.connectionId,
+			);
+			if (!selection?.isCurrent()) return { ok: false, reason: 'no-connection', mutationDispatched: false };
+
+			const integration = (await this.get(providerId)) as LinearIntegration | undefined;
+			const connection = await integration?.getIssueWriteConnection(selection.connection, selection.isCurrent);
+			if (connection == null) return { ok: false, reason: 'no-connection', mutationDispatched: false };
+
+			const writer = factory.create(connection);
+			const result = await run(writer);
+			if (access === 'read') {
+				await writer.verify();
+			}
+
+			return result;
+		} catch (ex) {
+			return factory.toFailure(ex);
 		}
 	}
 
@@ -3348,13 +3427,13 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 /** Internal factory used by the GitLens host and integration tests that need the full service surface. */
 export function createIntegrationService(
 	ctx: IntegrationServiceContext,
-	gitLabWriters?: GitLabWriterFactories,
+	writers?: IntegrationWriterFactories,
 ): IntegrationService {
 	const configured = new ConfiguredIntegrationService(ctx);
 	const cloud = new CloudIntegrationService(ctx);
 	let service: IntegrationService;
 	const auth = new IntegrationAuthenticationService(configured, ctx, () => service, cloud);
-	service = new IntegrationService(auth, configured, ctx, gitLabWriters);
+	service = new IntegrationService(auth, configured, ctx, writers);
 	void purgeRetiredIntegrationStorage(ctx, configured);
 	void purgeJiraDiscoveryStorage(ctx);
 	return service;

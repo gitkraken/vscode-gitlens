@@ -182,10 +182,11 @@ const linearIssueEntityNotFoundMessage = /^Linear GraphQL errors: Entity not fou
 
 type ProviderGraphQLError = {
 	message?: unknown;
-	extensions?: { code?: unknown };
+	path?: unknown;
+	extensions?: { code?: unknown; type?: unknown };
 };
 
-function getProviderGraphQLErrors(body: unknown): ProviderGraphQLError[] {
+export function getProviderGraphQLErrors(body: unknown): ProviderGraphQLError[] {
 	if (body == null || typeof body !== 'object') return [];
 
 	const errors = (body as { errors?: unknown }).errors;

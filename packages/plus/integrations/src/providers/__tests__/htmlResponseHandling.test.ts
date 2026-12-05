@@ -7,8 +7,14 @@ import {
 	IssuesCloudHostIntegrationId,
 	IssuesSelfManagedHostIntegrationId,
 } from '../../constants.js';
-import { AuthenticationError, RequestClientError } from '../../errors.js';
-import { parseFetchResponseForApi } from '../providerApiClient.js';
+import {
+	AuthenticationError,
+	isProviderUnreachableError,
+	RequestClientError,
+	RequestRateLimitError,
+} from '../../errors.js';
+import { requestLinearIssuesEtagFields } from '../linearIssuesEtag.js';
+import { createProviderApiRequest, parseFetchResponseForApi } from '../providerApiClient.js';
 import {
 	AnonymousResponseError,
 	isProviderIssueNotFoundError,
@@ -26,6 +32,29 @@ const tokenWithInfo = {
 	type: 'oauth',
 	scopes: [],
 } as unknown as TokenWithInfo;
+
+suite('Linear read response classification', () => {
+	for (const [status, contentType, body] of [
+		[503, 'text/html', '<html><body>Service unavailable</body></html>'],
+		[429, 'text/plain', 'Rate limited'],
+		[401, 'text/plain', 'Unauthorized'],
+	] as const) {
+		test(`preserves HTTP ${status} with a ${contentType} body`, async () => {
+			const request = createProviderApiRequest(
+				async () => new Response(body, { status: status, headers: { 'Content-Type': contentType } }),
+			);
+			await assert.rejects(requestLinearIssuesEtagFields(request, 'token', 'ENG', [123]), (ex: unknown) => {
+				if (status === 503) return isProviderUnreachableError(ex);
+
+				assert.throws(
+					() => throwProviderError({ ...tokenWithInfo, providerId: IssuesCloudHostIntegrationId.Linear }, ex),
+					status === 429 ? RequestRateLimitError : AuthenticationError,
+				);
+				return true;
+			});
+		});
+	}
+});
 
 test('an undecodable 403 preserves its status and only the throttle header', async () => {
 	const response = new Response('sensitive malformed JSON', {

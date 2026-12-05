@@ -28,6 +28,7 @@ const linearIssuesEtagQuery = `
 				number
 				updatedAt
 				archivedAt
+				trashed
 				state {
 					type
 				}
@@ -52,6 +53,7 @@ export type LinearIssueEtagNode = {
 	number: number;
 	updatedAt?: string | null;
 	archivedAt?: string | null;
+	trashed?: boolean | null;
 	state?: { type?: string | null } | null;
 	syncedWith?:
 		| {
@@ -61,6 +63,39 @@ export type LinearIssueEtagNode = {
 		  }[]
 		| null;
 };
+
+const linearIssueTrashQuery = `
+	query GetLinearIssueTrashStatus($id: String!) {
+		issue(id: $id) { id trashed }
+	}
+`;
+
+export async function requestLinearIssueTrashed(
+	request: ProviderRequestFunction,
+	accessToken: string,
+	id: string,
+): Promise<boolean> {
+	const response = await request<{
+		data?: { issue?: { id: string; trashed: boolean | null } | null } | null;
+		errors?: unknown;
+	} | null>({
+		url: linearGraphQLUrl,
+		method: 'POST',
+		headers: { Authorization: accessToken, 'Content-Type': 'application/json' },
+		body: JSON.stringify({ query: linearIssueTrashQuery, variables: { id: id } }),
+	});
+	const { data, errors } = response.body ?? {};
+	if (errors != null && (!Array.isArray(errors) || errors.length !== 0)) {
+		throw Object.assign(new Error('Linear could not read issue trash status'), { response: response });
+	}
+
+	const issue = data?.issue;
+	if (issue?.id !== id || (issue.trashed !== null && typeof issue.trashed !== 'boolean')) {
+		throw new Error('Linear did not return trash status for the requested issue');
+	}
+
+	return issue.trashed === true;
+}
 
 type LinearIssuesEtagResponse = {
 	data?: {
@@ -140,6 +175,10 @@ export async function requestLinearIssuesEtagFields(
  * read while Linear could resolve it, nor one read while it couldn't, which would keep that row unknown.
  */
 export function toLinearIssueEtagFields(issue: LinearIssueEtagNode): IssueEtagFields {
+	if (issue.archivedAt && issue.trashed !== null && issue.trashed !== false) {
+		throw new Error(`Linear did not return trash status for ${issue.identifier}`);
+	}
+
 	const updatedDate = new Date(issue.updatedAt || Number.NaN);
 	if (Number.isNaN(updatedDate.getTime())) {
 		throw new Error(`Linear returned no update time for ${issue.identifier}`);
