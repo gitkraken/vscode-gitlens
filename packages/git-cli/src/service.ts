@@ -86,6 +86,14 @@ export interface CliGitServiceOptions {
 
 	/** For tests only; production never passes it (see `WorktreeSummaryServiceOptions.verifyBaseRemeasure`) */
 	verifyBaseRemeasure?: WorktreeSummaryServiceOptions['verifyBaseRemeasure'];
+
+	/**
+	 * Reads a subscribed worktree summary's dirty flag from `getStatus({ untracked: 'normal', reuseGeneration: true })`,
+	 * for a host that reads that status on every working-tree change (see
+	 * `WorktreeSummaryServiceOptions.dirtyFromStatus`). The service advances the provider's status clock on the watch
+	 * service's working-tree changes, as that requires. Off by default.
+	 */
+	summaryDirtyFromStatus?: WorktreeSummaryServiceOptions['dirtyFromStatus'];
 }
 
 /**
@@ -128,9 +136,8 @@ export function createCliGitService(options: CliGitServiceOptions): GitService {
 	const service = GitService.createSingleton(options.watchingProvider, {
 		watchPolling: options.watchPolling,
 		verifyBaseRemeasure: options.verifyBaseRemeasure,
-		// The host's file system reads the shared `.git/config` the watch service compares reports of
+		summaryDirtyFromStatus: options.summaryDirtyFromStatus,
 		readFile: path => options.context.fs.readFile(fileUri(path)),
-		// And lists the directory the admin entries of its worktrees are in
 		readDirectory: path => options.context.fs.readDirectory(fileUri(path)),
 		disposables: statWorkers != null ? [statWorkers] : undefined,
 	});

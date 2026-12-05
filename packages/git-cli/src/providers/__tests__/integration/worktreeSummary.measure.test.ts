@@ -971,8 +971,9 @@ suite('WorktreeSummaryService base refresh after a commit (spawn count)', functi
 
 		assert.strictEqual(summary.sha, git(task.path, 'rev-parse', 'HEAD'));
 		assert.deepStrictEqual(summary.base, { ...previous.base, ahead: previous.base!.ahead + 1 });
-		// The dirty flag's own reads aside
-		return spawned.filter(m => !/\] git (diff --quiet HEAD|ls-files --others)/.test(m));
+		return spawned.filter(
+			m => !/\] git (diff --quiet HEAD|ls-files --others|status --porcelain=v2 --branch -unormal )/.test(m),
+		);
 	}
 
 	test('a commit costs its worktree one git process for its base, the first after a full read too (was 4)', async () => {
