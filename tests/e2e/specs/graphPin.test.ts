@@ -10,6 +10,7 @@ import * as process from 'node:process';
 import type { FrameLocator, Locator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
 import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { widenSideBarForGraph } from '../graphHelpers.js';
 
 interface GraphStateInfo {
 	webviewId: string | undefined;
@@ -142,7 +143,9 @@ async function getPinnedWebviewItem(webview: FrameLocator): Promise<string | nul
  * `data-vscode-context` assertions can never match. Closing it gives the grid the height to
  * actually render the rows.
  */
-async function ensureDetailsPanelClosed(webview: FrameLocator): Promise<void> {
+async function ensureDetailsPanelClosed(vscode: VSCodeInstance, webview: FrameLocator): Promise<void> {
+	// KEEP: a narrow side bar folds the header's Details button into the Layout popover
+	await widenSideBarForGraph(vscode);
 	const toggle = webview.locator('gl-button[aria-label$="Details Panel"]').first();
 	await expect(toggle).toBeVisible({ timeout: 15000 });
 	if ((await toggle.getAttribute('aria-label')) === 'Hide Details Panel') {
@@ -430,7 +433,7 @@ test.describe('Graph — Pin Branch to Edge', () => {
 		// The row re-send (updateState) arrives separately from — and later than — the
 		// pinnedRef state update above, so poll until the row context picks up +pinned.
 		// The branch rows must actually be painted for the context to exist in the DOM.
-		await ensureDetailsPanelClosed(graphWebview!);
+		await ensureDetailsPanelClosed(vscode, graphWebview!);
 		await expect.poll(() => getPinnedWebviewItem(graphWebview!), { timeout: 15000 }).toContain('+pinned');
 	});
 
@@ -468,7 +471,7 @@ test.describe('Graph — Pin Branch to Edge', () => {
 		await vscode.page.waitForTimeout(3000);
 
 		// The branch rows have to be painted for their pills to exist at all — see `ensureDetailsPanelClosed`
-		await ensureDetailsPanelClosed(graphWebview!);
+		await ensureDetailsPanelClosed(vscode, graphWebview!);
 		const pill = refPill(graphWebview!, 'branch-a');
 		await expect(pill).toBeVisible({ timeout: MaxTimeout });
 
@@ -509,7 +512,7 @@ test.describe('Graph — Pin Branch to Edge', () => {
 		expect(graphWebview).not.toBeNull();
 		await vscode.page.waitForTimeout(3000);
 
-		await ensureDetailsPanelClosed(graphWebview!);
+		await ensureDetailsPanelClosed(vscode, graphWebview!);
 		const stateInfo = await getGraphState(graphWebview!);
 		expect(stateInfo).not.toBeNull();
 		await pinBranch(vscode, graphWebview!, stateInfo!, 'branch-a');
@@ -544,7 +547,7 @@ test.describe('Graph — Pin Branch to Edge', () => {
 		expect(graphWebview).not.toBeNull();
 		await vscode.page.waitForTimeout(3000);
 
-		await ensureDetailsPanelClosed(graphWebview!);
+		await ensureDetailsPanelClosed(vscode, graphWebview!);
 		// The rail itself is always present while any marker type is enabled (it is also the right-click
 		// target for its own menu), so the band — not the rail — is what the pin adds.
 		await expect(graphWebview!.locator('.gl-graph__scroll-markers')).toBeVisible({ timeout: MaxTimeout });
@@ -668,9 +671,9 @@ testTall.describe('Graph — Pin Branch to Edge — jump-to-pinned pill', () => 
 // The resize-recompute test needs a NON-head branch that is on screen at the resting grid height but
 // leaves the viewport when the grid shrinks. `main` (HEAD, row 0) stays pinned to the top on any resize,
 // and pinning it collapses into the head waypoint (`pinnedIsHead`) so the pinned segment never renders —
-// hence a dedicated branch. `pinme` diverges from the initial commit and `main` is then buried under 6
-// newer commits, so pinme lands at a stable ~row 7: within the resting grid (~10 rows) but below the fold
-// once the details panel shrinks it (~5 rows). The commit dates are explicit and well separated because
+// hence a dedicated branch. `pinme` diverges from the initial commit and `main` is then buried under 12
+// newer commits, so pinme lands at a stable ~row 13: within the resting grid (~17 rows) but below the fold
+// once the details panel shrinks it (~8 rows). The commit dates are explicit and well separated because
 // same-second timestamps let git order same-date commits arbitrarily, which floated pinme's row and made
 // the on-screen->off-screen transition flaky; they are anchored an hour ahead of `init()`'s undated
 // initial commit so that commit always sorts oldest (bottom) no matter when the suite runs.
@@ -678,6 +681,8 @@ const testResize = base.extend({
 	vscodeOptions: [
 		{
 			vscodeVersion: process.env.VSCODE_VERSION ?? 'stable',
+			// KEEP: docked at the bottom, so opening the panel shrinks the grid's height on the widened side bar
+			userSettings: { 'gitlens.graph.details.location': 'bottom' },
 			setup: async () => {
 				const repoDir = await createTmpDir();
 				const git = new GitFixture(repoDir);
@@ -690,7 +695,7 @@ const testResize = base.extend({
 				await git.checkout('pinme');
 				await git.commit('Commit on pinme', 'pinme.txt', 'pinme change', { date: at(0) });
 				await git.checkout('main');
-				for (let i = 1; i <= 6; i++) {
+				for (let i = 1; i <= 12; i++) {
 					await git.commit(`Main commit ${i}`, `main-${i}.txt`, `main change ${i}`, { date: at(i) });
 				}
 
@@ -721,7 +726,7 @@ testResize.describe('Graph — Pin Branch to Edge — recompute on resize', () =
 		await vscode.page.waitForTimeout(3000);
 
 		// Start from the resting grid (details panel closed), where pinme's row is on screen.
-		await ensureDetailsPanelClosed(graphWebview!);
+		await ensureDetailsPanelClosed(vscode, graphWebview!);
 
 		const stateInfo = await getGraphState(graphWebview!);
 		expect(stateInfo).not.toBeNull();
@@ -790,7 +795,7 @@ testUpstream.describe('Graph — Pin Branch to Edge — pinned upstream on the c
 		expect(graphWebview).not.toBeNull();
 		await vscode.page.waitForTimeout(3000);
 
-		await ensureDetailsPanelClosed(graphWebview!);
+		await ensureDetailsPanelClosed(vscode, graphWebview!);
 		const stateInfo = await getGraphState(graphWebview!);
 		expect(stateInfo).not.toBeNull();
 

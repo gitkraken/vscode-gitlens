@@ -114,6 +114,14 @@ export class GlSearchInput extends GlElement {
 			--gl-search-input-buttons-right: 5;
 		}
 
+		:host([compact]:not([data-natural-language-mode])) {
+			--gl-search-input-buttons-right: 0;
+		}
+
+		:host([compact]:not([data-natural-language-mode])[data-has-input]) {
+			--gl-search-input-buttons-right: 1;
+		}
+
 		.icon-small {
 			font-size: var(--gl-font-micro);
 		}
@@ -301,6 +309,7 @@ export class GlSearchInput extends GlElement {
 	@property({ type: Boolean }) searching = false;
 	@property({ type: Boolean }) hasMoreResults = false;
 	@property({ type: Boolean }) showAutocompleteOnFocus = true;
+	@property({ type: Boolean, reflect: true }) compact = false;
 	/** Renders `errorMessage` in calm/info styling instead of error/red. */
 	@property({ type: Boolean }) errorCalm = false;
 	/** The active search's pattern failed to compile as regex and matched literally instead. */
@@ -1820,6 +1829,8 @@ export class GlSearchInput extends GlElement {
 					</gl-copy-container>`
 				: nothing;
 		}
+
+		if (this.compact) return nothing;
 
 		return html`<gl-button
 				appearance="input"

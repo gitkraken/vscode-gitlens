@@ -3,13 +3,12 @@ import { computed, SignalWatcher } from '@lit-labs/signals';
 import { consume } from '@lit/context';
 import * as l10n from '@vscode/l10n';
 import type { PropertyValues } from 'lit';
-import { css, html, LitElement, nothing, svg } from 'lit';
+import { css, html, LitElement, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { cache } from 'lit/directives/cache.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { when } from 'lit/directives/when.js';
 import { getAltKeySymbol } from '@env/platform.js';
-import type { GlPopover } from '@gitlens/components/components/overlays/popover.js';
 import { srOnly } from '@gitlens/components/components/styles/lit/a11y.css.js';
 import { inlineCode, scrollableBase } from '@gitlens/components/components/styles/lit/base.css.js';
 import { ModifierKeysController } from '@gitlens/components/controllers/modifierKeys.js';
@@ -20,6 +19,7 @@ import { parseSearchQuery } from '@gitlens/git/utils/search.utils.js';
 import { debounce } from '@gitlens/utils/decorators/debounce.js';
 import type { Disposable } from '@gitlens/utils/disposable.js';
 import type { OverlayEntry } from '@gitlens/utils/keys/keybinding.js';
+import type { KeymapDispatcher } from '@gitlens/utils/keys/keymapDispatcher.js';
 import { hasTruthyKeys } from '@gitlens/utils/object.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import { wait } from '@gitlens/utils/promise.js';
@@ -55,6 +55,7 @@ import { HeaderCollapseController } from './headerCollapseController.js';
 import { compareGraphRefOpts, getHiddenRefLabel } from './hiddenRefs.utils.js';
 import type { SearchActions } from './search/searchActions.js';
 import { searchActionsContext } from './search/searchContext.js';
+import { SearchRowFoldController } from './searchRowFoldController.js';
 import { sidebarActionsContext } from './sidebar/sidebarContext.js';
 import type { SidebarActions } from './sidebar/sidebarState.js';
 import { isGraphSearchResultsError, shouldRestoreSearchQuery } from './stateProvider.js';
@@ -81,6 +82,7 @@ import './components/gl-graph-notifications-indicator.js';
 import './components/gl-graph-account-indicator.js';
 import './components/gl-graph-header-promo.js';
 import './components/gl-graph-coachmark.js';
+import './components/gl-graph-layout-popover.js';
 
 declare global {
 	interface HTMLElementTagNameMap {
@@ -184,6 +186,11 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 
 	private readonly _modifiers = new ModifierKeysController(this);
 	private readonly _collapse = new HeaderCollapseController(this);
+	private readonly _searchRowFold = new SearchRowFoldController(this, {
+		quickToggleCount: () =>
+			(this.graphState.config?.sidebar ? 1 : 0) + ((this.graphState.config?.minimap ?? true) ? 1 : 0) + 1,
+		resultsShowing: () => this.graphState.searchResults != null || this.graphState.searching,
+	});
 
 	// The wrapper-owned load/select/reveal boundary, passed from graph-app. It resolves only after the
 	// selected row's rendered visibility is current, so search never needs to poll graph state.
@@ -208,6 +215,15 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 
 	@property({ type: Boolean, attribute: 'minimap-visible' })
 	minimapVisible = false;
+
+	@property({ type: Boolean, attribute: 'minimap-search-active' })
+	minimapSearchActive = false;
+
+	@property({ type: Boolean, attribute: 'minimap-search-dismissed' })
+	minimapSearchDismissed = false;
+
+	@property({ attribute: false })
+	keymap?: KeymapDispatcher<string>;
 
 	@property({ type: Boolean, attribute: 'has-selected-commit' })
 	hasSelectedCommit = false;
@@ -1120,9 +1136,6 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 	@query('gl-graph-scope-popover')
 	private readonly scopePopoverEl!: GlGraphScopePopover | null;
 
-	@query('.split-toolbar__popover')
-	private readonly detailsPlacementPopoverEl!: GlPopover | null;
-
 	override render() {
 		const repo = this.graphState.repositories?.find(repo => repo.id === this.graphState.selectedRepository);
 
@@ -1439,7 +1452,6 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 		if (!this.graphState.allowed) return nothing;
 
 		const {
-			config,
 			excludeRefs,
 			searching,
 			searchFallback,
@@ -1454,19 +1466,14 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 		const filtered = isGraphFiltered(this.graphState);
 		const rowClass = scoped ? 'titlebar__row--scoped' : filtered ? 'titlebar__row--filtered' : '';
 
-		// Mid-typing an incomplete regex (e.g. `fix(`) silently matches literally instead of erroring — the
-		// toggle stays checked but dims, and only once the search has fully settled (not still streaming
-		// in) with zero matches do we offer the "Match literally" escape hatch.
 		const fallbackActive = searchFallback != null;
 		const settledWithNoResults = !searching && (searchResults?.count ?? 0) === 0;
 		const showFallbackHelper = fallbackActive && settledWithNoResults;
 		const showRelaxationsHelper = settledWithNoResults && (searchRelaxations?.length ?? 0) > 0;
 
-		// Search applies to the graph rows; any alternate display mode (visualizations, kanban)
-		// hides the graph body and shouldn't accept search input — typing would silently scroll
-		// a graph the user can't see and Prev/Next on results would jump the invisible viewport.
 		const displayMode = this.graphState.displayMode ?? 'graph';
 		const isAlternateMode = displayMode !== 'graph';
+		const folded = this._searchRowFold.folded;
 		return html`
 			<div class="titlebar__row titlebar__row--search ${rowClass}">
 				<div class="titlebar__group">
@@ -1496,6 +1503,7 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 						?resultsLoaded=${searchResults != null}
 						?searching=${searching}
 						?showAutocompleteOnFocus=${this.graphState.config?.searchAutocompleteOnFocus ?? true}
+						?compact=${this._searchRowFold.compact}
 						step=${this.searchPosition}
 						total=${searchResults?.count ?? 0}
 						?valid=${this.searchValid}
@@ -1517,65 +1525,57 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 						`,
 					)}
 					<action-nav class="button-group" role="toolbar" aria-label=${l10n.t('Graph layout')}>
-						${when(
-							config?.sidebar,
-							() => html`
-								<gl-button
-									appearance="toolbar"
-									tooltip=${
-										(this.graphState.sidebar?.visible ?? false) &&
-										this.graphState.sidebar?.activePanel != null
-											? l10n.t('Hide Side Bar')
-											: l10n.t('Show Side Bar')
-									}
-									aria-label=${
-										(this.graphState.sidebar?.visible ?? false) &&
-										this.graphState.sidebar?.activePanel != null
-											? l10n.t('Hide Side Bar')
-											: l10n.t('Show Side Bar')
-									}
-									@click=${this.handleSidebarToggled}
-								>
-									<code-icon
-										icon=${
-											(this.graphState.sidebar?.visible ?? false) &&
-											this.graphState.sidebar?.activePanel != null
-												? 'layout-sidebar-left'
-												: 'layout-sidebar-left-off'
-										}
-									></code-icon>
-								</gl-button>
-							`,
-						)}
-						${when(
-							config?.minimap ?? true,
-							() => html`
-								<gl-button
-									appearance="toolbar"
-									tooltip=${this.minimapVisible ? l10n.t('Hide Minimap') : l10n.t('Show Minimap')}
-									aria-label=${this.minimapVisible ? l10n.t('Hide Minimap') : l10n.t('Show Minimap')}
-									@click=${() => this.handleMinimapToggled()}
-								>
-									<code-icon
-										class="minimap-toggle-icon"
-										icon=${this.minimapVisible ? 'layout-panel' : 'layout-panel-off'}
-									></code-icon>
-								</gl-button>
-							`,
-						)}
-						${this.renderDetailsToggle()}
+						${folded ? nothing : this.renderQuickToggles()}
+						<gl-graph-layout-popover
+							.detailsVisible=${this.detailsVisible}
+							.detailsEffectiveLocation=${this.detailsEffectiveLocation}
+							.detailsLocation=${this.detailsLocation}
+							.detailsAutoLocation=${this.detailsAutoLocation}
+							.minimapSearchActive=${this.minimapSearchActive}
+							.minimapSearchDismissed=${this.minimapSearchDismissed}
+							.keymap=${this.keymap}
+							.pushOverlay=${this.pushOverlay}
+						></gl-graph-layout-popover>
 					</action-nav>
 				</div>
 			</div>
 		`;
 	}
 
-	/** The details toggle as a split control: the main half toggles show/hide (and, per Alt+Click,
-	 *  pins the panel to the opposite side) and never writes configuration; the chevron half opens a
-	 *  popover of placement thumbnails that persist a pick. */
+	private renderQuickToggles() {
+		const { config } = this.graphState;
+		const sidebarShown =
+			(this.graphState.sidebar?.visible ?? false) && this.graphState.sidebar?.activePanel != null;
+
+		return html`${
+			config?.sidebar
+				? html`<gl-button
+						appearance="toolbar"
+						tooltip=${sidebarShown ? l10n.t('Hide Side Bar') : l10n.t('Show Side Bar')}
+						aria-label=${sidebarShown ? l10n.t('Hide Side Bar') : l10n.t('Show Side Bar')}
+						@click=${this.handleSidebarToggled}
+					>
+						<code-icon icon=${sidebarShown ? 'layout-sidebar-left' : 'layout-sidebar-left-off'}></code-icon>
+					</gl-button>`
+				: nothing
+		}${
+			(config?.minimap ?? true)
+				? html`<gl-button
+						appearance="toolbar"
+						tooltip=${this.minimapVisible ? l10n.t('Hide Minimap') : l10n.t('Show Minimap')}
+						aria-label=${this.minimapVisible ? l10n.t('Hide Minimap') : l10n.t('Show Minimap')}
+						@click=${() => this.handleMinimapToggled()}
+					>
+						<code-icon
+							class="minimap-toggle-icon"
+							icon=${this.minimapVisible ? 'layout-panel' : 'layout-panel-off'}
+						></code-icon>
+					</gl-button>`
+				: nothing
+		}${this.renderDetailsToggle()}`;
+	}
+
 	private renderDetailsToggle() {
-		// Source the side from the resolved effective location (handles `auto`); Alt+Click
-		// pins to the opposite side, so the alt preview/label use that opposite.
 		const currentLocation = this.detailsEffectiveLocation;
 		const altLocation = currentLocation === 'bottom' ? 'right' : 'bottom';
 		const previewLocation = this._modifiers.altKey ? altLocation : currentLocation;
@@ -1587,126 +1587,24 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 			? altLabel
 			: l10n.t('{0}\n[{1}] {2}', baseLabel, getAltKeySymbol(), altLabel);
 
-		return html`<span class="split-toolbar">
-			<gl-button
-				class="split-toolbar__main"
-				appearance="toolbar"
-				tooltip=${tooltip}
-				aria-label=${baseLabel}
-				@click=${this.handleToggleDetails}
-			>
-				<code-icon
-					icon=${
-						isBottom
-							? this.detailsVisible || this._modifiers.altKey
-								? 'layout-panel'
-								: 'layout-panel-off'
-							: this.detailsVisible || this._modifiers.altKey
-								? 'layout-sidebar-right'
-								: 'layout-sidebar-right-off'
-					}
-				></code-icon>
-			</gl-button>
-			<gl-popover
-				class="split-toolbar__popover"
-				placement="bottom-end"
-				trigger="click focus"
-				?arrow=${false}
-				.distance=${0}
-			>
-				<gl-button
-					slot="anchor"
-					class="split-toolbar__chevron"
-					appearance="toolbar"
-					aria-label=${l10n.t('Details Panel Placement')}
-					aria-haspopup="menu"
-				>
-					<code-icon icon="chevron-down"></code-icon>
-				</gl-button>
-				<div
-					slot="content"
-					class="details-placement"
-					role="menu"
-					aria-label=${l10n.t('Details Panel Placement')}
-				>
-					${this.renderDetailsPlacementOption('auto')} ${this.renderDetailsPlacementOption('right')}
-					${this.renderDetailsPlacementOption('bottom')}
-				</div>
-			</gl-popover>
-		</span>`;
-	}
-
-	private renderDetailsPlacementOption(location: 'auto' | 'right' | 'bottom') {
-		const checked = this.detailsLocation === location;
-		const label = location === 'auto' ? l10n.t('Auto') : location === 'right' ? l10n.t('Right') : l10n.t('Bottom');
-		const description =
-			location === 'auto'
-				? this.detailsAutoLocation === 'right'
-					? l10n.t("Picks a side to fit the window's shape — currently right")
-					: l10n.t("Picks a side to fit the window's shape — currently bottom")
-				: location === 'right'
-					? l10n.t('Always docked to the right')
-					: l10n.t('Always docked at the bottom');
-
-		return html`<gl-tooltip placement="bottom">
-			<button
-				type="button"
-				class="details-placement__option"
-				role="menuitemradio"
-				aria-checked=${checked}
-				aria-label=${label}
-				@click=${() => this.handleSelectDetailsLocation(location)}
-			>
-				${this.renderDetailsPlacementThumbnail(location)}
-				<span>${label}</span>
-			</button>
-			<span slot="content">${description}</span>
-		</gl-tooltip>`;
-	}
-
-	private renderDetailsPlacementThumbnail(location: 'auto' | 'right' | 'bottom') {
-		const panelSide = location === 'auto' ? this.detailsAutoLocation : location;
-		const panelOpacity = location === 'auto' ? 0.45 : 1;
-		const panelD =
-			panelSide === 'right'
-				? 'M33 2 h16 a2 2 0 0 1 2 2 v28 a2 2 0 0 1 -2 2 h-16 z'
-				: 'M2 21 h48 v11 a2 2 0 0 1 -2 2 h-44 a2 2 0 0 1 -2 -2 z';
-
-		return svg`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 36" aria-hidden="true">
-			<rect
-				x="1"
-				y="1"
-				width="50"
-				height="34"
-				rx="3"
-				stroke="var(--vscode-descriptionForeground)"
-				stroke-width="1.4"
-				fill="none"
-			></rect>
-			<path d=${panelD} fill="color-mix(in srgb, var(--vscode-focusBorder) 55%, transparent)" opacity=${panelOpacity}></path>
-			${
-				location === 'auto'
-					? svg`<text
-						x=${panelSide === 'right' ? 20 : 26}
-						y=${panelSide === 'right' ? 22 : 15}
-						text-anchor="middle"
-						font-size="13"
-						fill="currentColor"
-					>A</text>`
-					: nothing
-			}
-		</svg>`;
-	}
-
-	private handleSelectDetailsLocation(location: 'auto' | 'right' | 'bottom') {
-		this.dispatchEvent(
-			new CustomEvent('select-details-location', {
-				detail: { location: location },
-				bubbles: true,
-				composed: true,
-			}),
-		);
-		void this.detailsPlacementPopoverEl?.hide();
+		return html`<gl-button
+			appearance="toolbar"
+			tooltip=${tooltip}
+			aria-label=${baseLabel}
+			@click=${this.handleToggleDetails}
+		>
+			<code-icon
+				icon=${
+					isBottom
+						? this.detailsVisible || this._modifiers.altKey
+							? 'layout-panel'
+							: 'layout-panel-off'
+						: this.detailsVisible || this._modifiers.altKey
+							? 'layout-sidebar-right'
+							: 'layout-sidebar-right-off'
+				}
+			></code-icon>
+		</gl-button>`;
 	}
 
 	/** The leading glyph on a hidden-ref row. Decorative: the row's own text names the ref, so an alt/label

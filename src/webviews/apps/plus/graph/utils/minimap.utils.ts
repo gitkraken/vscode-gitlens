@@ -37,3 +37,31 @@ export function resolveMinimapShown(
 
 	return stored ?? policy === 'always';
 }
+
+export type MinimapShownReason =
+	| 'showsWhileSearching'
+	| 'shownForSearch'
+	| 'hiddenForSearch'
+	| 'alwaysShown'
+	| 'hiddenInWorkspace';
+
+export function getMinimapShownState(
+	policy: NonNullable<GraphComponentConfig['minimapDefaultVisibility']>,
+	stored: boolean | undefined,
+	searchActive: boolean,
+	dismissed: boolean,
+): { shown: boolean; reason: MinimapShownReason | undefined } {
+	const shown = resolveMinimapShown(policy, stored, searchActive, dismissed);
+	if (stored === true) return { shown: shown, reason: 'alwaysShown' };
+
+	switch (policy) {
+		case 'onSearch':
+			if (!searchActive) return { shown: shown, reason: 'showsWhileSearching' };
+
+			return { shown: shown, reason: dismissed ? 'hiddenForSearch' : 'shownForSearch' };
+		case 'always':
+			return { shown: shown, reason: stored === false ? 'hiddenInWorkspace' : undefined };
+		default:
+			return { shown: shown, reason: undefined };
+	}
+}

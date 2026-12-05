@@ -2851,6 +2851,17 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 
 	@trace({ args: false })
 	private onStorageChanged(e: StorageChangeEvent): void {
+		if (e.type === 'global') {
+			if (e.keys.includes('graph:defaultLayout')) {
+				void setContext(
+					'gitlens:graph:hasSavedDefaultLayout',
+					this.container.storage.get('graph:defaultLayout') != null,
+				);
+				this._data.updateState();
+			}
+			return;
+		}
+
 		if (e.type !== 'workspace') return;
 
 		if (e.keys.includes('graph:state')) {
@@ -6340,6 +6351,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			previewExpired: false,
 			trusted: true,
 			allowRepoSwitch: allowRepoSwitch,
+			hasSavedDefaultLayout: this.container.storage.get('graph:defaultLayout') != null,
 			// Rows-plane fields are owned by the `graph:rows` channel now — they never travel on this State.
 			// The webview keeps whatever the channel last delivered (the current reducer sees exactly the
 			// old "skipRows" shape).
@@ -6535,7 +6547,6 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			return;
 		}
 
-		void setContext('gitlens:graph:hasSavedDefaultLayout', true);
 		void window.showInformationMessage(
 			l10n.t('Saved the current Commit Graph layout as your default. New workspaces will open with it.'),
 		);

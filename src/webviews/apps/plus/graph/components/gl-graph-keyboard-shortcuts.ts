@@ -15,7 +15,7 @@ import '../../../shared/components/overlays/dialog.js';
 // Platform-aware modifier symbols, matching how `parseChord`/`formatChordParts` resolve `mod` (`meta`
 // on macOS, `ctrl` elsewhere) — `ctrl` stays the literal Ctrl label on both platforms since an
 // explicit (non-`mod`) `ctrl+` binding means the physical key, not "Ctrl or Cmd".
-const chordSymbols: ChordSymbols = {
+export const chordSymbols: ChordSymbols = {
 	ctrl: 'Ctrl',
 	alt: getAltKeySymbol(),
 	shift: getShiftKeySymbol(),
@@ -23,7 +23,7 @@ const chordSymbols: ChordSymbols = {
 };
 
 // macOS stacks modifier symbols with no separator (⇧↑); elsewhere we join words with `+` (Shift+↑).
-const chordSeparator = isMac ? '' : '+';
+export const chordSeparator = isMac ? '' : '+';
 
 type SheetGroup = 'navigation' | 'selection' | 'folding' | 'goto' | 'panels' | 'search';
 

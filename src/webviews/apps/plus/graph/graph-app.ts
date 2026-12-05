@@ -2087,6 +2087,9 @@ export class GraphApp extends SignalWatcher(LitElement) {
 							.detailsLocation=${this.graphState.config?.detailsLocation ?? 'auto'}
 							.detailsAutoLocation=${this._autoEffectiveLocation}
 							.minimapVisible=${minimapVisible}
+							.minimapSearchActive=${this.minimapSearchActive}
+							.minimapSearchDismissed=${this.minimapSearchDismissed}
+							.keymap=${this.keymap}
 							.hasSelectedCommit=${single != null || multi != null}
 							@toggle-sidebar=${this.handleToggleSidebar}
 							@toggle-details=${this.handleToggleDetails}
@@ -3317,8 +3320,6 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		this.emitDetailsVisibilityTelemetry(visible, trigger ?? 'toggle');
 	}
 
-	/** Persists an explicit placement pick (from the split-toggle's chevron popover). Picking a
-	 *  placement implies wanting to see it, so a hidden panel is shown as part of the pick. */
 	private setDetailsLocation(location: 'auto' | 'right' | 'bottom'): void {
 		const effectiveSide = location === 'auto' ? this._autoEffectiveLocation : location;
 		// Maximize is bottom-only — drop it when the pick lands on the right.

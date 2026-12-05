@@ -222,6 +222,7 @@ export class GlSearchBox extends GlElement {
 	@property({ type: Boolean }) resultsLoaded = false;
 	@property({ type: Boolean }) searching = false;
 	@property({ type: Boolean }) showAutocompleteOnFocus = true;
+	@property({ type: Boolean, reflect: true }) compact = false;
 	@property({ type: Number }) step = 0;
 	@property({ type: Number }) total = 0;
 	@property({ type: Boolean }) valid = false;
@@ -468,6 +469,7 @@ export class GlSearchBox extends GlElement {
 				?naturalLanguage="${this.naturalLanguage}"
 				?searching="${this.searching}"
 				?showAutocompleteOnFocus="${this.showAutocompleteOnFocus}"
+				?compact=${this.compact}
 				?hasMoreResults="${this.resultsHasMore}"
 				.value="${this._value ?? ''}"
 				@gl-search-navigate="${(e: CustomEvent<SearchNavigationEventDetail>) => {
@@ -526,19 +528,23 @@ export class GlSearchBox extends GlElement {
 									>${l10n.t('Next Match (Enter)')}<br />${l10n.t('Last Match (Shift+Click)')}</span
 								>
 							</gl-tooltip>
-							<gl-tooltip content=${l10n.t('Show Results in Side Bar')}>
-								<button
-									type="button"
-									class="button"
-									?disabled="${!this.hasResults}"
-									@click="${this.handleOpenInView}"
-								>
-									<code-icon
-										icon="link-external"
-										aria-label=${l10n.t('Show Results in Side Bar')}
-									></code-icon>
-								</button>
-							</gl-tooltip>
+							${
+								this.compact
+									? nothing
+									: html`<gl-tooltip content=${l10n.t('Show Results in Side Bar')}>
+											<button
+												type="button"
+												class="button"
+												?disabled="${!this.hasResults}"
+												@click="${this.handleOpenInView}"
+											>
+												<code-icon
+													icon="link-external"
+													aria-label=${l10n.t('Show Results in Side Bar')}
+												></code-icon>
+											</button>
+										</gl-tooltip>`
+							}
 						</action-nav>
 					</div>`,
 			)}`;
