@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Adds an optional `options.force` to `createTag` on the git tags sub-provider, passing `--force` to `git tag` so an existing tag can be moved (git, git-cli) ([#4256](https://github.com/gitkraken/vscode-gitlens/issues/4256))
 
+## [0.67.0] - 2026-12-05
+
 ### Added
 
 - Adds Linear issue writes to `IntegrationManager`, including team and workflow discovery, create, edit, transition, and recoverable deletion. Linear point and batch reads now treat trashed issues as absent ([#6273](https://github.com/gitkraken/vscode-gitlens/issues/6273)).
