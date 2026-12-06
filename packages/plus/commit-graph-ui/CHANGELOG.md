@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- `themes/vscode.css` colours the keycaps in tooltips from VS Code's keybinding label colours
+
 ## [0.5.6] - 2026-12-05
 
 ### Added
