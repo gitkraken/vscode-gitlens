@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Adds an optional `options.force` to `createTag` on the git tags sub-provider, passing `--force` to `git tag` so an existing tag can be moved (git, git-cli) ([#4256](https://github.com/gitkraken/vscode-gitlens/issues/4256))
 
+### Added
+
+- Adds `untrackedInSubmodules?: boolean` to `getDiff` and `getParsedDiff`, as on `getDiffStatus`, so a submodule holding only untracked files reads as a `Subproject commit … -dirty` hunk; applied only when the diff reads the working tree (git, git-cli)
+
 ## [0.70.4] - 2026-12-06
 
 ### Added

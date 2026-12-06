@@ -73,6 +73,12 @@ export interface GitDiffSubProvider {
 			 */
 			paths?: string[];
 			/**
+			 * Reads a submodule whose only change is untracked files as a `Subproject commit … -dirty` hunk, as
+			 * `git status` counts it as modified; a `diff.ignoreSubmodules` the user set decides instead. Applies
+			 * only when the diff reads the working tree. Off by default, matching `git diff`
+			 */
+			untrackedInSubmodules?: boolean;
+			/**
 			 * `'throw'` rejects with the failure (a `GitError` carrying git's `stderr` when git ran) rather than
 			 * resolving `undefined`, which is the default for every failure
 			 */
@@ -100,6 +106,8 @@ export interface GitDiffSubProvider {
 			uris?: (string | Uri)[];
 			/** As on `getDiff` */
 			paths?: string[];
+			/** As on `getDiff` */
+			untrackedInSubmodules?: boolean;
 			errors?: GitErrorHandling;
 		},
 		cancellation?: AbortSignal,

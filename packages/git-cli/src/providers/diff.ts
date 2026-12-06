@@ -179,19 +179,18 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 			similarityThreshold?: number;
 			uris?: (string | Uri)[];
 			paths?: string[];
+			untrackedInSubmodules?: boolean;
 			errors?: GitErrorHandling;
 		},
 		_cancellation?: AbortSignal,
 	): Promise<GitDiff | undefined> {
 		const scope = getScopedLogger();
-		// `paths` are literal and exact; an empty list asks for no files rather than all of them
 		const literalPaths = options?.paths;
 		if (literalPaths != null && !literalPaths.length) return undefined;
 
 		// An external diff tool (`diff.external` or a `diff=<driver>` attribute's command) would replace the patch
 		const args = [`-U${options?.context ?? 3}`, '--no-ext-diff'];
 
-		// Left to `diff.renames` unless the caller says which
 		if (options?.renames === true) {
 			const similarityThreshold = options.similarityThreshold ?? this.context.config?.commits.similarityThreshold;
 			args.push(`-M${similarityThreshold == null ? '' : `${similarityThreshold}%`}`);
@@ -218,16 +217,19 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 
 		let contents: string;
 		try {
+			let configs = await this.git.getDiffReadConfigs();
+			if (options?.untrackedInSubmodules && (to === uncommitted || to === '' || (!hasFrom && isHead(to)))) {
+				configs = await withUntrackedInSubmodules(this.provider, repoPath, configs);
+			}
 			const runOptions = {
 				cwd: repoPath,
-				configs: await this.git.getDiffReadConfigs(),
+				configs: configs,
 				errors: 'throw',
 				env: options?.index?.env,
 			} as const;
 
 			if (literalPaths != null) {
-				// One run per batch keeps each command line inside the OS limit (a rename whose sides fall in
-				// different batches reads as a delete and an add)
+				// KEEP: a rename whose sides fall in different batches reads as a delete and an add
 				const results = await Promise.all(
 					Array.from(batchLiteralPathspecs(literalPaths, ['diff', ...args]), batch =>
 						this.git.run(runOptions, 'diff', ...args, '--', ...batch),
@@ -242,7 +244,6 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 			// Before its first commit HEAD names nothing, so a diff from it fails; the empty tree is what it is against
 			if (isHead(from) && (await isUnbornHeadFailure(this.provider, repoPath, ex))) {
 				const emptyTree = await this.provider.revision.getEmptyTreeSha(repoPath);
-				// With no `from`, a `to` of HEAD means the working tree against HEAD, so it is the empty tree alone
 				const retried = await this.getDiff(
 					repoPath,
 					!hasFrom && isHead(to) ? '' : to,
@@ -282,6 +283,7 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 			similarityThreshold?: number;
 			uris?: (string | Uri)[];
 			paths?: string[];
+			untrackedInSubmodules?: boolean;
 			errors?: GitErrorHandling;
 		},
 		cancellation?: AbortSignal,

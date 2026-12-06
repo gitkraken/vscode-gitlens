@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import * as sinon from 'sinon';
 import { uncommitted, uncommittedStaged } from '@gitlens/git/models/revision.js';
 import { GitError } from '../../../exec/git.js';
 import type { TestRepo } from './helpers.js';
@@ -1237,7 +1238,7 @@ suite('DiffSubProvider.getDiff — repository diff settings', () => {
 	});
 });
 
-suite('DiffSubProvider.getDiffStatus — untrackedInSubmodules', () => {
+suite('DiffSubProvider — untrackedInSubmodules', () => {
 	let source: TestRepo;
 	let repo: TestRepo;
 
@@ -1281,5 +1282,51 @@ suite('DiffSubProvider.getDiffStatus — untrackedInSubmodules', () => {
 			untrackedInSubmodules: true,
 		});
 		assert.strictEqual(files, undefined);
+	});
+
+	test('getDiff reads a submodule holding only untracked files as dirty only when asked, against the working tree', async () => {
+		const paths = ['sub'];
+		assert.ok(!(await repo.provider.diff.getDiff(repo.path, uncommitted, undefined, { paths: paths }))?.contents);
+
+		for (const to of [uncommitted, '', 'HEAD']) {
+			const diff = await repo.provider.diff.getDiff(repo.path, to, undefined, {
+				paths: paths,
+				untrackedInSubmodules: true,
+			});
+			assert.ok(diff?.contents.includes('Subproject commit'), JSON.stringify(to));
+			assert.ok(diff?.contents.includes('-dirty'), JSON.stringify(to));
+		}
+
+		const parsed = await repo.provider.diff.getParsedDiff(repo.path, uncommitted, undefined, {
+			paths: paths,
+			untrackedInSubmodules: true,
+		});
+		assert.deepStrictEqual(
+			parsed?.files.map(f => f.path),
+			['sub'],
+		);
+		assert.ok(parsed?.files[0]?.hunks.some(h => h.content.includes('-dirty')));
+	});
+
+	test('getDiff does not apply untrackedInSubmodules to a diff that does not read the working tree', async () => {
+		const sha = getHeadSha(repo.path);
+		const spy = sinon.spy(repo.provider.git as unknown as { runCore: (...args: unknown[]) => unknown }, 'runCore');
+		try {
+			for (const to of [uncommitted, uncommittedStaged, sha]) {
+				spy.resetHistory();
+				await repo.provider.diff.getDiff(repo.path, to, undefined, {
+					paths: ['sub'],
+					untrackedInSubmodules: true,
+				});
+				const forced = spy
+					.getCalls()
+					.some(c =>
+						(c.args[0] as { configs?: readonly string[] }).configs?.includes('diff.ignoreSubmodules=none'),
+					);
+				assert.strictEqual(forced, to === uncommitted, JSON.stringify(to));
+			}
+		} finally {
+			spy.restore();
+		}
 	});
 });
