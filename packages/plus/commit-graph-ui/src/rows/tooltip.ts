@@ -87,6 +87,7 @@ export class DelegatedTooltipController implements ReactiveController {
 
 			return;
 		}
+
 		this._shownKey = key;
 
 		const metadataType = target.dataset.refMetadataType;
