@@ -331,10 +331,13 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 		},
 	): Promise<GitFile[] | undefined> {
 		try {
+			const paths = options?.paths;
+			if (paths != null && !paths.length) return undefined;
+
 			const similarityThreshold =
 				options?.similarityThreshold ?? this.context.config?.commits.similarityThreshold;
 			let diffConfigs = await this.git.getDiffReadConfigs();
-			if (options?.untrackedInSubmodules) {
+			if (options?.untrackedInSubmodules && !ref2 && !isRevisionRange(ref1OrRange)) {
 				diffConfigs = await withUntrackedInSubmodules(this.provider, repoPath, diffConfigs);
 			}
 			const configs =
@@ -354,16 +357,10 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 				ref2 ? ref2 : undefined,
 			];
 
-			// `paths` are literal and exact; an empty list asks for no files rather than all of them
-			const paths = options?.paths;
-			if (paths != null && !paths.length) return undefined;
-
 			let stdouts: string[];
 			try {
 				if (paths != null) {
 					const prefix = args.filter((a): a is string => a != null);
-					// One run per batch keeps each command line inside the OS limit (a rename whose sides fall in
-					// different batches reads as a delete and an add)
 					const results = await Promise.all(
 						Array.from(batchLiteralPathspecs(paths, prefix), batch =>
 							this.git.run(
@@ -396,8 +393,7 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 			}
 
 			const files: GitFile[] = [];
-			// Overlapping paths (a folder and a file inside it, or one listed twice) in different batches report a
-			// file once per batch
+			// KEEP: overlapping paths in different batches report a file once per batch
 			const listed = stdouts.length > 1 ? new Set<string>() : undefined;
 			for (const stdout of stdouts) {
 				if (!stdout) continue;
@@ -412,9 +408,6 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 				}
 			}
 
-			// Merge in untracked files when the comparison involves the working tree.
-			// Skip when `filters` excludes additions (untracked entries are semantically 'A'/added),
-			// or when `path` is a non-exact pathspec we can't reliably match against the untracked list.
 			if (
 				options?.includeUntracked &&
 				ref2 == null &&

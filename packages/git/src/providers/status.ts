@@ -48,8 +48,8 @@ export interface GitStatusSubProvider {
 			unstaged?: boolean;
 			untracked?: boolean;
 			/**
-			 * Counts a submodule whose only change is untracked files as an unstaged change, as `git status` does, unless
-			 * the user set `diff.ignoreSubmodules`. Off by default, matching `git diff`
+			 * Counts a submodule whose only change is untracked files as an unstaged change, as `git status` does; a
+			 * `diff.ignoreSubmodules` the user set decides instead. Off by default, matching `git diff`
 			 */
 			untrackedInSubmodules?: boolean;
 			priority?: GitCommandPriority;

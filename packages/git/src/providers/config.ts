@@ -11,7 +11,6 @@ export type GitCoreConfigKeys =
 	/** `core.ignorecase` — whether git matches paths (including ignore patterns) case-insensitively */
 	| 'core.ignorecase'
 	| 'diff.guitool'
-	| 'diff.ignoreSubmodules'
 	| 'diff.tool'
 	/** `fetch.prune` — whether `git fetch` removes remote-tracking branches that no longer exist on the remote */
 	| 'fetch.prune'
