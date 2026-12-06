@@ -148,9 +148,6 @@ function renderLaneFoldChevron(ctx: LaneCollapseChipContext): TemplateResult {
 	const color = colorForColumn(ctx.column);
 	const tipSha = ctx.segment.tipSha;
 
-	// IDE code-folding gutter style: a single compact chevron in either state (right = collapsed,
-	// down = expanded). The hidden-count + branch name go in the tooltip, not a visible chip — the
-	// fold strip is only wide enough for the chevron.
 	const base = ctx.isCollapsed
 		? ctx.branchHint != null
 			? l10n.t('Click to expand {0} hidden commits from {1}', hidden, ctx.branchHint)
@@ -158,14 +155,9 @@ function renderLaneFoldChevron(ctx: LaneCollapseChipContext): TemplateResult {
 		: ctx.branchHint != null
 			? l10n.t('Click to fold {0} commits in {1}', hidden, ctx.branchHint)
 			: l10n.t('Click to fold {0} commits in this lane', hidden);
-	// Shift-click applies this lane's pending direction to EVERY lane. Surfaced in the tooltip because the
-	// fold strip has no room for a second control, so the modifier is otherwise undiscoverable.
-	const label = l10n.t(
-		'{0}\n[{1}] {2}',
-		base,
-		getShiftKeySymbol(),
-		ctx.isCollapsed ? l10n.t('Expand all lanes') : l10n.t('Fold all lanes'),
-	);
+	const detail = ctx.isCollapsed
+		? l10n.t('{keys} + Click to expand all lanes')
+		: l10n.t('{keys} + Click to fold all lanes');
 	const ariaLabel = ctx.isCollapsed
 		? ctx.branchHint != null
 			? l10n.t('Expand collapsed lane {0} ({1} commits hidden)', ctx.branchHint, hidden)
@@ -179,7 +171,9 @@ function renderLaneFoldChevron(ctx: LaneCollapseChipContext): TemplateResult {
 		class=${ctx.isCollapsed ? 'lane-fold-chevron is-collapsed' : 'lane-fold-chevron'}
 		tabindex="-1"
 		data-lane-toggle-tip=${tipSha}
-		data-tooltip=${label}
+		data-tooltip=${base}
+		data-tooltip-detail=${detail}
+		data-tooltip-keys=${getShiftKeySymbol()}
 		aria-label=${ariaLabel}
 		aria-expanded=${ctx.isCollapsed ? 'false' : 'true'}
 		style=${cspStyleMap({ color: color })}

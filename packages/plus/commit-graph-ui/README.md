@@ -554,6 +554,11 @@ the host, so a host on a dark theme sets `color-scheme: dark` on the page or an 
 With no `color-scheme` set the graph uses the light values. The package never sets `color-scheme` itself. Set any
 other documented `--gl-graph-*` token to override a derived value.
 
+The keycap in a tooltip's second line (the modifier in the hints on the Open All Changes row action and a lane's fold
+chevron) reads `--gl-graph-tooltip-key-border`, `--gl-graph-tooltip-key-background`,
+`--gl-graph-tooltip-key-foreground` and `--gl-graph-tooltip-key-radius`. They are unset by default and fall back to
+values derived from `--gl-graph-border`, `--gl-graph-muted-foreground` and `--gl-graph-foreground`, and `0.3rem`.
+
 Text drawn in a lane's colour (a ref pill's name, a row marker's label) is capped in lightness so a light lane stays
 readable on a light background. Set `--gl-graph-on-background-max-lightness` to the highest OKLab lightness that text
 may have; GitLens uses `0.47` on light themes and `0.43` on high contrast light. Unset, it is `1`, which leaves the

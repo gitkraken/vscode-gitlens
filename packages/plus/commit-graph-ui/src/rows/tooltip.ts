@@ -3,6 +3,7 @@ import { html, nothing } from 'lit';
 import type { Ref } from 'lit/directives/ref.js';
 import { createRef, ref } from 'lit/directives/ref.js';
 import type { GlPopover } from '@gitlens/components/components/overlays/popover.js';
+import { localizedContent } from '@gitlens/components/localizedContent.js';
 
 /** One-time-bound view of the host state the delegated tooltip reads. Built ONCE by
  *  `<gl-commit-graph>` as closures over itself; none of these run on a hot path. */
@@ -26,8 +27,8 @@ const pillTooltipSegmentClasses = [
 ] as const;
 
 function tooltipKey(target: HTMLElement): string {
-	const { tooltip, tooltipDetail, tooltipAction, tooltipIcon, refMetadataType, refId } = target.dataset;
-	return [tooltip, tooltipDetail, tooltipAction, tooltipIcon, refMetadataType, refId].join('\0');
+	const { tooltip, tooltipDetail, tooltipKeys, tooltipAction, tooltipIcon, refMetadataType, refId } = target.dataset;
+	return [tooltip, tooltipDetail, tooltipKeys, tooltipAction, tooltipIcon, refMetadataType, refId].join('\0');
 }
 
 /**
@@ -108,6 +109,7 @@ export class DelegatedTooltipController implements ReactiveController {
 		const icon = target.dataset.tooltipIcon ?? '';
 		const action = target.dataset.tooltipAction;
 		const detail = target.dataset.tooltipDetail ?? '';
+		const keys = (target.dataset.tooltipKeys ?? '').split(' ').filter(k => k.length > 0);
 		if (detail.length > 0) {
 			const line =
 				action != null && action.length > 0 && icon.length > 0
@@ -121,7 +123,15 @@ export class DelegatedTooltipController implements ReactiveController {
 				target,
 				html`<span class="gl-graph__tooltip-lines"
 					><span class="gl-graph__tooltip-line">${line}</span
-					><span class="gl-graph__tooltip-detail">${detail}</span></span
+					><span class="gl-graph__tooltip-detail"
+						>${
+							keys.length > 0
+								? localizedContent(detail, {
+										keys: keys.map(key => html`<kbd class="gl-graph__tooltip-key">${key}</kbd>`),
+									})
+								: detail
+						}</span
+					></span
 				>`,
 				placement,
 				delay,

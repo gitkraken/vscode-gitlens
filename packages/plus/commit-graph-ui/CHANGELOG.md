@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- `--gl-graph-tooltip-key-border`, `--gl-graph-tooltip-key-background`, `--gl-graph-tooltip-key-foreground` and `--gl-graph-tooltip-key-radius` for styling the keycap in a tooltip's second line
+
+### Changed
+
+- The tooltips on the Open All Changes row action and a lane's fold chevron show their Alt+click and Shift+click alternatives on a second, smaller line, with the key drawn as a keycap
+
 ## [0.5.5] - 2026-12-05
 
 ### Added
