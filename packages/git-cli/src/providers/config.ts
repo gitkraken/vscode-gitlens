@@ -265,6 +265,17 @@ export function mayConfigDifferByCheckout(listing: string): boolean {
 	return false;
 }
 
+export async function withUntrackedInSubmodules(
+	provider: CliGitProviderInternal,
+	repoPath: string,
+	configs: readonly string[],
+): Promise<readonly string[]> {
+	if ((await provider.config.getConfig(repoPath, 'diff.ignoreSubmodules')) != null) return configs;
+
+	// SEE: git diff skips untracked submodule content unless an ignore setting is given (git 2.31 RelNotes; git 2.56.1)
+	return [...configs, '-c', 'diff.ignoreSubmodules=none'];
+}
+
 export class ConfigGitSubProvider implements GitConfigSubProvider {
 	private ignoreConfigEnvironment?: Readonly<Record<string, string | undefined>>;
 

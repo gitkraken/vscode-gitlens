@@ -113,6 +113,8 @@ class FakeRepository {
 		upstream: FakeUpstream | undefined;
 		dirty: boolean;
 		untracked: boolean;
+		/** Makes the status read answer `undefined` */
+		statusUnavailable: boolean;
 		base: FakeBase | undefined;
 		/** What the base read reports depending on, with or without a base */
 		baseDependsOn: string[];
@@ -149,6 +151,7 @@ class FakeRepository {
 		upstream: { name: 'origin/main', missing: false, ahead: 1, behind: 2 },
 		dirty: false,
 		untracked: false,
+		statusUnavailable: false,
 		base: { ref: 'refs/heads/develop', ahead: 3, sha: 'ddd111', forkPoint: 'fff111', tier: 'user' },
 		baseDependsOn: ['refs/heads/develop'],
 		remotes: ['origin'],
@@ -199,6 +202,12 @@ class FakeRepository {
 	readonly signals: (AbortSignal | undefined)[] = [];
 	readonly statusReads: { untracked?: string; reuseGeneration?: boolean }[] = [];
 	workingChangesReads = 0;
+	readonly workingChangesOptions: {
+		staged?: boolean;
+		unstaged?: boolean;
+		untracked?: boolean;
+		untrackedInSubmodules?: boolean;
+	}[] = [];
 	/** The branch each base read was asked about, in order (`undefined` for a detached HEAD) */
 	readonly baseBranches: (string | undefined)[] = [];
 	/** Every read, in the order it started */
@@ -329,6 +338,8 @@ class FakeRepository {
 				) => {
 					this.statusReads.push({ ...options });
 					await this.enter('dirty', signal);
+					if (this.state.statusUnavailable) return undefined;
+
 					const files: GitStatusFile[] = [];
 					if (this.state.dirty) {
 						files.push(new GitStatusFile(this.service.path, '.', 'M', 'src/a.ts'));
@@ -339,10 +350,16 @@ class FakeRepository {
 					return new GitStatus(this.service.path, this.state.branch ?? '', this.state.sha ?? '', files);
 				},
 				hasWorkingChanges: async (
-					options?: { staged?: boolean; unstaged?: boolean; untracked?: boolean },
+					options?: {
+						staged?: boolean;
+						unstaged?: boolean;
+						untracked?: boolean;
+						untrackedInSubmodules?: boolean;
+					},
 					signal?: AbortSignal,
 				) => {
 					this.workingChangesReads++;
+					this.workingChangesOptions.push({ ...options });
 					if (options?.staged === false && options.unstaged === false) {
 						return options.untracked !== false && this.state.untracked;
 					}
@@ -3150,6 +3167,41 @@ describe('WorktreeSummaryService', () => {
 			assert.strictEqual(sub.current?.dirty, true);
 			assert.ok(h.repo.workingChangesReads > workingChangesReads);
 			assert.deepStrictEqual(h.repo.statusReads, []);
+		});
+
+		it('counts untracked submodule content on an unsubscribed read and a status-less subscribed one when the host opts in', async t => {
+			const h = createHarness({ dirtyFromStatus: true });
+			t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+			t.mock.method(performance, 'now', () => Date.now());
+			await h.service.getSummary(repoPath);
+
+			h.repo.state.statusUnavailable = true;
+			h.service.subscribe(repoPath);
+			await h.service.getSummary(repoPath);
+
+			assert.strictEqual(h.repo.statusReads.length, 1);
+			assert.deepStrictEqual(
+				h.repo.workingChangesOptions.filter(o => o.untracked === false),
+				[
+					{ untracked: false, untrackedInSubmodules: true },
+					{ untracked: false, untrackedInSubmodules: true },
+				],
+			);
+		});
+
+		it('never counts untracked submodule content unless the host opts in', async t => {
+			const h = createHarness();
+			t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+			t.mock.method(performance, 'now', () => Date.now());
+			await h.service.getSummary(repoPath);
+
+			h.service.subscribe(repoPath);
+			await h.service.getSummary(repoPath);
+
+			assert.deepStrictEqual(
+				h.repo.workingChangesOptions.filter(o => o.untracked === false),
+				[{ untracked: false }, { untracked: false }],
+			);
 		});
 	});
 

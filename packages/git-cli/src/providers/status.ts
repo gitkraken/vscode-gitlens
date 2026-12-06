@@ -33,6 +33,7 @@ import {
 } from '../exec/git.js';
 import { parseGitConflictFiles } from '../parsers/indexParser.js';
 import { parseGitStatus } from '../parsers/statusParser.js';
+import { withUntrackedInSubmodules } from './config.js';
 
 /** Backstop when `advanced.git.timeout` is disabled (0). Independent of the command timeout so disabling it can't
  *  also disable deadlock recovery — mirrors `@gate`'s always-on 5-min force-clear. */
@@ -513,6 +514,7 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 			staged?: boolean;
 			unstaged?: boolean;
 			untracked?: boolean;
+			untrackedInSubmodules?: boolean;
 			priority?: GitCommandPriority;
 		},
 		cancellation?: AbortSignal,
@@ -522,6 +524,7 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 		const staged = options?.staged ?? true;
 		const unstaged = options?.unstaged ?? true;
 		const untracked = options?.untracked ?? true;
+		const untrackedInSubmodules = options?.untrackedInSubmodules ?? false;
 		// `priority` is in the key even though it doesn't change the answer: a joiner INHERITS the in-flight run's
 		// scheduling. `GitQueue` refuses to start background work while anything is waiting at normal/interactive,
 		// so letting a foreground caller (the overview's dirty pill, the Worktrees view) join a `background` probe
@@ -531,10 +534,13 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 
 		return this.dedupeByStatusGeneration(
 			repoPath,
-			`hasWorkingChanges:${staged}:${unstaged}:${untracked}:${priority}`,
+			`hasWorkingChanges:${staged}:${unstaged}:${untracked}:${untrackedInSubmodules}:${priority}`,
 			async (correlationKey, signal) => {
 				if (staged || unstaged) {
-					const diffConfigs = await this.git.getDiffReadConfigs();
+					let diffConfigs = await this.git.getDiffReadConfigs();
+					if (untrackedInSubmodules) {
+						diffConfigs = await withUntrackedInSubmodules(this.provider, repoPath, diffConfigs);
+					}
 					const diffQuiet = (revision: string | undefined) =>
 						this.git.run(
 							{

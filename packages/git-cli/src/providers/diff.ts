@@ -53,6 +53,7 @@ import {
 	getShaAndFileSummaryLogParser,
 	getShaAndStatsLogParser,
 } from '../parsers/logParser.js';
+import { withUntrackedInSubmodules } from './config.js';
 
 export class DiffGitSubProvider implements GitDiffSubProvider {
 	constructor(
@@ -325,13 +326,17 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 			paths?: string[];
 			renameLimit?: number;
 			similarityThreshold?: number;
+			untrackedInSubmodules?: boolean;
 			errors?: GitErrorHandling;
 		},
 	): Promise<GitFile[] | undefined> {
 		try {
 			const similarityThreshold =
 				options?.similarityThreshold ?? this.context.config?.commits.similarityThreshold;
-			const diffConfigs = await this.git.getDiffReadConfigs();
+			let diffConfigs = await this.git.getDiffReadConfigs();
+			if (options?.untrackedInSubmodules) {
+				diffConfigs = await withUntrackedInSubmodules(this.provider, repoPath, diffConfigs);
+			}
 			const configs =
 				options?.renameLimit != null
 					? [...diffConfigs, '-c', `diff.renameLimit=${options.renameLimit}`]

@@ -306,6 +306,19 @@ export function addCommit(
 	execFileSync('git', ['commit', '-m', message], { cwd: repoPath, stdio: 'pipe', env: env });
 }
 
+export function addSubmodule(repoPath: string, sourcePath: string, name: string): void {
+	execFileSync('git', ['-c', 'protocol.file.allow=always', 'submodule', 'add', sourcePath, name], {
+		cwd: repoPath,
+		stdio: 'pipe',
+	});
+	const date = nextCommitDate();
+	execFileSync('git', ['commit', '-m', `Add ${name}`], {
+		cwd: repoPath,
+		stdio: 'pipe',
+		env: { ...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date },
+	});
+}
+
 /**
  * Create a branch in the test repo.
  */
