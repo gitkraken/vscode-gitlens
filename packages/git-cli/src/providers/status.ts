@@ -524,12 +524,8 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 		const staged = options?.staged ?? true;
 		const unstaged = options?.unstaged ?? true;
 		const untracked = options?.untracked ?? true;
-		const untrackedInSubmodules = options?.untrackedInSubmodules ?? false;
-		// `priority` is in the key even though it doesn't change the answer: a joiner INHERITS the in-flight run's
-		// scheduling. `GitQueue` refuses to start background work while anything is waiting at normal/interactive,
-		// so letting a foreground caller (the overview's dirty pill, the Worktrees view) join a `background` probe
-		// would strand it for the whole graph load. Splitting the two lanes costs at most one extra spawn; joining
-		// costs unbounded foreground latency.
+		const untrackedInSubmodules = unstaged && (options?.untrackedInSubmodules ?? false);
+		// KEEP: `priority` stays in the key, so a foreground caller never joins (and waits behind) a background probe
 		const priority = options?.priority ?? 'default';
 
 		return this.dedupeByStatusGeneration(
@@ -563,9 +559,7 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 						try {
 							result = await diffQuiet('HEAD');
 						} catch (ex) {
-							// Before the first commit HEAD names nothing; everything staged or modified is a change
-							// against the empty tree. `diff HEAD --` names only HEAD, so its "bad revision" is that case
-							// without re-validating HEAD (a corrupt HEAD then reads as dirty, the safe answer)
+							// KEEP: HEAD isn't re-validated here; a corrupt HEAD reads as dirty, the safe answer
 							if (GitErrors.badRevision.exec(String(ex))?.[1]?.toUpperCase() !== 'HEAD') throw ex;
 
 							result = await diffQuiet(await this.provider.revision.getEmptyTreeSha(repoPath));
@@ -586,10 +580,7 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 					}
 				}
 
-				// Check for untracked files. NOTE: this runs through `git.stream`, which spawns directly
-				// and never enters the queue — so `priority` above doesn't reach it. Only clean worktrees
-				// get this far (a dirty one already returned above), and callers fanning out across many
-				// worktrees are expected to bound their own concurrency.
+				// KEEP: this probe streams outside the git queue, so `priority` never reaches it; fan-out callers bound concurrency
 				if (untracked) {
 					const hasUntracked = await this.hasUntrackedFiles(repoPath, signal);
 					if (hasUntracked) {

@@ -113,7 +113,6 @@ class FakeRepository {
 		upstream: FakeUpstream | undefined;
 		dirty: boolean;
 		untracked: boolean;
-		/** Makes the status read answer `undefined` */
 		statusUnavailable: boolean;
 		base: FakeBase | undefined;
 		/** What the base read reports depending on, with or without a base */
@@ -3149,6 +3148,9 @@ describe('WorktreeSummaryService', () => {
 			assert.strictEqual(sub.current?.dirty, true);
 			assert.ok(h.repo.workingChangesReads > workingChangesReads);
 			assert.deepStrictEqual(h.repo.statusReads, []);
+			const dirtyReads = h.repo.workingChangesOptions.filter(o => o.untracked === false);
+			assert.ok(dirtyReads.length > 0);
+			assert.ok(dirtyReads.every(o => o.untrackedInSubmodules === true));
 		});
 
 		it('reads a subscribed worktree without a status unless the host opts in', async t => {
