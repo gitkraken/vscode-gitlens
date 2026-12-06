@@ -156,7 +156,8 @@ export interface WorktreeSummaryServiceOptions {
 	 * than `hasWorkingChanges`. Only for a host that reads that same status on every working-tree change, so the two
 	 * share one `git status`; otherwise each change costs a full status where `git diff --quiet HEAD` exits early. It
 	 * needs the provider's status clock advanced by {@link watchService}'s working-tree changes, as
-	 * `createCliGitService` does. Off by default.
+	 * `createCliGitService` does. A worktree whose working tree isn't reliably watched
+	 * (`RepositoryWatchService.isWorkingTreeWatched`) is read without a status, since none can be shared. Off by default.
 	 */
 	readonly dirtyFromStatus?: boolean;
 }
@@ -1363,12 +1364,10 @@ export class WorktreeSummaryService implements UnifiedDisposable {
 			if (repo == null) throw new Error(`No repository found for '${entry.key}'`);
 
 			const signal = entry.abort.signal;
-			const statusReuseGeneration = this.dirtyFromStatus
-				? value != null &&
-					entry.dirtyReadAt == null &&
-					!entry.untrackedDirtyRecheckDue &&
-					!this.watchService.isWorkingTreeStarting(entry.key)
-				: undefined;
+			const statusReuseGeneration =
+				this.dirtyFromStatus && this.watchService.isWorkingTreeWatched(entry.key)
+					? value != null && entry.dirtyReadAt == null && !entry.untrackedDirtyRecheckDue
+					: undefined;
 			result = await readSummary(
 				repo,
 				entry.key,
