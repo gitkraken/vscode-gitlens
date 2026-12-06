@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-05
+
 ### Added
 
 - `--gl-graph-tooltip-key-border`, `--gl-graph-tooltip-key-background`, `--gl-graph-tooltip-key-foreground` and `--gl-graph-tooltip-key-radius` for styling the keycap in a tooltip's second line
@@ -131,7 +133,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release of the host-neutral commit graph engine (`@gitkraken/commit-graph`) and its Lit renderer (`@gitkraken/commit-graph-ui`)
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.5...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.6...HEAD
+[0.5.6]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.5...gitkraken:releases/commit-graph/v0.5.6
 [0.5.5]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.4...gitkraken:releases/commit-graph/v0.5.5
 [0.5.4]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.3...gitkraken:releases/commit-graph/v0.5.4
 [0.5.3]: https://github.com/gitkraken/vscode-gitlens/compare/releases/commit-graph/v0.5.2...gitkraken:releases/commit-graph/v0.5.3
