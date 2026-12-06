@@ -413,7 +413,7 @@ gl-commit-graph {
 		max-width: 44rem;
 		overflow-wrap: anywhere;
 
-		// pre-line (not normal): row-action tooltips carry a "\n[Alt] <alternate>" second line
+		// KEEP: pre-line, not normal; plain-string tooltips may carry a "\n" second line
 		white-space: pre-line;
 	}
 
@@ -430,8 +430,33 @@ gl-commit-graph {
 	}
 
 	.gl-graph__tooltip-detail {
+		display: inline-flex;
+		gap: 0.4rem;
+		align-items: center;
 		font-size: var(--gl-font-sm);
 		color: var(--gl-graph-muted-foreground);
+	}
+
+	.gl-graph__tooltip-key {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 1.6rem;
+		height: 1.6rem;
+		padding: 0 0.4rem;
+		margin: 0;
+		font-family: inherit;
+		font-size: inherit;
+		font-weight: normal;
+		line-height: 1;
+		color: var(--gl-graph-tooltip-key-foreground, var(--gl-graph-foreground));
+		background: var(
+			--gl-graph-tooltip-key-background,
+			color-mix(in srgb, var(--gl-graph-muted-foreground) 15%, transparent)
+		);
+		border: 1px solid
+			var(--gl-graph-tooltip-key-border, color-mix(in srgb, var(--gl-graph-border) 60%, transparent));
+		border-radius: var(--gl-graph-tooltip-key-radius, 0.3rem);
 	}
 
 	.gl-graph__tooltip-icon {

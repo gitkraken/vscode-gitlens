@@ -35,6 +35,7 @@ import { html, nothing, svg } from 'lit';
 import type { StyleInfo } from '@gitlens/components/cspStyleMap.directive.js';
 import { cspStyleMap } from '@gitlens/components/cspStyleMap.directive.js';
 import { LruMap } from '@gitlens/utils/lruMap.js';
+import { getAltKeySymbol } from '@gitlens/utils/platform.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import { splitMessage } from '@gitlens/utils/string.js';
 import type { GraphBuiltInRowAction, GraphRowAction } from '../contracts/contributions.js';
@@ -1065,7 +1066,9 @@ function renderRowActions(
 							type="button"
 							tabindex="-1"
 							data-row-action="open-changes"
-							data-tooltip=${l10n.t('Open All Changes (Alt: with Working Tree)')}
+							data-tooltip=${l10n.t('Open All Changes')}
+							data-tooltip-detail=${l10n.t('{keys} + Click to open with Working Tree')}
+							data-tooltip-keys=${getAltKeySymbol()}
 							aria-label=${l10n.t('Open All Changes')}
 						>
 							<code-icon icon="diff-multiple"></code-icon>
