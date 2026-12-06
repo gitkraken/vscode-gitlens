@@ -558,6 +558,7 @@ The keycap in a tooltip's second line (the modifier in the hints on the Open All
 chevron) reads `--gl-graph-tooltip-key-border`, `--gl-graph-tooltip-key-background`,
 `--gl-graph-tooltip-key-foreground` and `--gl-graph-tooltip-key-radius`. They are unset by default and fall back to
 values derived from `--gl-graph-border`, `--gl-graph-muted-foreground` and `--gl-graph-foreground`, and `0.3rem`.
+`themes/vscode.css` sets the colours from VS Code's keybinding label colours.
 
 Text drawn in a lane's colour (a ref pill's name, a row marker's label) is capped in lightness so a light lane stays
 readable on a light background. Set `--gl-graph-on-background-max-lightness` to the highest OKLab lightness that text

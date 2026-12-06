@@ -102,6 +102,15 @@ gl-commit-graph {
 		--vscode-gitlens-decorations\.statusPausedOperationReadyForegroundColor,
 		#3fb950
 	);
+	--gl-graph-tooltip-key-foreground: var(--vscode-keybindingLabel-foreground, var(--gl-graph-foreground));
+	--gl-graph-tooltip-key-background: var(
+		--vscode-keybindingLabel-background,
+		color-mix(in srgb, var(--gl-graph-muted-foreground) 15%, transparent)
+	);
+	--gl-graph-tooltip-key-border: var(
+		--vscode-keybindingLabel-border,
+		color-mix(in srgb, var(--gl-graph-border) 60%, transparent)
+	);
 	--color-link-foreground: var(--vscode-textLink-foreground, var(--gl-graph-link));
 	--color-code-background: var(--vscode-textCodeBlock-background, var(--gl-graph-code-background));
 	--color-contrast-border: var(--vscode-contrastBorder);
