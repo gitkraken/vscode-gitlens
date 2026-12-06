@@ -214,6 +214,9 @@ export function createCliGitService(options: CliGitServiceOptions): GitService {
 
 	// KEEP: the status clock must advance on every working-tree change, or status reads join and reuse pre-change ones
 	service.watchService?.onDidChangeWorkingTree(repoPath => provider.cache.onWorkingTreeChanged(repoPath));
+	provider.cache.setStatusReuseGate(repoPath => service.watchService?.isWorkingTreeWatched(repoPath) ?? false);
+	// KEEP: a checkout watched again may have changed unheard while it wasn't
+	service.watchService?.onDidChangeRepoWatched(e => provider.cache.onWorkingTreeChanged(e.repoPath));
 	// KEEP: never pass announced changes; evicting them again discards what the host re-read since the announcement
 	service.watchService?.onDidChangeRepository(e => {
 		const changes = e.getUnannouncedChanges();
