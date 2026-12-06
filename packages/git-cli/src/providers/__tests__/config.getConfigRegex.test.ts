@@ -6,7 +6,7 @@ import { WorkspaceUntrustedError } from '@gitlens/git/errors.js';
 import type { GitResult } from '@gitlens/git/run.types.js';
 import type { CliGitProviderInternal } from '../../cliGitProvider.js';
 import type { Git } from '../../exec/git.js';
-import { ConfigGitSubProvider } from '../config.js';
+import { ConfigGitSubProvider, withUntrackedInSubmodules } from '../config.js';
 
 const repoPath = '/repo';
 const pattern = '^user\\.(name|email)$';
@@ -94,6 +94,20 @@ suite('ConfigGitSubProvider.getConfigRegex', () => {
 		assert.strictEqual((await provider.getConfigRegex(repoPath, pattern)).size, 0);
 		assert.strictEqual((await provider.getConfigRegex(repoPath, pattern)).size, 0);
 		assert.strictEqual(run.callCount, 1);
+	});
+
+	test('withUntrackedInSubmodules leaves git its own default when the diff.ignoreSubmodules read fails', async () => {
+		run.onFirstCall().resolves(exited('', 128));
+		run.onSecondCall().resolves(exited('', 1));
+		const internal = { config: provider } as unknown as CliGitProviderInternal;
+		const configs = ['-c', 'color.diff=false'];
+
+		assert.deepStrictEqual(await withUntrackedInSubmodules(internal, repoPath, configs), configs);
+		assert.deepStrictEqual(await withUntrackedInSubmodules(internal, repoPath, configs), [
+			...configs,
+			'-c',
+			'diff.ignoreSubmodules=none',
+		]);
 	});
 
 	test('getConfigRegexAll that fails is read again on the next call', async () => {

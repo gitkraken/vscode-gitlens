@@ -270,7 +270,13 @@ export async function withUntrackedInSubmodules(
 	repoPath: string,
 	configs: readonly string[],
 ): Promise<readonly string[]> {
-	if ((await provider.config.getConfig(repoPath, 'diff.ignoreSubmodules')) != null) return configs;
+	let configured: Map<string, string>;
+	try {
+		configured = await provider.config.getConfigRegex(repoPath, '^diff\\.ignoresubmodules$');
+	} catch {
+		return configs;
+	}
+	if (configured.size !== 0) return configs;
 
 	// SEE: git diff skips untracked submodule content unless an ignore setting is given (git 2.31 RelNotes; git 2.56.1)
 	return [...configs, '-c', 'diff.ignoreSubmodules=none'];

@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
-- Adds `untrackedInSubmodules?: boolean` to `hasWorkingChanges` and `getDiffStatus`. With it, a submodule whose only change is untracked files counts as modified, as `git status` reports it, unless the user set `diff.ignoreSubmodules`; a submodule's own `submodule.<name>.ignore` still applies. Off by default, matching `git diff` (git, git-cli)
+- Adds `untrackedInSubmodules?: boolean` to `hasWorkingChanges` and `getDiffStatus`. With it, a submodule whose only change is untracked files counts as modified, as `git status` reports it; a `diff.ignoreSubmodules` the user set decides instead, and a submodule's own `submodule.<name>.ignore` still applies. Off by default, matching `git diff` (git, git-cli)
 
 ### Fixed
 
