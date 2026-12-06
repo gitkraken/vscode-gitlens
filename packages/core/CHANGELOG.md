@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.70.4] - 2026-12-06
+
 ### Added
 
 - Adds `untrackedInSubmodules?: boolean` to `hasWorkingChanges` and `getDiffStatus`. With it, a submodule whose only change is untracked files counts as modified, as `git status` reports it; a `diff.ignoreSubmodules` the user set decides instead, and a submodule's own `submodule.<name>.ignore` still applies. Off by default, matching `git diff` (git, git-cli)
@@ -1673,7 +1675,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.3...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.4...core
+[0.70.4]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.3..releases/core/v0.70.4
 [0.70.3]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.2..releases/core/v0.70.3
 [0.70.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.1..releases/core/v0.70.2
 [0.70.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.0..releases/core/v0.70.1
