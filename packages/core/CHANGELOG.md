@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes a subscribed worktree summary with `summaryDirtyFromStatus` reading a full `git status` on every working-tree change, where it used to run `git diff --quiet`, while its working tree isn't reliably watched (a polled or `unreliable` watcher, or one still starting). It can't share the host's status then, so it reads the dirty flag as it does without `summaryDirtyFromStatus` (git)
+
 ## [0.70.1] - 2026-12-05
 
 ### Fixed
