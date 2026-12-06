@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.70.1] - 2026-12-05
+
 ### Fixed
 
 - Fixes `getStatus` with `reuseGeneration` returning an outdated status, possibly forever, for a checkout nothing watches, since nothing advances its status generation. It now reuses a read only while the checkout's working tree and git directory are reliably watched, as answered by the new `Cache.setStatusReuseGate`, which `createCliGitService` sets from the new `WatchService.isWorkingTreeWatched`; with no gate set it always reads. A checkout watched again advances its status generation, so a status read before the gap isn't reused after it: `onDidChangeWorkingTree` also fires as a working tree's watch goes live and reliable (git, git-cli)
@@ -1650,7 +1652,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.1...core
+[0.70.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.0..releases/core/v0.70.1
 [0.70.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.69.0..releases/core/v0.70.0
 [0.69.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.68.0..releases/core/v0.69.0
 [0.68.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.67.0..releases/core/v0.68.0
