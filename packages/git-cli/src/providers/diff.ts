@@ -27,7 +27,7 @@ import type {
 } from '@gitlens/git/providers/diff.js';
 import type { DisposableTemporaryGitIndex } from '@gitlens/git/providers/staging.js';
 import type { DiffRange, RevisionUri } from '@gitlens/git/providers/types.js';
-import type { GitErrorHandling } from '@gitlens/git/run.types.js';
+import type { GitCommandPriority, GitErrorHandling } from '@gitlens/git/run.types.js';
 import { toLiteralPathspecMatcher } from '@gitlens/git/utils/fileStatus.utils.js';
 import {
 	getRevisionRangeParts,
@@ -48,7 +48,11 @@ import type { GitResult } from '../exec/exec.types.js';
 import type { Git } from '../exec/git.js';
 import { batchLiteralPathspecs, gitConfigsDiff, gitConfigsLog, GitError, GitErrors } from '../exec/git.js';
 import type { LogParsedFile } from '../parsers/logParser.js';
-import { getShaAndFileRangeLogParser, getShaAndFileSummaryLogParser } from '../parsers/logParser.js';
+import {
+	getShaAndFileRangeLogParser,
+	getShaAndFileSummaryLogParser,
+	getShaAndStatsLogParser,
+} from '../parsers/logParser.js';
 
 export class DiffGitSubProvider implements GitDiffSubProvider {
 	constructor(
@@ -120,6 +124,45 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 			scope?.error(ex);
 			throw ex;
 		}
+	}
+
+	@debug({ quiet: true })
+	async getChangedFilesCountByCommit(
+		repoPath: string,
+		shas: readonly string[],
+		options?: { priority?: GitCommandPriority },
+		cancellation?: AbortSignal,
+	): Promise<Map<string, GitDiffShortStat>> {
+		const stats = new Map<string, GitDiffShortStat>();
+		if (!shas.length) return stats;
+
+		const parser = getShaAndStatsLogParser();
+		const result = await this.git.run(
+			{
+				cwd: repoPath,
+				configs: [...(await this.git.getDiffReadConfigs()), ...gitConfigsLog],
+				stdin: shas.join('\n'),
+				errors: 'throw',
+				cancellation: cancellation,
+				...(options?.priority != null ? { priority: options.priority } : undefined),
+			},
+			'log',
+			'--no-walk',
+			'--stdin',
+			(await this.git.supports('git:log:diff-merges')) ? '--diff-merges=first-parent' : '-m',
+			'--first-parent',
+			'--root',
+			'--no-ext-diff',
+			...parser.arguments,
+			'--',
+		);
+
+		for (const entry of parser.parse(result.stdout)) {
+			if (!stats.has(entry.sha)) {
+				stats.set(entry.sha, entry.stats);
+			}
+		}
+		return stats;
 	}
 
 	@debug({ quiet: true })
