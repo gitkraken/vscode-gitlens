@@ -487,6 +487,39 @@ suite('Shell Test Suite', () => {
 		keepsExpectedExit('ignore');
 		keepsExpectedExit(undefined);
 
+		test('shares a concurrent run only with one whose configs match', async () => {
+			const { git, launches } = exitingGit(0);
+			const read = (configs?: string[]) =>
+				git.run({ cwd: '/repo', errors: 'throw', configs: configs }, 'diff', '--name-status', 'a', 'b');
+
+			await Promise.all([
+				read(['-c', 'diff.renameLimit=1']),
+				read(['-c', 'diff.renameLimit=1']),
+				read(['-c', 'diff.renameLimit=1000']),
+				read(),
+			]);
+
+			assert.strictEqual(launches(), 3);
+		});
+
+		test('answers a cached read only for one whose configs match', async () => {
+			const { git, launches } = exitingGit(0);
+			const cache = new RepoPromiseCacheMap<string, GitResult>();
+			const read = (configs?: string[]) =>
+				git.run(
+					{ cwd: '/repo', errors: 'throw', configs: configs, caching: { cache: cache } },
+					'merge-base',
+					'a',
+					'b',
+				);
+
+			await read(['-c', 'diff.renameLimit=1']);
+			await read(['-c', 'diff.renameLimit=1']);
+			await read(['-c', 'diff.renameLimit=1000']);
+
+			assert.strictEqual(launches(), 2);
+		});
+
 		test('shares one run between concurrent reads of an expected exit', async () => {
 			const { git, launches } = exitingGit(1);
 			const cache = new RepoPromiseCacheMap<string, GitResult>();

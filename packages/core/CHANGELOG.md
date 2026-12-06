@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes concurrent git reads that differ only in a `-c` config, such as two `getDiffStatus` calls with different `renameLimit`s, sharing one git process and both getting its answer; cached results are likewise kept apart by their configs (git-cli)
+
 ## [0.70.2] - 2026-12-06
 
 ### Fixed
