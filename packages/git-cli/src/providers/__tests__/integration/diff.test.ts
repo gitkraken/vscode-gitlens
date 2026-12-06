@@ -8,6 +8,7 @@ import { GitError } from '../../../exec/git.js';
 import type { TestRepo } from './helpers.js';
 import {
 	addCommit,
+	addSubmodule,
 	checkout,
 	createBranch,
 	createTestRepo,
@@ -15,6 +16,7 @@ import {
 	getRootSha,
 	makeTempDir,
 	mergeBranch,
+	setConfig,
 } from './helpers.js';
 
 suite('DiffSubProvider', () => {
@@ -1232,5 +1234,52 @@ suite('DiffSubProvider.getDiff — repository diff settings', () => {
 				git(repo.path, 'config', '--unset', key);
 			}
 		}
+	});
+});
+
+suite('DiffSubProvider.getDiffStatus — untrackedInSubmodules', () => {
+	let source: TestRepo;
+	let repo: TestRepo;
+
+	setup(() => {
+		source = createTestRepo();
+		repo = createTestRepo();
+		addSubmodule(repo.path, source.path, 'sub');
+		writeFileSync(join(repo.path, 'sub', 'untracked.txt'), 'x\n');
+	});
+
+	teardown(() => {
+		repo.cleanup();
+		source.cleanup();
+	});
+
+	test('lists a submodule holding only untracked files as modified only when asked', async () => {
+		assert.strictEqual(await repo.provider.diff.getDiffStatus(repo.path, 'HEAD'), undefined);
+
+		const expected = [{ path: 'sub', status: 'M', changes: 0 }];
+		const files = await repo.provider.diff.getDiffStatus(repo.path, 'HEAD', undefined, {
+			untrackedInSubmodules: true,
+		});
+		assert.deepStrictEqual(
+			files?.map(f => ({ path: f.path, status: f.status, changes: f.stats?.changes })),
+			expected,
+		);
+
+		const batched = await repo.provider.diff.getDiffStatus(repo.path, 'HEAD', undefined, {
+			paths: ['sub'],
+			untrackedInSubmodules: true,
+		});
+		assert.deepStrictEqual(
+			batched?.map(f => ({ path: f.path, status: f.status, changes: f.stats?.changes })),
+			expected,
+		);
+	});
+
+	test('leaves the submodule out when the repository sets diff.ignoreSubmodules', async () => {
+		setConfig(repo.path, 'diff.ignoreSubmodules', 'all');
+		const files = await repo.provider.diff.getDiffStatus(repo.path, 'HEAD', undefined, {
+			untrackedInSubmodules: true,
+		});
+		assert.strictEqual(files, undefined);
 	});
 });

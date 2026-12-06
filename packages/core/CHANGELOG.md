@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds `untrackedInSubmodules?: boolean` to `hasWorkingChanges` and `getDiffStatus`. With it, a submodule whose only change is untracked files counts as modified, as `git status` reports it, unless the user set `diff.ignoreSubmodules`; a submodule's own `submodule.<name>.ignore` still applies. Off by default, matching `git diff` (git, git-cli)
+
+### Fixed
+
+- Fixes a worktree summary with `summaryDirtyFromStatus` flipping its dirty flag for a submodule holding only untracked files as its working tree's watch state changed or as it was subscribed: reads without a status now count such a submodule as dirty too, as the status does (git, git-cli)
+
 ## [0.70.3] - 2026-12-06
 
 ### Fixed

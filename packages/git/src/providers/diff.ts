@@ -122,6 +122,11 @@ export interface GitDiffSubProvider {
 			paths?: string[];
 			renameLimit?: number;
 			similarityThreshold?: number;
+			/**
+			 * Counts a submodule whose only change is untracked files as modified, as `git status` does, unless the
+			 * user set `diff.ignoreSubmodules`. Off by default, matching `git diff`
+			 */
+			untrackedInSubmodules?: boolean;
 			errors?: GitErrorHandling;
 		},
 	): Promise<GitFile[] | undefined>;
