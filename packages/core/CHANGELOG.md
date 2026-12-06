@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Fixed
 
 - Fixes concurrent git reads that differ only in a `-c` config, such as two `getDiffStatus` calls with different `renameLimit`s, sharing one git process and both getting its answer; cached results are likewise kept apart by their configs (git-cli)
+- Fixes `getStatus` with `reuseGeneration` reusing an outdated status for up to a poll interval (60 seconds by default) after git ran outside core, while the checkout's `.git` directory is polled in place of its watcher. `RepositoryWatchService.isWorkingTreeWatched` is now `false` while `getWatchMode` is `'poll'`, so such a checkout runs git for each status read and its summary's dirty read, and `createCliGitService` advances the status generation as the watch mode changes (git, git-cli)
 
 ## [0.70.2] - 2026-12-06
 
@@ -20,7 +21,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
-- Fixes `getStatus` with `reuseGeneration` returning an outdated status, possibly forever, for a checkout nothing watches, since nothing advances its status generation. It now reuses a read only while the checkout's working tree and git directory are reliably watched, as answered by the new `Cache.setStatusReuseGate`, which `createCliGitService` sets from the new `WatchService.isWorkingTreeWatched`; with no gate set it always reads. A checkout watched again advances its status generation, so a status read before the gap isn't reused after it: `onDidChangeWorkingTree` also fires as a working tree's watch goes live and reliable (git, git-cli)
+- Fixes `getStatus` with `reuseGeneration` returning an outdated status, possibly forever, for a checkout nothing watches, since nothing advances its status generation. It now reuses a read only while the checkout's working tree and git directory are reliably watched, as answered by the new `Cache.setStatusReuseGate`, which `createCliGitService` sets from the new `RepositoryWatchService.isWorkingTreeWatched`; with no gate set it always reads. A checkout watched again advances its status generation, so a status read before the gap isn't reused after it: `onDidChangeWorkingTree` also fires as a working tree's watch goes live and reliable (git, git-cli)
 
 ## [0.70.0] - 2026-12-05
 

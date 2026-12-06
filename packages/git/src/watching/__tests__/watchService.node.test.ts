@@ -1581,6 +1581,60 @@ describe('RepositoryWatchService', () => {
 				handle.dispose();
 				service.dispose();
 			});
+
+			it('is false while the .git directory is polled in place of its watcher', () => {
+				const { factory, watchers } = createMockFactory();
+				const service = new RepositoryWatchService({
+					watchingProvider: factory,
+					polling: { stat: () => Promise.resolve(undefined) },
+				});
+				const handle = service.watch('/repo', standardGitDir('/repo/.git'));
+				assertHandle(handle);
+				const sub = handle.session.subscribe();
+				const wtSub = handle.session.subscribeToWorkingTree();
+				assert.strictEqual(service.isWorkingTreeWatched('/repo'), true);
+
+				const root = watchers.find(w => w.basePath === '/repo/.git')!;
+				root.report('unwatchable');
+				assert.strictEqual(service.isRepoWatched('/repo'), true, 'polled still counts as watched');
+				assert.strictEqual(service.isWorkingTreeWatched('/repo'), false);
+
+				root.report('reliable');
+				assert.strictEqual(service.isWorkingTreeWatched('/repo'), true);
+
+				wtSub.dispose();
+				sub.dispose();
+				handle.dispose();
+				service.dispose();
+			});
+
+			it('is false for a linked worktree while its common files are polled, announcing each change of it', () => {
+				const { factory, watchers } = createMockFactory();
+				const service = new RepositoryWatchService({
+					watchingProvider: factory,
+					polling: { stat: () => Promise.resolve(undefined) },
+				});
+				const modes: string[] = [];
+				service.onDidChangeWatchMode(e => modes.push(`${e.repoPath} ${e.mode}`));
+				const handle = service.watch('/worktrees/A', worktreeGitDir('/repo/.git/worktrees/A', '/repo/.git'));
+				assertHandle(handle);
+				const sub = handle.session.subscribe();
+				const wtSub = handle.session.subscribeToWorkingTree();
+				assert.strictEqual(service.isWorkingTreeWatched('/worktrees/A'), true);
+
+				const common = watchers.find(w => w.basePath === '/repo/.git')!;
+				common.report('unwatchable');
+				assert.strictEqual(service.isWorkingTreeWatched('/worktrees/A'), false);
+
+				common.report('reliable');
+				assert.strictEqual(service.isWorkingTreeWatched('/worktrees/A'), true);
+				assert.deepStrictEqual(modes, ['/worktrees/A poll', '/worktrees/A events']);
+
+				wtSub.dispose();
+				sub.dispose();
+				handle.dispose();
+				service.dispose();
+			});
 		});
 	});
 
