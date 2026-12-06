@@ -421,14 +421,12 @@ let harnesses: Harness[] = [];
 function createHarness(options?: {
 	defaultWorkingTreeDelayMs?: number;
 	getCommonPath?: (repoPath: string) => string | undefined;
-	/** Polls every `.git` directory, as for a watcher that can't watch */
 	polling?: WatchPollingOptions;
 	verifyBaseRemeasure?: WorktreeSummaryServiceOptions['verifyBaseRemeasure'];
 	stat?: WorktreeSummaryServiceOptions['stat'];
 	dirtyFromStatus?: boolean;
-	/** The provider promises each working-tree watch reports itself live, which {@link Harness.startWorkingTree} does */
 	callsOnDidStart?: boolean;
-	/** What the working-tree watcher reports itself as; reaches the service only with `polling` */
+	gitDirReliability?: FileWatcherReliability;
 	workingTreeReliability?: FileWatcherReliability;
 }): Harness {
 	const repo = new FakeRepository();
@@ -447,7 +445,7 @@ function createHarness(options?: {
 			options?.polling != null
 				? basePath =>
 						getRepositoryKey(basePath).endsWith('/.git')
-							? 'unwatchable'
+							? (options.gitDirReliability ?? 'unwatchable')
 							: getRepositoryKey(basePath) === key
 								? options.workingTreeReliability
 								: undefined
@@ -3117,6 +3115,7 @@ describe('WorktreeSummaryService', () => {
 			const h = createHarness({
 				dirtyFromStatus: true,
 				polling: { stat: () => Promise.resolve(undefined), intervalMs: 60_000, activeCheckMs: 60_000 },
+				gitDirReliability: 'reliable',
 				workingTreeReliability: 'unreliable',
 			});
 			t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });

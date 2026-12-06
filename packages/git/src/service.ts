@@ -93,8 +93,9 @@ export class GitService implements UnifiedDisposable {
 	 * `options.disposables` are disposed with the service.
 	 * `options.verifyBaseRemeasure` is for tests only (see `WorktreeSummaryServiceOptions.verifyBaseRemeasure`).
 	 * `options.summaryDirtyFromStatus` is `WorktreeSummaryServiceOptions.dirtyFromStatus`; the caller must advance the
-	 * provider's status clock on the watch service's working-tree changes and set the cache's status reuse gate
-	 * (`Cache.setStatusReuseGate`), as `createCliGitService` does, or the dirty flag never updates or is read each time.
+	 * provider's status clock on the watch service's working-tree, repo-watched and watch-mode changes and set the cache's
+	 * status reuse gate (`Cache.setStatusReuseGate`), as `createCliGitService` does, or the dirty flag goes stale or is
+	 * read each time.
 	 */
 	static createSingleton(
 		watchingProvider?: FileWatchingProvider,

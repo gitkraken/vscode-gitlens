@@ -542,13 +542,17 @@ export class RepositoryWatchService implements UnifiedDisposable {
 
 	/**
 	 * Whether every change to `repoPath` reaches {@link onDidChangeWorkingTree} or {@link onDidChangeRepository}: its
-	 * `.git` directory is watched ({@link isRepoWatched}) and its working tree's watch is live and `reliable`.
+	 * `.git` directory is watched ({@link isRepoWatched}), not polled in place of its watcher ({@link getWatchMode}), and
+	 * its working tree's watch is live and `reliable`.
 	 */
 	isWorkingTreeWatched(repoPath: string): boolean {
-		if (!this.isRepoWatched(repoPath)) return false;
+		const key = getRepositoryKey(repoPath);
+		if (!this.isRepoWatched(key)) return false;
 
-		const entry = this.wtWatchers.get(getRepositoryKey(repoPath));
-		return entry != null && !entry.starting && entry.reliability === 'reliable';
+		const entry = this.wtWatchers.get(key);
+		return (
+			entry != null && !entry.starting && entry.reliability === 'reliable' && this.getWatchMode(key) === 'events'
+		);
 	}
 
 	/**
