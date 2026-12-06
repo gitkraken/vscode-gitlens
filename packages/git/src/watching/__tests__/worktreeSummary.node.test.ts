@@ -428,6 +428,8 @@ function createHarness(options?: {
 	dirtyFromStatus?: boolean;
 	/** The provider promises each working-tree watch reports itself live, which {@link Harness.startWorkingTree} does */
 	callsOnDidStart?: boolean;
+	/** What the working-tree watcher reports itself as; reaches the service only with `polling` */
+	workingTreeReliability?: FileWatcherReliability;
 }): Harness {
 	const repo = new FakeRepository();
 	const repos = new Map<string, FakeRepository>([[key, repo]]);
@@ -443,7 +445,12 @@ function createHarness(options?: {
 				}
 			},
 			options?.polling != null
-				? basePath => (getRepositoryKey(basePath).endsWith('/.git') ? 'unwatchable' : undefined)
+				? basePath =>
+						getRepositoryKey(basePath).endsWith('/.git')
+							? 'unwatchable'
+							: getRepositoryKey(basePath) === key
+								? options.workingTreeReliability
+								: undefined
 				: undefined,
 			options?.callsOnDidStart,
 		),
@@ -2027,10 +2034,10 @@ describe('WorktreeSummaryService', () => {
 				assert.deepStrictEqual(await readsAfter(h, () => h.pushWorkingTree()), onlyDirty);
 				assert.strictEqual(sub.dirtyReadAt, undefined);
 				assert.deepStrictEqual(fired, [first, first]);
-				assert.strictEqual(
-					h.repo.statusReads.at(-1)?.reuseGeneration,
-					false,
-					'no status read is reused while the watch that advances its clock is not live',
+				assert.deepStrictEqual(
+					h.repo.statusReads,
+					[],
+					'no status is read while the watch that advances its clock is not live, since none can be shared',
 				);
 			});
 
@@ -3104,6 +3111,28 @@ describe('WorktreeSummaryService', () => {
 				workingChangesReads,
 				'no working-changes check once subscribed',
 			);
+		});
+
+		it('reads a subscribed worktree without a status while its working tree is not reliably watched', async t => {
+			const h = createHarness({
+				dirtyFromStatus: true,
+				polling: { stat: () => Promise.resolve(undefined), intervalMs: 60_000, activeCheckMs: 60_000 },
+				workingTreeReliability: 'unreliable',
+			});
+			t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+			t.mock.method(performance, 'now', () => Date.now());
+			const sub = h.service.subscribe(repoPath);
+			await h.service.getSummary(repoPath);
+			const workingChangesReads = h.repo.workingChangesReads;
+
+			h.repo.state.dirty = true;
+			h.pushWorkingTree();
+			t.mock.timers.tick(10);
+			await h.service.getSummary(repoPath);
+
+			assert.strictEqual(sub.current?.dirty, true);
+			assert.ok(h.repo.workingChangesReads > workingChangesReads);
+			assert.deepStrictEqual(h.repo.statusReads, []);
 		});
 
 		it('reads a subscribed worktree without a status unless the host opts in', async t => {
