@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Adds an optional `options.force` to `createTag` on the git tags sub-provider, passing `--force` to `git tag` so an existing tag can be moved (git, git-cli) ([#4256](https://github.com/gitkraken/vscode-gitlens/issues/4256))
 
+## [0.70.0] - 2026-12-05
+
 ### Added
 
 - Adds `reuseGeneration?: boolean` to `getStatus`. With it, a read answers without running git from one with the same options, also made with it, that already settled in the current status generation. Without it, reads stay point-in-time. It is meant for callers the watcher drives, since the watcher advances the generation on every working-tree change (git, git-cli)
@@ -1648,7 +1650,13 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.64.1...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.0...core
+[0.70.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.69.0..releases/core/v0.70.0
+[0.69.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.68.0..releases/core/v0.69.0
+[0.68.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.67.0..releases/core/v0.68.0
+[0.67.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.66.0..releases/core/v0.67.0
+[0.66.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.65.0..releases/core/v0.66.0
+[0.65.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.64.1..releases/core/v0.65.0
 [0.64.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.64.0..releases/core/v0.64.1
 [0.64.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.63.0..releases/core/v0.64.0
 [0.63.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.62.0..releases/core/v0.63.0
