@@ -4,7 +4,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LogChannel } from '@gitlens/utils/logger.js';
 import type { TestRepo } from './helpers.js';
-import { addCommit, createTestRepo } from './helpers.js';
+import { addCommit, addSubmodule, createTestRepo, setConfig } from './helpers.js';
 
 function git(cwd: string, ...args: string[]): void {
 	execFileSync('git', args, { cwd: cwd, stdio: 'pipe' });
@@ -135,5 +135,51 @@ suite('StatusSubProvider — hasWorkingChanges untracked probe', () => {
 		const line = completed.find(l => l.includes(' ls-files '));
 		assert.ok(line != null, `no ls-files run captured in: ${completed.join('\n')}`);
 		assert.ok(!line.includes('--directory'), line);
+	});
+});
+
+suite('StatusSubProvider — hasWorkingChanges untrackedInSubmodules', () => {
+	let source: TestRepo;
+	let repo: TestRepo;
+
+	setup(() => {
+		source = createTestRepo();
+		repo = createTestRepo();
+		addSubmodule(repo.path, source.path, 'sub');
+		write(repo.path, 'sub/untracked.txt');
+	});
+
+	teardown(() => {
+		repo.cleanup();
+		source.cleanup();
+	});
+
+	function probe(untrackedInSubmodules: boolean): Promise<boolean> {
+		return repo.provider.status.hasWorkingChanges(repo.path, {
+			untracked: false,
+			untrackedInSubmodules: untrackedInSubmodules,
+		});
+	}
+
+	async function statusHasChanges(): Promise<boolean | undefined> {
+		return (await repo.provider.status.getStatus(repo.path, { untracked: 'normal' }))?.hasChanges;
+	}
+
+	test('counts a submodule holding only untracked files only when asked, as status does', async () => {
+		assert.strictEqual(await repo.provider.status.hasWorkingChanges(repo.path, { untracked: false }), false);
+		assert.strictEqual(await probe(true), true);
+		assert.strictEqual(await statusHasChanges(), true);
+	});
+
+	test('leaves the submodule out when the repository sets diff.ignoreSubmodules', async () => {
+		setConfig(repo.path, 'diff.ignoreSubmodules', 'dirty');
+		assert.strictEqual(await probe(true), false);
+		assert.strictEqual(await statusHasChanges(), false);
+	});
+
+	test("leaves the submodule out when the submodule's own ignore setting says so", async () => {
+		setConfig(repo.path, 'submodule.sub.ignore', 'untracked');
+		assert.strictEqual(await probe(true), false);
+		assert.strictEqual(await statusHasChanges(), false);
 	});
 });

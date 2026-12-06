@@ -158,6 +158,7 @@ export interface WorktreeSummaryServiceOptions {
 	 * needs the provider's status clock advanced by {@link watchService}'s working-tree changes, as
 	 * `createCliGitService` does. A worktree whose working tree isn't reliably watched
 	 * (`RepositoryWatchService.isWorkingTreeWatched`) is read without a status, since none can be shared. Off by default.
+	 * Reads without a status then count a submodule holding only untracked files as dirty, as the status does.
 	 */
 	readonly dirtyFromStatus?: boolean;
 }
@@ -892,6 +893,9 @@ export class WorktreeSummaryService implements UnifiedDisposable {
 				this.verifyBaseRemeasure,
 				last?.inputs.baseTips,
 				probe,
+				undefined,
+				undefined,
+				this.dirtyFromStatus,
 			);
 
 			// Keep the summary the caller already has when nothing in it changed
@@ -1384,6 +1388,7 @@ export class WorktreeSummaryService implements UnifiedDisposable {
 				undefined,
 				(due, moves) => this.probeRead(repo, previous, tips, due, moves, probed, signal),
 				statusReuseGeneration,
+				this.dirtyFromStatus,
 			);
 		} catch (ex) {
 			// KEEP: only a disposed entry may drop a cancellation; any other (a timeout, git killed) is a failed read
@@ -1615,6 +1620,7 @@ async function readSummary(
 	probedRefs: ProbedRefs | undefined,
 	probe?: ReadProbe,
 	statusReuseGeneration?: boolean,
+	untrackedInSubmodules?: boolean,
 ): Promise<ReadResult> {
 	if (previous == null) {
 		fields |= allFields;
@@ -1623,7 +1629,7 @@ async function readSummary(
 	let dirtyReadAt: number | undefined;
 	const startDirtyRead = (): Promise<boolean | 'untracked'> => {
 		dirtyReadAt = Date.now();
-		return readDirty(repo, statusReuseGeneration, signal);
+		return readDirty(repo, statusReuseGeneration, untrackedInSubmodules, signal);
 	};
 	let dirtyRead = fields & dirtyField ? startDirtyRead() : undefined;
 
@@ -2303,12 +2309,13 @@ function baseKeysEqual(a: BaseKeys, b: BaseKeys): boolean {
 function readDirty(
 	repo: RepositoryService,
 	statusReuseGeneration: boolean | undefined,
+	untrackedInSubmodules: boolean | undefined,
 	signal: AbortSignal | undefined,
 ): Promise<boolean | 'untracked'> {
 	const read =
 		statusReuseGeneration != null
-			? readStatusDirty(repo, statusReuseGeneration, signal)
-			: readWorkingChanges(repo, signal);
+			? readStatusDirty(repo, statusReuseGeneration, untrackedInSubmodules, signal)
+			: readWorkingChanges(repo, untrackedInSubmodules, signal);
 	// KEEP: awaited only after the branch and base reads, so one of those throwing first leaves this unhandled
 	read.catch(noop);
 	return read;
@@ -2317,10 +2324,11 @@ function readDirty(
 async function readStatusDirty(
 	repo: RepositoryService,
 	reuseGeneration: boolean,
+	untrackedInSubmodules: boolean | undefined,
 	signal: AbortSignal | undefined,
 ): Promise<boolean | 'untracked'> {
 	const status = await repo.status.getStatus({ untracked: 'normal', reuseGeneration: reuseGeneration }, signal);
-	if (status == null) return readWorkingChanges(repo, signal);
+	if (status == null) return readWorkingChanges(repo, untrackedInSubmodules, signal);
 	if (!status.hasChanges) return false;
 
 	return status.untrackedChanges.length === status.files.length ? 'untracked' : true;
@@ -2328,9 +2336,17 @@ async function readStatusDirty(
 
 async function readWorkingChanges(
 	repo: RepositoryService,
+	untrackedInSubmodules: boolean | undefined,
 	signal: AbortSignal | undefined,
 ): Promise<boolean | 'untracked'> {
-	if (await repo.status.hasWorkingChanges({ untracked: false }, signal)) return true;
+	if (
+		await repo.status.hasWorkingChanges(
+			{ untracked: false, ...(untrackedInSubmodules ? { untrackedInSubmodules: true } : undefined) },
+			signal,
+		)
+	) {
+		return true;
+	}
 
 	return (await repo.status.hasWorkingChanges({ staged: false, unstaged: false, untracked: true }, signal))
 		? 'untracked'
