@@ -13,7 +13,7 @@ import type { FileWatchEvent, FileWatchingProvider } from '@gitlens/git/watching
 import { createDisposable } from '@gitlens/utils/disposable.js';
 import { first } from '@gitlens/utils/iterable.js';
 import { normalizePath } from '@gitlens/utils/path.js';
-import { fileUri, toFsPath } from '@gitlens/utils/uri.js';
+import { fileUri, getRepositoryKey, toFsPath } from '@gitlens/utils/uri.js';
 import { CliGitProvider } from '../cliGitProvider.js';
 import { StatWorkerPool } from '../exec/statWorkers.js';
 import { createCliGitService } from '../service.js';
@@ -156,6 +156,29 @@ suite('createCliGitService — watch bridging', () => {
 
 		registration.dispose();
 		second.dispose();
+	});
+
+	test('lets a status be reused only while the checkout is watched, and advances the status clock as it becomes watched', () => {
+		const key = getRepositoryKey(repoPath);
+		assert.strictEqual(cache.canReuseStatus(key), false);
+
+		const handle = service.watchService!.watch(repoPath, { uri: fileUri(`${repoPath}/.git`) });
+		assert.ok(handle != null);
+		let generation = cache.getStatusGeneration(key);
+		const sub = handle.session.subscribe();
+		assert.ok(cache.getStatusGeneration(key) > generation, 'the git dir became watched');
+		assert.strictEqual(cache.canReuseStatus(key), false, 'the working tree is not watched yet');
+
+		generation = cache.getStatusGeneration(key);
+		const wtSub = handle.session.subscribeToWorkingTree();
+		assert.ok(cache.getStatusGeneration(key) > generation, 'the working tree became watched');
+		assert.strictEqual(cache.canReuseStatus(key), true);
+
+		wtSub.dispose();
+		assert.strictEqual(cache.canReuseStatus(key), false);
+
+		sub.dispose();
+		handle.dispose();
 	});
 });
 

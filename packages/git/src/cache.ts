@@ -562,6 +562,7 @@ export class Cache implements Disposable {
 	private _readValidator: ((repoPath: string) => Promise<void> | undefined) | undefined;
 	/** What the read validator reports among {@link getResourceUsage}'s */
 	private _readValidatorUsage: (() => ResourceUsage) | undefined;
+	private _statusReuseGate: ((repoPath: string) => boolean) | undefined;
 
 	/** Asked to register a checkout before its first read (see {@link setRepoPathRegistrar}) */
 	private _repoPathRegistrar: ((repoPath: string) => Promise<void> | undefined) | undefined;
@@ -582,6 +583,7 @@ export class Cache implements Disposable {
 		this.reset();
 		this._readValidator = undefined;
 		this._readValidatorUsage = undefined;
+		this._statusReuseGate = undefined;
 		this._repoPathRegistrar = undefined;
 		this._onDidChangeMergeTargets.dispose();
 		this._onDidUnregisterRepoPath.dispose();
@@ -606,6 +608,20 @@ export class Cache implements Disposable {
 	): void {
 		this._readValidator = validator;
 		this._readValidatorUsage = validator != null ? getResourceUsage : undefined;
+	}
+
+	/**
+	 * Registers what answers whether a checkout's status clock advances on every change to it, so a `reuseGeneration`
+	 * status read can be answered from an earlier one (see {@link canReuseStatus}). `undefined` removes it. Kept across
+	 * {@link reset}: it is host wiring, not cached state.
+	 */
+	setStatusReuseGate(gate: ((repoPath: string) => boolean) | undefined): void {
+		this._statusReuseGate = gate;
+	}
+
+	/** Whether a `reuseGeneration` status read of `repoPath` may reuse a settled one; `false` with no gate set */
+	canReuseStatus(repoPath: string): boolean {
+		return this._statusReuseGate?.(repoPath) ?? false;
 	}
 
 	/** Whether a read validator is set (see {@link setReadValidator}), so the host keeps the caches it covers current */
