@@ -9,7 +9,7 @@ import type {
 } from '../models/diff.js';
 import type { GitFile } from '../models/file.js';
 import type { GitRevisionRange, GitRevisionRangeNotation } from '../models/revision.js';
-import type { GitErrorHandling } from '../run.types.js';
+import type { GitCommandPriority, GitErrorHandling } from '../run.types.js';
 import type { DisposableTemporaryGitIndex } from './staging.js';
 import type { DiffRange, RevisionUri } from './types.js';
 
@@ -36,6 +36,18 @@ export interface GitDiffSubProvider {
 		options?: { uris?: (string | Uri)[]; includeUntracked?: boolean; errors?: GitErrorHandling },
 		cancellation?: AbortSignal,
 	): Promise<GitDiffShortStat | undefined>;
+	/**
+	 * Each commit's `--shortstat` against its first parent (a root commit against the empty tree), as
+	 * `getChangedFilesCount(repoPath, sha)` reads it, for many commits in one git process, keyed by each commit's full
+	 * sha whatever form `shas` named it in. A commit with no changes maps to zeros, an empty `shas` resolves an empty map
+	 * without running git, and an unknown sha rejects.
+	 */
+	getChangedFilesCountByCommit?(
+		repoPath: string,
+		shas: readonly string[],
+		options?: { priority?: GitCommandPriority },
+		cancellation?: AbortSignal,
+	): Promise<Map<string, GitDiffShortStat>>;
 	getDiff?(
 		repoPath: string,
 		to: string,
