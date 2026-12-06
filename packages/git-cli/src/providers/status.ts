@@ -244,8 +244,8 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 		const read = getStatusReadKey(opts);
 		const repoKey = getRepositoryKey(repoPath);
 		const settledKey = `${read}\0${repoKey}`;
-
-		if (opts?.reuseGeneration && !opts.force) {
+		const reuse = opts?.reuseGeneration === true && !opts.force && this.cache.canReuseStatus(repoKey);
+		if (reuse) {
 			if (cancellation?.aborted) return Promise.reject(new CancellationError());
 
 			const settled = this._settledStatuses.get(settledKey);
@@ -256,6 +256,8 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 
 				this._settledStatuses.delete(settledKey);
 			}
+		} else if (opts?.reuseGeneration) {
+			this._settledStatuses.delete(settledKey);
 		}
 
 		return this.dedupeByStatusGeneration(
@@ -271,9 +273,10 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 			opts?.force,
 		).then(settled => {
 			if (
-				opts?.reuseGeneration &&
+				reuse &&
 				!settled.aborted &&
-				isSameStatusStamp(settled.stamp, this.getStatusStamp(repoKey))
+				isSameStatusStamp(settled.stamp, this.getStatusStamp(repoKey)) &&
+				this.cache.canReuseStatus(repoKey)
 			) {
 				this._settledStatuses.set(settledKey, { stamp: settled.stamp, status: settled.status });
 			}

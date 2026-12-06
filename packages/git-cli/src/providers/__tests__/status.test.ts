@@ -102,6 +102,7 @@ suite('StatusGitSubProvider — generation-stamped dedup', () => {
 
 	setup(() => {
 		cache = new Cache();
+		cache.setStatusReuseGate(() => true);
 	});
 
 	teardown(() => {
@@ -238,11 +239,50 @@ suite('StatusGitSubProvider — generation-stamped dedup', () => {
 		assert.strictEqual(fake.runs, 2, 'a reset clock must not match a read from before it');
 		fake.settle(1, 'afterReset');
 		assert.strictEqual((await afterReset)?.branch, 'afterReset');
+		await provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
+		assert.strictEqual(fake.runs, 2, 'the reuse gate outlives a reset');
 
 		cache.onWorkingTreeChanged(repoPath);
 		void provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
 		await flush();
 		assert.strictEqual(fake.runs, 3, 'a change must not be answered by the pre-change read');
+	});
+
+	test('a reuseGeneration read runs git each time while no gate, or a closed one, says the checkout is watched', async () => {
+		const fake = createDeferredGit();
+		const provider = createProvider(cache, fake.git);
+
+		for (const gate of [undefined, () => false]) {
+			cache.setStatusReuseGate(gate);
+			for (let i = 0; i < 2; i++) {
+				const read = provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
+				await flush();
+				fake.settle(fake.runs - 1, `run${fake.runs}`);
+				await read;
+			}
+		}
+		assert.strictEqual(fake.runs, 4);
+	});
+
+	test('a read settled while watched is not reused once the watch lapsed and came back in the same generation', async () => {
+		const fake = createDeferredGit();
+		const provider = createProvider(cache, fake.git);
+
+		const first = provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
+		await flush();
+		fake.settle(0, 'watched');
+		await first;
+
+		cache.setStatusReuseGate(() => false);
+		const unwatched = provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
+		await flush();
+		fake.settle(1, 'unwatched');
+		await unwatched;
+
+		cache.setStatusReuseGate(() => true);
+		void provider.getStatus(repoPath, { untracked: 'normal', reuseGeneration: true });
+		await flush();
+		assert.strictEqual(fake.runs, 3);
 	});
 
 	test('a failed read is never reused', async () => {

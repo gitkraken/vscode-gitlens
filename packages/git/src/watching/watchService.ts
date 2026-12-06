@@ -82,6 +82,7 @@ interface WorkingTreeWatcherEntry {
 	reliability: FileWatcherReliability;
 	starting: boolean;
 	awaitingStartAck: boolean;
+	reliablyLive: boolean;
 	/** Compares the host's working-tree fingerprint while the watcher isn't `reliable` */
 	pollTarget?: PollTarget;
 	/**
@@ -244,7 +245,8 @@ export class RepositoryWatchService implements UnifiedDisposable {
 
 	private readonly _onDidChangeWorkingTree = new Emitter<string>();
 	/** Global multiplexed working-tree change event (repo path) for ALL watched repos. Fires once per
-	 *  debounced flush per session — the single point that drives the cache's status clock for working-tree edits. */
+	 *  debounced flush per session, and as a working tree's watch goes live and `reliable` again, since it may have
+	 *  missed changes before — the single point that drives the cache's status clock for working-tree edits. */
 	get onDidChangeWorkingTree(): Event<string> {
 		return this._onDidChangeWorkingTree.event;
 	}
@@ -536,6 +538,17 @@ export class RepositoryWatchService implements UnifiedDisposable {
 	/** Get an existing session by repo path */
 	getSession(repoPath: string): RepositoryWatchSession | undefined {
 		return this.sessionMap.get(getRepositoryKey(repoPath))?.session;
+	}
+
+	/**
+	 * Whether every change to `repoPath` reaches {@link onDidChangeWorkingTree} or {@link onDidChangeRepository}: its
+	 * `.git` directory is watched ({@link isRepoWatched}) and its working tree's watch is live and `reliable`.
+	 */
+	isWorkingTreeWatched(repoPath: string): boolean {
+		if (!this.isRepoWatched(repoPath)) return false;
+
+		const entry = this.wtWatchers.get(getRepositoryKey(repoPath));
+		return entry != null && !entry.starting && entry.reliability === 'reliable';
 	}
 
 	/**
@@ -934,6 +947,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
 			reliability: 'reliable',
 			starting: created.awaitingStartAck || created.delegation != null,
 			awaitingStartAck: created.awaitingStartAck,
+			reliablyLive: false,
 		};
 		this.wtWatchers.set(repoPath, entry);
 		this.reconcileWorkingTreeLifecycle(entry, created.reliability, { initial: true });
@@ -1220,6 +1234,13 @@ export class RepositoryWatchService implements UnifiedDisposable {
 		this.updateWorkingTreePollTarget(entry);
 		if (startupReady || reconcileAvailability || options?.rescan) {
 			entry.session.pushWorkingTreeChanges([], true);
+		}
+
+		const reliablyLive = !entry.starting && entry.reliability === 'reliable';
+		const wentLive = reliablyLive && !entry.reliablyLive;
+		entry.reliablyLive = reliablyLive;
+		if (wentLive) {
+			this._onDidChangeWorkingTree.fire(entry.session.repoPath);
 		}
 
 		const record = this.sessionMap.get(entry.session.repoPath);
