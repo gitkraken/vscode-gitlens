@@ -141,25 +141,26 @@ export interface GitCommitsSubProvider {
 	 * marks binary or `-diff` is hashed through its blob IDs, so its change matches only one with the same contents
 	 * before and after. Hashing is whitespace-insensitive (`--stable`) unless `verbatim` is set. `paths` are literal
 	 * paths relative to the repo root (never globs) and limit the diff too, so the ID covers only those files' changes.
-	 * IDs are cached per full SHA, `paths` and `verbatim`: commits are immutable.
+	 * IDs are cached per full SHA, `paths` and `verbatim`: commits are immutable. `lazyFetch` is as on `getDiffStatus`; a
+	 * read it makes fail, a full SHA missing locally included, returns `undefined`, and is never cached.
 	 */
 	getCommitPatchIds?(
 		repoPath: string,
 		revs: readonly string[] | GitRevisionRange,
-		options?: { paths?: readonly string[]; verbatim?: boolean; limit?: number },
+		options?: { paths?: readonly string[]; verbatim?: boolean; limit?: number; lazyFetch?: boolean },
 		cancellation?: AbortSignal,
 	): Promise<Map<string, string> | undefined>;
 	/**
 	 * The patch ID (see {@link getCommitPatchIds}) of the change between two revisions, e.g. a branch's net change from
 	 * its merge base, to compare against a commit's (such as a squash commit's). `undefined` when there is no change,
-	 * when git fails, or when `verbatim` is requested on a git without it. `paths` and `verbatim` behave as in
-	 * {@link getCommitPatchIds}. Not cached: `from` and `to` may be moving refs.
+	 * when git fails, or when `verbatim` is requested on a git without it. `paths`, `verbatim` and `lazyFetch` behave as
+	 * in {@link getCommitPatchIds}. Not cached: `from` and `to` may be moving refs.
 	 */
 	getDiffPatchId?(
 		repoPath: string,
 		from: string,
 		to: string,
-		options?: { paths?: readonly string[]; verbatim?: boolean },
+		options?: { paths?: readonly string[]; verbatim?: boolean; lazyFetch?: boolean },
 		cancellation?: AbortSignal,
 	): Promise<string | undefined>;
 	getCommitFiles(repoPath: string, rev: string, cancellation?: AbortSignal): Promise<GitFileChange[]>;
