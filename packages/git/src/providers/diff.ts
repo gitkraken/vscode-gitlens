@@ -33,7 +33,13 @@ export interface GitDiffSubProvider {
 		repoPath: string,
 		to?: string,
 		from?: string,
-		options?: { uris?: (string | Uri)[]; includeUntracked?: boolean; errors?: GitErrorHandling },
+		options?: {
+			uris?: (string | Uri)[];
+			includeUntracked?: boolean;
+			errors?: GitErrorHandling;
+			/** As on `getDiffStatus` */
+			lazyFetch?: boolean;
+		},
 		cancellation?: AbortSignal,
 	): Promise<GitDiffShortStat | undefined>;
 	/**
@@ -45,7 +51,11 @@ export interface GitDiffSubProvider {
 	getChangedFilesCountByCommit?(
 		repoPath: string,
 		shas: readonly string[],
-		options?: { priority?: GitCommandPriority },
+		options?: {
+			priority?: GitCommandPriority;
+			/** As on `getDiffStatus` */
+			lazyFetch?: boolean;
+		},
 		cancellation?: AbortSignal,
 	): Promise<Map<string, GitDiffShortStat>>;
 	getDiff?(
@@ -136,6 +146,12 @@ export interface GitDiffSubProvider {
 			 */
 			untrackedInSubmodules?: boolean;
 			errors?: GitErrorHandling;
+			/**
+			 * Pass `false` to keep git from downloading missing objects in a partial clone; a read that needs one then
+			 * fails as it would offline (git 2.45+; older git downloads regardless); pass `errors: 'throw'` to tell that
+			 * failure from no changes
+			 */
+			lazyFetch?: boolean;
 		},
 	): Promise<GitFile[] | undefined>;
 	getDiffTool?(repoPath?: string): Promise<string | undefined>;
