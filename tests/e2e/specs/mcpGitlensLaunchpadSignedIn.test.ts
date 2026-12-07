@@ -44,8 +44,8 @@ function decodeLaunchpadItems(response: McpMessage): LaunchpadItem[] {
 	).toBeUndefined();
 	const result = response.result as ToolResult | undefined;
 	const text = result?.content?.[0]?.text;
-	// KEEP: printing a refusal is safe — it is GitLens' own error text, never the account's items
-	expect(result?.isError === true, `the call succeeds; refusal=${result?.isError ? text : ''}`).toBe(false);
+	// KEEP: fixed messages only — the response text can hold the account's items, even with the error flag set
+	expect(result?.isError === true, 'the call succeeds').toBe(false);
 	expect(Boolean(text), 'the result carries text content').toBe(true);
 
 	let envelope: { data?: { items?: unknown } } | undefined;
