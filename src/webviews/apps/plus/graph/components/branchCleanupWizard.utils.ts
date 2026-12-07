@@ -1,4 +1,11 @@
-import type { BranchCleanupReason, BranchCleanupScanItem } from '@gitlens/git/utils/branchCleanup.utils.js';
+import type {
+	BranchCleanupDeleteItem,
+	BranchCleanupDeleteRequest,
+	BranchCleanupDeleteResult,
+	BranchCleanupReason,
+	BranchCleanupScan,
+	BranchCleanupScanItem,
+} from '@gitlens/git/utils/branchCleanup.utils.js';
 
 export type BranchCleanupFilter = 'safe' | 'review' | 'all';
 
@@ -12,6 +19,15 @@ export type BranchCleanupPlan = {
 	agentSessions: BranchCleanupScanItem[];
 	remoteBranches: BranchCleanupScanItem[];
 };
+
+export type BranchCleanupDeleteGroups = {
+	failed: BranchCleanupDeleteItem[];
+	skipped: BranchCleanupDeleteItem[];
+	deleted: BranchCleanupDeleteItem[];
+	remotes: BranchCleanupDeleteItem[];
+};
+
+const recentDeleteResultMs = 10 * 60 * 1000;
 
 const landedReasons: readonly BranchCleanupReason[] = [
 	'merged',
@@ -178,4 +194,60 @@ export function buildBranchCleanupPlan(
 	}
 
 	return plan;
+}
+
+export function createBranchCleanupDeleteRequest(
+	scan: BranchCleanupScan,
+	plan: BranchCleanupPlan,
+	options: { deleteRemotes: boolean },
+): BranchCleanupDeleteRequest {
+	return {
+		scannedAt: scan.scannedAt,
+		items: plan.items.map(item => ({
+			type: item.type,
+			name: item.name,
+			sha: item.sha,
+			worktreePath: item.worktree?.path,
+		})),
+		deleteRemotes: options.deleteRemotes && plan.remoteBranches.length > 0,
+	};
+}
+
+export function groupBranchCleanupDeleteResult(result: BranchCleanupDeleteResult): BranchCleanupDeleteGroups {
+	const groups: BranchCleanupDeleteGroups = { failed: [], skipped: [], deleted: [], remotes: [] };
+	for (const item of result.items) {
+		switch (item.status) {
+			case 'failed':
+				groups.failed.push(item);
+				break;
+			case 'skipped':
+				groups.skipped.push(item);
+				break;
+			case 'deleted':
+				groups.deleted.push(item);
+				break;
+		}
+
+		if (item.remote != null) {
+			groups.remotes.push(item);
+		}
+	}
+	return groups;
+}
+
+export function getBranchCleanupDeleteProgress(result: BranchCleanupDeleteResult | undefined): {
+	completed: number;
+	total: number;
+} {
+	if (result == null) return { completed: 0, total: 0 };
+
+	return { completed: result.totals.total - result.totals.pending, total: result.totals.total };
+}
+
+export function hasBranchCleanupDeleteLeftovers(result: BranchCleanupDeleteResult): boolean {
+	return result.totals.failed > 0 || result.totals.skipped > 0;
+}
+
+export function isBranchCleanupDeleteResultRecent(result: BranchCleanupDeleteResult, now: number): boolean {
+	return result.completedAt == null || now - result.completedAt <= recentDeleteResultMs;
 }

@@ -503,6 +503,8 @@ export interface TelemetryEvents extends WebviewShowAbortedEvents, WebviewShownE
 	'graph/gitHealth/tabChanged': GraphGitHealthTabChangedEvent;
 	/** Sent when the Graph leaves Repository Health display mode (close button, sidebar rail, external search request, etc.) */
 	'graph/gitHealth/closed': GraphGitHealthClosedEvent;
+	/** Sent when a branch and worktree cleanup run in Repository Health finishes (completed or cancelled) */
+	'graph/gitHealth/branchCleanup/completed': GraphGitHealthBranchCleanupCompletedEvent;
 
 	/** Sent when the embedded Visual History (timeline) visualization becomes visible */
 	'graph/timeline/shown': GraphTimelineShownEvent;
@@ -2717,6 +2719,16 @@ interface GraphGitHealthTabChangedEvent extends GraphContextEventData {
 
 interface GraphGitHealthClosedEvent extends GraphContextEventData {
 	tab: GraphHealthTab;
+}
+
+interface GraphGitHealthBranchCleanupCompletedEvent extends GraphContextEventData {
+	'items.deleted': number;
+	'items.failed': number;
+	'items.skipped': number;
+	'remotes.deleted': number;
+	'remotes.failed': number;
+	'remotes.skipped': number;
+	cancelled: boolean;
 }
 
 interface GraphPreviewBannerEvent extends GraphContextEventData {

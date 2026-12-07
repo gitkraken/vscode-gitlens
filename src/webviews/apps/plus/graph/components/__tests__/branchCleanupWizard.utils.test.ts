@@ -1,15 +1,25 @@
 import * as assert from 'assert';
-import type { BranchCleanupScanItem } from '@gitlens/git/utils/branchCleanup.utils.js';
+import type {
+	BranchCleanupDeleteItem,
+	BranchCleanupDeleteResult,
+	BranchCleanupScan,
+	BranchCleanupScanItem,
+} from '@gitlens/git/utils/branchCleanup.utils.js';
 import {
 	buildBranchCleanupPlan,
 	countBranchCleanupItems,
 	countBranchCleanupRemoteBranches,
+	createBranchCleanupDeleteRequest,
 	filterBranchCleanupItems,
+	getBranchCleanupDeleteProgress,
 	getBranchCleanupItemKey,
 	getBranchCleanupSelectAllState,
 	getDefaultBranchCleanupSelection,
 	getSelectedBranchCleanupItems,
+	groupBranchCleanupDeleteResult,
+	hasBranchCleanupDeleteLeftovers,
 	hasBranchCleanupUnmergedCommits,
+	isBranchCleanupDeleteResultRecent,
 	reconcileBranchCleanupSelection,
 	setBranchCleanupItemSelected,
 	setBranchCleanupVisibleSelected,
@@ -314,5 +324,122 @@ suite('buildBranchCleanupPlan', () => {
 
 	test('is empty when nothing is selected', () => {
 		assert.strictEqual(buildBranchCleanupPlan([], { deleteRemotes: true }).items.length, 0);
+	});
+});
+
+suite('createBranchCleanupDeleteRequest', () => {
+	const tracked = branch('tracked', { upstream: { name: 'origin/tracked', state: 'tracking', sha: 'remote-sha' } });
+	const withWorktree = branch('wt', {
+		kind: 'review',
+		reasons: ['worktreeHasChanges', 'merged'],
+		worktree: { path: '/worktrees/wt', hasWorkingChanges: true, agentActive: false },
+	});
+	const orphan = worktree('orphan');
+	const scan: BranchCleanupScan = {
+		repoPath: '/repo',
+		scannedAt: 42,
+		items: [tracked, withWorktree, orphan],
+		summary: { safe: 2, review: 1 },
+	};
+
+	test('sends only the identity of each planned item and the scan it came from', () => {
+		const plan = buildBranchCleanupPlan(scan.items, { deleteRemotes: true });
+
+		assert.deepStrictEqual(createBranchCleanupDeleteRequest(scan, plan, { deleteRemotes: true }), {
+			scannedAt: 42,
+			items: [
+				{ type: 'branch', name: 'tracked', sha: 'tracked-sha', worktreePath: undefined },
+				{ type: 'branch', name: 'wt', sha: 'wt-sha', worktreePath: '/worktrees/wt' },
+				{ type: 'worktree', name: 'orphan', sha: '', worktreePath: '/worktrees/orphan' },
+			],
+			deleteRemotes: true,
+		});
+	});
+
+	test('asks for no remote deletes when the option is off or no planned branch has one', () => {
+		const all = buildBranchCleanupPlan(scan.items, { deleteRemotes: false });
+		assert.strictEqual(createBranchCleanupDeleteRequest(scan, all, { deleteRemotes: false }).deleteRemotes, false);
+
+		const noRemotes = buildBranchCleanupPlan([withWorktree, orphan], { deleteRemotes: true });
+		assert.strictEqual(
+			createBranchCleanupDeleteRequest(scan, noRemotes, { deleteRemotes: true }).deleteRemotes,
+			false,
+		);
+	});
+});
+
+suite('branch cleanup delete results', () => {
+	function item(name: string, overrides: Partial<BranchCleanupDeleteItem>): BranchCleanupDeleteItem {
+		return { type: 'branch', name: name, sha: `${name}-sha`, status: 'pending', ...overrides };
+	}
+
+	function result(
+		items: BranchCleanupDeleteItem[],
+		overrides: Partial<BranchCleanupDeleteResult> = {},
+	): BranchCleanupDeleteResult {
+		const count = (status: BranchCleanupDeleteItem['status']) => items.filter(i => i.status === status).length;
+		return {
+			repoPath: '/repo',
+			startedAt: 1000,
+			completedAt: 2000,
+			cancelled: false,
+			items: items,
+			totals: {
+				total: items.length,
+				pending: count('pending') + count('running'),
+				deleted: count('deleted'),
+				failed: count('failed'),
+				skipped: count('skipped'),
+				remotesDeleted: 0,
+				remotesFailed: 0,
+				remotesSkipped: 0,
+			},
+			...overrides,
+		};
+	}
+
+	const deleted = item('deleted', { status: 'deleted' });
+	const deletedWithRemote = item('with-remote', {
+		status: 'deleted',
+		remote: { name: 'origin/with-remote', status: 'skipped', reason: 'remoteChanged' },
+	});
+	const failed = item('failed', { status: 'failed', reason: 'error', message: 'boom' });
+	const skipped = item('skipped', { status: 'skipped', reason: 'changed' });
+	const running = item('running', { status: 'running' });
+	const pending = item('pending', {});
+
+	test('groups items by outcome and lists remote outcomes separately', () => {
+		assert.deepStrictEqual(
+			groupBranchCleanupDeleteResult(result([deleted, failed, deletedWithRemote, skipped, pending])),
+			{
+				failed: [failed],
+				skipped: [skipped],
+				deleted: [deleted, deletedWithRemote],
+				remotes: [deletedWithRemote],
+			},
+		);
+	});
+
+	test('counts finished items for the progress', () => {
+		assert.deepStrictEqual(getBranchCleanupDeleteProgress(undefined), { completed: 0, total: 0 });
+		assert.deepStrictEqual(
+			getBranchCleanupDeleteProgress(result([deleted, failed, running, pending], { completedAt: undefined })),
+			{ completed: 2, total: 4 },
+		);
+	});
+
+	test('has leftovers only when something failed or was skipped', () => {
+		assert.strictEqual(hasBranchCleanupDeleteLeftovers(result([deleted, deletedWithRemote])), false);
+		assert.strictEqual(hasBranchCleanupDeleteLeftovers(result([deleted, failed])), true);
+		assert.strictEqual(hasBranchCleanupDeleteLeftovers(result([deleted, skipped])), true);
+	});
+
+	test('treats a running or recently finished run as recent', () => {
+		assert.strictEqual(
+			isBranchCleanupDeleteResultRecent(result([running], { completedAt: undefined }), 1e12),
+			true,
+		);
+		assert.strictEqual(isBranchCleanupDeleteResultRecent(result([deleted]), 2000 + 60 * 1000), true);
+		assert.strictEqual(isBranchCleanupDeleteResultRecent(result([deleted]), 2000 + 60 * 60 * 1000), false);
 	});
 });

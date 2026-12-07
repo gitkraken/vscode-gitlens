@@ -1,31 +1,49 @@
 import type { ConfigurationChangeEvent, Disposable, Event } from 'vscode';
-import { EventEmitter } from 'vscode';
+import { EventEmitter, l10n } from 'vscode';
+import { BranchError } from '@gitlens/git/errors.js';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import type { RepositoryChangeEvent } from '@gitlens/git/models/repositoryChangeEvent.js';
 import type { GitWorktree } from '@gitlens/git/models/worktree.js';
+import type { GitCommandPriority } from '@gitlens/git/run.types.js';
+import { splitRemoteBranchName } from '@gitlens/git/utils/branch.utils.js';
 import type {
 	BranchCleanupBranchEntry,
+	BranchCleanupDeleteFacts,
+	BranchCleanupDeleteFailure,
+	BranchCleanupDeleteItem,
+	BranchCleanupDeleteRequest,
+	BranchCleanupDeleteResult,
 	BranchCleanupFacts,
 	BranchCleanupScan,
+	BranchCleanupScanItem,
 	BranchCleanupSummary,
 	BranchCleanupWorktreeEntry,
 } from '@gitlens/git/utils/branchCleanup.utils.js';
 import {
 	createBranchCleanupFacts,
 	createBranchCleanupScan,
+	decideBranchCleanupDelete,
 	getAgentActiveWorktreePaths,
+	getBranchCleanupBranchDeleteFailure,
 	getBranchCleanupMergedState,
+	getBranchCleanupWorktreeDeleteFailure,
 	isProtectedBranchName,
 	isWorktreeAgentActive,
 	resolveBranchCleanupDefaultTarget,
+	resolveBranchCleanupDeleteRequest,
 	selectBranchCleanupTarget,
+	summarizeBranchCleanupDelete,
 } from '@gitlens/git/utils/branchCleanup.utils.js';
 import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import type { Deferrable } from '@gitlens/utils/debounce.js';
 import { debounce } from '@gitlens/utils/debounce.js';
 import { debug } from '@gitlens/utils/decorators/log.js';
+import type { ScopedLogger } from '@gitlens/utils/logger.scoped.js';
+import { getScopedLogger } from '@gitlens/utils/logger.scoped.js';
+import { arePathsEqual } from '@gitlens/utils/path.js';
 import { mapBounded } from '@gitlens/utils/promise.js';
 import type { Container } from '../container.js';
+import { getPresentableErrorMessage } from '../errors.js';
 import { configuration } from '../system/-webview/configuration.js';
 import type { GitRepositoryService } from './gitRepositoryService.js';
 import type { GlRepository } from './models/repository.js';
@@ -36,16 +54,73 @@ const workingChangesConcurrency = 4;
 
 type MergedState = BranchCleanupFacts['merged'];
 
+type DefaultBranchMatcher = (branch: {
+	readonly name: string;
+	readonly upstream?: { readonly name: string };
+}) => boolean;
+
+type DeleteContext = {
+	branchesByName: ReadonlyMap<string, GitBranch>;
+	remoteNames: readonly string[];
+	isDefault: DefaultBranchMatcher;
+	protectedPatterns: readonly string[];
+};
+
+type DeleteItemUpdate = (changes: Partial<BranchCleanupDeleteItem>) => void;
+
+function resolveDefaultBranch(
+	branchesByName: ReadonlyMap<string, GitBranch>,
+	defaultBranch: string | undefined,
+	remoteNames: readonly string[],
+): { target: string | undefined; isDefault: DefaultBranchMatcher } {
+	const target = resolveBranchCleanupDefaultTarget(defaultBranch, name => branchesByName.has(name), remoteNames);
+	const targetBranch = target != null ? branchesByName.get(target) : undefined;
+	const name = targetBranch?.remote ? targetBranch.nameWithoutRemote : target;
+	return {
+		target: target,
+		isDefault: branch => name != null && (branch.name === name || branch.upstream?.name === target),
+	};
+}
+
+function toWorktreeDeleteFacts(
+	worktree: GitWorktree | undefined,
+	hasWorkingChanges: boolean | undefined,
+	agentActivePaths: readonly string[],
+): BranchCleanupDeleteFacts['worktree'] {
+	if (worktree == null) return undefined;
+
+	return {
+		branch: worktree.type === 'branch' ? (worktree.branchName ?? worktree.branch?.name) : undefined,
+		opened: worktree.opened,
+		isDefault: worktree.isDefault,
+		locked: Boolean(worktree.locked),
+		prunable: Boolean(worktree.prunable),
+		hasWorkingChanges: hasWorkingChanges,
+		agentActive: isWorktreeAgentActive(worktree.path, agentActivePaths),
+	};
+}
+
+function toFailureChanges(failure: BranchCleanupDeleteFailure, ex: unknown): Partial<BranchCleanupDeleteItem> {
+	return failure.status === 'failed' ? { ...failure, message: getPresentableErrorMessage(ex) } : failure;
+}
+
 export class BranchCleanupService implements Disposable {
 	private readonly _onDidChange = new EventEmitter<string>();
 	get onDidChange(): Event<string> {
 		return this._onDidChange.event;
 	}
 
+	private readonly _onDidChangeDeleteProgress = new EventEmitter<BranchCleanupDeleteResult>();
+	get onDidChangeDeleteProgress(): Event<BranchCleanupDeleteResult> {
+		return this._onDidChangeDeleteProgress.event;
+	}
+
 	private readonly _disposables: Disposable[];
 	private _agentStatusDisposable: Disposable | undefined;
 	private _agentActivePaths: readonly string[];
 	private readonly _changedRepoPaths = new Set<string>();
+	private readonly _deleteResults = new Map<string, BranchCleanupDeleteResult>();
+	private readonly _deletes = new Map<string, Promise<BranchCleanupDeleteResult | undefined>>();
 	private _epoch = 0;
 	private readonly _fireChangedDebounced: Deferrable<() => void>;
 	private readonly _scans = new Map<string, BranchCleanupScan>();
@@ -56,11 +131,13 @@ export class BranchCleanupService implements Disposable {
 		this._agentActivePaths = this.getAgentActivePaths();
 		this._disposables = [
 			this._onDidChange,
+			this._onDidChangeDeleteProgress,
 			container.git.onDidChangeRepository(e => this.onRepositoryChanged(e)),
 			container.git.onDidChangeRepositories(e => {
 				for (const repo of e.removed) {
 					this._scans.delete(repo.path);
 					this._summaries.delete(repo.path);
+					this._deleteResults.delete(repo.path);
 				}
 			}),
 			configuration.onDidChange(e => this.onConfigurationChanged(e)),
@@ -85,6 +162,346 @@ export class BranchCleanupService implements Disposable {
 
 	getLastScan(repoPath: string): BranchCleanupScan | undefined {
 		return this._scans.get(repoPath);
+	}
+
+	getLastDeleteResult(repoPath: string): BranchCleanupDeleteResult | undefined {
+		return this._deleteResults.get(repoPath);
+	}
+
+	@debug({
+		args: (repoPath, request) => ({
+			repoPath: repoPath,
+			items: request.items.length,
+			deleteRemotes: request.deleteRemotes,
+		}),
+	})
+	async delete(
+		repoPath: string,
+		request: BranchCleanupDeleteRequest,
+		signal?: AbortSignal,
+	): Promise<BranchCleanupDeleteResult | undefined> {
+		const scope = getScopedLogger();
+
+		const previous = this._deletes.get(repoPath);
+		const run = (async () => {
+			if (previous != null) {
+				try {
+					await previous;
+				} catch {}
+			}
+			return this.runDelete(repoPath, request, signal, scope);
+		})();
+		this._deletes.set(repoPath, run);
+
+		try {
+			return await run;
+		} finally {
+			if (this._deletes.get(repoPath) === run) {
+				this._deletes.delete(repoPath);
+			}
+		}
+	}
+
+	private async runDelete(
+		repoPath: string,
+		request: BranchCleanupDeleteRequest,
+		signal: AbortSignal | undefined,
+		scope: ScopedLogger | undefined,
+	): Promise<BranchCleanupDeleteResult | undefined> {
+		const repo = this.container.git.getRepository(repoPath);
+		if (repo == null || !this.supports(repo)) return undefined;
+
+		const svc = this.container.git.getRepositoryService(repo.path);
+		const entries = resolveBranchCleanupDeleteRequest(this._scans.get(repoPath), request);
+		const items = entries.map(e => e.item);
+		const startedAt = Date.now();
+		let cancelled = false;
+
+		const publish = (completedAt?: number): BranchCleanupDeleteResult => {
+			const snapshot: BranchCleanupDeleteResult = {
+				repoPath: repoPath,
+				startedAt: startedAt,
+				completedAt: completedAt,
+				cancelled: cancelled,
+				items: [...items],
+				totals: summarizeBranchCleanupDelete(items),
+			};
+			this._deleteResults.set(repoPath, snapshot);
+			this._onDidChangeDeleteProgress.fire(snapshot);
+			return snapshot;
+		};
+		const updater =
+			(index: number): DeleteItemUpdate =>
+			changes => {
+				items[index] = { ...items[index], ...changes };
+				publish();
+			};
+
+		publish();
+
+		try {
+			const context = await this.getDeleteContext(svc, signal);
+
+			const orphans: { scanned: BranchCleanupScanItem; update: DeleteItemUpdate }[] = [];
+			for (let i = 0; i < entries.length; i++) {
+				const { scanned } = entries[i];
+				if (scanned == null) continue;
+				if (scanned.type === 'worktree') {
+					orphans.push({ scanned: scanned, update: updater(i) });
+					continue;
+				}
+
+				signal?.throwIfAborted();
+				await this.deleteBranchItem(svc, scanned, request.deleteRemotes, context, signal, updater(i));
+			}
+
+			if (orphans.length) {
+				signal?.throwIfAborted();
+				await this.pruneWorktreeItems(svc, orphans, signal);
+			}
+		} catch (ex) {
+			if (isCancellationError(ex) || signal?.aborted) {
+				cancelled = true;
+			} else {
+				scope?.error(ex);
+				const message = getPresentableErrorMessage(ex);
+				for (let i = 0; i < items.length; i++) {
+					if (items[i].status === 'pending' || items[i].status === 'running') {
+						items[i] = { ...items[i], status: 'failed', reason: 'error', message: message };
+					}
+				}
+			}
+		}
+
+		for (let i = 0; i < items.length; i++) {
+			if (items[i].status === 'pending' || items[i].status === 'running') {
+				items[i] = { ...items[i], status: 'skipped', reason: 'cancelled' };
+			}
+		}
+
+		this._scans.delete(repoPath);
+		this.invalidate(repoPath);
+
+		return publish(Date.now());
+	}
+
+	private async getDeleteContext(svc: GitRepositoryService, signal: AbortSignal | undefined): Promise<DeleteContext> {
+		const [branchesResult, remotes, defaultBranch] = await Promise.all([
+			svc.branches.getBranches(undefined, signal),
+			svc.remotes.getRemotes(undefined, signal),
+			svc.branches.getDefaultBranchName(undefined, { local: true }, signal),
+		]);
+
+		const branchesByName = new Map(branchesResult.values.map(b => [b.name, b]));
+		const remoteNames = remotes.map(r => r.name);
+		return {
+			branchesByName: branchesByName,
+			remoteNames: remoteNames,
+			isDefault: resolveDefaultBranch(branchesByName, defaultBranch, remoteNames).isDefault,
+			protectedPatterns: configuration.get('branchCleanup.protectedBranches') ?? [],
+		};
+	}
+
+	private async getBranchDeleteFacts(
+		svc: GitRepositoryService,
+		scanned: BranchCleanupScanItem,
+		context: DeleteContext,
+		signal: AbortSignal | undefined,
+	): Promise<BranchCleanupDeleteFacts> {
+		const [sha, head, worktrees] = await Promise.all([
+			svc.refs.validateReference(`refs/heads/${scanned.name}`, { force: true }, signal),
+			svc.branches.getCurrentHead?.(undefined, signal),
+			svc.worktrees?.getWorktrees({ force: true }, signal) ?? Promise.resolve([]),
+		]);
+
+		const scannedPath = scanned.worktree?.path;
+		const worktree = scannedPath != null ? worktrees.find(w => arePathsEqual(w.path, scannedPath)) : undefined;
+		const hasWorkingChanges =
+			worktree != null ? await this.getWorktreeHasWorkingChanges(worktree, signal, 'normal') : undefined;
+
+		return {
+			sha: sha,
+			current: head?.branch === scanned.name,
+			isDefault: context.isDefault(context.branchesByName.get(scanned.name) ?? { name: scanned.name }),
+			protected: isProtectedBranchName(scanned.name, context.protectedPatterns),
+			checkedOutPaths: worktrees
+				.filter(w => w.type === 'branch' && (w.branchName ?? w.branch?.name) === scanned.name)
+				.map(w => w.path),
+			worktree: toWorktreeDeleteFacts(worktree, hasWorkingChanges, this.getAgentActivePaths()),
+		};
+	}
+
+	private async deleteBranchItem(
+		svc: GitRepositoryService,
+		scanned: BranchCleanupScanItem,
+		deleteRemotes: boolean,
+		context: DeleteContext,
+		signal: AbortSignal | undefined,
+		update: DeleteItemUpdate,
+	): Promise<void> {
+		update({ status: 'running' });
+
+		let decision;
+		try {
+			decision = decideBranchCleanupDelete(
+				scanned,
+				await this.getBranchDeleteFacts(svc, scanned, context, signal),
+			);
+		} catch (ex) {
+			if (isCancellationError(ex) || signal?.aborted) throw ex;
+
+			update({ status: 'failed', reason: 'error', message: getPresentableErrorMessage(ex) });
+			return;
+		}
+
+		if (decision.action === 'skip') {
+			update({ status: 'skipped', reason: decision.reason });
+			return;
+		}
+
+		let worktreeRemoved = false;
+		if (decision.removeWorktree && scanned.worktree != null) {
+			try {
+				if (svc.worktrees == null) throw new Error(l10n.t('Worktrees are not supported in this repository'));
+
+				await svc.worktrees.deleteWorktree(
+					scanned.worktree.path,
+					decision.forceWorktree ? { force: true } : undefined,
+				);
+				worktreeRemoved = true;
+			} catch (ex) {
+				update(toFailureChanges(getBranchCleanupWorktreeDeleteFailure(ex), ex));
+				return;
+			}
+		}
+
+		try {
+			if (svc.refs.deleteReference == null) {
+				throw new Error(l10n.t('Deleting branches is not supported in this repository'));
+			}
+
+			await svc.refs.deleteReference(`refs/heads/${scanned.name}`, { expected: scanned.sha });
+		} catch (ex) {
+			update({
+				...toFailureChanges(getBranchCleanupBranchDeleteFailure(ex), ex),
+				worktreeRemoved: worktreeRemoved,
+			});
+			return;
+		}
+
+		update({
+			status: 'deleted',
+			worktreeRemoved: worktreeRemoved,
+			remote:
+				deleteRemotes && scanned.upstream?.state === 'tracking'
+					? await this.deleteUpstream(svc, scanned, context.remoteNames)
+					: undefined,
+		});
+	}
+
+	private async deleteUpstream(
+		svc: GitRepositoryService,
+		scanned: BranchCleanupScanItem,
+		remoteNames: readonly string[],
+	): Promise<BranchCleanupDeleteItem['remote']> {
+		const upstreamName = scanned.upstream?.name ?? '';
+		const expected = scanned.upstream?.sha;
+		const split = splitRemoteBranchName(upstreamName, remoteNames);
+		if (split == null || expected == null || svc.branches.deleteRemoteBranch == null) {
+			return { name: upstreamName, status: 'skipped', reason: 'remoteUnverified' };
+		}
+
+		if (expected !== scanned.sha) {
+			let base;
+			try {
+				base = await svc.refs.getMergeBase(expected, scanned.sha);
+			} catch {
+				base = undefined;
+			}
+			if (base == null) return { name: upstreamName, status: 'skipped', reason: 'remoteUnverified' };
+			if (base !== expected) return { name: upstreamName, status: 'skipped', reason: 'remoteAhead' };
+		}
+
+		const [remote, branch] = split;
+		try {
+			await svc.branches.deleteRemoteBranch(branch, remote, { expected: expected });
+			return { name: upstreamName, status: 'deleted' };
+		} catch (ex) {
+			if (BranchError.is(ex, 'remoteChanged')) {
+				return { name: upstreamName, status: 'skipped', reason: 'remoteChanged' };
+			}
+
+			return { name: upstreamName, status: 'failed', reason: 'error', message: getPresentableErrorMessage(ex) };
+		}
+	}
+
+	private async pruneWorktreeItems(
+		svc: GitRepositoryService,
+		orphans: readonly { scanned: BranchCleanupScanItem; update: DeleteItemUpdate }[],
+		signal: AbortSignal | undefined,
+	): Promise<void> {
+		const worktreesProvider = svc.worktrees;
+		if (worktreesProvider == null) {
+			for (const { update } of orphans) {
+				update({ status: 'skipped', reason: 'changed' });
+			}
+			return;
+		}
+
+		for (const { update } of orphans) {
+			update({ status: 'running' });
+		}
+
+		const worktrees = await worktreesProvider.getWorktrees({ force: true }, signal);
+		const agentActivePaths = this.getAgentActivePaths();
+		const findWorktree = (list: readonly GitWorktree[], path: string | undefined) =>
+			path != null ? list.find(w => arePathsEqual(w.path, path)) : undefined;
+
+		const pruning: { scanned: BranchCleanupScanItem; update: DeleteItemUpdate }[] = [];
+		for (const orphan of orphans) {
+			const decision = decideBranchCleanupDelete(orphan.scanned, {
+				sha: undefined,
+				current: false,
+				isDefault: false,
+				protected: false,
+				checkedOutPaths: [],
+				worktree: toWorktreeDeleteFacts(
+					findWorktree(worktrees, orphan.scanned.worktree?.path),
+					undefined,
+					agentActivePaths,
+				),
+			});
+			if (decision.action === 'skip') {
+				orphan.update({ status: 'skipped', reason: decision.reason });
+			} else {
+				pruning.push(orphan);
+			}
+		}
+		if (!pruning.length) return;
+
+		let remaining: GitWorktree[];
+		try {
+			await worktreesProvider.pruneWorktrees();
+			remaining = await worktreesProvider.getWorktrees({ force: true });
+		} catch (ex) {
+			const message = getPresentableErrorMessage(ex);
+			for (const { update } of pruning) {
+				update({ status: 'failed', reason: 'error', message: message });
+			}
+			return;
+		}
+
+		for (const { scanned, update } of pruning) {
+			if (findWorktree(remaining, scanned.worktree?.path) == null) {
+				update({ status: 'deleted', worktreeRemoved: true });
+			} else {
+				update({
+					status: 'failed',
+					reason: 'error',
+					message: l10n.t('The worktree record is still present after pruning'),
+				});
+			}
+		}
 	}
 
 	@debug({ args: repoPath => ({ repoPath: repoPath }) })
@@ -136,9 +553,7 @@ export class BranchCleanupService implements Disposable {
 		const hasBranch = (name: string): boolean => branchesByName.has(name);
 		const remoteNames = remotes.map(r => r.name);
 
-		const defaultTarget = resolveBranchCleanupDefaultTarget(defaultBranch, hasBranch, remoteNames);
-		const defaultTargetBranch = defaultTarget != null ? branchesByName.get(defaultTarget) : undefined;
-		const defaultName = defaultTargetBranch?.remote ? defaultTargetBranch.nameWithoutRemote : defaultTarget;
+		const { target: defaultTarget, isDefault } = resolveDefaultBranch(branchesByName, defaultBranch, remoteNames);
 
 		const local = branchesResult.values.filter(b => !b.remote);
 		const targets = await this.getTargets(svc, local, defaultTarget, hasBranch, remoteNames);
@@ -157,8 +572,6 @@ export class BranchCleanupService implements Disposable {
 		);
 
 		const protectedPatterns = configuration.get('branchCleanup.protectedBranches') ?? [];
-		const isDefault = (branch: GitBranch): boolean =>
-			defaultName != null && (branch.name === defaultName || branch.upstream?.name === defaultTarget);
 
 		if (deep) {
 			const candidates = local.filter(b => {
@@ -193,6 +606,7 @@ export class BranchCleanupService implements Disposable {
 							: undefined,
 				}),
 				upstreamName: b.upstream?.name,
+				upstreamSha: b.upstream != null ? branchesByName.get(b.upstream.name)?.sha : undefined,
 			};
 		});
 
@@ -356,6 +770,7 @@ export class BranchCleanupService implements Disposable {
 	private async getWorktreeHasWorkingChanges(
 		worktree: GitWorktree,
 		signal: AbortSignal | undefined,
+		priority: GitCommandPriority = 'background',
 	): Promise<boolean | undefined> {
 		if (worktree.prunable) return false;
 		if (worktree.type === 'bare' || worktree.opened || worktree.isDefault) return undefined;
@@ -364,7 +779,7 @@ export class BranchCleanupService implements Disposable {
 			return await this.container.git
 				.getRepositoryService(worktree.path)
 				.status.hasWorkingChanges(
-					{ staged: true, unstaged: true, untracked: true, priority: 'background' },
+					{ staged: true, unstaged: true, untracked: true, priority: priority },
 					signal,
 				);
 		} catch (ex) {

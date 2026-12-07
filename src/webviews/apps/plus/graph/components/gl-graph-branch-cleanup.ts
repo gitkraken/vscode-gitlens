@@ -6,7 +6,11 @@ import { customElement, state } from 'lit/decorators.js';
 import { srOnly } from '@gitlens/components/components/styles/lit/a11y.css.js';
 import { scrollableBase } from '@gitlens/components/components/styles/lit/base.css.js';
 import type {
+	BranchCleanupDeleteItem,
+	BranchCleanupDeleteReason,
+	BranchCleanupDeleteResult,
 	BranchCleanupReason,
+	BranchCleanupRemoteDeleteReason,
 	BranchCleanupScan,
 	BranchCleanupScanItem,
 } from '@gitlens/git/utils/branchCleanup.utils.js';
@@ -24,11 +28,16 @@ import {
 	buildBranchCleanupPlan,
 	countBranchCleanupItems,
 	countBranchCleanupRemoteBranches,
+	createBranchCleanupDeleteRequest,
 	filterBranchCleanupItems,
+	getBranchCleanupDeleteProgress,
 	getBranchCleanupItemKey,
 	getBranchCleanupSelectAllState,
 	getDefaultBranchCleanupSelection,
 	getSelectedBranchCleanupItems,
+	groupBranchCleanupDeleteResult,
+	hasBranchCleanupDeleteLeftovers,
+	isBranchCleanupDeleteResultRecent,
 	reconcileBranchCleanupSelection,
 	setBranchCleanupItemSelected,
 	setBranchCleanupVisibleSelected,
@@ -39,9 +48,16 @@ import '../../../shared/components/formatted-date.js';
 import '../../../shared/components/segmented/segmented.js';
 import '@gitlens/components/components/codeIcon.js';
 
-export type BranchCleanupDeleteDetail = { repoPath: string; plan: BranchCleanupPlan };
+type BranchCleanupStep = 'review' | 'confirm' | 'progress' | 'result';
 
-type BranchCleanupStep = 'review' | 'confirm';
+const collapsedDeletedLimit = 10;
+
+let dismissedDeleteRun: { repoPath: string; startedAt: number } | undefined;
+let activeDelete: { repoPath: string; controller: AbortController; owner: GlGraphBranchCleanup } | undefined;
+
+function isDismissedDeleteRun(result: BranchCleanupDeleteResult): boolean {
+	return dismissedDeleteRun?.repoPath === result.repoPath && dismissedDeleteRun.startedAt === result.startedAt;
+}
 
 export function getBranchCleanupReasonLabel(reason: BranchCleanupReason, mergedInto: string | undefined): string {
 	switch (reason) {
@@ -77,6 +93,50 @@ export function getBranchCleanupReasonLabel(reason: BranchCleanupReason, mergedI
 			return l10n.t('Upstream is gone and it has no commits of its own');
 		case 'worktreePrunable':
 			return l10n.t('Worktree folder is missing');
+	}
+}
+
+export function getBranchCleanupDeleteReasonLabel(reason: BranchCleanupDeleteReason): string {
+	switch (reason) {
+		case 'notScanned':
+			return l10n.t('Not part of the latest check');
+		case 'cancelled':
+			return l10n.t('Cancelled');
+		case 'changed':
+			return l10n.t('Changed since the check');
+		case 'current':
+			return l10n.t('Now checked out');
+		case 'default':
+			return l10n.t('Now the default branch');
+		case 'protected':
+			return l10n.t('Now a protected branch');
+		case 'checkedOut':
+			return l10n.t('Now checked out in a worktree');
+		case 'worktreeChanged':
+			return l10n.t('Its worktree now has changes or a different branch');
+		case 'worktreeOpened':
+			return l10n.t('Its worktree is now open in this window');
+		case 'worktreeDefault':
+			return l10n.t('Its worktree is now the main worktree');
+		case 'worktreeLocked':
+			return l10n.t('Its worktree is locked — unlock it, then try again');
+		case 'agentAttached':
+			return l10n.t('An agent is now active in its worktree');
+		case 'error':
+			return l10n.t('Failed');
+	}
+}
+
+export function getBranchCleanupRemoteDeleteReasonLabel(reason: BranchCleanupRemoteDeleteReason): string {
+	switch (reason) {
+		case 'remoteChanged':
+			return l10n.t('The remote branch changed since it was last fetched');
+		case 'remoteAhead':
+			return l10n.t('The remote branch has commits that the local branch does not');
+		case 'remoteUnverified':
+			return l10n.t("The remote branch couldn't be verified");
+		case 'error':
+			return l10n.t('Failed');
 	}
 }
 
@@ -314,6 +374,46 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			font-size: var(--gl-font-sm);
 			color: var(--vscode-descriptionForeground);
 		}
+
+		.status-ok {
+			color: var(--gl-color-feedback-success-quiet-fg);
+		}
+
+		.status-warning {
+			color: var(--gl-color-feedback-warning-quiet-fg);
+		}
+
+		.status-error {
+			color: var(--gl-color-feedback-danger-quiet-fg);
+		}
+
+		.progress__status,
+		.result__summary {
+			margin: 0 0 var(--gl-space-8);
+		}
+
+		.progress__bar {
+			box-sizing: border-box;
+			width: 100%;
+			max-width: 64rem;
+			margin: 0 0 var(--gl-space-12);
+			accent-color: var(--vscode-progressBar-background);
+		}
+
+		.group__summary {
+			font-weight: var(--gl-font-weight-semibold);
+			cursor: pointer;
+		}
+
+		.group__summary code-icon {
+			color: var(--gl-color-feedback-success-quiet-fg);
+			vertical-align: text-bottom;
+		}
+
+		.group__summary:focus-visible {
+			outline: var(--gl-border-width) solid var(--gl-color-border-focus);
+			outline-offset: 2px;
+		}
 	`;
 	static override styles = [scrollableBase, srOnly, GlGraphBranchCleanup.componentStyles];
 
@@ -338,6 +438,15 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 	@state()
 	private _deleteRemotes = false;
 
+	@state()
+	private _deleteResult: BranchCleanupDeleteResult | undefined;
+
+	@state()
+	private _deleteFailed = false;
+
+	@state()
+	private _cancelling = false;
+
 	private readonly _scan: Resource<BranchCleanupScan | undefined, [string]> = createResource(
 		async (signal, repoPath) => {
 			const cleanup = await this.services?.branchCleanup;
@@ -355,7 +464,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 	private _reconciledScan: BranchCleanupScan | undefined;
 	private _pendingFocus: BranchCleanupStep | undefined;
 	private _subscribedServices: typeof graphServicesContext.__context__;
-	private _unsubscribe: Unsubscribe | undefined;
+	private _unsubscribes: Unsubscribe[] = [];
 
 	private get repoPath(): string | undefined {
 		return getSelectedRepoPath(this.graphState);
@@ -372,6 +481,10 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		this._repoPath = undefined;
 		this._reconciledScan = undefined;
 		this._scan.reset();
+		this._deleteResult = undefined;
+		this._deleteFailed = false;
+		this._cancelling = false;
+		this._step = 'review';
 		super.disconnectedCallback?.();
 	}
 
@@ -389,7 +502,14 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		const repoPath = this.repoPath;
 		if (repoPath != null && repoPath !== this._repoPath) {
 			this._repoPath = repoPath;
+			if (this._deleteResult != null && this._deleteResult.repoPath !== repoPath) {
+				this._deleteResult = undefined;
+			}
+			if (this._step === 'progress' || this._step === 'result') {
+				this._step = 'review';
+			}
 			void this._scan.fetch(repoPath);
+			void this.restoreDeleteResult(services, repoPath).catch(noop);
 		}
 	}
 
@@ -398,7 +518,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		if (step == null) return;
 
 		this._pendingFocus = undefined;
-		if (step === 'confirm') {
+		if (step !== 'review') {
 			this.renderRoot.querySelector<HTMLElement>('.step-title')?.focus();
 			return;
 		}
@@ -414,7 +534,9 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		if (scan != null && scan !== this._reconciledScan) {
 			if (scan.repoPath !== this._reconciledScan?.repoPath) {
 				this._selected = getDefaultBranchCleanupSelection(scan.items);
-				this._step = 'review';
+				if (this._step === 'confirm') {
+					this._step = 'review';
+				}
 			} else {
 				this._selected = reconcileBranchCleanupSelection(this._selected, scan.items);
 			}
@@ -427,9 +549,11 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 	}
 
 	private releaseSubscription(): void {
-		const unsubscribe = this._unsubscribe;
-		this._unsubscribe = undefined;
-		void Promise.resolve(unsubscribe).then(fn => fn?.());
+		const unsubscribes = this._unsubscribes;
+		this._unsubscribes = [];
+		for (const unsubscribe of unsubscribes) {
+			void Promise.resolve(unsubscribe).then(fn => fn());
+		}
 	}
 
 	private async subscribe(services: NonNullable<typeof graphServicesContext.__context__>): Promise<void> {
@@ -437,11 +561,81 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		if (services !== this._subscribedServices || !this.isConnected) return;
 
 		this.releaseSubscription();
-		this._unsubscribe = cleanup.onChanged(e => {
-			if (e.repoPath === this._repoPath) {
+		this._unsubscribes = [
+			cleanup.onChanged(e => {
+				if (e.repoPath !== this._repoPath || this._step === 'progress' || this._step === 'result') return;
+
 				void this._scan.fetch(e.repoPath);
+			}),
+			cleanup.onDeleteProgress(e => this.onDeleteProgress(e)),
+		];
+	}
+
+	private async restoreDeleteResult(
+		services: NonNullable<typeof graphServicesContext.__context__>,
+		repoPath: string,
+	): Promise<void> {
+		const cleanup = await services.branchCleanup;
+		const result = await cleanup.getLastDeleteResult(repoPath);
+		if (result == null || repoPath !== this._repoPath || this._step === 'progress' || this._step === 'result') {
+			return;
+		}
+		if (isDismissedDeleteRun(result) || !isBranchCleanupDeleteResultRecent(result, Date.now())) return;
+
+		this._deleteResult = result;
+		this._deleteFailed = false;
+		this.goToStep(result.completedAt == null ? 'progress' : 'result', this.matches(':focus-within'));
+	}
+
+	private onDeleteProgress(e: BranchCleanupDeleteResult): void {
+		if (e.repoPath !== this._repoPath || this._step !== 'progress') return;
+
+		const current = this._deleteResult;
+		if (current != null ? current.startedAt !== e.startedAt : e.completedAt != null) return;
+
+		this._deleteResult = e;
+		if (e.completedAt != null && activeDelete?.owner !== this) {
+			this.goToStep('result', this.matches(':focus-within'));
+		}
+	}
+
+	private async runDelete(scan: BranchCleanupScan, plan: BranchCleanupPlan): Promise<void> {
+		const services = this.services;
+		if (services == null || activeDelete != null) return;
+
+		const repoPath = scan.repoPath;
+		const controller = new AbortController();
+		activeDelete = { repoPath: repoPath, controller: controller, owner: this };
+		this._deleteResult = undefined;
+		this._deleteFailed = false;
+		this._cancelling = false;
+		this.goToStep('progress', true);
+
+		let result: BranchCleanupDeleteResult | undefined;
+		try {
+			const cleanup = await services.branchCleanup;
+			result = await cleanup.delete(
+				repoPath,
+				createBranchCleanupDeleteRequest(scan, plan, { deleteRemotes: this._deleteRemotes }),
+				controller.signal,
+			);
+		} catch {
+			result = undefined;
+		} finally {
+			if (activeDelete?.controller === controller) {
+				activeDelete = undefined;
 			}
-		});
+			this._cancelling = false;
+		}
+
+		if (repoPath !== this._repoPath || this._step !== 'progress') return;
+
+		if (result != null) {
+			this._deleteResult = result;
+		} else {
+			this._deleteFailed = true;
+		}
+		this.goToStep('result', this.matches(':focus-within'));
 	}
 
 	private getSelectedItems(scan: BranchCleanupScan | undefined): BranchCleanupScanItem[] {
@@ -523,14 +717,32 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		const plan = this.getPlan(scan);
 		if (!plan.items.length) return;
 
-		this.dispatchEvent(
-			new CustomEvent<BranchCleanupDeleteDetail>('gl-branch-cleanup-delete', {
-				detail: { repoPath: scan.repoPath, plan: plan },
-				bubbles: true,
-				composed: true,
-			}),
-		);
+		void this.runDelete(scan, plan);
+	};
+
+	private readonly onCancel = (): void => {
+		const active = activeDelete;
+		if (active == null || active.repoPath !== this._repoPath) return;
+
+		active.controller.abort();
+		this._cancelling = true;
+	};
+
+	private readonly onDone = (): void => {
+		const result = this._deleteResult;
+		if (result != null) {
+			dismissedDeleteRun = { repoPath: result.repoPath, startedAt: result.startedAt };
+		}
+
+		this._deleteResult = undefined;
+		this._deleteFailed = false;
 		this.goToStep('review', true);
+
+		const repoPath = this.repoPath;
+		if (repoPath == null) return;
+
+		this._repoPath = repoPath;
+		void this._scan.fetch(repoPath);
 	};
 
 	private renderStatus(scan: BranchCleanupScan | undefined) {
@@ -855,7 +1067,256 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		`;
 	}
 
+	private renderDeleteStatusIcon(item: BranchCleanupDeleteItem) {
+		switch (item.status) {
+			case 'pending':
+				return html`<code-icon icon="circle-large-outline" aria-hidden="true"></code-icon
+					><span class="sr-only">${l10n.t('Waiting')}</span>`;
+			case 'running':
+				return html`<code-icon icon="loading" modifier="spin" aria-hidden="true"></code-icon
+					><span class="sr-only">${l10n.t('Deleting')}</span>`;
+			case 'deleted':
+				return html`<code-icon class="status-ok" icon="pass" aria-hidden="true"></code-icon
+					><span class="sr-only">${l10n.t('Deleted')}</span>`;
+			case 'failed':
+				return html`<code-icon class="status-error" icon="error" aria-hidden="true"></code-icon
+					><span class="sr-only">${l10n.t('Failed')}</span>`;
+			case 'skipped':
+				return html`<code-icon class="status-warning" icon="circle-slash" aria-hidden="true"></code-icon
+					><span class="sr-only">${l10n.t('Skipped')}</span>`;
+		}
+	}
+
+	private renderDeleteItem(item: BranchCleanupDeleteItem, details: readonly (string | undefined)[]) {
+		return html`<li class="plan-item">
+			${this.renderDeleteStatusIcon(item)}
+			<span class="plan-item__text">
+				<span class="name">
+					<code-icon icon=${item.type === 'worktree' ? 'gl-worktree' : 'git-branch'}></code-icon>${item.name}
+				</span>
+				${details.map(detail => (detail != null ? html`<span class="plan-item__detail">${detail}</span>` : nothing))}
+			</span>
+		</li>`;
+	}
+
+	private getDeleteItemDetails(item: BranchCleanupDeleteItem): (string | undefined)[] {
+		const reason =
+			item.reason != null
+				? item.status === 'failed'
+					? (item.message ?? getBranchCleanupDeleteReasonLabel(item.reason))
+					: getBranchCleanupDeleteReasonLabel(item.reason)
+				: undefined;
+
+		let worktree: string | undefined;
+		if (item.worktreeRemoved && item.type === 'branch') {
+			worktree =
+				item.status === 'deleted'
+					? l10n.t('Its worktree folder was removed too: {0}', item.worktreePath ?? '')
+					: l10n.t('Its worktree folder was removed, but the branch was kept: {0}', item.worktreePath ?? '');
+		}
+		return [reason, worktree];
+	}
+
+	private renderResultGroup(
+		id: string,
+		title: string,
+		tone: 'ok' | 'warning' | undefined,
+		icon: string,
+		items: readonly BranchCleanupDeleteItem[],
+		renderItem: (item: BranchCleanupDeleteItem) => unknown,
+	) {
+		if (!items.length) return nothing;
+
+		return html`<section class="group" data-tone=${tone ?? nothing} aria-labelledby="result-${id}">
+			<h4 class="group__title" id="result-${id}"><code-icon icon=${icon}></code-icon>${title}</h4>
+			<ul class="group__items">
+				${items.map(renderItem)}
+			</ul>
+		</section>`;
+	}
+
+	private renderRemoteResult(item: BranchCleanupDeleteItem) {
+		const remote = item.remote;
+		if (remote == null) return nothing;
+
+		let detail: string;
+		let icon: string;
+		let iconClass: string;
+		switch (remote.status) {
+			case 'deleted':
+				detail = l10n.t('Deleted from the remote');
+				icon = 'pass';
+				iconClass = 'status-ok';
+				break;
+			case 'failed':
+				detail =
+					remote.message ??
+					(remote.reason != null ? getBranchCleanupRemoteDeleteReasonLabel(remote.reason) : '');
+				icon = 'error';
+				iconClass = 'status-error';
+				break;
+			default:
+				detail = remote.reason != null ? getBranchCleanupRemoteDeleteReasonLabel(remote.reason) : '';
+				icon = 'circle-slash';
+				iconClass = 'status-warning';
+				break;
+		}
+
+		return html`<li class="plan-item">
+			<code-icon class=${iconClass} icon=${icon} aria-hidden="true"></code-icon>
+			<span class="plan-item__text">
+				<span>${remote.name}</span>
+				<span class="plan-item__detail">${detail}</span>
+				<span class="plan-item__detail">${l10n.t('Upstream of {0}', item.name)}</span>
+			</span>
+		</li>`;
+	}
+
+	private renderProgress() {
+		const result = this._deleteResult;
+		const { completed, total } = getBranchCleanupDeleteProgress(result);
+		const cancelling = this._cancelling || activeDelete?.controller.signal.aborted === true;
+		const canCancel = activeDelete?.repoPath === this._repoPath;
+
+		return html`
+			<div class="body scrollable">
+				<h3 class="step-title" tabindex="-1">${l10n.t('Deleting Branches and Worktrees')}</h3>
+				<p class="progress__status" role="status" aria-live="polite">
+					${
+						total
+							? formatPlural(
+									l10n.t(
+										'{total, plural, one{Deleting {current} of {total}…} other{Deleting {current} of {total}…}}',
+									),
+									{ current: Math.min(completed + 1, total), total: total },
+								)
+							: l10n.t('Preparing to delete…')
+					}
+				</p>
+				<progress
+					class="progress__bar"
+					max=${Math.max(total, 1)}
+					.value=${completed}
+					aria-label=${l10n.t('Deletion progress')}
+				></progress>
+				<ul class="group__items">
+					${(result?.items ?? []).map(item =>
+						this.renderDeleteItem(item, item.status === 'pending' ? [] : this.getDeleteItemDetails(item)),
+					)}
+				</ul>
+			</div>
+			<div class="footer">
+				<gl-button appearance="secondary" ?disabled=${cancelling || !canCancel} @click=${this.onCancel}
+					>${cancelling ? l10n.t('Cancelling…') : l10n.t('Cancel')}</gl-button
+				>
+			</div>
+		`;
+	}
+
+	private renderResult() {
+		const result = this._deleteResult;
+		if (result == null) {
+			return html`
+				<div class="body scrollable">
+					<h3 class="step-title" tabindex="-1">${l10n.t('Cleanup Incomplete')}</h3>
+					<p class="group__description">
+						${l10n.t("The cleanup couldn't be completed. Check again to see what is left.")}
+					</p>
+				</div>
+				<div class="footer">
+					<gl-button @click=${this.onDone}>${l10n.t('Review Remaining')}</gl-button>
+				</div>
+			`;
+		}
+
+		const groups = groupBranchCleanupDeleteResult(result);
+		const { totals } = result;
+		const incomplete = this._deleteFailed || result.completedAt == null;
+		const renderWithDetails = (item: BranchCleanupDeleteItem) =>
+			this.renderDeleteItem(item, this.getDeleteItemDetails(item));
+
+		return html`
+			<div class="body scrollable">
+				<h3 class="step-title" tabindex="-1">
+					${
+						incomplete
+							? l10n.t('Cleanup Incomplete')
+							: result.cancelled
+								? l10n.t('Cleanup Cancelled')
+								: l10n.t('Cleanup Complete')
+					}
+				</h3>
+				${
+					incomplete
+						? html`<p class="group__description">
+								${l10n.t("The cleanup couldn't be completed. Check again to see what is left.")}
+							</p>`
+						: nothing
+				}
+				<p class="result__summary">
+					${formatPlural(
+						l10n.t(
+							'{deleted, plural, one{{deleted} deleted} other{{deleted} deleted}}, {skipped, plural, one{{skipped} skipped} other{{skipped} skipped}}, {failed, plural, one{{failed} failed} other{{failed} failed}}',
+						),
+						{ deleted: totals.deleted, skipped: totals.skipped, failed: totals.failed },
+					)}
+				</p>
+				${this.renderResultGroup('failed', l10n.t('Failed'), 'warning', 'error', groups.failed, renderWithDetails)}
+				${this.renderResultGroup(
+					'skipped',
+					l10n.t('Skipped'),
+					'warning',
+					'circle-slash',
+					groups.skipped,
+					renderWithDetails,
+				)}
+				${
+					groups.deleted.length > collapsedDeletedLimit
+						? html`<details class="group" data-tone="ok">
+								<summary class="group__summary">
+									<code-icon icon="pass"></code-icon> ${formatPlural(
+										l10n.t('{count, plural, one{{count} deleted} other{{count} deleted}}'),
+										{ count: groups.deleted.length },
+									)}
+								</summary>
+								<ul class="group__items">
+									${groups.deleted.map(renderWithDetails)}
+								</ul>
+							</details>`
+						: this.renderResultGroup(
+								'deleted',
+								l10n.t('Deleted'),
+								'ok',
+								'pass',
+								groups.deleted,
+								renderWithDetails,
+							)
+				}
+				${this.renderResultGroup(
+					'remotes',
+					l10n.t('Remote Branches'),
+					undefined,
+					'cloud',
+					groups.remotes,
+					item => this.renderRemoteResult(item),
+				)}
+			</div>
+			<div class="footer">
+				<gl-button @click=${this.onDone}
+					>${
+						incomplete || hasBranchCleanupDeleteLeftovers(result)
+							? l10n.t('Review Remaining')
+							: l10n.t('Done')
+					}</gl-button
+				>
+			</div>
+		`;
+	}
+
 	override render(): unknown {
+		if (this._step === 'progress') return this.renderProgress();
+		if (this._step === 'result') return this.renderResult();
+
 		const scan = this.loadedScan;
 
 		return html`
@@ -886,9 +1347,5 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 declare global {
 	interface HTMLElementTagNameMap {
 		'gl-graph-branch-cleanup': GlGraphBranchCleanup;
-	}
-
-	interface GlobalEventHandlersEventMap {
-		'gl-branch-cleanup-delete': CustomEvent<BranchCleanupDeleteDetail>;
 	}
 }

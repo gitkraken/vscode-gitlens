@@ -1,10 +1,16 @@
 import * as assert from 'assert';
+import { ReferenceUpdateError, WorktreeDeleteError } from '../../errors.js';
 import type { GitBranchReference } from '../../models/reference.js';
 import type {
 	BranchCleanupBranchEntry,
+	BranchCleanupDeleteFacts,
+	BranchCleanupDeleteItem,
+	BranchCleanupDeleteRequest,
 	BranchCleanupFacts,
 	BranchCleanupOptions,
 	BranchCleanupResult,
+	BranchCleanupScan,
+	BranchCleanupScanItem,
 	BranchCleanupWorktreeEntry,
 } from '../branchCleanup.utils.js';
 import {
@@ -13,14 +19,19 @@ import {
 	compareBranchCleanupItems,
 	createBranchCleanupFacts,
 	createBranchCleanupScan,
+	decideBranchCleanupDelete,
 	getAgentActiveWorktreePaths,
+	getBranchCleanupBranchDeleteFailure,
 	getBranchCleanupMergedState,
 	getBranchCleanupUpstreamState,
+	getBranchCleanupWorktreeDeleteFailure,
 	isProtectedBranchName,
 	isWorktreeAgentActive,
 	resolveBranchCleanupDefaultTarget,
+	resolveBranchCleanupDeleteRequest,
 	selectBranchCleanupTarget,
 	summarizeBranchCleanup,
+	summarizeBranchCleanupDelete,
 } from '../branchCleanup.utils.js';
 
 const day = 24 * 60 * 60 * 1000;
@@ -529,7 +540,11 @@ suite('Branch Cleanup Utils Test Suite', () => {
 
 	suite('createBranchCleanupScan', () => {
 		function entry(overrides: Partial<BranchCleanupFacts>, upstreamName?: string): BranchCleanupBranchEntry {
-			return { facts: facts(overrides), upstreamName: upstreamName };
+			return {
+				facts: facts(overrides),
+				upstreamName: upstreamName,
+				upstreamSha: upstreamName != null ? `${upstreamName}-sha` : undefined,
+			};
 		}
 
 		function worktreeEntry(overrides: Partial<BranchCleanupWorktreeEntry> = {}): BranchCleanupWorktreeEntry {
@@ -577,9 +592,9 @@ suite('Branch Cleanup Utils Test Suite', () => {
 			const [done, old] = scan.items;
 			assert.strictEqual(done.type, 'branch');
 			assert.strictEqual(done.mergedInto, 'main');
-			assert.deepStrictEqual(done.upstream, { name: 'origin/done', state: 'tracking' });
+			assert.deepStrictEqual(done.upstream, { name: 'origin/done', state: 'tracking', sha: 'origin/done-sha' });
 			assert.deepStrictEqual(old.reasons, ['upstreamGoneWithOwnCommits', 'stale']);
-			assert.deepStrictEqual(old.upstream, { name: 'origin/old', state: 'gone' });
+			assert.deepStrictEqual(old.upstream, { name: 'origin/old', state: 'gone', sha: 'origin/old-sha' });
 		});
 
 		test('adds prunable worktrees that no branch item covers', () => {
@@ -615,6 +630,443 @@ suite('Branch Cleanup Utils Test Suite', () => {
 				agentActive: false,
 			});
 			assert.deepStrictEqual(scan.summary, { safe: 2, review: 0 });
+		});
+	});
+
+	suite('resolveBranchCleanupDeleteRequest', () => {
+		function scanItem(overrides: Partial<BranchCleanupScanItem> = {}): BranchCleanupScanItem {
+			return { type: 'branch', name: 'feature', sha: 'abc', kind: 'safe', reasons: ['merged'], ...overrides };
+		}
+
+		const withWorktree = scanItem({
+			name: 'wt-branch',
+			sha: 'def',
+			worktree: { path: '/wt', hasWorkingChanges: false, agentActive: false },
+		});
+		const scan: BranchCleanupScan = {
+			repoPath: '/repo',
+			scannedAt: now,
+			items: [scanItem(), withWorktree],
+			summary: { safe: 2, review: 0 },
+		};
+
+		function request(items: BranchCleanupDeleteRequest['items'], scannedAt = now): BranchCleanupDeleteRequest {
+			return { scannedAt: scannedAt, items: items, deleteRemotes: false };
+		}
+
+		test('pairs requested items with the scanned items they name', () => {
+			const entries = resolveBranchCleanupDeleteRequest(
+				scan,
+				request([
+					{ type: 'branch', name: 'feature', sha: 'abc' },
+					{ type: 'branch', name: 'wt-branch', sha: 'def', worktreePath: '/wt' },
+				]),
+			);
+
+			assert.deepStrictEqual(
+				entries.map(e => [e.item.name, e.item.status, e.scanned]),
+				[
+					['feature', 'pending', scan.items[0]],
+					['wt-branch', 'pending', withWorktree],
+				],
+			);
+		});
+
+		test('skips an item whose sha, type, or worktree differs from the scan as notScanned', () => {
+			const entries = resolveBranchCleanupDeleteRequest(
+				scan,
+				request([
+					{ type: 'branch', name: 'feature', sha: 'moved' },
+					{ type: 'worktree', name: 'feature', sha: 'abc' },
+					{ type: 'branch', name: 'wt-branch', sha: 'def' },
+					{ type: 'branch', name: 'wt-branch', sha: 'def', worktreePath: '/elsewhere' },
+					{ type: 'branch', name: 'unknown', sha: 'abc' },
+				]),
+			);
+
+			assert.strictEqual(entries.length, 5);
+			for (const entry of entries) {
+				assert.strictEqual(entry.scanned, undefined);
+				assert.strictEqual(entry.item.status, 'skipped');
+				assert.strictEqual(entry.item.reason, 'notScanned');
+			}
+		});
+
+		test('skips everything when the request was built from a different scan, or there is none', () => {
+			const items = [{ type: 'branch' as const, name: 'feature', sha: 'abc' }];
+
+			for (const entries of [
+				resolveBranchCleanupDeleteRequest(scan, request(items, now - 1)),
+				resolveBranchCleanupDeleteRequest(undefined, request(items)),
+			]) {
+				assert.deepStrictEqual(
+					entries.map(e => [e.item.status, e.item.reason, e.scanned]),
+					[['skipped', 'notScanned', undefined]],
+				);
+			}
+		});
+
+		test('acts on a repeated item only once', () => {
+			const entries = resolveBranchCleanupDeleteRequest(
+				scan,
+				request([
+					{ type: 'branch', name: 'feature', sha: 'abc' },
+					{ type: 'branch', name: 'feature', sha: 'abc' },
+				]),
+			);
+
+			assert.strictEqual(entries.length, 1);
+		});
+
+		test('carries only the identity of a requested item, never other fields', () => {
+			const forged = { type: 'branch', name: 'feature', sha: 'abc', status: 'deleted', force: true } as const;
+			const [entry] = resolveBranchCleanupDeleteRequest(scan, request([forged]));
+
+			assert.deepStrictEqual(entry.item, {
+				type: 'branch',
+				name: 'feature',
+				sha: 'abc',
+				worktreePath: undefined,
+				status: 'pending',
+			});
+		});
+	});
+
+	suite('decideBranchCleanupDelete', () => {
+		function scanned(overrides: Partial<BranchCleanupScanItem> = {}): BranchCleanupScanItem {
+			return { type: 'branch', name: 'feature', sha: 'abc', kind: 'safe', reasons: ['merged'], ...overrides };
+		}
+
+		function scannedWithWorktree(
+			worktreeOverrides: Partial<NonNullable<BranchCleanupScanItem['worktree']>> = {},
+		): BranchCleanupScanItem {
+			return scanned({
+				worktree: { path: '/wt', hasWorkingChanges: false, agentActive: false, ...worktreeOverrides },
+			});
+		}
+
+		function fresh(overrides: Partial<BranchCleanupDeleteFacts> = {}): BranchCleanupDeleteFacts {
+			return {
+				sha: 'abc',
+				current: false,
+				isDefault: false,
+				protected: false,
+				checkedOutPaths: [],
+				worktree: undefined,
+				...overrides,
+			};
+		}
+
+		function freshWorktree(
+			overrides: Partial<NonNullable<BranchCleanupDeleteFacts['worktree']>> = {},
+		): BranchCleanupDeleteFacts {
+			return fresh({
+				checkedOutPaths: ['/wt'],
+				worktree: {
+					branch: 'feature',
+					opened: false,
+					isDefault: false,
+					locked: false,
+					prunable: false,
+					hasWorkingChanges: false,
+					agentActive: false,
+					...overrides,
+				},
+			});
+		}
+
+		test('deletes an unchanged branch without a worktree', () => {
+			assert.deepStrictEqual(decideBranchCleanupDelete(scanned(), fresh()), {
+				action: 'delete',
+				removeWorktree: false,
+				forceWorktree: false,
+			});
+		});
+
+		test('skips a branch that is gone or moved since the scan', () => {
+			assert.deepStrictEqual(decideBranchCleanupDelete(scanned(), fresh({ sha: undefined })), {
+				action: 'skip',
+				reason: 'changed',
+			});
+			assert.deepStrictEqual(decideBranchCleanupDelete(scanned(), fresh({ sha: 'moved' })), {
+				action: 'skip',
+				reason: 'changed',
+			});
+		});
+
+		test('skips a branch that became current, default, or protected', () => {
+			assert.deepStrictEqual(decideBranchCleanupDelete(scanned(), fresh({ current: true })), {
+				action: 'skip',
+				reason: 'current',
+			});
+			assert.deepStrictEqual(decideBranchCleanupDelete(scanned(), fresh({ isDefault: true })), {
+				action: 'skip',
+				reason: 'default',
+			});
+			assert.deepStrictEqual(decideBranchCleanupDelete(scanned(), fresh({ protected: true })), {
+				action: 'skip',
+				reason: 'protected',
+			});
+		});
+
+		test('skips a branch now checked out in a worktree the scan did not cover', () => {
+			assert.deepStrictEqual(decideBranchCleanupDelete(scanned(), fresh({ checkedOutPaths: ['/new'] })), {
+				action: 'skip',
+				reason: 'checkedOut',
+			});
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(scannedWithWorktree(), fresh({ checkedOutPaths: ['/wt', '/new'] })),
+				{ action: 'skip', reason: 'checkedOut' },
+			);
+		});
+
+		test('removes the scanned worktree first, without force when it was and is clean', () => {
+			assert.deepStrictEqual(decideBranchCleanupDelete(scannedWithWorktree(), freshWorktree()), {
+				action: 'delete',
+				removeWorktree: true,
+				forceWorktree: false,
+			});
+		});
+
+		test('only deletes the branch when its worktree record is already gone', () => {
+			assert.deepStrictEqual(decideBranchCleanupDelete(scannedWithWorktree(), fresh()), {
+				action: 'delete',
+				removeWorktree: false,
+				forceWorktree: false,
+			});
+		});
+
+		test('skips when the worktree now has a different branch, is open, or is the main worktree', () => {
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(scannedWithWorktree(), freshWorktree({ branch: 'other' })),
+				{
+					action: 'skip',
+					reason: 'worktreeChanged',
+				},
+			);
+			assert.deepStrictEqual(decideBranchCleanupDelete(scannedWithWorktree(), freshWorktree({ opened: true })), {
+				action: 'skip',
+				reason: 'worktreeOpened',
+			});
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(scannedWithWorktree(), freshWorktree({ isDefault: true })),
+				{
+					action: 'skip',
+					reason: 'worktreeDefault',
+				},
+			);
+		});
+
+		test('never removes a locked worktree, even when the scan already saw it locked', () => {
+			assert.deepStrictEqual(decideBranchCleanupDelete(scannedWithWorktree(), freshWorktree({ locked: true })), {
+				action: 'skip',
+				reason: 'worktreeLocked',
+			});
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(
+					{ ...scannedWithWorktree(), kind: 'review', reasons: ['worktreeLocked'] },
+					freshWorktree({ locked: true }),
+				),
+				{ action: 'skip', reason: 'worktreeLocked' },
+			);
+		});
+
+		test('skips a worktree that gained changes the user did not confirm', () => {
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(scannedWithWorktree(), freshWorktree({ hasWorkingChanges: true })),
+				{ action: 'skip', reason: 'worktreeChanged' },
+			);
+		});
+
+		test('forces only a worktree whose changes the user confirmed', () => {
+			for (const confirmed of [true, undefined]) {
+				assert.deepStrictEqual(
+					decideBranchCleanupDelete(
+						scannedWithWorktree({ hasWorkingChanges: confirmed }),
+						freshWorktree({ hasWorkingChanges: true }),
+					),
+					{ action: 'delete', removeWorktree: true, forceWorktree: true },
+				);
+			}
+
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(
+					scannedWithWorktree({ hasWorkingChanges: true }),
+					freshWorktree({ hasWorkingChanges: false }),
+				),
+				{ action: 'delete', removeWorktree: true, forceWorktree: false },
+				'a worktree that is clean again needs no force',
+			);
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(
+					scannedWithWorktree({ hasWorkingChanges: true }),
+					freshWorktree({ prunable: true, hasWorkingChanges: false }),
+				),
+				{ action: 'delete', removeWorktree: true, forceWorktree: false },
+				'a worktree whose folder is gone needs no force',
+			);
+		});
+
+		test('leaves an unconfirmed worktree with unknown changes to git, without force', () => {
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(scannedWithWorktree(), freshWorktree({ hasWorkingChanges: undefined })),
+				{ action: 'delete', removeWorktree: true, forceWorktree: false },
+			);
+		});
+
+		test('skips a worktree an agent attached to after the scan, but not one the user confirmed', () => {
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(scannedWithWorktree(), freshWorktree({ agentActive: true })),
+				{ action: 'skip', reason: 'agentAttached' },
+			);
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(
+					scannedWithWorktree({ agentActive: true }),
+					freshWorktree({ agentActive: true }),
+				),
+				{ action: 'delete', removeWorktree: true, forceWorktree: false },
+			);
+		});
+
+		suite('orphaned worktree records', () => {
+			const orphan: BranchCleanupScanItem = {
+				type: 'worktree',
+				name: 'orphan',
+				sha: 'def',
+				kind: 'safe',
+				reasons: ['worktreePrunable'],
+				worktree: { path: '/orphan', hasWorkingChanges: false, agentActive: false },
+			};
+
+			function orphanFacts(
+				overrides: Partial<NonNullable<BranchCleanupDeleteFacts['worktree']>> | undefined,
+			): BranchCleanupDeleteFacts {
+				return fresh({
+					sha: undefined,
+					worktree:
+						overrides != null
+							? {
+									branch: undefined,
+									opened: false,
+									isDefault: false,
+									locked: false,
+									prunable: true,
+									hasWorkingChanges: undefined,
+									agentActive: false,
+									...overrides,
+								}
+							: undefined,
+				});
+			}
+
+			test('prunes a record whose folder is still missing', () => {
+				assert.deepStrictEqual(decideBranchCleanupDelete(orphan, orphanFacts({})), {
+					action: 'delete',
+					removeWorktree: true,
+					forceWorktree: false,
+				});
+			});
+
+			test('skips a record that is gone, came back, is locked, or is open', () => {
+				assert.deepStrictEqual(decideBranchCleanupDelete(orphan, orphanFacts(undefined)), {
+					action: 'skip',
+					reason: 'changed',
+				});
+				assert.deepStrictEqual(decideBranchCleanupDelete(orphan, orphanFacts({ prunable: false })), {
+					action: 'skip',
+					reason: 'changed',
+				});
+				assert.deepStrictEqual(decideBranchCleanupDelete(orphan, orphanFacts({ locked: true })), {
+					action: 'skip',
+					reason: 'worktreeLocked',
+				});
+				assert.deepStrictEqual(decideBranchCleanupDelete(orphan, orphanFacts({ opened: true })), {
+					action: 'skip',
+					reason: 'worktreeOpened',
+				});
+			});
+		});
+	});
+
+	suite('delete failure mapping', () => {
+		test('maps a worktree git refused to keep to a skip, and anything else to a failure', () => {
+			assert.deepStrictEqual(
+				getBranchCleanupWorktreeDeleteFailure(new WorktreeDeleteError({ reason: 'uncommittedChanges' })),
+				{ status: 'skipped', reason: 'worktreeChanged' },
+			);
+			assert.deepStrictEqual(
+				getBranchCleanupWorktreeDeleteFailure(new WorktreeDeleteError({ reason: 'locked' })),
+				{
+					status: 'skipped',
+					reason: 'worktreeLocked',
+				},
+			);
+			assert.deepStrictEqual(
+				getBranchCleanupWorktreeDeleteFailure(new WorktreeDeleteError({ reason: 'defaultWorkingTree' })),
+				{ status: 'skipped', reason: 'worktreeDefault' },
+			);
+			assert.deepStrictEqual(
+				getBranchCleanupWorktreeDeleteFailure(new WorktreeDeleteError({ reason: 'directoryNotEmpty' })),
+				{ status: 'failed', reason: 'error' },
+			);
+			assert.deepStrictEqual(getBranchCleanupWorktreeDeleteFailure(new Error('boom')), {
+				status: 'failed',
+				reason: 'error',
+			});
+		});
+
+		test('maps a lost compare-and-delete to changed, and a checked-out branch to checkedOut', () => {
+			for (const reason of ['conflict', 'notFound'] as const) {
+				assert.deepStrictEqual(
+					getBranchCleanupBranchDeleteFailure(
+						new ReferenceUpdateError({ reason: reason, action: 'delete', ref: 'refs/heads/feature' }),
+					),
+					{ status: 'skipped', reason: 'changed' },
+				);
+			}
+			assert.deepStrictEqual(
+				getBranchCleanupBranchDeleteFailure(
+					new ReferenceUpdateError({ reason: 'checkedOut', action: 'delete', ref: 'refs/heads/feature' }),
+				),
+				{ status: 'skipped', reason: 'checkedOut' },
+			);
+			assert.deepStrictEqual(
+				getBranchCleanupBranchDeleteFailure(
+					new ReferenceUpdateError({ reason: 'invalidRef', action: 'delete', ref: 'refs/heads/feature' }),
+				),
+				{ status: 'failed', reason: 'error' },
+			);
+		});
+	});
+
+	suite('summarizeBranchCleanupDelete', () => {
+		function item(overrides: Partial<BranchCleanupDeleteItem>): BranchCleanupDeleteItem {
+			return { type: 'branch', name: 'b', sha: 's', status: 'pending', ...overrides };
+		}
+
+		test('counts items by status and remote branches by outcome', () => {
+			assert.deepStrictEqual(
+				summarizeBranchCleanupDelete([
+					item({ status: 'deleted', remote: { name: 'origin/a', status: 'deleted' } }),
+					item({ status: 'deleted', remote: { name: 'origin/b', status: 'failed', reason: 'error' } }),
+					item({ status: 'deleted', remote: { name: 'origin/c', status: 'skipped', reason: 'remoteAhead' } }),
+					item({ status: 'deleted' }),
+					item({ status: 'failed', reason: 'error' }),
+					item({ status: 'skipped', reason: 'changed' }),
+					item({ status: 'running' }),
+					item({ status: 'pending' }),
+				]),
+				{
+					total: 8,
+					pending: 2,
+					deleted: 4,
+					failed: 1,
+					skipped: 1,
+					remotesDeleted: 1,
+					remotesFailed: 1,
+					remotesSkipped: 1,
+				},
+			);
 		});
 	});
 });

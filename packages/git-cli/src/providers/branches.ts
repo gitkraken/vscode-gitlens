@@ -1779,12 +1779,43 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 	}
 
 	@debug()
-	async deleteRemoteBranch(repoPath: string, names: string | string[], remote: string): Promise<void> {
+	async deleteRemoteBranch(
+		repoPath: string,
+		names: string | string[],
+		remote: string,
+		options?: { expected?: string },
+	): Promise<void> {
 		const branches = ensureArray(names);
-		const args = ['push', '-d', remote, ...branches];
+		const expected = options?.expected;
+		if (expected != null && branches.length !== 1) {
+			throw new Error('A lease-protected remote branch delete takes exactly one branch');
+		}
+
+		const args =
+			expected != null
+				? [
+						'push',
+						'-d',
+						`--force-with-lease=refs/heads/${branches[0]}:${expected}`,
+						remote,
+						`refs/heads/${branches[0]}`,
+					]
+				: ['push', '-d', remote, ...branches];
 		try {
-			await this.git.run({ cwd: repoPath }, ...args);
+			await this.git.run({ cwd: repoPath, ...(expected != null ? { errors: 'throw' } : undefined) }, ...args);
 		} catch (ex) {
+			if (expected != null && ex instanceof GitError && (ex.stderr ?? '').includes('(stale info)')) {
+				throw new BranchError(
+					{
+						reason: 'remoteChanged',
+						action: 'delete',
+						branch: branches[0],
+						gitCommand: { repoPath: repoPath, args: args },
+					},
+					ex,
+				);
+			}
+
 			if (ex instanceof BranchError) {
 				throw ex.update({
 					action: 'delete',
@@ -1793,8 +1824,6 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 				});
 			}
 
-			// Classify against the underlying `git push -d` failure modes; map the "remote ref does not
-			// exist" case onto BranchError's noRemoteReference so consumers get an actionable reason.
 			throw getGitCommandError(
 				'push',
 				ex,
@@ -1810,7 +1839,7 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 					),
 			);
 		} finally {
-			// A rejected push may have deleted some of its refs
+			// KEEP: also on failure, a rejected multi-branch push may have deleted some refs
 			this.context.hooks?.cache?.onReset?.(repoPath, 'branches');
 			this.context.hooks?.repository?.onChanged?.(repoPath, ['remotes']);
 		}

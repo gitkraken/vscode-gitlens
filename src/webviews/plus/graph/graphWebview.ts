@@ -28,6 +28,7 @@ import { RemoteResourceType } from '@gitlens/git/models/remoteResource.js';
 import { uncommitted } from '@gitlens/git/models/revision.js';
 import type { SearchQuery } from '@gitlens/git/models/search.js';
 import { getLocalBranchByUpstream } from '@gitlens/git/utils/branch.utils.js';
+import type { BranchCleanupDeleteRequest, BranchCleanupDeleteResult } from '@gitlens/git/utils/branchCleanup.utils.js';
 import { getLastFetchedUpdateInterval } from '@gitlens/git/utils/fetch.utils.js';
 import { isConflictStatus } from '@gitlens/git/utils/fileStatus.utils.js';
 import { normalizeHiddenRefPatterns } from '@gitlens/git/utils/hiddenRefs.utils.js';
@@ -669,6 +670,9 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 						this.container.branchCleanup.onDidChange(repoPath =>
 							this._branchCleanupChangedEvent.fire({ repoPath: repoPath }),
 						),
+						this.container.branchCleanup.onDidChangeDeleteProgress(e =>
+							this._branchCleanupDeleteProgressEvent.fire(e),
+						),
 					]
 				: []),
 			this.container.subscription.onDidChangeFeaturePreview(this.onFeaturePreviewChanged, this),
@@ -1178,6 +1182,10 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		'branchCleanupChanged',
 		'signal',
 	);
+	private readonly _branchCleanupDeleteProgressEvent = createRpcEvent<BranchCleanupDeleteResult>(
+		'branchCleanupDeleteProgress',
+		'save-last',
+	);
 	// `signal`: the toolbar command that fires this is only reachable from a visible graph, so there is
 	// no cold/hidden path to buffer for.
 	private readonly _requestShowFeedbackEvent = createRpcEvent<DidRequestShowFeedbackParams>(
@@ -1396,7 +1404,11 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 					this.container.branchCleanup?.getSummary(repoPath, signal) ?? Promise.resolve(undefined),
 				scan: (repoPath, signal) =>
 					this.container.branchCleanup?.scan(repoPath, signal) ?? Promise.resolve(undefined),
+				delete: (repoPath, request, signal) => this.onBranchCleanupDelete(repoPath, request, signal),
+				getLastDeleteResult: repoPath =>
+					Promise.resolve(this.container.branchCleanup?.getLastDeleteResult(repoPath)),
 				onChanged: this._branchCleanupChangedEvent.subscribe(buffer, tracker),
+				onDeleteProgress: this._branchCleanupDeleteProgressEvent.subscribe(buffer, tracker),
 			},
 			feedback: {
 				send: input => this.onSendFeedback(input),
@@ -3166,6 +3178,27 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	/** Fires the toolbar's "open the Send Feedback dialog" push — see {@link GraphFeedbackService}. */
 	showFeedback(): void {
 		this._requestShowFeedbackEvent.fire({ source: 'toolbar' });
+	}
+
+	private async onBranchCleanupDelete(
+		repoPath: string,
+		request: BranchCleanupDeleteRequest,
+		signal: AbortSignal | undefined,
+	): Promise<BranchCleanupDeleteResult | undefined> {
+		const result = await this.container.branchCleanup?.delete(repoPath, request, signal);
+		if (result != null) {
+			const { totals } = result;
+			this.host.sendTelemetryEvent('graph/gitHealth/branchCleanup/completed', {
+				'items.deleted': totals.deleted,
+				'items.failed': totals.failed,
+				'items.skipped': totals.skipped,
+				'remotes.deleted': totals.remotesDeleted,
+				'remotes.failed': totals.remotesFailed,
+				'remotes.skipped': totals.remotesSkipped,
+				cancelled: result.cancelled,
+			});
+		}
+		return result;
 	}
 
 	/** RPC handler for the Send Feedback dialog's submit — sends the record, opens a prefilled GitHub

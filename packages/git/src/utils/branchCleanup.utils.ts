@@ -1,4 +1,5 @@
 import { arePathsEqual } from '@gitlens/utils/path.js';
+import { ReferenceUpdateError, WorktreeDeleteError } from '../errors.js';
 import type { GitBranchMergedStatus } from '../providers/branches.js';
 import { splitRemoteBranchName } from './branch.utils.js';
 
@@ -69,7 +70,7 @@ export type BranchCleanupScanItem = {
 	mergedInto?: string;
 	ownCommits?: number;
 	lastCommitDate?: number;
-	upstream?: { name: string; state: 'tracking' | 'gone' };
+	upstream?: { name: string; state: 'tracking' | 'gone'; sha?: string };
 	worktree?: { path: string; hasWorkingChanges: boolean | undefined; agentActive: boolean };
 };
 
@@ -80,7 +81,11 @@ export type BranchCleanupScan = {
 	summary: BranchCleanupSummary;
 };
 
-export type BranchCleanupBranchEntry = { facts: BranchCleanupFacts; upstreamName: string | undefined };
+export type BranchCleanupBranchEntry = {
+	facts: BranchCleanupFacts;
+	upstreamName: string | undefined;
+	upstreamSha?: string;
+};
 
 export type BranchCleanupWorktreeEntry = WorktreeCleanupFacts & {
 	name: string;
@@ -330,7 +335,7 @@ export function createBranchCleanupScan(
 	const items: BranchCleanupScanItem[] = [];
 	const coveredWorktreePaths: string[] = [];
 
-	for (const { facts, upstreamName } of branches) {
+	for (const { facts, upstreamName, upstreamSha } of branches) {
 		const result = classifyBranchForCleanup(facts, options);
 		if (result == null || result.kind === 'never') continue;
 
@@ -351,7 +356,7 @@ export function createBranchCleanupScan(
 			lastCommitDate: facts.lastCommitDate,
 			upstream:
 				upstreamName != null && upstreamState !== 'none'
-					? { name: upstreamName, state: upstreamState }
+					? { name: upstreamName, state: upstreamState, sha: upstreamSha }
 					: undefined,
 			worktree:
 				worktree != null
@@ -387,4 +392,246 @@ export function createBranchCleanupScan(
 	items.sort(compareBranchCleanupItems);
 
 	return { repoPath: repoPath, scannedAt: options.now, items: items, summary: summarizeBranchCleanup(items) };
+}
+
+export type BranchCleanupDeleteRequestItem = {
+	type: 'branch' | 'worktree';
+	name: string;
+	sha: string;
+	worktreePath?: string;
+};
+
+export type BranchCleanupDeleteRequest = {
+	scannedAt: number;
+	items: BranchCleanupDeleteRequestItem[];
+	deleteRemotes: boolean;
+};
+
+export type BranchCleanupDeleteSkipReason =
+	| 'notScanned'
+	| 'cancelled'
+	| 'changed'
+	| 'current'
+	| 'default'
+	| 'protected'
+	| 'checkedOut'
+	| 'worktreeChanged'
+	| 'worktreeOpened'
+	| 'worktreeDefault'
+	| 'worktreeLocked'
+	| 'agentAttached';
+
+export type BranchCleanupDeleteReason = BranchCleanupDeleteSkipReason | 'error';
+
+export type BranchCleanupRemoteDeleteReason = 'remoteChanged' | 'remoteAhead' | 'remoteUnverified' | 'error';
+
+export type BranchCleanupDeleteItem = BranchCleanupDeleteRequestItem & {
+	status: 'pending' | 'running' | 'deleted' | 'failed' | 'skipped';
+	reason?: BranchCleanupDeleteReason;
+	message?: string;
+	worktreeRemoved?: boolean;
+	remote?: {
+		name: string;
+		status: 'deleted' | 'failed' | 'skipped';
+		reason?: BranchCleanupRemoteDeleteReason;
+		message?: string;
+	};
+};
+
+export type BranchCleanupDeleteTotals = {
+	total: number;
+	pending: number;
+	deleted: number;
+	failed: number;
+	skipped: number;
+	remotesDeleted: number;
+	remotesFailed: number;
+	remotesSkipped: number;
+};
+
+export type BranchCleanupDeleteResult = {
+	repoPath: string;
+	startedAt: number;
+	completedAt: number | undefined;
+	cancelled: boolean;
+	items: BranchCleanupDeleteItem[];
+	totals: BranchCleanupDeleteTotals;
+};
+
+export type BranchCleanupDeleteFacts = {
+	sha: string | undefined;
+	current: boolean;
+	isDefault: boolean;
+	protected: boolean;
+	checkedOutPaths: readonly string[];
+	worktree:
+		| {
+				branch: string | undefined;
+				opened: boolean;
+				isDefault: boolean;
+				locked: boolean;
+				prunable: boolean;
+				hasWorkingChanges: boolean | undefined;
+				agentActive: boolean;
+		  }
+		| undefined;
+};
+
+export type BranchCleanupDeleteDecision =
+	| { action: 'delete'; removeWorktree: boolean; forceWorktree: boolean }
+	| { action: 'skip'; reason: BranchCleanupDeleteSkipReason };
+
+export type BranchCleanupDeleteEntry = { item: BranchCleanupDeleteItem; scanned: BranchCleanupScanItem | undefined };
+
+export type BranchCleanupDeleteFailure = { status: 'skipped' | 'failed'; reason: BranchCleanupDeleteReason };
+
+function isSameBranchCleanupItem(scanned: BranchCleanupScanItem, requested: BranchCleanupDeleteRequestItem): boolean {
+	if (scanned.type !== requested.type || scanned.name !== requested.name || scanned.sha !== requested.sha) {
+		return false;
+	}
+
+	const scannedPath = scanned.worktree?.path;
+	const requestedPath = requested.worktreePath;
+	if (scannedPath == null || requestedPath == null) return scannedPath == null && requestedPath == null;
+
+	return arePathsEqual(scannedPath, requestedPath);
+}
+
+export function resolveBranchCleanupDeleteRequest(
+	scan: BranchCleanupScan | undefined,
+	request: BranchCleanupDeleteRequest,
+): BranchCleanupDeleteEntry[] {
+	const scannedItems = scan != null && scan.scannedAt === request.scannedAt ? scan.items : [];
+	const entries: BranchCleanupDeleteEntry[] = [];
+	const seen = new Set<BranchCleanupScanItem>();
+
+	for (const requested of request.items) {
+		const identity: BranchCleanupDeleteRequestItem = {
+			type: requested.type,
+			name: requested.name,
+			sha: requested.sha,
+			worktreePath: requested.worktreePath,
+		};
+
+		const scanned = scannedItems.find(i => isSameBranchCleanupItem(i, requested));
+		if (scanned == null) {
+			entries.push({ item: { ...identity, status: 'skipped', reason: 'notScanned' }, scanned: undefined });
+			continue;
+		}
+		if (seen.has(scanned)) continue;
+
+		seen.add(scanned);
+		entries.push({ item: { ...identity, status: 'pending' }, scanned: scanned });
+	}
+
+	return entries;
+}
+
+function decideWorktreeCleanupDelete(facts: BranchCleanupDeleteFacts): BranchCleanupDeleteDecision {
+	const { worktree } = facts;
+	if (worktree == null || !worktree.prunable) return { action: 'skip', reason: 'changed' };
+	if (worktree.opened) return { action: 'skip', reason: 'worktreeOpened' };
+	if (worktree.isDefault) return { action: 'skip', reason: 'worktreeDefault' };
+	if (worktree.locked) return { action: 'skip', reason: 'worktreeLocked' };
+
+	return { action: 'delete', removeWorktree: true, forceWorktree: false };
+}
+
+export function decideBranchCleanupDelete(
+	scanned: BranchCleanupScanItem,
+	facts: BranchCleanupDeleteFacts,
+): BranchCleanupDeleteDecision {
+	if (scanned.type === 'worktree') return decideWorktreeCleanupDelete(facts);
+
+	if (facts.sha == null || facts.sha !== scanned.sha) return { action: 'skip', reason: 'changed' };
+	if (facts.current) return { action: 'skip', reason: 'current' };
+	if (facts.isDefault) return { action: 'skip', reason: 'default' };
+	if (facts.protected) return { action: 'skip', reason: 'protected' };
+
+	const scannedWorktree = scanned.worktree;
+	const scannedPath = scannedWorktree?.path;
+	if (facts.checkedOutPaths.some(path => scannedPath == null || !arePathsEqual(path, scannedPath))) {
+		return { action: 'skip', reason: 'checkedOut' };
+	}
+
+	const { worktree } = facts;
+	if (scannedWorktree == null || worktree == null) {
+		return { action: 'delete', removeWorktree: false, forceWorktree: false };
+	}
+
+	if (worktree.branch !== scanned.name) return { action: 'skip', reason: 'worktreeChanged' };
+	if (worktree.opened) return { action: 'skip', reason: 'worktreeOpened' };
+	if (worktree.isDefault) return { action: 'skip', reason: 'worktreeDefault' };
+	if (worktree.locked) return { action: 'skip', reason: 'worktreeLocked' };
+	if (worktree.agentActive && !scannedWorktree.agentActive) return { action: 'skip', reason: 'agentAttached' };
+
+	const changesConfirmed = scannedWorktree.hasWorkingChanges !== false;
+	if (!changesConfirmed && worktree.hasWorkingChanges === true) return { action: 'skip', reason: 'worktreeChanged' };
+
+	return {
+		action: 'delete',
+		removeWorktree: true,
+		forceWorktree: changesConfirmed && !worktree.prunable && worktree.hasWorkingChanges !== false,
+	};
+}
+
+export function getBranchCleanupWorktreeDeleteFailure(ex: unknown): BranchCleanupDeleteFailure {
+	if (WorktreeDeleteError.is(ex, 'uncommittedChanges')) return { status: 'skipped', reason: 'worktreeChanged' };
+	if (WorktreeDeleteError.is(ex, 'locked')) return { status: 'skipped', reason: 'worktreeLocked' };
+	if (WorktreeDeleteError.is(ex, 'defaultWorkingTree')) return { status: 'skipped', reason: 'worktreeDefault' };
+
+	return { status: 'failed', reason: 'error' };
+}
+
+export function getBranchCleanupBranchDeleteFailure(ex: unknown): BranchCleanupDeleteFailure {
+	if (ReferenceUpdateError.is(ex, 'conflict') || ReferenceUpdateError.is(ex, 'notFound')) {
+		return { status: 'skipped', reason: 'changed' };
+	}
+	if (ReferenceUpdateError.is(ex, 'checkedOut')) return { status: 'skipped', reason: 'checkedOut' };
+
+	return { status: 'failed', reason: 'error' };
+}
+
+export function summarizeBranchCleanupDelete(items: readonly BranchCleanupDeleteItem[]): BranchCleanupDeleteTotals {
+	const totals: BranchCleanupDeleteTotals = {
+		total: items.length,
+		pending: 0,
+		deleted: 0,
+		failed: 0,
+		skipped: 0,
+		remotesDeleted: 0,
+		remotesFailed: 0,
+		remotesSkipped: 0,
+	};
+
+	for (const item of items) {
+		switch (item.status) {
+			case 'deleted':
+				totals.deleted++;
+				break;
+			case 'failed':
+				totals.failed++;
+				break;
+			case 'skipped':
+				totals.skipped++;
+				break;
+			default:
+				totals.pending++;
+				break;
+		}
+
+		switch (item.remote?.status) {
+			case 'deleted':
+				totals.remotesDeleted++;
+				break;
+			case 'failed':
+				totals.remotesFailed++;
+				break;
+			case 'skipped':
+				totals.remotesSkipped++;
+				break;
+		}
+	}
+
+	return totals;
 }

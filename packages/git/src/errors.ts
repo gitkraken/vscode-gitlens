@@ -263,7 +263,13 @@ export class BlameIgnoreRevsFileBadRevisionError extends Error {
 	}
 }
 
-export type BranchErrorReason = 'alreadyExists' | 'notFullyMerged' | 'invalidName' | 'noRemoteReference' | 'other';
+export type BranchErrorReason =
+	| 'alreadyExists'
+	| 'notFullyMerged'
+	| 'invalidName'
+	| 'noRemoteReference'
+	| 'remoteChanged'
+	| 'other';
 type KnownBranchErrorAction =
 	| 'create'
 	| 'delete'
@@ -374,6 +380,11 @@ export class BranchError extends GitCommandError<BranchErrorDetails> {
 							"Unable to delete branch '{0}' because the remote reference does not exist",
 							branch,
 						);
+					case 'remoteChanged':
+						return l10n.t(
+							"Unable to delete branch '{0}' because the remote branch changed since it was last fetched",
+							branch,
+						);
 					default:
 						return l10n.t("Unable to delete branch '{0}'", branch);
 				}
@@ -466,6 +477,10 @@ function getMissingBranchErrorMessage(
 					return l10n.t('Unable to delete branch because the branch name is invalid');
 				case 'noRemoteReference':
 					return l10n.t('Unable to delete branch because the remote reference does not exist');
+				case 'remoteChanged':
+					return l10n.t(
+						'Unable to delete branch because the remote branch changed since it was last fetched',
+					);
 				default:
 					return l10n.t('Unable to delete branch');
 			}
