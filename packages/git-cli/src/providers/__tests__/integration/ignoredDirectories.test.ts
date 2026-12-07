@@ -702,13 +702,17 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		);
 	});
 
-	test('declines included config and checkout-local config sources', async () => {
+	test('declines included config, including one set in a checkout’s config.worktree', async () => {
 		const gitDir = { uri: fileUri(join(repo.path, '.git')) };
 		config('include.path', 'unwatched-config');
 		assert.strictEqual(await provider.getGitIgnoreWatchInputs(repo.path, gitDir), undefined);
 
 		config('--unset', 'include.path');
 		config('extensions.worktreeConfig', 'true');
+		execFileSync('git', ['config', '--worktree', 'include.path', 'unwatched-config'], {
+			cwd: repo.path,
+			stdio: 'pipe',
+		});
 		provider.cache.onRepositoryChanged(repo.path, ['config']);
 		assert.strictEqual(await provider.getGitIgnoreWatchInputs(repo.path, gitDir), undefined);
 	});

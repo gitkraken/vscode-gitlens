@@ -46,6 +46,7 @@ const emptyArray: readonly never[] = Object.freeze([]);
 interface IgnoreConfig {
 	readonly excludesFile: string | undefined;
 	readonly ignoreCase: string | undefined;
+	readonly worktreeConfig?: boolean;
 }
 
 /** How long after a failed read of the current user git isn't run again to read it */
@@ -265,6 +266,27 @@ export function mayConfigDifferByCheckout(listing: string): boolean {
 	return false;
 }
 
+function parseIgnoreConfigListing(listing: string, observableOnly: boolean): IgnoreConfig | undefined {
+	let excludesFile: string | undefined;
+	let ignoreCase: string | undefined;
+	for (const [key, value] of parseConfigListing(listing)) {
+		if (observableOnly && (key === 'include.path' || key.startsWith('includeif.') || key === 'core.worktree')) {
+			return undefined;
+		}
+		// KEEP: listing tracked-but-ignored paths expands a sparse index, about 1 s per index change at 400k files
+		if (observableOnly && key === 'index.sparse' && (value == null || !isGitBooleanFalse(value))) return undefined;
+
+		if (key === 'core.excludesfile') {
+			if (observableOnly && (!value || value !== value.trim())) return undefined;
+
+			excludesFile = value?.trim() || undefined;
+		} else if (key === 'core.ignorecase') {
+			ignoreCase = value == null ? 'true' : value.trim() || (observableOnly ? '' : undefined);
+		}
+	}
+	return { excludesFile: excludesFile, ignoreCase: ignoreCase };
+}
+
 export async function withUntrackedInSubmodules(
 	provider: CliGitProviderInternal,
 	repoPath: string,
@@ -365,11 +387,6 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 		return result.stdout.trim() || undefined;
 	}
 
-	/**
-	 * A checkout's raw `core.excludesFile` and `core.ignorecase`, the config its gitignore filter loads. Every checkout
-	 * of a repository shares one read in the main checkout, unless the listing shows config that can differ by checkout
-	 * (see `mayConfigDifferByCheckout`) or the read failed; then a linked checkout reads its own.
-	 */
 	getIgnoreConfig(repoPath: string, options: { observableOnly: true }): Promise<IgnoreConfig | undefined>;
 	getIgnoreConfig(repoPath: string): Promise<IgnoreConfig>;
 	@trace({ quiet: true })
@@ -383,28 +400,20 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 		const listing = await this.cache.getIgnoreConfigListing(repoPath, (path, cacheable, signal) =>
 			this.readIgnoreConfigListing(path, env, cacheable, signal),
 		);
-		if (options?.observableOnly && (listing == null || mayConfigDifferByCheckout(listing))) return undefined;
+		if (options?.observableOnly) {
+			if (listing == null) return undefined;
+			if (!mayConfigDifferByCheckout(listing)) return parseIgnoreConfigListing(listing, true);
+
+			const ownListing =
+				repoPath === commonPath
+					? listing
+					: await this.readIgnoreConfigListing(repoPath, env, undefined, undefined);
+			const ownConfig = ownListing != null ? parseIgnoreConfigListing(ownListing, true) : undefined;
+			return ownConfig != null ? { ...ownConfig, worktreeConfig: true } : undefined;
+		}
 
 		if (listing != null && (repoPath === commonPath || !mayConfigDifferByCheckout(listing))) {
-			let excludesFile: string | undefined;
-			let ignoreCase: string | undefined;
-			for (const [key, value] of parseConfigListing(listing)) {
-				if (
-					options?.observableOnly &&
-					(key === 'include.path' || key.startsWith('includeif.') || key === 'core.worktree')
-				) {
-					return undefined;
-				}
-
-				if (key === 'core.excludesfile') {
-					if (options?.observableOnly && (!value || value !== value.trim())) return undefined;
-
-					excludesFile = value?.trim() || undefined;
-				} else if (key === 'core.ignorecase') {
-					ignoreCase = value == null ? 'true' : value.trim() || (options?.observableOnly ? '' : undefined);
-				}
-			}
-			return { excludesFile: excludesFile, ignoreCase: ignoreCase };
+			return parseIgnoreConfigListing(listing, false);
 		}
 
 		const [excludesFileResult, ignoreCaseResult] = await Promise.allSettled([
@@ -417,28 +426,26 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 	private async readIgnoreConfigListing(
 		cwd: string,
 		env: Readonly<Record<string, string | undefined>>,
-		cacheable: CacheController,
+		cacheable: CacheController | undefined,
 		cancellation: AbortSignal | undefined,
 	): Promise<string | undefined> {
 		// KEEP: cache validation may defer this factory past an environment change.
 		if (env !== this.git.getRunEnvironment()) {
-			cacheable.invalidate();
+			cacheable?.invalidate();
 			return undefined;
 		}
 
-		// Conditional includes and `extensions.worktreeConfig` tell whether one checkout's listing holds for the others.
-		// Exit 1 is nothing set, a real answer; a failure must not reject, as the filter's per-checkout reads never did
 		const result = await this.git.run(
 			{ cwd: cwd, env: env, cancellation: cancellation, errors: 'ignore' },
 			'config',
 			'--null',
 			'--get-regexp',
-			'^(core\\.excludesfile|core\\.ignorecase|core\\.worktree|include\\.path|includeif\\..*|extensions\\.worktreeconfig)$',
+			'^(core\\.excludesfile|core\\.ignorecase|core\\.worktree|include\\.path|includeif\\..*|extensions\\.worktreeconfig|index\\.sparse)$',
 		);
 		if (cancellation?.aborted) throw new CancellationError();
 
 		if (result.completion.status !== 'exited' || (result.exitCode !== 0 && result.exitCode !== 1)) {
-			cacheable.invalidate();
+			cacheable?.invalidate();
 			return undefined;
 		}
 		return result.stdout;
