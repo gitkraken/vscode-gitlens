@@ -197,7 +197,7 @@ export async function getMergeTargetPotentialConflicts(
 
 	return container.git
 		.getRepositoryService(branch.repoPath)
-		.branches.getPotentialMergeConflicts?.(branch.name, target, cancellation);
+		.branches.getPotentialMergeConflicts?.(branch.name, target, undefined, cancellation);
 }
 
 export async function getBranchMergeTargetStatusInfo(

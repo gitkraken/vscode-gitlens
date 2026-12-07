@@ -64,6 +64,7 @@ import type { GitResult } from '../exec/exec.types.js';
 import type { Git } from '../exec/git.js';
 import {
 	getGitCommandError,
+	getLazyFetchEnv,
 	gitConfigsBranch,
 	gitConfigsLog,
 	GitError,
@@ -116,6 +117,7 @@ type BranchActivityKey = (typeof branchActivityKeys)[number];
 
 const mergeTreeRefNotFound = /^merge-tree: [^\r\n]+ - not something we can merge\s*$/i;
 const mergeTreeNoMergeBase = /^fatal: refusing to merge unrelated histories\s*$/i;
+const lazyFetchRefused = /^warning: lazy fetching disabled/im;
 
 /**
  * The most commits a base's reflog may reach off its new tip's history for a re-measure: every worktree's count
@@ -2103,15 +2105,19 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 		repoPath: string,
 		branch: string,
 		targetBranch: string,
+		options?: { lazyFetch?: boolean },
 		cancellation?: AbortSignal,
 	): Promise<ConflictDetectionResult> {
 		const scope = getScopedLogger();
 
-		const cacheKey: ConflictDetectionCacheKey = `merge:${branch}:${targetBranch}`;
+		const cacheKey: ConflictDetectionCacheKey =
+			options?.lazyFetch === false
+				? `merge-no-lazy-fetch:${branch}:${targetBranch}`
+				: `merge:${branch}:${targetBranch}`;
 		return this.cache.conflictDetection.getOrCreate(
 			repoPath,
 			cacheKey,
-			async (_cacheable, signal) => {
+			async (cacheable, signal) => {
 				if (!(await this.git.supports('git:merge-tree:write-tree'))) {
 					return createConflictDetectionError('unsupported');
 				}
@@ -2119,7 +2125,12 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 				let data;
 				try {
 					const result = await this.git.run(
-						{ cwd: repoPath, cancellation: signal, errors: 'throw' },
+						{
+							cwd: repoPath,
+							cancellation: signal,
+							errors: 'throw',
+							env: getLazyFetchEnv(options?.lazyFetch),
+						},
 						'merge-tree',
 						'-z',
 						'--name-only',
@@ -2133,6 +2144,14 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 
 					const msg: string = ex?.toString() ?? '';
 					const stderr = ex instanceof GitError ? (ex.stderr ?? '') : '';
+					if (options?.lazyFetch === false && lazyFetchRefused.test(stderr)) {
+						cacheable.invalidate();
+						scope?.debug(
+							`Git refused to download objects needed to merge '${branch}' into '${targetBranch}'`,
+						);
+						return createConflictDetectionError('lazyFetchDisabled');
+					}
+
 					if (GitErrors.notAValidObjectName.test(msg) || mergeTreeRefNotFound.test(stderr)) {
 						scope?.error(
 							ex,
@@ -2149,8 +2168,7 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 						);
 						return createConflictDetectionError('noMergeBase');
 					} else if (ex instanceof GitError && ex.stdout) {
-						// A conflicted merge exits non-zero but still writes its result (at least the tree OID); a
-						// failure with no output is an error, not a clean merge
+						// SEE: a conflicted `git merge-tree -z --name-only` exits 1 yet prints the tree OID (git 2.56.1)
 						data = ex.stdout;
 					} else {
 						scope?.error(ex);
@@ -2169,7 +2187,7 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 						branch: branch,
 						target: targetBranch,
 						files: mergeConflict.conflicts,
-						shas: undefined, // Merge conflicts don't have a specific commit SHA
+						shas: undefined,
 					},
 					treeOid: mergeConflict.treeOid,
 				};

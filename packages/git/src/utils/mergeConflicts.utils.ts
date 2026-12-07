@@ -15,6 +15,8 @@ function getConflictDetectionErrorMessage(reason: ConflictDetectionErrorReason):
 			return "Unable to detect conflicts because the branches don't share a common history";
 		case 'refNotFound':
 			return "Unable to detect conflicts because the branch or commit doesn't exist";
+		case 'lazyFetchDisabled':
+			return "Unable to detect conflicts because some files aren't downloaded yet";
 		case 'other':
 		default:
 			return 'Unable to detect conflicts';
@@ -34,6 +36,8 @@ export function getConflictDetectionErrorDisplayMessage(
 			return l10n.t("Unable to detect conflicts because the branches don't share a common history");
 		case 'refNotFound':
 			return l10n.t("Unable to detect conflicts because the branch or commit doesn't exist");
+		case 'lazyFetchDisabled':
+			return l10n.t("Unable to detect conflicts because some files aren't downloaded yet");
 		case 'other':
 			return l10n.t('Unable to detect conflicts');
 		default:
