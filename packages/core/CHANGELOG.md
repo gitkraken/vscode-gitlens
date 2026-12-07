@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds an optional `options.force` to `createTag` on the git tags sub-provider, passing `--force` to `git tag` so an existing tag can be moved (git, git-cli) ([#4256](https://github.com/gitkraken/vscode-gitlens/issues/4256))
+
 ## [0.65.0] - 2026-12-04
 
 ### Added
