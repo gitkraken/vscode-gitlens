@@ -264,6 +264,63 @@ suite('Branch Cleanup Utils Test Suite', () => {
 			);
 		});
 
+		suite('a branch at its merge target tip', () => {
+			const atTip = {
+				sha: 'tip',
+				mergeTargetSha: 'tip',
+				merged: { kind: 'merged', into: 'main' },
+				ownCommits: 0,
+			} as const;
+
+			test('is not offered when it has no upstream', () => {
+				assert.strictEqual(
+					classifyBranchForCleanup(facts({ ...atTip, upstream: { state: 'none' } }), options),
+					undefined,
+				);
+			});
+
+			test('is not offered while its upstream is tracked', () => {
+				assert.strictEqual(classifyBranchForCleanup(facts({ ...atTip }), options), undefined);
+			});
+
+			test('is safe once its upstream is gone', () => {
+				assert.deepStrictEqual(
+					classifyBranchForCleanup(facts({ ...atTip, upstream: { state: 'gone' } }), options),
+					{
+						kind: 'safe',
+						reasons: ['merged', 'upstreamGoneNoOwnCommits'],
+					},
+				);
+			});
+
+			test('is only reviewed for staleness', () => {
+				assert.deepStrictEqual(
+					classifyBranchForCleanup(
+						facts({ ...atTip, upstream: { state: 'none' }, lastCommitDate: now - 91 * day }),
+						options,
+					),
+					{ kind: 'review', reasons: ['stale'] },
+				);
+			});
+
+			test('stays safe when its target has moved on', () => {
+				assert.deepStrictEqual(
+					classifyBranchForCleanup(
+						facts({ ...atTip, mergeTargetSha: 'newer', upstream: { state: 'none' } }),
+						options,
+					),
+					{ kind: 'safe', reasons: ['merged'] },
+				);
+			});
+
+			test('does not hold back rebase or squash evidence', () => {
+				assert.deepStrictEqual(
+					classifyBranchForCleanup(facts({ ...atTip, merged: { kind: 'rebased', into: 'main' } }), options),
+					{ kind: 'safe', reasons: ['rebaseMerged'] },
+				);
+			});
+		});
+
 		test('unknown ownCommits never yields upstreamGoneNoOwnCommits', () => {
 			const result = classifyBranchForCleanup(
 				facts({ upstream: { state: 'gone' }, ownCommits: undefined }),
@@ -502,6 +559,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 						isDefault: false,
 						protectedPatterns: ['release/*'],
 						merged: { kind: 'merged', into: 'origin/main' },
+						mergeTargetSha: 'def',
 						ownCommits: 0,
 						worktree: undefined,
 					},
@@ -514,6 +572,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 					protected: true,
 					upstream: { state: 'gone' },
 					merged: { kind: 'merged', into: 'origin/main' },
+					mergeTargetSha: 'def',
 					ownCommits: 0,
 					lastCommitDate: date.getTime(),
 					worktree: undefined,
@@ -528,6 +587,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 					isDefault: false,
 					protectedPatterns: [],
 					merged: { kind: 'unknown' },
+					mergeTargetSha: undefined,
 					ownCommits: undefined,
 					worktree: undefined,
 				},

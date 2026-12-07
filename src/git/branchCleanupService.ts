@@ -586,11 +586,13 @@ export class BranchCleanupService implements Disposable {
 
 		const entries: BranchCleanupBranchEntry[] = local.map(b => {
 			const state = worktreeByBranch.get(b.name);
+			const target = targets.get(b.name);
 			return {
 				facts: createBranchCleanupFacts(b, {
 					isDefault: isDefault(b),
 					protectedPatterns: protectedPatterns,
 					merged: merged.get(b.name) ?? { kind: 'unknown' },
+					mergeTargetSha: target != null ? branchesByName.get(target)?.sha : undefined,
 					ownCommits: ownCommits.get(b.name),
 					worktree:
 						state != null

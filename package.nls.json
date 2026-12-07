@@ -172,6 +172,7 @@
 	"command.gitlens.browseRepoBeforeRevisionInNewWindow.title": "Browse Repository from Before Revision in New Window",
 	"command.gitlens.changeUpstream:graph.title": "Change Upstream...",
 	"command.gitlens.changeUpstream:views.title": "Change Upstream...",
+	"command.gitlens.cleanupBranches.title": "Clean Up Branches & Worktrees...",
 	"command.gitlens.clearFileAnnotations.title": "Clear File Annotations",
 	"command.gitlens.closeUnchangedFiles.title": "Close Unchanged Files",
 	"command.gitlens.compareHeadWith.title": "Compare HEAD with...",

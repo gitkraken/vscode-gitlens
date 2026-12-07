@@ -270,6 +270,7 @@ suite('buildBranchCleanupPlan', () => {
 		assert.deepStrictEqual(plan.uncommittedChanges, []);
 		assert.deepStrictEqual(plan.agentSessions, []);
 		assert.deepStrictEqual(plan.remoteBranches, []);
+		assert.deepStrictEqual(plan.lockedWorktrees, []);
 	});
 
 	test('puts an unmerged review branch in the unmerged commits group', () => {
@@ -320,6 +321,23 @@ suite('buildBranchCleanupPlan', () => {
 		assert.deepStrictEqual(plan.uncommittedChanges, []);
 		assert.deepStrictEqual(plan.agentSessions, []);
 		assert.deepStrictEqual(plan.remoteBranches, [tracked]);
+	});
+
+	test('puts a locked worktree only in the locked group, never under nothing lost', () => {
+		const locked = branch('feature/locked', {
+			kind: 'review',
+			reasons: ['worktreeLocked', 'worktreeHasChanges', 'merged'],
+			upstream: { name: 'origin/feature/locked', state: 'tracking' },
+			worktree: { path: '/worktrees/locked', hasWorkingChanges: true, agentActive: false },
+		});
+		const plan = buildBranchCleanupPlan([merged, locked], { deleteRemotes: true });
+
+		assert.deepStrictEqual(plan.items, [merged, locked]);
+		assert.deepStrictEqual(plan.lockedWorktrees, [locked]);
+		assert.deepStrictEqual(plan.nothingLost, [merged]);
+		assert.deepStrictEqual(plan.uncommittedChanges, []);
+		assert.deepStrictEqual(plan.unmergedCommits, []);
+		assert.deepStrictEqual(plan.remoteBranches, []);
 	});
 
 	test('is empty when nothing is selected', () => {

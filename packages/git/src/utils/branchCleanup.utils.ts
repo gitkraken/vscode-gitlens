@@ -34,6 +34,7 @@ export type BranchCleanupFacts = {
 	protected: boolean;
 	upstream: { state: 'none' | 'tracking' | 'gone' };
 	merged: { kind: 'merged' | 'squashed' | 'rebased' | 'none' | 'unknown'; into?: string };
+	mergeTargetSha?: string;
 	ownCommits: number | undefined;
 	lastCommitDate: number | undefined;
 	worktree?: {
@@ -142,7 +143,10 @@ export function classifyBranchForCleanup(
 	const safe: BranchCleanupSafeReason[] = [];
 	switch (facts.merged.kind) {
 		case 'merged':
-			safe.push('merged');
+			// KEEP: a branch at its target's tip may be brand new, and only its reflog could tell
+			if (facts.sha !== facts.mergeTargetSha || facts.upstream.state === 'gone') {
+				safe.push('merged');
+			}
 			break;
 		case 'squashed':
 			safe.push('squashMerged');
@@ -308,6 +312,7 @@ export function createBranchCleanupFacts(
 		isDefault: boolean;
 		protectedPatterns: readonly string[];
 		merged: BranchCleanupFacts['merged'];
+		mergeTargetSha: string | undefined;
 		ownCommits: number | undefined;
 		worktree: BranchCleanupFacts['worktree'];
 	},
@@ -320,6 +325,7 @@ export function createBranchCleanupFacts(
 		protected: isProtectedBranchName(branch.name, context.protectedPatterns),
 		upstream: { state: getBranchCleanupUpstreamState(branch.upstream) },
 		merged: context.merged,
+		mergeTargetSha: context.mergeTargetSha,
 		ownCommits: context.ownCommits,
 		lastCommitDate: branch.date?.getTime(),
 		worktree: context.worktree,

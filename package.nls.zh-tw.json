@@ -170,6 +170,7 @@
 	"command.gitlens.browseRepoBeforeRevisionInNewWindow.title": "在新視窗中從修訂版本之前瀏覽儲存庫",
 	"command.gitlens.changeUpstream:graph.title": "變更上游...",
 	"command.gitlens.changeUpstream:views.title": "變更上游...",
+	"command.gitlens.cleanupBranches.title": "清理分支和工作樹...",
 	"command.gitlens.clearFileAnnotations.title": "清除檔案註釋",
 	"command.gitlens.closeUnchangedFiles.title": "關閉未變更的檔案",
 	"command.gitlens.compareHeadWith.title": "比較 HEAD 與...",

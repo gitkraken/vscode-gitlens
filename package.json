@@ -7587,6 +7587,11 @@
 				"enablement": "!operationInProgress"
 			},
 			{
+				"command": "gitlens.cleanupBranches",
+				"title": "%command.gitlens.cleanupBranches.title%",
+				"category": "%command.category%"
+			},
+			{
 				"command": "gitlens.clearFileAnnotations",
 				"title": "%command.gitlens.clearFileAnnotations.title%",
 				"category": "%command.category%",
@@ -14150,6 +14155,10 @@
 				{
 					"command": "gitlens.changeUpstream:views",
 					"when": "false"
+				},
+				{
+					"command": "gitlens.cleanupBranches",
+					"when": "!gitlens:disabled && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb"
 				},
 				{
 					"command": "gitlens.clearFileAnnotations",
@@ -26495,6 +26504,11 @@
 					"group": "navigation@99"
 				},
 				{
+					"command": "gitlens.cleanupBranches",
+					"when": "view == gitlens.views.branches && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+					"group": "1_gitlens@0"
+				},
+				{
 					"command": "gitlens.views.branches.filterRepositories",
 					"when": "view == gitlens.views.branches",
 					"group": "2_gitlens@1"
@@ -27586,6 +27600,11 @@
 					"group": "1_gitlens@-1"
 				},
 				{
+					"command": "gitlens.cleanupBranches",
+					"when": "view == gitlens.views.scm.grouped && gitlens:views:scm:grouped:view =~ /^(branches|worktrees)$/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+					"group": "1_gitlens@0"
+				},
+				{
 					"submenu": "gitlens/views/grouped/attachOrDetach",
 					"when": "view == gitlens.views.scm.grouped && !gitlens:views:scm:grouped:welcome",
 					"group": "1_gitlens@1"
@@ -28569,6 +28588,11 @@
 					"command": "gitlens.views.worktrees.attach",
 					"when": "view == gitlens.views.worktrees",
 					"group": "navigation@99"
+				},
+				{
+					"command": "gitlens.cleanupBranches",
+					"when": "view == gitlens.views.worktrees && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+					"group": "1_gitlens@0"
 				},
 				{
 					"command": "gitlens.views.worktrees.filterRepositories",

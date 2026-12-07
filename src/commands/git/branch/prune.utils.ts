@@ -1,5 +1,6 @@
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import type { GitWorktree } from '@gitlens/git/models/worktree.js';
+import { getBranchCleanupUpstreamState } from '@gitlens/git/utils/branchCleanup.utils.js';
 import type { OverviewBranchMergeTarget } from '../../../webviews/shared/overviewBranches.js';
 
 export type PruneCandidateKind = 'gone' | 'kept';
@@ -31,9 +32,16 @@ export function getPruneCandidateKind(
 	branch: GitBranch,
 	worktree?: Pick<GitWorktree, 'isDefault'>,
 ): PruneCandidateKind | undefined {
-	if (branch.current || branch.remote || branch.upstream == null || worktree?.isDefault) return undefined;
+	if (branch.current || branch.remote || worktree?.isDefault) return undefined;
 
-	return branch.upstream.missing ? 'gone' : 'kept';
+	switch (getBranchCleanupUpstreamState(branch.upstream)) {
+		case 'none':
+			return undefined;
+		case 'gone':
+			return 'gone';
+		case 'tracking':
+			return 'kept';
+	}
 }
 
 export function isLandedPruneEvidence(evidence: PruneEvidence | undefined): evidence is LandedPruneEvidence {

@@ -18,6 +18,7 @@ export type BranchCleanupPlan = {
 	uncommittedChanges: BranchCleanupScanItem[];
 	agentSessions: BranchCleanupScanItem[];
 	remoteBranches: BranchCleanupScanItem[];
+	lockedWorktrees: BranchCleanupScanItem[];
 };
 
 export type BranchCleanupDeleteGroups = {
@@ -169,9 +170,15 @@ export function buildBranchCleanupPlan(
 		uncommittedChanges: [],
 		agentSessions: [],
 		remoteBranches: [],
+		lockedWorktrees: [],
 	};
 
 	for (const item of selectedItems) {
+		if (item.reasons.includes('worktreeLocked')) {
+			plan.lockedWorktrees.push(item);
+			continue;
+		}
+
 		let hasWarning = false;
 		if (hasBranchCleanupUnmergedCommits(item)) {
 			plan.unmergedCommits.push(item);

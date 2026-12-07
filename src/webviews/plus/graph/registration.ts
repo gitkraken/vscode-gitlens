@@ -6,7 +6,7 @@ import { isUri } from '@gitlens/utils/uri.js';
 import type { Source } from '../../../constants.telemetry.js';
 import type { Container } from '../../../container.js';
 import { GitUri } from '../../../git/gitUri.js';
-import type { GlRepository } from '../../../git/models/repository.js';
+import { GlRepository } from '../../../git/models/repository.js';
 import { executeCommand, registerCommand } from '../../../system/-webview/command.js';
 import { configuration } from '../../../system/-webview/configuration.js';
 import { loadChunk } from '../../../system/-webview/loadChunk.js';
@@ -157,6 +157,27 @@ export function registerGraphWebviewView(
 			return new GraphWebviewProvider(container, host);
 		},
 	);
+}
+
+async function showRepositoryHealth(
+	tab: GraphHealthTab,
+	repository: GlRepository | undefined,
+	source: Source | undefined,
+): Promise<void> {
+	const showingArg = {
+		displayMode: 'health',
+		tab: tab,
+		repository: repository,
+		source: source,
+	} satisfies GraphWebviewShowingArgs[0];
+
+	// KEEP: the view command takes its showing-args raw; only the panel command takes a leading options object
+	if (configuration.get('graph.layout') === 'panel') {
+		await executeCommand('gitlens.showGraphView', showingArg);
+		return;
+	}
+
+	await executeCommand<WebviewPanelShowCommandArgs>('gitlens.showGraphPage', { source: source }, showingArg);
 }
 
 export function registerGraphWebviewCommands<T>(
@@ -362,21 +383,35 @@ export function registerGraphWebviewCommands<T>(
 				return;
 			}
 
-			const showingArg = {
-				displayMode: 'health',
-				tab: 'optimizations',
-				repository: repository,
-				source: source,
-			} satisfies GraphWebviewShowingArgs[0];
+			await showRepositoryHealth('optimizations', repository, source);
+		}),
+		registerCommand('gitlens.cleanupBranches', async (...args: unknown[]) => {
+			const [arg] = args;
+			const source =
+				arg != null && typeof arg === 'object' && 'source' in arg
+					? (arg as { source?: Source }).source
+					: undefined;
 
-			// The view command forwards its raw args straight through as showing-args, so it must NOT be
-			// given a leading options object — only the panel command takes one. Mirrors `gitlens.showGraph`.
-			if (configuration.get('graph.layout') === 'panel') {
-				await executeCommand('gitlens.showGraphView', showingArg);
+			if (!workspace.isTrusted) {
+				void window.showInformationMessage(l10n.t('Repository Health requires a trusted workspace.'));
 				return;
 			}
 
-			await executeCommand<WebviewPanelShowCommandArgs>('gitlens.showGraphPage', { source: source }, showingArg);
+			const cleanup = container.branchCleanup;
+			const { openRepositories } = container.git;
+			const best = GlRepository.is(arg) ? arg : container.git.getBestRepositoryOrFirst();
+			const repository =
+				best != null && cleanup?.supports(best) ? best : openRepositories.find(r => cleanup?.supports(r));
+			if (cleanup == null || (openRepositories.length > 0 && repository == null)) {
+				void window.showInformationMessage(
+					l10n.t(
+						"Repository Health isn't available here — it requires a local repository with Git installed.",
+					),
+				);
+				return;
+			}
+
+			await showRepositoryHealth('branches', repository, source);
 		}),
 		registerCommand('gitlens.showGraph', async (...args: unknown[]) => {
 			const [arg] = args;

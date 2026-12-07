@@ -929,7 +929,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 					item.worktree != null
 						? html`<span class="plan-item__detail"
 								>${
-									item.type === 'branch'
+									item.type === 'branch' && !item.reasons.includes('worktreeLocked')
 										? l10n.t('Its worktree folder is removed too: {0}', item.worktree.path)
 										: item.worktree.path
 								}</span
@@ -1053,6 +1053,17 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 									</span>
 									${this.renderRemoveButton(item)}
 								</li>`,
+						),
+				)}
+				${this.renderPlanGroup(
+					'locked',
+					l10n.t('Skipped — locked worktrees'),
+					undefined,
+					'lock',
+					plan.lockedWorktrees,
+					items =>
+						items.map(item =>
+							this.renderPlanItem(item, l10n.t('Locked worktree — will be skipped until unlocked')),
 						),
 				)}
 			</div>

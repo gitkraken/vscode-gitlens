@@ -1052,6 +1052,29 @@
 				]
 			}
 		},
+		"gitlens.cleanupBranches": {
+			"label": "Clean Up Branches & Worktrees...",
+			"commandPalette": "!gitlens:disabled && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+			"menus": {
+				"view/title": [
+					{
+						"when": "view == gitlens.views.branches && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+						"group": "1_gitlens",
+						"order": 0
+					},
+					{
+						"when": "view == gitlens.views.scm.grouped && gitlens:views:scm:grouped:view =~ /^(branches|worktrees)$/ && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+						"group": "1_gitlens",
+						"order": 0
+					},
+					{
+						"when": "view == gitlens.views.worktrees && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+						"group": "1_gitlens",
+						"order": 0
+					}
+				]
+			}
+		},
 		"gitlens.clearFileAnnotations": {
 			"label": "Clear File Annotations",
 			"icon": "$(gitlens-gitlens-filled)",
