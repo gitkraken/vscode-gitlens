@@ -15,7 +15,8 @@ import type { GraphDisplayMode, GraphSidebarPanel } from '../../../../plus/graph
 import { filterAgentSessionsForFamily } from '../../../shared/agentUtils.js';
 import { emitTelemetrySentEvent } from '../../../shared/telemetry.js';
 import { graphStateContext } from '../context.js';
-import { getEffectiveDisplayMode } from '../utils/displayMode.utils.js';
+import { getEffectiveDisplayMode, isRepositoryHealthAvailable } from '../utils/displayMode.utils.js';
+import { getSelectedRepoPath } from '../utils/repository.utils.js';
 import { sidebarActionsContext } from './sidebarContext.js';
 import type { SidebarRailEntry } from './sidebarPanels.js';
 import { visibleSidebarRailEntries } from './sidebarPanels.js';
@@ -258,6 +259,23 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			--button-foreground: var(--gl-color-action-quiet-fg);
 		}
 
+		.display-mode-toggle .health-count {
+			position: absolute;
+			top: -0.2rem;
+			right: -0.4rem;
+			min-width: 1.4rem;
+			height: 1.4rem;
+			padding: 0 0.3rem;
+			font-size: var(--gl-font-micro);
+			font-weight: var(--gl-font-weight-semibold);
+			line-height: 1.4rem;
+			color: var(--vscode-activityBarBadge-foreground);
+			text-align: center;
+			pointer-events: none;
+			background: var(--vscode-activityBarBadge-background);
+			border-radius: var(--gl-radius-circle);
+		}
+
 		.display-mode-toggle .health-dot {
 			position: absolute;
 			top: 0.1rem;
@@ -380,7 +398,7 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 
 	private get railEntries(): readonly SidebarRailEntry[] {
 		const repo = this._state.repositories?.find(item => item.id === this._state.selectedRepository);
-		return visibleSidebarRailEntries(repo?.virtual ?? false, this._state.config?.gitHealthAvailable === true);
+		return visibleSidebarRailEntries(repo?.virtual ?? false, isRepositoryHealthAvailable(this._state.config));
 	}
 
 	/** The selected repo's family path (`commonPath ?? path`), for scoping the agents badge count
@@ -458,7 +476,10 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 	private toggleReserve = 0;
 
 	override render(): unknown {
-		const displayMode = getEffectiveDisplayMode(this._state.displayMode, this._state.config?.gitHealthAvailable);
+		const displayMode = getEffectiveDisplayMode(
+			this._state.displayMode,
+			isRepositoryHealthAvailable(this._state.config),
+		);
 		const isGraphMode = displayMode === 'graph';
 		const visible = this.visibleIcons;
 		const overflowAt = this.overflowFromIndex;
@@ -538,19 +559,43 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 		const banner = toggle.mode === 'health' ? this._state.gitHealthBanner : undefined;
 		const suggestedCount = banner?.suggestedCount ?? 0;
 		const showHint = this._state.config?.gitHealthAvailable === true && suggestedCount > 0;
-		const showEvidenceDot = showHint && banner?.indicator === true;
+		const safeCount = toggle.mode === 'health' ? this.getCleanupSafeCount() : 0;
+		const showEvidenceDot = safeCount === 0 && showHint && banner?.indicator === true;
+
+		if (!showHint && safeCount === 0) {
+			return html`<gl-new-indicator class="display-mode-toggle" key=${ifDefined(toggle.onboardingKey)}>
+				${this.renderDisplayModeButton(toggle, isActive, tooltip, tooltip, undefined, false)}
+			</gl-new-indicator>`;
+		}
+
+		const ariaLabel =
+			safeCount > 0
+				? formatPlural(
+						l10n.t(
+							'{count, plural, one{{label} — {count} branch or worktree safe to delete} other{{label} — {count} branches or worktrees safe to delete}}',
+						),
+						{ count: safeCount, label: tooltip },
+					)
+				: tooltip;
 
 		return html`<gl-new-indicator
 			class="display-mode-toggle"
-			key=${ifDefined(showEvidenceDot ? undefined : toggle.onboardingKey)}
+			key=${ifDefined(showEvidenceDot || safeCount > 0 ? undefined : toggle.onboardingKey)}
 		>
-			${
-				showHint
-					? html`<gl-tooltip placement="right">
-							${this.renderDisplayModeButton(toggle, isActive, tooltip, undefined, showEvidenceDot)}
-							<div slot="content" class="toggle-tooltip">
-								${tooltip}
-								<span class="toggle-tooltip__hint">
+			<gl-tooltip placement="right">
+				${this.renderDisplayModeButton(
+					toggle,
+					isActive,
+					ariaLabel,
+					undefined,
+					safeCount > 0 ? safeCount : undefined,
+					showEvidenceDot,
+				)}
+				<div slot="content" class="toggle-tooltip">
+					${tooltip}
+					${
+						showHint
+							? html`<span class="toggle-tooltip__hint">
 									<code-icon icon="heart"></code-icon>
 									${formatPlural(
 										l10n.t(
@@ -558,22 +603,43 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 										),
 										[suggestedCount],
 									)}
-								</span>
-							</div>
-						</gl-tooltip>`
-					: this.renderDisplayModeButton(toggle, isActive, tooltip, tooltip, false)
-			}
+								</span>`
+							: nothing
+					}
+					${
+						safeCount > 0
+							? html`<span class="toggle-tooltip__hint">
+									<code-icon icon="git-branch"></code-icon>
+									${formatPlural(
+										l10n.t(
+											'{count, plural, one{{count} branch or worktree safe to delete} other{{count} branches or worktrees safe to delete}}',
+										),
+										{ count: safeCount },
+									)}
+								</span>`
+							: nothing
+					}
+				</div>
+			</gl-tooltip>
 		</gl-new-indicator>`;
 	}
 
-	/** Shared button markup for a display-mode toggle — `visibleTooltip` is omitted when the caller
-	 *  wraps the button in its own `<gl-tooltip>` instead (the evidence-dot path), since a set
-	 *  `tooltip` attribute on `<gl-button>` would otherwise render a second, plain tooltip of its own. */
+	private getCleanupSafeCount(): number {
+		if (this._state.config?.branchCleanupAvailable !== true) return 0;
+
+		const cleanup = this._state.branchCleanupSummary;
+		if (cleanup == null || cleanup.repoPath !== getSelectedRepoPath(this._state)) return 0;
+
+		return cleanup.summary?.safe ?? 0;
+	}
+
+	// KEEP: no `visibleTooltip` when the caller wraps this in a `<gl-tooltip>`, or gl-button renders a second one
 	private renderDisplayModeButton(
 		toggle: DisplayModeToggle,
 		isActive: boolean,
 		ariaLabel: string,
 		visibleTooltip: string | undefined,
+		count: number | undefined,
 		showHealthDot: boolean,
 	) {
 		return html`<gl-button
@@ -587,7 +653,13 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			@click=${() => this.handleDisplayModeToggle(toggle)}
 		>
 			<code-icon icon=${toggle.icon}></code-icon>
-			${showHealthDot ? html`<span class="health-dot" aria-hidden="true"></span>` : nothing}
+			${
+				count != null
+					? html`<span class="health-count" aria-hidden="true">${count > 99 ? '99+' : String(count)}</span>`
+					: showHealthDot
+						? html`<span class="health-dot" aria-hidden="true"></span>`
+						: nothing
+			}
 		</gl-button>`;
 	}
 

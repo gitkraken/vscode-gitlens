@@ -435,7 +435,7 @@ export function normalizeVisualizationMode(mode: string | undefined): Visualizat
 	}
 }
 
-export const graphHealthTabs = ['overview', 'optimizations'] as const;
+export const graphHealthTabs = ['overview', 'branches', 'optimizations'] as const;
 export type GraphHealthTab = (typeof graphHealthTabs)[number];
 
 export function normalizeHealthTab(tab: string | undefined): GraphHealthTab {
@@ -895,6 +895,7 @@ export interface GraphComponentConfig {
 	 * since it would render with nothing to report and every lever unavailable.
 	 */
 	gitHealthAvailable?: boolean;
+	branchCleanupAvailable?: boolean;
 	/** Raw setting value for the Activity-mode treemap decay window — drives the picker selection. */
 	activityDecay?: GraphActivityDecay;
 	/** Resolved decay window (ms) for the Activity-mode treemap heatmap. Drives how long a file's

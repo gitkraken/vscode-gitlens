@@ -1356,6 +1356,8 @@
 	"config.blame.toggleMode.enumDescriptions.0": "单独切换每个文件",
 	"config.blame.toggleMode.enumDescriptions.1": "切换整个窗口，即一次切换所有文件",
 	"config.blame.toggleMode.markdownDescription": "指定文件追溯标注的切换方式",
+	"config.branchCleanup.protectedBranches.markdownDescription": "指定仓库健康状况从不提议清理的分支名称。可使用 `*` 作为通配符，例如 `release/*`",
+	"config.branchCleanup.staleThresholdDays.markdownDescription": "指定未合并的分支在多少天内没有新提交后，仓库健康状况会将其视为过时并建议审查是否清理",
 	"config.changes.locations.markdownDescription": "指定文件更改标注指示器的显示位置",
 	"config.changes.toggleMode.enumDescriptions.0": "单独切换每个文件",
 	"config.changes.toggleMode.enumDescriptions.1": "切换整个窗口，即一次切换所有文件",

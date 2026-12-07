@@ -73,6 +73,12 @@ export function getGkMcpService(_container: Container, _gkCli: GkCliService): un
 	return undefined;
 }
 
+export type { BranchCleanupService } from '../../git/branchCleanupService.js';
+
+export function getBranchCleanupService(_container: Container): undefined {
+	return undefined;
+}
+
 export function getAgentSessionProviders(_container: Container): AgentSessionProvider[] {
 	return [];
 }

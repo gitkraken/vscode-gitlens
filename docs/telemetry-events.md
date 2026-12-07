@@ -2336,7 +2336,7 @@ or
   'context.webview.id': string,
   'context.webview.instanceId': string,
   'context.webview.type': string,
-  'tab': 'optimizations' | 'overview'
+  'tab': 'branches' | 'optimizations' | 'overview'
 }
 ```
 
@@ -2355,7 +2355,7 @@ or
   'context.webview.id': string,
   'context.webview.instanceId': string,
   'context.webview.type': string,
-  'tab': 'optimizations' | 'overview'
+  'tab': 'branches' | 'optimizations' | 'overview'
 }
 ```
 
@@ -2374,8 +2374,8 @@ or
   'context.webview.id': string,
   'context.webview.instanceId': string,
   'context.webview.type': string,
-  'tab.new': 'optimizations' | 'overview',
-  'tab.old': 'optimizations' | 'overview'
+  'tab.new': 'branches' | 'optimizations' | 'overview',
+  'tab.old': 'branches' | 'optimizations' | 'overview'
 }
 ```
 

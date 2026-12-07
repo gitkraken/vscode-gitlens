@@ -1,3 +1,7 @@
+import { arePathsEqual } from '@gitlens/utils/path.js';
+import type { GitBranchMergedStatus } from '../providers/branches.js';
+import { splitRemoteBranchName } from './branch.utils.js';
+
 export type BranchCleanupNeverReason = 'current' | 'default' | 'protected' | 'worktreeOpened' | 'worktreeDefault';
 
 export type BranchCleanupReviewReason =
@@ -52,9 +56,41 @@ export type WorktreeCleanupFacts = {
 	hasBranch: boolean;
 };
 
-export type BranchCleanupItem = { name: string; lastCommitDate: number | undefined; kind: 'safe' | 'review' };
+export type BranchCleanupItem = { name: string; lastCommitDate?: number; kind: 'safe' | 'review' };
+
+export type BranchCleanupSummary = { safe: number; review: number };
+
+export type BranchCleanupScanItem = {
+	type: 'branch' | 'worktree';
+	name: string;
+	sha: string;
+	kind: 'safe' | 'review';
+	reasons: BranchCleanupReason[];
+	mergedInto?: string;
+	ownCommits?: number;
+	lastCommitDate?: number;
+	upstream?: { name: string; state: 'tracking' | 'gone' };
+	worktree?: { path: string; hasWorkingChanges: boolean | undefined; agentActive: boolean };
+};
+
+export type BranchCleanupScan = {
+	repoPath: string;
+	scannedAt: number;
+	items: BranchCleanupScanItem[];
+	summary: BranchCleanupSummary;
+};
+
+export type BranchCleanupBranchEntry = { facts: BranchCleanupFacts; upstreamName: string | undefined };
+
+export type BranchCleanupWorktreeEntry = WorktreeCleanupFacts & {
+	name: string;
+	sha: string | undefined;
+	hasWorkingChanges: boolean | undefined;
+	agentActive: boolean;
+};
 
 const msPerDay = 24 * 60 * 60 * 1000;
+const fallbackDefaultTargets = ['origin/main', 'origin/master', 'main', 'master'];
 
 export function isProtectedBranchName(name: string, patterns: readonly string[]): boolean {
 	for (const pattern of patterns) {
@@ -155,10 +191,7 @@ export function classifyWorktreeForCleanup(facts: WorktreeCleanupFacts): BranchC
 	return undefined;
 }
 
-export function summarizeBranchCleanup(results: Iterable<BranchCleanupResult | undefined>): {
-	safe: number;
-	review: number;
-} {
+export function summarizeBranchCleanup(results: Iterable<BranchCleanupResult | undefined>): BranchCleanupSummary {
 	let safe = 0;
 	let review = 0;
 	for (const result of results) {
@@ -181,4 +214,177 @@ export function compareBranchCleanupItems(a: BranchCleanupItem, b: BranchCleanup
 	}
 
 	return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+}
+
+export function getBranchCleanupUpstreamState(
+	upstream: { readonly missing: boolean } | undefined,
+): BranchCleanupFacts['upstream']['state'] {
+	if (upstream == null) return 'none';
+
+	return upstream.missing ? 'gone' : 'tracking';
+}
+
+export function getBranchCleanupMergedState(
+	status: GitBranchMergedStatus | undefined,
+	target: string,
+): BranchCleanupFacts['merged'] {
+	if (status == null) return { kind: 'unknown' };
+	if (!status.merged) return { kind: 'none' };
+
+	const into = status.localBranchOnly?.name ?? target;
+	switch (status.confidence) {
+		case 'highest':
+			return { kind: 'merged', into: into };
+		case 'high':
+			return { kind: 'rebased', into: into };
+		default:
+			return { kind: 'unknown' };
+	}
+}
+
+export function resolveBranchCleanupDefaultTarget(
+	defaultBranch: string | undefined,
+	hasBranch: (name: string) => boolean,
+	remoteNames: readonly string[],
+): string | undefined {
+	if (defaultBranch) {
+		if (hasBranch(defaultBranch)) return defaultBranch;
+
+		const local = splitRemoteBranchName(defaultBranch, remoteNames)?.[1];
+		if (local != null && hasBranch(local)) return local;
+	}
+
+	return fallbackDefaultTargets.find(hasBranch);
+}
+
+export function selectBranchCleanupTarget(
+	branch: { readonly name: string; readonly upstream?: { readonly name: string } },
+	candidates: readonly (string | undefined)[],
+	hasBranch: (name: string) => boolean,
+	remoteNames: readonly string[],
+): string | undefined {
+	for (const candidate of candidates) {
+		if (!candidate || !hasBranch(candidate)) continue;
+		if (candidate === branch.name || candidate === branch.upstream?.name) continue;
+		if (splitRemoteBranchName(candidate, remoteNames)?.[1] === branch.name) continue;
+
+		return candidate;
+	}
+
+	return undefined;
+}
+
+export function getAgentActiveWorktreePaths(
+	sessions: Iterable<{ readonly worktreePath?: string; readonly phase: string }>,
+): string[] {
+	const paths = new Set<string>();
+	for (const session of sessions) {
+		if (session.phase === 'ended' || !session.worktreePath) continue;
+
+		paths.add(session.worktreePath);
+	}
+
+	return [...paths].sort();
+}
+
+export function isWorktreeAgentActive(worktreePath: string, agentActivePaths: readonly string[]): boolean {
+	return agentActivePaths.some(path => arePathsEqual(path, worktreePath));
+}
+
+export function createBranchCleanupFacts(
+	branch: {
+		readonly name: string;
+		readonly sha?: string;
+		readonly current: boolean;
+		readonly date: Date | undefined;
+		readonly upstream?: { readonly missing: boolean };
+	},
+	context: {
+		isDefault: boolean;
+		protectedPatterns: readonly string[];
+		merged: BranchCleanupFacts['merged'];
+		ownCommits: number | undefined;
+		worktree: BranchCleanupFacts['worktree'];
+	},
+): BranchCleanupFacts {
+	return {
+		name: branch.name,
+		sha: branch.sha ?? '',
+		current: branch.current,
+		isDefault: context.isDefault,
+		protected: isProtectedBranchName(branch.name, context.protectedPatterns),
+		upstream: { state: getBranchCleanupUpstreamState(branch.upstream) },
+		merged: context.merged,
+		ownCommits: context.ownCommits,
+		lastCommitDate: branch.date?.getTime(),
+		worktree: context.worktree,
+	};
+}
+
+export function createBranchCleanupScan(
+	repoPath: string,
+	branches: readonly BranchCleanupBranchEntry[],
+	worktrees: readonly BranchCleanupWorktreeEntry[],
+	options: BranchCleanupOptions,
+): BranchCleanupScan {
+	const items: BranchCleanupScanItem[] = [];
+	const coveredWorktreePaths: string[] = [];
+
+	for (const { facts, upstreamName } of branches) {
+		const result = classifyBranchForCleanup(facts, options);
+		if (result == null || result.kind === 'never') continue;
+
+		const { worktree } = facts;
+		if (worktree != null) {
+			coveredWorktreePaths.push(worktree.path);
+		}
+
+		const upstreamState = facts.upstream.state;
+		items.push({
+			type: 'branch',
+			name: facts.name,
+			sha: facts.sha,
+			kind: result.kind,
+			reasons: result.reasons,
+			mergedInto: facts.merged.into,
+			ownCommits: facts.ownCommits,
+			lastCommitDate: facts.lastCommitDate,
+			upstream:
+				upstreamName != null && upstreamState !== 'none'
+					? { name: upstreamName, state: upstreamState }
+					: undefined,
+			worktree:
+				worktree != null
+					? {
+							path: worktree.path,
+							hasWorkingChanges: worktree.hasWorkingChanges,
+							agentActive: worktree.agentActive,
+						}
+					: undefined,
+		});
+	}
+
+	for (const worktree of worktrees) {
+		if (coveredWorktreePaths.some(path => arePathsEqual(path, worktree.path))) continue;
+
+		const result = classifyWorktreeForCleanup(worktree);
+		if (result == null || result.kind === 'never') continue;
+
+		items.push({
+			type: 'worktree',
+			name: worktree.name,
+			sha: worktree.sha ?? '',
+			kind: result.kind,
+			reasons: result.reasons,
+			worktree: {
+				path: worktree.path,
+				hasWorkingChanges: worktree.hasWorkingChanges,
+				agentActive: worktree.agentActive,
+			},
+		});
+	}
+
+	items.sort(compareBranchCleanupItems);
+
+	return { repoPath: repoPath, scannedAt: options.now, items: items, summary: summarizeBranchCleanup(items) };
 }

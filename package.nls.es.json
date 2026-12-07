@@ -1356,6 +1356,8 @@
 	"config.blame.toggleMode.enumDescriptions.0": "Alterna cada archivo individualmente",
 	"config.blame.toggleMode.enumDescriptions.1": "Alterna la ventana, es decir, todos los archivos a la vez",
 	"config.blame.toggleMode.markdownDescription": "Especifica cómo se alternarán las anotaciones de blame del archivo",
+	"config.branchCleanup.protectedBranches.markdownDescription": "Especifica los nombres de las ramas que Salud del repositorio nunca ofrece limpiar. Use `*` como comodín, p. ej. `release/*`",
+	"config.branchCleanup.staleThresholdDays.markdownDescription": "Especifica el número de días sin un commit nuevo tras los cuales Salud del repositorio considera obsoleta una rama sin fusionar y sugiere revisarla para limpiarla",
 	"config.changes.locations.markdownDescription": "Especifica dónde se mostrarán los indicadores de las anotaciones de cambios del archivo",
 	"config.changes.toggleMode.enumDescriptions.0": "Alterna cada archivo individualmente",
 	"config.changes.toggleMode.enumDescriptions.1": "Alterna la ventana, es decir, todos los archivos a la vez",

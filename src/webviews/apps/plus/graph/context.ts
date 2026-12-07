@@ -2,6 +2,7 @@ import { createContext } from '@lit/context';
 import type { GitHealthBannerState } from '@gitlens/git/gitHealth.js';
 import type { SearchQuery } from '@gitlens/git/models/search.js';
 import type { GitCommitReachability } from '@gitlens/git/providers/commits.js';
+import type { BranchCleanupSummary } from '@gitlens/git/utils/branchCleanup.utils.js';
 import type { AgentSessionState } from '../../../../agents/models/agentSessionState.js';
 import type { StoredGraphWipDraft } from '../../../../constants.storage.js';
 import type { RunningWorktreeTask } from '../../../../worktrees/worktreeTaskService.js';
@@ -20,6 +21,12 @@ import type {
 } from '../../../plus/graph/protocol.js';
 import type { GetOverviewEnrichmentResponse, OverviewBranchMergeTarget } from '../../../shared/overviewBranches.js';
 import type { AgentSessionWorktreeIndex } from '../../shared/agentUtils.js';
+
+export type BranchCleanupSummaryState = {
+	repoPath: string;
+	status: 'loading' | 'loaded' | 'error';
+	summary: BranchCleanupSummary | undefined;
+};
 
 export interface AppState extends State {
 	state: State;
@@ -106,6 +113,7 @@ export interface AppState extends State {
 	/** Evidence-gated Git Health banner state for the selected repo (webview-owned; fetched by
 	 *  gl-graph-health-banner). */
 	gitHealthBanner?: GitHealthBannerState;
+	branchCleanupSummary?: BranchCleanupSummaryState;
 	/** Merges a `GraphAvatarsService` response (resolved or proxied) into {@link avatars}. */
 	applyAvatars(avatars: Record<string, string>): void;
 	/** Merges a `GraphRefsMetadataService.getMissingRefsMetadata` response into {@link refsMetadata}. */

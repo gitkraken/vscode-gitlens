@@ -1,10 +1,25 @@
 import * as assert from 'assert';
-import type { BranchCleanupFacts, BranchCleanupOptions, BranchCleanupResult } from '../branchCleanup.utils.js';
+import type { GitBranchReference } from '../../models/reference.js';
+import type {
+	BranchCleanupBranchEntry,
+	BranchCleanupFacts,
+	BranchCleanupOptions,
+	BranchCleanupResult,
+	BranchCleanupWorktreeEntry,
+} from '../branchCleanup.utils.js';
 import {
 	classifyBranchForCleanup,
 	classifyWorktreeForCleanup,
 	compareBranchCleanupItems,
+	createBranchCleanupFacts,
+	createBranchCleanupScan,
+	getAgentActiveWorktreePaths,
+	getBranchCleanupMergedState,
+	getBranchCleanupUpstreamState,
 	isProtectedBranchName,
+	isWorktreeAgentActive,
+	resolveBranchCleanupDefaultTarget,
+	selectBranchCleanupTarget,
 	summarizeBranchCleanup,
 } from '../branchCleanup.utils.js';
 
@@ -313,6 +328,293 @@ suite('Branch Cleanup Utils Test Suite', () => {
 				items.map(i => i.name),
 				['a', 'b', 'c', 'e', 'd'],
 			);
+		});
+	});
+	suite('getBranchCleanupUpstreamState', () => {
+		test('maps no upstream, a tracked upstream and a gone upstream', () => {
+			assert.strictEqual(getBranchCleanupUpstreamState(undefined), 'none');
+			assert.strictEqual(getBranchCleanupUpstreamState({ missing: false }), 'tracking');
+			assert.strictEqual(getBranchCleanupUpstreamState({ missing: true }), 'gone');
+		});
+	});
+
+	suite('getBranchCleanupMergedState', () => {
+		const localMain: GitBranchReference = {
+			refType: 'branch',
+			name: 'main',
+			ref: 'main',
+			remote: false,
+			repoPath: '/repo',
+		};
+
+		test('an unanswered check is unknown', () => {
+			assert.deepStrictEqual(getBranchCleanupMergedState(undefined, 'origin/main'), { kind: 'unknown' });
+		});
+
+		test('not merged is none', () => {
+			assert.deepStrictEqual(getBranchCleanupMergedState({ merged: false }, 'origin/main'), { kind: 'none' });
+		});
+
+		test('ancestry is merged into the target', () => {
+			assert.deepStrictEqual(
+				getBranchCleanupMergedState({ merged: true, confidence: 'highest' }, 'origin/main'),
+				{ kind: 'merged', into: 'origin/main' },
+			);
+		});
+
+		test('patch equivalence is rebased', () => {
+			assert.deepStrictEqual(getBranchCleanupMergedState({ merged: true, confidence: 'high' }, 'origin/main'), {
+				kind: 'rebased',
+				into: 'origin/main',
+			});
+		});
+
+		test('a medium-confidence squash detection stays unknown', () => {
+			assert.deepStrictEqual(getBranchCleanupMergedState({ merged: true, confidence: 'medium' }, 'origin/main'), {
+				kind: 'unknown',
+			});
+		});
+
+		test('names the local branch when only it holds the merge', () => {
+			assert.deepStrictEqual(
+				getBranchCleanupMergedState(
+					{ merged: true, confidence: 'highest', localBranchOnly: localMain },
+					'origin/main',
+				),
+				{ kind: 'merged', into: 'main' },
+			);
+		});
+	});
+
+	suite('resolveBranchCleanupDefaultTarget', () => {
+		const remotes = ['origin', 'upstream'];
+
+		test("prefers the remote's default branch", () => {
+			const names = new Set(['main', 'origin/main']);
+			assert.strictEqual(
+				resolveBranchCleanupDefaultTarget('origin/main', n => names.has(n), remotes),
+				'origin/main',
+			);
+		});
+
+		test('falls back to the local copy when the remote branch is missing', () => {
+			const names = new Set(['trunk']);
+			assert.strictEqual(
+				resolveBranchCleanupDefaultTarget('origin/trunk', n => names.has(n), remotes),
+				'trunk',
+			);
+		});
+
+		test('falls back to well-known names when no default is known', () => {
+			assert.strictEqual(
+				resolveBranchCleanupDefaultTarget(undefined, n => n === 'origin/master', remotes),
+				'origin/master',
+			);
+			assert.strictEqual(
+				resolveBranchCleanupDefaultTarget(undefined, n => n === 'main', remotes),
+				'main',
+			);
+			assert.strictEqual(
+				resolveBranchCleanupDefaultTarget(undefined, () => false, remotes),
+				undefined,
+			);
+		});
+	});
+
+	suite('selectBranchCleanupTarget', () => {
+		const names = new Set(['main', 'origin/main', 'develop', 'origin/feature', 'upstream/feature']);
+		const hasBranch = (name: string) => names.has(name);
+		const remotes = ['origin', 'upstream'];
+		const branch = { name: 'feature', upstream: { name: 'origin/feature' } };
+
+		test('takes the first existing candidate', () => {
+			assert.strictEqual(
+				selectBranchCleanupTarget(branch, [undefined, 'missing', 'develop', 'origin/main'], hasBranch, remotes),
+				'develop',
+			);
+		});
+
+		test('skips the branch itself, its upstream and its copies on other remotes', () => {
+			assert.strictEqual(
+				selectBranchCleanupTarget(
+					branch,
+					['feature', 'origin/feature', 'upstream/feature', 'origin/main'],
+					hasBranch,
+					remotes,
+				),
+				'origin/main',
+			);
+		});
+
+		test('answers nothing when no candidate is usable', () => {
+			assert.strictEqual(
+				selectBranchCleanupTarget(
+					{ name: 'main', upstream: { name: 'origin/main' } },
+					['origin/main'],
+					hasBranch,
+					remotes,
+				),
+				undefined,
+			);
+		});
+	});
+
+	suite('agent sessions', () => {
+		const sessions = [
+			{ worktreePath: '/repo/wt-b', phase: 'working' },
+			{ worktreePath: '/repo/wt-a', phase: 'idle' },
+			{ worktreePath: '/repo/wt-c', phase: 'ended' },
+			{ worktreePath: '/repo/wt-a', phase: 'waiting' },
+			{ phase: 'working' },
+		];
+
+		test('collects the worktrees of sessions that have not ended', () => {
+			assert.deepStrictEqual(getAgentActiveWorktreePaths(sessions), ['/repo/wt-a', '/repo/wt-b']);
+		});
+
+		test('matches a worktree path against the active ones', () => {
+			const paths = getAgentActiveWorktreePaths(sessions);
+			assert.strictEqual(isWorktreeAgentActive('/repo/wt-a', paths), true);
+			assert.strictEqual(isWorktreeAgentActive('/repo/wt-a/', paths), true);
+			assert.strictEqual(isWorktreeAgentActive('/repo/wt-c', paths), false);
+			assert.strictEqual(isWorktreeAgentActive('/repo', paths), false);
+		});
+	});
+
+	suite('createBranchCleanupFacts', () => {
+		test('maps a branch and its context', () => {
+			const date = new Date(now - 2 * day);
+			assert.deepStrictEqual(
+				createBranchCleanupFacts(
+					{ name: 'release/1.0', sha: 'abc', current: false, date: date, upstream: { missing: true } },
+					{
+						isDefault: false,
+						protectedPatterns: ['release/*'],
+						merged: { kind: 'merged', into: 'origin/main' },
+						ownCommits: 0,
+						worktree: undefined,
+					},
+				),
+				{
+					name: 'release/1.0',
+					sha: 'abc',
+					current: false,
+					isDefault: false,
+					protected: true,
+					upstream: { state: 'gone' },
+					merged: { kind: 'merged', into: 'origin/main' },
+					ownCommits: 0,
+					lastCommitDate: date.getTime(),
+					worktree: undefined,
+				},
+			);
+		});
+
+		test('leaves an unknown sha and date empty', () => {
+			const result = createBranchCleanupFacts(
+				{ name: 'x', current: true, date: undefined },
+				{
+					isDefault: false,
+					protectedPatterns: [],
+					merged: { kind: 'unknown' },
+					ownCommits: undefined,
+					worktree: undefined,
+				},
+			);
+			assert.strictEqual(result.sha, '');
+			assert.strictEqual(result.lastCommitDate, undefined);
+			assert.deepStrictEqual(result.upstream, { state: 'none' });
+		});
+	});
+
+	suite('createBranchCleanupScan', () => {
+		function entry(overrides: Partial<BranchCleanupFacts>, upstreamName?: string): BranchCleanupBranchEntry {
+			return { facts: facts(overrides), upstreamName: upstreamName };
+		}
+
+		function worktreeEntry(overrides: Partial<BranchCleanupWorktreeEntry> = {}): BranchCleanupWorktreeEntry {
+			return {
+				path: '/orphan',
+				prunable: true,
+				opened: false,
+				isDefault: false,
+				hasBranch: false,
+				name: 'orphan',
+				sha: 'def',
+				hasWorkingChanges: false,
+				agentActive: false,
+				...overrides,
+			};
+		}
+
+		test('keeps safe and review candidates, sorted, and counts them', () => {
+			const scan = createBranchCleanupScan(
+				'/repo',
+				[
+					entry({ name: 'active' }),
+					entry({ name: 'current', current: true, merged: { kind: 'merged', into: 'main' } }),
+					entry(
+						{ name: 'old', lastCommitDate: now - 100 * day, upstream: { state: 'gone' }, ownCommits: 2 },
+						'origin/old',
+					),
+					entry({ name: 'done', merged: { kind: 'merged', into: 'main' }, ownCommits: 0 }, 'origin/done'),
+				],
+				[],
+				options,
+			);
+
+			assert.strictEqual(scan.repoPath, '/repo');
+			assert.strictEqual(scan.scannedAt, now);
+			assert.deepStrictEqual(
+				scan.items.map(i => [i.name, i.kind]),
+				[
+					['done', 'safe'],
+					['old', 'review'],
+				],
+			);
+			assert.deepStrictEqual(scan.summary, { safe: 1, review: 1 });
+
+			const [done, old] = scan.items;
+			assert.strictEqual(done.type, 'branch');
+			assert.strictEqual(done.mergedInto, 'main');
+			assert.deepStrictEqual(done.upstream, { name: 'origin/done', state: 'tracking' });
+			assert.deepStrictEqual(old.reasons, ['upstreamGoneWithOwnCommits', 'stale']);
+			assert.deepStrictEqual(old.upstream, { name: 'origin/old', state: 'gone' });
+		});
+
+		test('adds prunable worktrees that no branch item covers', () => {
+			const scan = createBranchCleanupScan(
+				'/repo',
+				[
+					entry({
+						name: 'feature',
+						merged: { kind: 'merged', into: 'main' },
+						worktree: worktree({ path: '/wt-feature', prunable: true }),
+					}),
+				],
+				[
+					worktreeEntry({ path: '/wt-feature', hasBranch: true, name: 'feature' }),
+					worktreeEntry(),
+					worktreeEntry({ path: '/open', name: 'open', opened: true }),
+					worktreeEntry({ path: '/present', name: 'present', prunable: false }),
+				],
+				options,
+			);
+
+			assert.deepStrictEqual(
+				scan.items.map(i => [i.type, i.name]),
+				[
+					['branch', 'feature'],
+					['worktree', 'orphan'],
+				],
+			);
+			assert.deepStrictEqual(scan.items[1].reasons, ['worktreePrunable']);
+			assert.deepStrictEqual(scan.items[1].worktree, {
+				path: '/orphan',
+				hasWorkingChanges: false,
+				agentActive: false,
+			});
+			assert.deepStrictEqual(scan.summary, { safe: 2, review: 0 });
 		});
 	});
 });

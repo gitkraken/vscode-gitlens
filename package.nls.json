@@ -1366,6 +1366,8 @@
 	"config.blame.toggleMode.enumDescriptions.0": "Toggles each file individually",
 	"config.blame.toggleMode.enumDescriptions.1": "Toggles the window, i.e. all files at once",
 	"config.blame.toggleMode.markdownDescription": "Specifies how the file blame annotations will be toggled",
+	"config.branchCleanup.protectedBranches.markdownDescription": "Specifies the branch names that Repository Health never offers to clean up. Use `*` as a wildcard, e.g. `release/*`",
+	"config.branchCleanup.staleThresholdDays.markdownDescription": "Specifies the number of days without a new commit after which Repository Health considers an unmerged branch stale and suggests reviewing it for cleanup",
 	"config.changes.locations.markdownDescription": "Specifies where the indicators of the file changes annotations will be shown",
 	"config.changes.toggleMode.enumDescriptions.0": "Toggles each file individually",
 	"config.changes.toggleMode.enumDescriptions.1": "Toggles the window, i.e. all files at once",

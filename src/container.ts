@@ -1,9 +1,10 @@
 import type { ConfigurationChangeEvent, Disposable, Event, ExtensionContext } from 'vscode';
 import { EventEmitter, ExtensionMode } from 'vscode';
 import { IpcService } from '@env/ipc/ipcService.js';
-import type { GkCliService, GkMcpService } from '@env/providers.js';
+import type { BranchCleanupService, GkCliService, GkMcpService } from '@env/providers.js';
 import {
 	getAgentSessionProviders,
+	getBranchCleanupService,
 	getGkCliService,
 	getGkMcpService,
 	getSharedGKStorageLocationProvider,
@@ -821,6 +822,17 @@ export class Container {
 	private readonly _telemetry: TelemetryService;
 	get telemetry(): TelemetryService {
 		return this._telemetry;
+	}
+
+	private _branchCleanup: BranchCleanupService | undefined;
+	get branchCleanup(): BranchCleanupService | undefined {
+		if (this._branchCleanup == null) {
+			this._branchCleanup = getBranchCleanupService(this);
+			if (this._branchCleanup != null) {
+				this._disposables.push(this._branchCleanup);
+			}
+		}
+		return this._branchCleanup;
 	}
 
 	private _gitHealth: GitHealthService | undefined;

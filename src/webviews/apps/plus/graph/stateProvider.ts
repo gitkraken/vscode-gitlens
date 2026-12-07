@@ -351,6 +351,9 @@ export class GraphStateProvider implements Disposable {
 	@signalState()
 	accessor gitHealthBanner: AppState['gitHealthBanner'];
 
+	@signalState()
+	accessor branchCleanupSummary: AppState['branchCleanupSummary'];
+
 	@signalObjectState()
 	accessor timeline: AppState['timeline'];
 

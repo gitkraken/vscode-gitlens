@@ -6154,6 +6154,29 @@
 						"scope": "window",
 						"order": 91
 					},
+					"gitlens.branchCleanup.staleThresholdDays": {
+						"type": "number",
+						"default": 30,
+						"minimum": 1,
+						"markdownDescription": "%config.branchCleanup.staleThresholdDays.markdownDescription%",
+						"scope": "window",
+						"order": 92
+					},
+					"gitlens.branchCleanup.protectedBranches": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"default": [
+							"main",
+							"master",
+							"develop",
+							"trunk"
+						],
+						"markdownDescription": "%config.branchCleanup.protectedBranches.markdownDescription%",
+						"scope": "window",
+						"order": 93
+					},
 					"gitlens.debug": {
 						"type": "boolean",
 						"default": false,

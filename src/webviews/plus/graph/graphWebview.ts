@@ -664,6 +664,13 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			// Bridge the host-side health signal onto the RPC event, carrying the repo path so the
 			// view can filter to the one it's showing instead of re-fetching on every repo's change.
 			this.container.gitHealth.onDidChange(repoPath => this._gitHealthChangedEvent.fire({ repoPath: repoPath })),
+			...(this.container.branchCleanup != null
+				? [
+						this.container.branchCleanup.onDidChange(repoPath =>
+							this._branchCleanupChangedEvent.fire({ repoPath: repoPath }),
+						),
+					]
+				: []),
 			this.container.subscription.onDidChangeFeaturePreview(this.onFeaturePreviewChanged, this),
 			this.container.git.onDidChangeMergeTargets(e => this._mergeTarget.onMergeTargetsChanged(e)),
 			// The bar's primary continue swaps between automatic/manual with the session
@@ -1167,6 +1174,10 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	// `signal` (not `save-last`): the view re-fetches on receipt, so coalescing a burst of
 	// probe/apply/revert changes for the same repo into one wake-up is exactly the desired behavior.
 	private readonly _gitHealthChangedEvent = createRpcEvent<{ repoPath: string }>('gitHealthChanged', 'signal');
+	private readonly _branchCleanupChangedEvent = createRpcEvent<{ repoPath: string }>(
+		'branchCleanupChanged',
+		'signal',
+	);
 	// `signal`: the toolbar command that fires this is only reachable from a visible graph, so there is
 	// no cold/hidden path to buffer for.
 	private readonly _requestShowFeedbackEvent = createRpcEvent<DidRequestShowFeedbackParams>(
@@ -1379,6 +1390,13 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 				dismissBanner: repoPath => this.container.gitHealth.dismissBanner(repoPath),
 				markHealthViewVisited: repoPath => this.container.gitHealth.markHealthViewVisited(repoPath),
 				onHealthChanged: this._gitHealthChangedEvent.subscribe(buffer, tracker),
+			},
+			branchCleanup: {
+				getSummary: (repoPath, signal) =>
+					this.container.branchCleanup?.getSummary(repoPath, signal) ?? Promise.resolve(undefined),
+				scan: (repoPath, signal) =>
+					this.container.branchCleanup?.scan(repoPath, signal) ?? Promise.resolve(undefined),
+				onChanged: this._branchCleanupChangedEvent.subscribe(buffer, tracker),
 			},
 			feedback: {
 				send: input => this.onSendFeedback(input),
@@ -5489,6 +5507,8 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			// the view would render an all-clear for a repository it never actually examined.
 			gitHealthAvailable:
 				this.repository?.git.maintenance != null && configuration.get('gitOptimizations.enabled') === true,
+			branchCleanupAvailable:
+				this.repository != null && this.container.branchCleanup?.supports(this.repository) === true,
 			activityDecay: configuration.get('graph.experimental.visualizations.activityDecay') ?? '5m',
 			activityDecayMs: activityDecayToMs(
 				configuration.get('graph.experimental.visualizations.activityDecay') ?? '5m',

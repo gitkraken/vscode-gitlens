@@ -1356,6 +1356,8 @@
 	"config.blame.toggleMode.enumDescriptions.0": "單獨切換每個檔案",
 	"config.blame.toggleMode.enumDescriptions.1": "切換整個視窗，即一次切換所有檔案",
 	"config.blame.toggleMode.markdownDescription": "指定檔案追溯標註的切換方式",
+	"config.branchCleanup.protectedBranches.markdownDescription": "指定儲存庫健康狀況從不提議清理的分支名稱。可使用 `*` 作為萬用字元，例如 `release/*`",
+	"config.branchCleanup.staleThresholdDays.markdownDescription": "指定未合併的分支在多少天內沒有新認可後，儲存庫健康狀況會將其視為過時並建議審查是否清理",
 	"config.changes.locations.markdownDescription": "指定檔案變更標註指示器的顯示位置",
 	"config.changes.toggleMode.enumDescriptions.0": "單獨切換每個檔案",
 	"config.changes.toggleMode.enumDescriptions.1": "切換整個視窗，即一次切換所有檔案",

@@ -31,6 +31,10 @@ suite('normalizeHealthTab', () => {
 		}
 	});
 
+	test('orders the tabs overview, branches, optimizations', () => {
+		assert.deepStrictEqual([...graphHealthTabs], ['overview', 'branches', 'optimizations']);
+	});
+
 	test('falls back to overview for an unknown tab', () => {
 		assert.strictEqual(normalizeHealthTab('bogus'), 'overview');
 	});
