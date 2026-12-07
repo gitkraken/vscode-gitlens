@@ -129,6 +129,36 @@ export class VSCodePage {
 		});
 	}
 
+	// KEEP: wait for the editor's own selection echo — a late echo of an earlier move overwrites the extension host's `selection`
+	async executeCommandUntilCursorLine(command: string, line: number, timeout: number = MaxTimeout): Promise<void> {
+		return this.evaluate(
+			(vscode, command, line, timeout) =>
+				new Promise<void>((resolve, reject) => {
+					let timer: ReturnType<typeof setTimeout> | undefined;
+					const listener = vscode.window.onDidChangeTextEditorSelection(e => {
+						if (e.textEditor !== vscode.window.activeTextEditor) return;
+						if (e.selections[0]?.active.line !== line) return;
+
+						clearTimeout(timer);
+						listener.dispose();
+						resolve();
+					});
+					timer = setTimeout(() => {
+						listener.dispose();
+						reject(new Error(`${command} did not move the cursor to line ${line}`));
+					}, timeout);
+					vscode.commands.executeCommand(command).then(undefined, (ex: unknown) => {
+						clearTimeout(timer);
+						listener.dispose();
+						reject(ex instanceof Error ? ex : new Error(String(ex)));
+					});
+				}),
+			command,
+			line,
+			timeout,
+		);
+	}
+
 	async moveCursorAndGetHovers(
 		file: string,
 		line: number,
