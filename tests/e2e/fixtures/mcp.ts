@@ -68,7 +68,7 @@ export const mcpTest = base.extend<McpFixtures, McpWorkerFixtures>({
 type ToolResult = { content?: { text?: string }[]; isError?: boolean };
 export type StartResult = { branchName?: string; worktreePath?: string; prUrl?: string; prTitle?: string };
 
-// SEE: CLI 3.1.x nests the result in strings (text → { data } → { stdout }, measured 09.10); depth unpinned
+// KEEP: unwrap until `branchName` — the CLI's nesting depth (text → data → stdout on 3.1.x) is not pinned
 export function decodeStartResult(response: McpMessage): StartResult {
 	expect(
 		response.error,
