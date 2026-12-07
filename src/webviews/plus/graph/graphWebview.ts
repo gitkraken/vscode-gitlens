@@ -2980,7 +2980,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		// sections without `remotes`), and other `.git/config` edits (`config` → wip.signing). Unioned so
 		// the in-flight coalescer can't double-fire on a single multi-flag event (e.g. Pull's
 		// `head, heads, remotes, index`).
-		if (e.changed('head', 'heads', 'index', 'ignores', 'remotes', 'worktrees', 'config')) {
+		if (e.changed('head', 'heads', 'index', 'ignores', 'remotes', 'worktrees', 'config', 'starred')) {
 			void this._wip.notifyDidChangeWorkingTree();
 		}
 
@@ -3045,7 +3045,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		// sidebar from showing a spinner during unrelated repo activity (e.g. worktrees discovered during
 		// graph scroll fire `unknown` repo events). Deferred to post-rebuild (see consumer in
 		// `notifyDidChangeState`) so the webview's refetch reads the updated graph session.
-		if (e.changed('heads', 'remotes', 'config', 'stash', 'tags', 'worktrees')) {
+		if (e.changed('heads', 'remotes', 'config', 'starred', 'stash', 'tags', 'worktrees')) {
 			this._sidebarEventCounter.next();
 		}
 
