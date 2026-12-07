@@ -141,6 +141,23 @@ export class GitSearchError extends Error {
 	}
 }
 
+export class LazyFetchRefusedError extends Error {
+	static is(ex: unknown): ex is LazyFetchRefusedError {
+		return ex instanceof LazyFetchRefusedError;
+	}
+
+	constructor(
+		message: string,
+		public readonly oids?: readonly string[],
+		cause?: unknown,
+	) {
+		super(message, cause != null ? { cause: cause } : undefined);
+
+		this.name = 'LazyFetchRefusedError';
+		Error.captureStackTrace?.(this, new.target);
+	}
+}
+
 export type ApplyPatchCommitErrorReason =
 	| 'appliedWithConflicts'
 	| 'applyFailed'

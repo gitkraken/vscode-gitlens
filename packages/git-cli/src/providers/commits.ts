@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Cache } from '@gitlens/git/cache.js';
 import type { GitServiceContext } from '@gitlens/git/context.js';
-import { SigningError } from '@gitlens/git/errors.js';
+import { LazyFetchRefusedError, SigningError } from '@gitlens/git/errors.js';
 import type { GitBlame } from '@gitlens/git/models/blame.js';
 import type { GitStashCommit } from '@gitlens/git/models/commit.js';
 import { GitCommit, GitCommitIdentity } from '@gitlens/git/models/commit.js';
@@ -27,7 +27,7 @@ import type {
 	SearchCommitsResult,
 } from '@gitlens/git/providers/commits.js';
 import type { DiffRange } from '@gitlens/git/providers/types.js';
-import type { GitCommandPriority } from '@gitlens/git/run.types.js';
+import type { GitCommandPriority, GitErrorHandling } from '@gitlens/git/run.types.js';
 import { createUncommittedChangesCommit } from '@gitlens/git/utils/commit.utils.js';
 import { getHiddenRefExcludeArgs, normalizeHiddenRefPatterns } from '@gitlens/git/utils/hiddenRefs.utils.js';
 import { isRevisionRange, isSha, isUncommitted, isUncommittedStaged } from '@gitlens/git/utils/revision.utils.js';
@@ -49,14 +49,16 @@ import type { Uri } from '@gitlens/utils/uri.js';
 import { fileUri, joinUriPath, toFsPath } from '@gitlens/utils/uri.js';
 import type { CliGitProviderInternal } from '../cliGitProvider.js';
 import type { GitResult, GitRunOptions } from '../exec/exec.types.js';
-import type { Git, GitError } from '../exec/git.js';
+import type { Git } from '../exec/git.js';
 import {
 	classifySigningError,
 	defaultGitTimeout,
 	getLazyFetchEnv,
 	gitConfigsLog,
 	gitConfigsLogWithFiles,
+	GitError,
 	GitErrors,
+	lazyFetchRefused,
 } from '../exec/git.js';
 import type {
 	CommitsInFileRangeLogParser,
@@ -119,6 +121,14 @@ const patchIdEnv: Readonly<Record<string, string | undefined>> = {
 	GIT_DIFF_OPTS: undefined,
 	GIT_LITERAL_PATHSPECS: '1',
 };
+
+function asLazyFetchRefused(ex: unknown): LazyFetchRefusedError | undefined {
+	if (LazyFetchRefusedError.is(ex)) return ex;
+
+	return ex instanceof GitError && lazyFetchRefused.test(ex.stderr ?? '')
+		? new LazyFetchRefusedError(ex.message, undefined, ex)
+		: undefined;
+}
 
 function getPatchIdEnv(lazyFetch: boolean | undefined): Readonly<Record<string, string | undefined>> {
 	return lazyFetch === false ? { ...patchIdEnv, ...getLazyFetchEnv(false) } : patchIdEnv;
@@ -513,7 +523,13 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 	async getCommitPatchIds(
 		repoPath: string,
 		revs: readonly string[] | GitRevisionRange,
-		options?: { paths?: readonly string[]; verbatim?: boolean; limit?: number; lazyFetch?: boolean },
+		options?: {
+			paths?: readonly string[];
+			verbatim?: boolean;
+			limit?: number;
+			lazyFetch?: boolean;
+			errors?: GitErrorHandling;
+		},
 		cancellation?: AbortSignal,
 	): Promise<Map<string, string> | undefined> {
 		const scope = getScopedLogger();
@@ -577,15 +593,15 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 					}
 				}
 
-				if (
-					options?.lazyFetch === false &&
-					(await this.hasMissingObjects(
+				if (options?.lazyFetch === false) {
+					const missing = await this.getMissingObjects(
 						repoPath,
 						batch.filter(sha => !batchIds?.has(sha)),
 						cancellation,
-					))
-				) {
-					throw new Error('a commit is missing and lazy fetching is off');
+					);
+					if (missing.length) {
+						throw new LazyFetchRefusedError('objects are missing and lazy fetching is off', missing);
+					}
 				}
 
 				for (const sha of batch) {
@@ -599,8 +615,20 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 
 			return ids;
 		} catch (ex) {
+			if (isCancellationError(ex)) {
+				scope?.error(ex);
+				throw ex;
+			}
+
+			const refused =
+				options?.errors === 'throw' && options.lazyFetch === false ? asLazyFetchRefused(ex) : undefined;
+			if (refused != null) {
+				scope?.debug(refused.message);
+				throw refused;
+			}
+
 			scope?.error(ex);
-			if (isCancellationError(ex)) throw ex;
+			if (options?.errors === 'throw') throw ex;
 
 			return undefined;
 		}
@@ -638,12 +666,12 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 		);
 	}
 
-	private async hasMissingObjects(
+	private async getMissingObjects(
 		repoPath: string,
 		oids: readonly string[],
 		cancellation: AbortSignal | undefined,
-	): Promise<boolean> {
-		if (!oids.length) return false;
+	): Promise<string[]> {
+		if (!oids.length) return [];
 
 		const result = await this.git.run(
 			{
@@ -658,7 +686,10 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 		);
 		if (cancellation?.aborted) throw new CancellationError();
 
-		return result.stdout.split('\n').some(line => line.endsWith(' missing'));
+		return result.stdout
+			.split('\n')
+			.filter(line => line.endsWith(' missing'))
+			.map(line => line.slice(0, -' missing'.length));
 	}
 
 	/**
@@ -738,7 +769,7 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 		repoPath: string,
 		from: string,
 		to: string,
-		options?: { paths?: readonly string[]; verbatim?: boolean; lazyFetch?: boolean },
+		options?: { paths?: readonly string[]; verbatim?: boolean; lazyFetch?: boolean; errors?: GitErrorHandling },
 		cancellation?: AbortSignal,
 	): Promise<string | undefined> {
 		const scope = getScopedLogger();
@@ -763,13 +794,24 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 				...(options?.paths ?? []),
 			);
 			if (cancellation?.aborted) throw new CancellationError();
-			// No change prints nothing, and `patch-id` has nothing to answer for it
 			if (!diff.stdout.length) return undefined;
 
 			return first((await this.computePatchIds(repoPath, diff.stdout, options?.verbatim, cancellation)).values());
 		} catch (ex) {
+			if (isCancellationError(ex)) {
+				scope?.error(ex);
+				throw ex;
+			}
+
+			const refused =
+				options?.errors === 'throw' && options.lazyFetch === false ? asLazyFetchRefused(ex) : undefined;
+			if (refused != null) {
+				scope?.debug(refused.message);
+				throw refused;
+			}
+
 			scope?.error(ex);
-			if (isCancellationError(ex)) throw ex;
+			if (options?.errors === 'throw') throw ex;
 
 			return undefined;
 		}

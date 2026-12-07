@@ -160,6 +160,8 @@ export const gitConfigsLogWithSignatures = ['-c', 'log.showSignature=true'] as c
 export const gitConfigsPull = ['-c', 'merge.autoStash=true', '-c', 'rebase.autoStash=true'] as const;
 export const gitConfigsStatus = ['-c', 'color.status=false'] as const;
 
+export const lazyFetchRefused = /^warning: lazy fetching disabled/im;
+
 export function getLazyFetchEnv(lazyFetch: boolean | undefined): { GIT_NO_LAZY_FETCH: string } | undefined {
 	return lazyFetch === false ? { GIT_NO_LAZY_FETCH: '1' } : undefined;
 }

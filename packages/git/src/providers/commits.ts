@@ -8,7 +8,7 @@ import type { GitRevisionRange } from '../models/revision.js';
 import type { SearchQuery } from '../models/search.js';
 import type { CommitSignature, SshSignedCommit } from '../models/signature.js';
 import type { GitUser } from '../models/user.js';
-import type { GitCommandPriority } from '../run.types.js';
+import type { GitCommandPriority, GitErrorHandling } from '../run.types.js';
 import type { DiffRange } from './types.js';
 
 export interface LeftRightCommitCountResult {
@@ -143,24 +143,37 @@ export interface GitCommitsSubProvider {
 	 * paths relative to the repo root (never globs) and limit the diff too, so the ID covers only those files' changes.
 	 * IDs are cached per full SHA, `paths` and `verbatim`: commits are immutable. `lazyFetch` is as on `getDiffStatus`; a
 	 * read it makes fail, a full SHA missing locally included, returns `undefined`, and is never cached.
+	 *
+	 * `errors: 'throw'` rejects instead of answering `undefined` when a read fails. Under `lazyFetch: false`, a refused
+	 * download (a missing blob, tree or full SHA) rejects with `LazyFetchRefusedError`, its `cause` git's `GitError` when
+	 * there is one; every other failure rejects with its own error. A `verbatim` git lacks, a `revs` refused before git
+	 * runs and a result over `limit` still answer `undefined`.
 	 */
 	getCommitPatchIds?(
 		repoPath: string,
 		revs: readonly string[] | GitRevisionRange,
-		options?: { paths?: readonly string[]; verbatim?: boolean; limit?: number; lazyFetch?: boolean },
+		options?: {
+			paths?: readonly string[];
+			verbatim?: boolean;
+			limit?: number;
+			lazyFetch?: boolean;
+			errors?: GitErrorHandling;
+		},
 		cancellation?: AbortSignal,
 	): Promise<Map<string, string> | undefined>;
 	/**
 	 * The patch ID (see {@link getCommitPatchIds}) of the change between two revisions, e.g. a branch's net change from
 	 * its merge base, to compare against a commit's (such as a squash commit's). `undefined` when there is no change,
-	 * when git fails, or when `verbatim` is requested on a git without it. `paths`, `verbatim` and `lazyFetch` behave as
-	 * in {@link getCommitPatchIds}. Not cached: `from` and `to` may be moving refs.
+	 * when git fails, when `verbatim` is requested on a git without it, or when `from` or `to` is empty or starts with
+	 * `-`. `paths`, `verbatim`, `lazyFetch` and `errors` behave as in {@link getCommitPatchIds}: with `errors: 'throw'`
+	 * a refused download rejects with `LazyFetchRefusedError` and any other git failure with its `GitError`. Not cached:
+	 * `from` and `to` may be moving refs.
 	 */
 	getDiffPatchId?(
 		repoPath: string,
 		from: string,
 		to: string,
-		options?: { paths?: readonly string[]; verbatim?: boolean; lazyFetch?: boolean },
+		options?: { paths?: readonly string[]; verbatim?: boolean; lazyFetch?: boolean; errors?: GitErrorHandling },
 		cancellation?: AbortSignal,
 	): Promise<string | undefined>;
 	getCommitFiles(repoPath: string, rev: string, cancellation?: AbortSignal): Promise<GitFileChange[]>;

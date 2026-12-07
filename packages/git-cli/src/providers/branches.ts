@@ -70,6 +70,7 @@ import {
 	GitError,
 	GitErrors,
 	GitWarnings,
+	lazyFetchRefused,
 	maxGitCliLength,
 } from '../exec/git.js';
 import { readHeadState } from '../exec/headState.js';
@@ -117,7 +118,6 @@ type BranchActivityKey = (typeof branchActivityKeys)[number];
 
 const mergeTreeRefNotFound = /^merge-tree: [^\r\n]+ - not something we can merge\s*$/i;
 const mergeTreeNoMergeBase = /^fatal: refusing to merge unrelated histories\s*$/i;
-const lazyFetchRefused = /^warning: lazy fetching disabled/im;
 
 /**
  * The most commits a base's reflog may reach off its new tip's history for a re-measure: every worktree's count
