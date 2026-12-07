@@ -220,6 +220,11 @@ for it. Keep the PR open, non-draft, and without reviewers, failing checks or co
 unprotected — a reviewer added while trying something out by hand, or a protection rule on the base branch, moves the
 PR out of Ready to Merge and fails the spec.
 
+The signed-in MCP Launchpad spec (`mcpGitlensLaunchpadSignedIn.test.ts`) also needs only `E2E_GITHUB_PR_URL`: with a
+simulated Pro plan `gitlens_launchpad` must return that PR among its items, and with a simulated expired trial it must
+return GitLens' own Pro refusal even though the GitHub integration is connected. The PR only has to stay open and in
+the account's Launchpad. Like the other signed-in spec files, it costs one more sign-in per run.
+
 The signed-in integration enrichment spec (`integrationEnrichmentSignedIn.test.ts`) needs `E2E_GITHUB_REPO_URL`,
 `E2E_GITHUB_PR_URL` and `E2E_GITHUB_ISSUE_URL` of one repository, and `GK_E2E_GITHUB_TOKEN` even when that repository is
 public; it requires only the GitHub integration to be connected. It checks out the PR's branch in the shared clone,
