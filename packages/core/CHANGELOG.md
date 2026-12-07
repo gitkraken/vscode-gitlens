@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes `getCommitPatchIds` caching "no patch id" for a full SHA not fetched yet, so the commit had no id even after a fetch (git-cli)
+
 ## [0.70.7] - 2026-12-06
 
 ### Added
