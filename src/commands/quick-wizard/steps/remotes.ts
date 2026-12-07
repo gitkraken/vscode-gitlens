@@ -107,7 +107,7 @@ export async function* inputRemoteUrlStep<
 			value = value.trim();
 			if (!value.length) return [false, l10n.t('Please enter a valid remote URL')];
 
-			const valid = remoteUrlRegex.test(value);
+			const valid = remoteUrlRegex.test(value) || /^(?:file:\/\/|\/|[A-Za-z]:[\\/]|\\\\)/i.test(value);
 			return [valid, valid ? undefined : l10n.t("'{0}' isn't a valid remote URL", value)];
 		},
 	});
