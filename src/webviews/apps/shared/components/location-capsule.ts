@@ -712,8 +712,8 @@ export class GlLocationCapsule extends GlElement {
 		const remote = this.unrecognizedRemote;
 		if (remote != null) {
 			return this.multiRepo
-				? l10n.t("{0}. {1} on {2} isn't set up", repo.name, remote.name, remote.domain)
-				: l10n.t("{0} on {1} isn't set up. Show remote setup", remote.name, remote.domain);
+				? l10n.t("{0}. {1} on {2} isn't set up.", repo.name, remote.name, remote.domain)
+				: l10n.t("{0}. {1} on {2} isn't set up. Show remote setup", repo.name, remote.name, remote.domain);
 		}
 
 		const provider = repo.provider;
@@ -755,10 +755,13 @@ export class GlLocationCapsule extends GlElement {
 				<code-icon icon="gl-repository"></code-icon>
 				<div>
 					<strong>${repo.name}</strong>
-					${provider?.displayPath ? html`<small class="card-muted">${provider.displayPath}</small>` : nothing}
+					${
+						provider?.displayPath && this.unrecognizedRemote == null
+							? html`<small class="card-muted">${provider.displayPath}</small>`
+							: nothing
+					}
 				</div>
 			</div>
-			${this.renderRepoSetup(repo)}
 			${
 				provider == null
 					? this.noRemote && this.unrecognizedRemote == null
@@ -771,7 +774,7 @@ export class GlLocationCapsule extends GlElement {
 							></a>`
 						: nothing
 			}
-			${provider != null ? this.renderRepoConnection(repo, provider) : nothing}
+			${this.renderRepoSetup(repo)} ${provider != null ? this.renderRepoConnection(repo, provider) : nothing}
 			${
 				this.multiRepo && !switchFirst
 					? html`<hr />
@@ -785,19 +788,20 @@ export class GlLocationCapsule extends GlElement {
 		const remote = this.unrecognizedRemote;
 		if (remote == null) return nothing;
 
+		const explanation = l10n.t(
+			"GitLens doesn't recognize this host, so commit links, avatars, and pull requests for {0} are off.",
+			remote.name,
+		);
+
 		return html`<hr />
 			<div class="repo-card__status">
 				<code-icon class="repo-card__warning" icon="warning"></code-icon>
 				<div>
 					<p>${l10n.t('{0} · {1} · Not set up', remote.name, remote.domain)}</p>
-					<small class="card-muted"
-						>${l10n.t(
-							"GitLens doesn't recognize this host, so links, avatars, and pull requests from {0} are off.",
-							remote.name,
-						)}</small
-					>
+					<small class="card-muted">${explanation}</small>
 					<div class="repo-card__setup">
 						<gl-button
+							aria-description=${explanation}
 							href=${createCommandLink<SetUpRemoteProviderCommandArgs>('gitlens.setUpRemoteProvider', {
 								repoPath: repo.path,
 								remote: remote.name,
@@ -820,8 +824,7 @@ export class GlLocationCapsule extends GlElement {
 						>
 					</div>
 				</div>
-			</div>
-			${repo.provider?.url != null ? html`<hr />` : nothing}`;
+			</div>`;
 	}
 
 	private renderRepoConnection(repo: RepositoryShape, provider: NonNullable<RepositoryShape['provider']>) {
