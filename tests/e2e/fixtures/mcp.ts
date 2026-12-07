@@ -1,9 +1,9 @@
 import * as process from 'node:process';
+import { expect } from '@playwright/test';
 import { test as base, createTmpDir, GitFixture } from '../baseTest.js';
-import type { McpReadiness } from '../helpers/mcpHelper.js';
+import type { McpMessage, McpReadiness } from '../helpers/mcpHelper.js';
 import { findGkCliFromArgs, McpClient, waitForMcpReady } from '../helpers/mcpHelper.js';
 
-export { expect } from '@playwright/test';
 export type {
 	IpcDiscoveryData,
 	McpConfigResult,
@@ -12,6 +12,7 @@ export type {
 	McpToolDefinition,
 } from '../helpers/mcpHelper.js';
 export { readIpcDiscoveryFile } from '../helpers/mcpHelper.js';
+export { expect };
 
 interface McpFixtures {
 	/** Ready-to-use McpClient for the current VS Code worker instance. */
@@ -63,3 +64,41 @@ export const mcpTest = base.extend<McpFixtures, McpWorkerFixtures>({
 		await use(new McpClient(mcpReadiness.gkPath, mcpReadiness.ipcFilePath, 'vscode', mcpReadiness.ipcDiagnosis));
 	},
 });
+
+type ToolResult = { content?: { text?: string }[]; isError?: boolean };
+export type StartResult = { branchName?: string; worktreePath?: string; prUrl?: string; prTitle?: string };
+
+// KEEP: unwrap until `branchName` — the CLI's nesting depth (text → data → stdout on 3.1.x) is not pinned
+export function decodeStartResult(response: McpMessage): StartResult {
+	expect(
+		response.error,
+		`expected a result, got a JSON-RPC error: ${JSON.stringify(response.error)}`,
+	).toBeUndefined();
+	const result = response.result as ToolResult | undefined;
+	const text = result?.content?.[0]?.text;
+	expect(result?.isError, `expected success; text=${text}`).not.toBe(true);
+	expect(text, 'result should carry text content').toBeTruthy();
+
+	let value: unknown = text;
+	for (let depth = 0; depth < 6; depth++) {
+		if (typeof value === 'string') {
+			try {
+				value = JSON.parse(value);
+			} catch {
+				break;
+			}
+			continue;
+		}
+		if (value != null && typeof value === 'object') {
+			if ('branchName' in value) return value as StartResult;
+
+			const next = (value as { data?: unknown; stdout?: unknown }).data ?? (value as { stdout?: unknown }).stdout;
+			if (next === undefined) break;
+
+			value = next;
+			continue;
+		}
+		break;
+	}
+	throw new Error(`no branchName in the start result: ${text}`);
+}

@@ -1,12 +1,3 @@
-/**
- * The GitHub test repository of the signed-in specs (#5682): a fresh clone per worker, the spec's own git, and the
- * GitLens log diagnosis printed when a signed-in test fails.
- *
- * Inputs (repository variables in CI — public values, kept visible for diagnosis):
- * - `E2E_GITHUB_REPO_URL` — the test repository to clone (canonical GitHub URL, no trailing slash)
- * - `GK_E2E_GITHUB_TOKEN` (a secret) — for a private test repository only: a token that can only read it, used to clone
- *   it and, through the clone's own config, for the editor's fetches (see {@link cloneTestRepository})
- */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -14,9 +5,27 @@ import path from 'node:path';
 import * as process from 'node:process';
 import { withoutSignInSecrets } from './gkSignIn.js';
 
-export const testRepositoryUrl = process.env.E2E_GITHUB_REPO_URL;
-// Trimmed as the sign-in secrets are: a stored value often ends in a newline
-const testRepositoryToken = process.env.GK_E2E_GITHUB_TOKEN?.trim();
+export interface TestRepository {
+	readonly url: string | undefined;
+	readonly token: string | undefined;
+	readonly tokenUser: string;
+}
+
+// KEEP: tokens trimmed — a stored secret often ends in a newline
+export const githubTestRepository: TestRepository = {
+	url: process.env.E2E_GITHUB_REPO_URL,
+	token: process.env.GK_E2E_GITHUB_TOKEN?.trim(),
+	tokenUser: 'x-access-token',
+};
+
+export const gitlabTestRepository: TestRepository = {
+	url: process.env.E2E_GITLAB_REPO_URL,
+	token: process.env.GK_E2E_GITLAB_TOKEN?.trim(),
+	// KEEP: the user name the fixture project's deploy token was created with
+	tokenUser: 'gl-e2e-read',
+};
+
+export const testRepositoryUrl = githubTestRepository.url;
 
 // The spec's git runs synchronously, so a stalled remote would block the event loop and with it Playwright's own
 // timeouts and the teardown that removes the credential: each call is bounded, and a timeout throws
@@ -32,12 +41,15 @@ export class TestRepositoryClone {
 	path: string | undefined;
 
 	/** @param tag prefixes the clone's warnings in the job log, e.g. `[5106]` */
-	constructor(private readonly tag: string) {}
+	constructor(
+		private readonly tag: string,
+		private readonly repository: TestRepository = githubTestRepository,
+	) {}
 
 	/** Clones the test repository into `parentDir`; returns the clone's path. */
 	create(parentDir: string): string {
-		this.path = path.join(parentDir, path.basename(testRepositoryUrl!));
-		cloneTestRepository(testRepositoryUrl!, this.path, testRepositoryToken);
+		this.path = path.join(parentDir, path.basename(this.repository.url!));
+		cloneTestRepository(this.repository, this.path);
 		return this.path;
 	}
 
@@ -47,10 +59,10 @@ export class TestRepositoryClone {
 	 * also runs when the worker failed to start or sign in — the clone is set up before the sign-in.
 	 */
 	removeCredential(): void {
-		if (this.path == null || !testRepositoryToken) return;
+		if (this.path == null || !this.repository.token) return;
 
 		try {
-			git(this.path, 'config', '--local', '--remove-section', `http.${testRepositoryUrl}/`);
+			git(this.path, 'config', '--local', '--remove-section', `http.${this.repository.url}/`);
 		} catch (ex) {
 			console.warn(
 				`${this.tag} could not remove the clone credential: ${ex instanceof Error ? ex.name : 'error'}`,
@@ -87,11 +99,10 @@ export class TestRepositoryClone {
  * first thing at teardown, the clone is then deleted, and the header is masked out of the GitLens log diagnosis
  * ({@link redactLog}).
  */
-function cloneTestRepository(url: string, dest: string, token: string | undefined): void {
-	// The sign-in credentials stay in this process, as they do for the editor (baseTest.ts)
+function cloneTestRepository({ url, token, tokenUser }: TestRepository, dest: string): void {
 	const env = nonInteractiveGitEnv();
 	if (!token) {
-		execFileSync('git', ['clone', '--quiet', url, dest], {
+		execFileSync('git', ['clone', '--quiet', url!, dest], {
 			stdio: 'pipe',
 			env: env,
 			timeout: cloneTimeout,
@@ -100,15 +111,15 @@ function cloneTestRepository(url: string, dest: string, token: string | undefine
 	}
 
 	const key = `http.${url}/.extraheader`;
-	const header = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
-	execFileSync('git', ['clone', '--quiet', url, dest], {
+	const header = `AUTHORIZATION: basic ${Buffer.from(`${tokenUser}:${token}`).toString('base64')}`;
+	execFileSync('git', ['clone', '--quiet', url!, dest], {
 		stdio: 'pipe',
 		timeout: cloneTimeout,
 		env: {
 			...env,
-			GIT_CONFIG_COUNT: '1',
-			GIT_CONFIG_KEY_0: key,
-			GIT_CONFIG_VALUE_0: header,
+			GIT_CONFIG_COUNT: '2',
+			GIT_CONFIG_KEY_1: key,
+			GIT_CONFIG_VALUE_1: header,
 		},
 	});
 	appendFileSync(path.join(dest, '.git', 'config'), `[http "${url}/"]\n\textraheader = ${header}\n`);
@@ -123,6 +134,10 @@ function nonInteractiveGitEnv(): NodeJS.ProcessEnv {
 		...withoutSignInSecrets(),
 		GIT_TERMINAL_PROMPT: '0',
 		GCM_INTERACTIVE: 'never',
+		// KEEP: no credential helpers for the spec's own git — after a rejected token git would erase stored credentials
+		GIT_CONFIG_COUNT: '1',
+		GIT_CONFIG_KEY_0: 'credential.helper',
+		GIT_CONFIG_VALUE_0: '',
 	};
 }
 
@@ -183,7 +198,7 @@ function redactLog(lines: string[]): string[] {
 				.replace(/(\s-t\s+|--token[=\s]+)("[^"]*"|'[^']*'|\S+)/gi, '$1<redacted>')
 				.replace(/([?&](?:code|state|token)(?:=|%3D))[^&\s"')]+/gi, '$1<redacted>')
 				.replace(/(\b(?:Bearer|Basic)\s+)\S+/gi, '$1<redacted>')
-				.replace(/\b(?:gh[opsur]_[A-Za-z0-9]{20,}|github_pat_\w+)\b/g, '<redacted>')
+				.replace(/\b(?:gh[opsur]_[A-Za-z0-9]{20,}|github_pat_\w+|gl(?:pat|dt)-[\w.-]{20,})\b/g, '<redacted>')
 				.replace(/("?(?:access|refresh)_?token"?\s*[:=]\s*"?)[^"\s,}]+/gi, '$1<redacted>')
 				.replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, '<redacted>')
 				.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<email>'),
@@ -202,7 +217,7 @@ export function gitlensLogDiagnosis(electronArgs: string[]): string[] {
 	if (!files.length) return ['<no GitLens log under the profile>'];
 
 	const relevant =
-		/launchpad|pullrequest|pull request|no current user|unsupported provider|startreview|startwork|start work|review|issue|viewer|integration|error|warn/i;
+		/launchpad|pullrequest|pull request|mergerequest|merge request|gitlab|no current user|unsupported provider|startreview|startwork|start work|review|issue|viewer|integration|error|warn/i;
 	return files
 		.flatMap(f => redactLog(readFileSync(f, 'utf8').split('\n')))
 		.filter(l => relevant.test(l))
