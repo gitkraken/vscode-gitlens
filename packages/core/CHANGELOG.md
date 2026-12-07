@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.70.6] - 2026-12-06
+
 ### Added
 
 - Adds `lazyFetch?: boolean` to `getDiffStatus`, `getChangedFilesCount`, `getChangedFilesCountByCommit`, `getCommitPatchIds` and `getDiffPatchId`; `false` keeps git from downloading missing objects in a partial clone, so the read fails instead, as it would offline (git 2.45+; older git downloads regardless) (git, git-cli)
@@ -1689,7 +1691,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.5...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.6...core
+[0.70.6]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.5..releases/core/v0.70.6
 [0.70.5]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.4..releases/core/v0.70.5
 [0.70.4]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.3..releases/core/v0.70.4
 [0.70.3]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.2..releases/core/v0.70.3
