@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Fixes the custom-remotes editor showing a generic path-based warning for Azure DevOps Server and Gerrit; the hint now applies only to Bitbucket Server/Data Center context paths ([#6499](https://github.com/gitkraken/vscode-gitlens/issues/6499)) thanks to [PR #6510](https://github.com/gitkraken/vscode-gitlens/pull/6510) by [NginxL](https://github.com/NginxL)
 - Fixes the _Commit Graph_ header showing no branch name, and hiding _Launchpad_, notifications and the account off-screen, in a narrow side bar ([#6228](https://github.com/gitkraken/vscode-gitlens/issues/6228))
 - Fixes the _Commit Graph_ header offering _Publish Branch_ on a detached HEAD or while a rebase is paused ([#6228](https://github.com/gitkraken/vscode-gitlens/issues/6228))
 - Fixes the _Commit Graph_ header not showing conflicts left by applying a stash &mdash; it now offers _Resolve Conflicts_ ([#6228](https://github.com/gitkraken/vscode-gitlens/issues/6228))

@@ -63,14 +63,6 @@ const matcherModeOptions: { value: MatcherMode; label: string }[] = [
 ];
 
 /**
- * Provider types whose self-hosted URLs are path-structural (the built-in matchers
- * use URL regexes, `matcher.ts:57-58`), so an exact-domain matcher — which only
- * compares the host by equality (`matcher.ts:161`) — usually won't resolve their
- * links. The editor steers these toward the regex matcher.
- */
-const serverStyleTypes = new Set<CustomRemoteType>(['BitbucketServer', 'Gerrit', 'AzureDevOps']);
-
-/**
  * The `urls` template fields, in editor order, each with the interpolation tokens
  * its consumer (`custom.ts`) actually supplies for that URL — NOT the CommitFormatter
  * tokens. `${repo}` is available to every template.
@@ -694,7 +686,7 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 			draft.regex.length > 0 &&
 			!regexBroken &&
 			countCaptureGroups(draft.regex) < 2;
-		const serverStyleDomain = draft.matcherMode === 'domain' && serverStyleTypes.has(draft.type);
+		const bitbucketContextPathHint = draft.matcherMode === 'domain' && draft.type === 'BitbucketServer';
 		const typeLabel = typeLabels.get(draft.type) ?? draft.type;
 		const urlsIncomplete = isCustom && !urlsComplete(draft.urls);
 
@@ -799,12 +791,12 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 						: nothing
 				}
 				${
-					serverStyleDomain
+					bitbucketContextPathHint
 						? html`<p class="notice notice--hint">
 								<code-icon icon="info" aria-hidden="true"></code-icon>
 								<span
 									>${l10n.t(
-										'Self-hosted {provider} URLs are usually path-based — a plain domain may not match. Consider a regex that captures the domain and path.',
+										'If {provider} is served under a context path, use a regex that captures the domain and context path; a domain rule does not include that path.',
 										{ provider: typeLabel },
 									)}</span
 								>
