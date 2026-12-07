@@ -441,10 +441,10 @@ jobs:
             - name: Self-test the secret scan
               run: node --test scripts/__tests__/e2eScanForSecrets.test.mjs
 
-            # The credentials exist in this step and the scan below only. E2E_REQUIRE_SIGNIN turns a missing cookie or
-            # GitHub URL into a failure instead of a silent skip; no --pass-with-no-tests, so a job that matches no
-            # spec fails instead of going green. --retries=0 regardless of the config's CI default: a retry starts a
-            # new worker, and every worker sign-in mints a token the backend never expires.
+            # The credentials exist in this step and the scan below only. E2E_REQUIRE_SIGNIN turns a missing cookie,
+            # GitHub URL or GitLab URL into a failure instead of a silent skip; no --pass-with-no-tests, so a job that
+            # matches no spec fails instead of going green. --retries=0 regardless of the config's CI default: a retry
+            # starts a new worker, and every worker sign-in mints a token the backend never expires.
             - name: Run signed-in E2E tests (staging)
               env:
                   GK_E2E_ENV: staging
@@ -456,11 +456,14 @@ jobs:
                   GK_E2E_CF_ACCESS_CLIENT_SECRET: ${{ secrets.GK_E2E_CF_ACCESS_CLIENT_SECRET }}
                   # Read-only on the private test-data repository (E2E_GITHUB_REPO_URL), to clone it
                   GK_E2E_GITHUB_TOKEN: ${{ secrets.GK_E2E_GITHUB_TOKEN }}
+                  # A deploy token read-only on the private GitLab test project (E2E_GITLAB_REPO_URL), to clone it
+                  GK_E2E_GITLAB_TOKEN: ${{ secrets.GK_E2E_GITLAB_TOKEN }}
                   # Public values, kept as variables so failures stay readable
                   E2E_REQUIRED_INTEGRATIONS: ${{ vars.E2E_REQUIRED_INTEGRATIONS }}
                   E2E_GITHUB_REPO_URL: ${{ vars.E2E_GITHUB_REPO_URL }}
                   E2E_GITHUB_ISSUE_URL: ${{ vars.E2E_GITHUB_ISSUE_URL }}
                   E2E_GITHUB_PR_URL: ${{ vars.E2E_GITHUB_PR_URL }}
+                  E2E_GITLAB_REPO_URL: ${{ vars.E2E_GITLAB_REPO_URL }}
               run: >
                   xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x16"
                   pnpm exec playwright test -c tests/e2e/playwright.config.ts
@@ -481,9 +484,10 @@ jobs:
               if: ${{ !cancelled() }}
               env:
                   # Every credential the test step holds
-                  SCAN_SECRET_NAMES: GK_E2E_ACCESS_TOKEN_COOKIE,GK_E2E_CF_ACCESS_CLIENT_ID,GK_E2E_CF_ACCESS_CLIENT_SECRET,GK_E2E_GITHUB_TOKEN
+                  SCAN_SECRET_NAMES: GK_E2E_ACCESS_TOKEN_COOKIE,GK_E2E_CF_ACCESS_CLIENT_ID,GK_E2E_CF_ACCESS_CLIENT_SECRET,GK_E2E_GITHUB_TOKEN,GK_E2E_GITLAB_TOKEN
                   GK_E2E_ACCESS_TOKEN_COOKIE: ${{ secrets.GK_E2E_ACCESS_TOKEN_COOKIE }}
                   GK_E2E_CF_ACCESS_CLIENT_ID: ${{ secrets.GK_E2E_CF_ACCESS_CLIENT_ID }}
                   GK_E2E_CF_ACCESS_CLIENT_SECRET: ${{ secrets.GK_E2E_CF_ACCESS_CLIENT_SECRET }}
                   GK_E2E_GITHUB_TOKEN: ${{ secrets.GK_E2E_GITHUB_TOKEN }}
+                  GK_E2E_GITLAB_TOKEN: ${{ secrets.GK_E2E_GITLAB_TOKEN }}
               run: node scripts/e2eScanForSecrets.mjs out/test-results-signed-in playwright-report

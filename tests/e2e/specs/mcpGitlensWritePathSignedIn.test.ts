@@ -39,8 +39,7 @@
  */
 import * as process from 'node:process';
 import { canSignIn, createTmpDir, MaxTimeout } from '../baseTest.js';
-import type { McpMessage } from '../fixtures/mcp.js';
-import { expect, mcpTest } from '../fixtures/mcp.js';
+import { decodeStartResult, expect, mcpTest } from '../fixtures/mcp.js';
 import {
 	git,
 	gitlensLogDiagnosis,
@@ -90,48 +89,6 @@ if (missingInputs && process.env.E2E_REQUIRE_SIGNIN) {
 test.skip(!canSignIn(), 'GK_E2E_ACCESS_TOKEN_COOKIE is not set');
 test.skip(missingInputs, 'E2E_GITHUB_REPO_URL / E2E_GITHUB_ISSUE_URL / E2E_GITHUB_PR_URL are not set');
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
-
-type ToolResult = { content?: { text?: string }[]; isError?: boolean };
-type StartResult = { branchName?: string; worktreePath?: string; prUrl?: string; prTitle?: string };
-
-/**
- * The success payload is JSON nested in strings several times over (`text` → `{ data }` → `{ stdout }` →
- * the result, measured 09.10 on CLI 3.1.x). Unwrap until the result object appears rather than pinning the
- * nesting depth, which is the CLI's business.
- */
-function decodeStartResult(response: McpMessage): StartResult {
-	expect(
-		response.error,
-		`expected a result, got a JSON-RPC error: ${JSON.stringify(response.error)}`,
-	).toBeUndefined();
-	const result = response.result as ToolResult | undefined;
-	const text = result?.content?.[0]?.text;
-	expect(result?.isError, `expected success; text=${text}`).not.toBe(true);
-	expect(text, 'result should carry text content').toBeTruthy();
-
-	let value: unknown = text;
-	for (let depth = 0; depth < 6; depth++) {
-		if (typeof value === 'string') {
-			try {
-				value = JSON.parse(value);
-			} catch {
-				break;
-			}
-			continue;
-		}
-		if (value != null && typeof value === 'object') {
-			if ('branchName' in value) return value as StartResult;
-
-			const next = (value as { data?: unknown; stdout?: unknown }).data ?? (value as { stdout?: unknown }).stdout;
-			if (next === undefined) break;
-
-			value = next;
-			continue;
-		}
-		break;
-	}
-	throw new Error(`no branchName in the start result: ${text}`);
-}
 
 test.describe('MCP — GitLens write path (signed in, integration-backed)', { tag: '@signed-in' }, () => {
 	test.describe.configure({ mode: 'serial', retries: 0 });

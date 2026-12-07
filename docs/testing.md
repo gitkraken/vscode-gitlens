@@ -189,6 +189,7 @@ git checkout -- package.json README.md
 | `E2E_REQUIRE_SIGNIN`                                                | fail instead of skip when the cookie is missing — for CI jobs that must sign in                                                                        |
 | `GK_E2E_ACCESS_TOKEN_COOKIE_NAME`                                   | overrides the session cookie's name (default: the backend's own, e.g. `stagingAccessToken`)                                                            |
 | `GK_E2E_GITHUB_TOKEN`                                               | read-only token for a private GitHub test repository (secret; see below)                                                                               |
+| `GK_E2E_GITLAB_TOKEN`                                               | read-only deploy token for the private GitLab test project (secret; see below)                                                                         |
 
 The MCP Start Work / Start Review spec (`mcpGitlensWritePathSignedIn.test.ts`) also needs `E2E_GITHUB_REPO_URL`,
 `E2E_GITHUB_ISSUE_URL` and `E2E_GITHUB_PR_URL`: the GitHub test repository, an open issue that belongs to the GitHub
@@ -201,6 +202,18 @@ repository (Contents: read-only). The spec clones with it through an `http.<repo
 fetches; teardown removes it from that config and deletes the clone, also when the worker failed to sign in. Issue and
 PR titles and branch names from that repository can appear in the job log (the spec prints what the tools returned
 and, on failure, GitLens log lines), so keep nothing sensitive in its test data.
+
+The GitLab counterpart (`mcpGitlensWritePathGitLabSignedIn.test.ts`) runs the same two cases on GitLab.com and needs
+only `E2E_GITLAB_REPO_URL`, the canonical URL of the test project without a trailing slash or `.git`. The project
+itself carries the rest by convention: open issue #1, and open merge request !1 from a branch of the project itself,
+whose tip no other branch shares. With the project open, Start Work lists the project's own issues rather than the
+account's, so the issue need not be assigned to anyone. The spec addresses the issue in its `/-/work_items/<iid>` form,
+because Start Work matches the URL exactly and doesn't find the `/-/issues/<iid>` form (#6554), and checks the review
+worktree against `refs/merge-requests/<iid>/head`. A private project also needs `GK_E2E_GITLAB_TOKEN` (a secret): a
+project deploy token with `read_repository` only, created with the user name `gl-e2e-read`, which the clone carries
+the way it carries the GitHub token. Only the GitLab integration has to be connected. Before Start Work the spec waits
+until GitLens has recorded the clone's location (#6553), for up to 60 seconds. Like the other signed-in spec files, it
+costs one more sign-in per run.
 
 The signed-in Start Work spec (`startWorkSignedIn.test.ts`) walks the wizard a person runs from the command palette on
 the same clone and issue, so it needs `E2E_GITHUB_REPO_URL` and `E2E_GITHUB_ISSUE_URL` (and the token for a private
@@ -268,18 +281,19 @@ In CI, `@signed-in` specs run only in the `e2e-signed-in` job of `ci.yml`; the r
   repository variable, not an Environment one: the job's `if` is evaluated before the Environment is attached);
 - takes its secrets from the `e2e-staging` Environment, whose deployments are limited to `main`:
   `GK_E2E_ACCESS_TOKEN_COOKIE` (the staging test account's `stagingAccessToken`), a Cloudflare Access service token
-  (`GK_E2E_CF_ACCESS_CLIENT_ID` / `GK_E2E_CF_ACCESS_CLIENT_SECRET`) and `GK_E2E_GITHUB_TOKEN`, read-only on the
-  private test-data repository. Repository secrets would reach any workflow run from a branch of this repository
-  (forks and their pull requests get none) — a branch that edits `ci.yml` could read them whatever the job's `if`
-  says — while an Environment's secrets reach only a job that deploys to it, from a run whose ref is `main`. That
+  (`GK_E2E_CF_ACCESS_CLIENT_ID` / `GK_E2E_CF_ACCESS_CLIENT_SECRET`), `GK_E2E_GITHUB_TOKEN`, read-only on the
+  private test-data repository, and `GK_E2E_GITLAB_TOKEN`, a deploy token read-only on the private GitLab test
+  project. Repository secrets would reach any workflow run from a branch of this repository (forks and their pull
+  requests get none) — a branch that edits `ci.yml` could read them whatever the job's `if` says — while
+  an Environment's secrets reach only a job that deploys to it, from a run whose ref is `main`. That
   makes the guarantee "only workflow code reviewed into `main`": runs triggered by `schedule`, `issue_comment`,
   `workflow_run` or `pull_request_target` carry `main` as their ref too, so never reference `e2e-staging` from a job
   that runs pull-request code. Don't add the secrets back at repository level. Keep the values narrow and
   replaceable all the same — the session ends when the test account signs out of the staging site, the GitHub token
-  is scoped to the one repository, and the service token can be reissued;
-- reads `E2E_REQUIRED_INTEGRATIONS` and the `E2E_GITHUB_*` URLs from repository variables; a missing cookie or
-  GitHub URL fails the run instead of skipping it (`E2E_REQUIRE_SIGNIN`), while an unset `E2E_REQUIRED_INTEGRATIONS`
-  falls back to its default list;
+  and the GitLab deploy token are each scoped to one repository, and the service token can be reissued;
+- reads `E2E_REQUIRED_INTEGRATIONS`, the `E2E_GITHUB_*` URLs and `E2E_GITLAB_REPO_URL` from repository variables; a
+  missing cookie, GitHub URL or GitLab URL fails the run instead of skipping it (`E2E_REQUIRE_SIGNIN`), while an unset
+  `E2E_REQUIRED_INTEGRATIONS` falls back to its default list;
 - runs with `--retries=0` whatever the config's CI default — a retry starts a new worker, and every worker sign-in
   mints a token the backend never expires;
 - builds a pre-release bundle (so GitLens honors `gitkraken.env`) and signs in to staging;
