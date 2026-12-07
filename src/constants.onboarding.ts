@@ -21,10 +21,10 @@ export const onboardingDefinitions = {
 		state: undefined as unknown as { stepReached: number },
 	},
 
-	// Graph Visualizations Toggle (first-interaction callout; re-armed for Repository Health)
+	// Graph Visualizations Toggle (first-interaction callout)
 	'graph:visualizations:buttonCallout': { schema: '18.0.0', scope: 'global', reshowAfter: '19.1.0' },
 
-	// Graph Visualizations switcher's Repository Health entry (first-interaction callout)
+	// Graph Repository Health Toggle (first-interaction callout)
 	'graph:visualizations:health:callout': { schema: '19.1.0', scope: 'global' },
 
 	// Graph Kanban Toggle (first-interaction callout)
