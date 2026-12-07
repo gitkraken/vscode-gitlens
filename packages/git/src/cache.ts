@@ -123,6 +123,7 @@ export interface MergeTargetsChangeEvent {
 export type ConflictDetectionCacheKey =
 	| `apply:${string}:${string}:${string}`
 	| `merge:${string}:${string}`
+	| `merge-no-lazy-fetch:${string}:${string}`
 	| `reapply:${string}:${string}`;
 
 /**

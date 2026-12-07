@@ -10,7 +10,13 @@ export interface MergeConflictFile {
 	path: string;
 }
 
-export type ConflictDetectionErrorReason = 'unsupported' | 'noParent' | 'noMergeBase' | 'refNotFound' | 'other';
+export type ConflictDetectionErrorReason =
+	| 'unsupported'
+	| 'noParent'
+	| 'noMergeBase'
+	| 'refNotFound'
+	| 'lazyFetchDisabled'
+	| 'other';
 
 export type ConflictDetectionResult =
 	// `treeOid` is the tree the simulated integration produced, when the provider computed one — callers layer further simulations onto it
