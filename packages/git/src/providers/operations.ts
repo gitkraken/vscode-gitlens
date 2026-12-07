@@ -184,7 +184,7 @@ export interface GitOperationsSubProvider {
 	revert(
 		repoPath: string,
 		refs: string[],
-		options?: { editMessage?: boolean; source?: unknown },
+		options?: { editMessage?: boolean; mainline?: number; source?: unknown },
 		runOptions?: GitOperationRunOptions,
 	): Promise<GitOperationResult>;
 	/**

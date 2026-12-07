@@ -1,14 +1,18 @@
-import { l10n, window } from 'vscode';
+import { l10n, QuickInputButtons, ThemeIcon, window } from 'vscode';
 import { RevertError, SigningError } from '@gitlens/git/errors.js';
 import type { GitBranch } from '@gitlens/git/models/branch.js';
+import { GitCommit } from '@gitlens/git/models/commit.js';
 import type { GitLog } from '@gitlens/git/models/log.js';
 import type { GitRevisionReference } from '@gitlens/git/models/reference.js';
 import { getReferenceLabel } from '@gitlens/git/utils/reference.utils.js';
+import { shortenRevision } from '@gitlens/git/utils/revision.utils.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import type { Container } from '../../container.js';
 import { showPausedOperationStatus } from '../../git/actions/pausedOperation.js';
 import type { GlRepository } from '../../git/models/repository.js';
 import { showGitErrorMessage } from '../../messages.js';
+import type { QuickPickItemOfT } from '../../quickpicks/items/common.js';
+import type { DirectiveQuickPickItem } from '../../quickpicks/items/directive.js';
 import { createDirectiveQuickPickItem, Directive } from '../../quickpicks/items/directive.js';
 import type { FlagsQuickPickItem } from '../../quickpicks/items/flags.js';
 import { createFlagsQuickPickItem } from '../../quickpicks/items/flags.js';
@@ -28,11 +32,17 @@ import { QuickCommand } from '../quick-wizard/quickCommand.js';
 import { pickCommitsStep } from '../quick-wizard/steps/commits.js';
 import { canSkipRepositoryPick, pickRepositoryStep } from '../quick-wizard/steps/repositories.js';
 import { StepsController } from '../quick-wizard/stepsController.js';
-import { appendReposToTitle, assertStepState, canPickStepContinue } from '../quick-wizard/utils/steps.utils.js';
+import {
+	appendReposToTitle,
+	assertStepState,
+	canPickStepContinue,
+	createPickStep,
+} from '../quick-wizard/utils/steps.utils.js';
 
 const Steps = {
 	PickRepo: 'revert-pick-repo',
 	PickCommits: 'revert-pick-commits',
+	PickMainline: 'revert-pick-mainline',
 	Confirm: 'revert-confirm',
 } as const;
 type StepNames = (typeof Steps)[keyof typeof Steps];
@@ -43,6 +53,8 @@ interface Context extends StepsContext<StepNames> {
 	cache: Map<string, Promise<GitLog | undefined>>;
 	destination: GitBranch;
 	title: string;
+	commits?: GitCommit[];
+	commitsFor?: GitRevisionReference[];
 }
 
 type Flags = '--edit' | '--no-edit';
@@ -50,6 +62,7 @@ interface State<Repo = string | GlRepository, Refs = GitRevisionReference | GitR
 	repo: Repo;
 	references: Refs;
 	flags: Flags[];
+	mainline?: number;
 }
 
 export interface RevertGitCommandArgs {
@@ -75,7 +88,11 @@ export class RevertGitCommand extends QuickCommand<State> {
 	private async execute(state: StepState<State<GlRepository, GitRevisionReference[]>>) {
 		const refs = state.references.map(c => c.ref).reverse();
 
-		const options: { editMessage?: boolean } = {};
+		const options: { editMessage?: boolean; mainline?: number } = {};
+		if (state.mainline != null) {
+			options.mainline = state.mainline;
+		}
+
 		if (state.flags.includes('--edit')) {
 			options.editMessage = true;
 		} else if (state.flags.includes('--no-edit')) {
@@ -214,9 +231,60 @@ export class RevertGitCommand extends QuickCommand<State> {
 				}
 
 				state.references = result;
+				state.mainline = undefined;
 			}
 
 			assertStepState<State<GlRepository, GitRevisionReference[]>>(state);
+
+			if (context.commits == null || context.commitsFor !== state.references) {
+				const references = state.references;
+				const resolved = await Promise.all(
+					references.map(async ref => {
+						if (GitCommit.is(ref)) return ref;
+
+						try {
+							return await state.repo.git.commits.getCommit(ref.ref);
+						} catch {
+							return undefined;
+						}
+					}),
+				);
+
+				const unresolved = references.filter((_, i) => resolved[i] == null);
+				if (unresolved.length) {
+					void window.showErrorMessage(
+						l10n.t(
+							'Unable to revert. Could not find {0}',
+							unresolved.map(r => getReferenceLabel(r, false)).join(', '),
+						),
+					);
+					break;
+				}
+
+				context.commits = resolved.filter((c): c is GitCommit => c != null);
+				context.commitsFor = references;
+			}
+
+			const commits = context.commits;
+			const merges = commits.filter(c => c.parents.length > 1);
+			if (!merges.length) {
+				state.mainline = undefined;
+			} else if (merges.length < commits.length) {
+				state.mainline = 1;
+			} else if (steps.isAtStep(Steps.PickMainline) || state.mainline == null) {
+				using step = steps.enterStep(Steps.PickMainline);
+
+				const { items, placeholder } = await this.getMainlineItems(state, commits, merges);
+
+				const result = yield* this.pickMainlineStep(state, context, items, placeholder);
+				if (result === StepResultBreak) {
+					state.mainline = undefined;
+					if (step.goBack() == null) break;
+					continue;
+				}
+
+				state.mainline = result;
+			}
 
 			{
 				using step = steps.enterStep(Steps.Confirm);
@@ -238,23 +306,123 @@ export class RevertGitCommand extends QuickCommand<State> {
 		return steps.isComplete ? undefined : StepResultBreak;
 	}
 
+	private async getMainlineItems(
+		state: StepState<State<GlRepository, GitRevisionReference[]>>,
+		commits: GitCommit[],
+		merges: GitCommit[],
+	): Promise<{ items: QuickPickItemOfT<number>[]; placeholder: string }> {
+		let items: QuickPickItemOfT<number>[];
+		let placeholder: string;
+
+		if (commits.length === 1 && merges.length === 1) {
+			const [merge] = merges;
+			items = await Promise.all(
+				merge.parents.map(async (sha, index) => {
+					const n = index + 1;
+
+					const [parent, names] = await Promise.all([
+						state.repo.git.commits.getCommit(sha).catch(() => undefined),
+						state.repo.git.branches
+							.getBranchesWithCommits([sha], undefined, { all: true, mode: 'pointsAt' })
+							.catch(() => [] as string[]),
+					]);
+
+					const short = shortenRevision(sha);
+					return {
+						label: n === 1 ? l10n.t('Parent 1 (Target Branch)') : l10n.t('Parent {0} (Merged Branch)', n),
+						description: names.length ? `${short} \u2022 ${names.join(', ')}` : short,
+						detail: parent?.summary,
+						picked: (state.mainline ?? 1) === n,
+						item: n,
+					};
+				}),
+			);
+			placeholder =
+				merge.parents.length > 2
+					? l10n.t('Choose the parent to keep; changes from the other parents will be reverted')
+					: l10n.t('Choose the parent to keep; changes from the other parent will be reverted');
+		} else {
+			const maxParent = Math.min(...merges.map(c => c.parents.length));
+
+			items = [];
+			for (let n = 1; n <= maxParent; n++) {
+				items.push({
+					label: l10n.t('Parent {0}', n),
+					detail: l10n.t('Keeps parent {0} of each merge commit', n),
+					picked: (state.mainline ?? 1) === n,
+					item: n,
+				});
+			}
+			placeholder = l10n.t('Choose the parent to keep for each merge commit');
+		}
+
+		return { items: items, placeholder: placeholder };
+	}
+
+	private *pickMainlineStep(
+		state: StepState<State<GlRepository, GitRevisionReference[]>>,
+		context: Context,
+		items: QuickPickItemOfT<number>[],
+		placeholder: string,
+	): StepResultGenerator<number> {
+		const step = createPickStep<QuickPickItemOfT<number>>({
+			title: appendReposToTitle(l10n.t('Choose Parent to Keep'), state, context),
+			placeholder: placeholder,
+			matchOnDescription: true,
+			items: items,
+			buttons: [QuickInputButtons.Back],
+		});
+		const selection: StepSelection<typeof step> = yield step;
+		return canPickStepContinue(step, state, selection) ? selection[0].item : StepResultBreak;
+	}
+
 	private *confirmStep(
 		state: StepState<State<GlRepository, GitRevisionReference[]>>,
 		context: Context,
 	): StepResultGenerator<Flags[]> {
-		const step: QuickPickStep<FlagsQuickPickItem<Flags>> = this.createConfirmStep(
+		const mainline = state.mainline != null ? ` -m ${state.mainline}` : '';
+		const merges = context.commits?.filter(c => c.parents.length > 1) ?? [];
+
+		const notices: DirectiveQuickPickItem[] = [];
+		if (merges.length && merges.length < (context.commits?.length ?? 0)) {
+			notices.push(
+				createDirectiveQuickPickItem(Directive.Noop, false, {
+					label: l10n.t('Keeping Parent 1'),
+					detail: l10n.t('Only parent 1 can be used when reverting merge and non-merge commits together'),
+					iconPath: new ThemeIcon('info'),
+				}),
+			);
+		}
+
+		if (state.mainline === 1) {
+			notices.push(
+				createDirectiveQuickPickItem(Directive.Noop, false, {
+					label: l10n.t('Reverting a Merge Commit'),
+					detail:
+						merges.length > 1 || merges.some(c => c.parents.length > 2)
+							? l10n.t(
+									'Merging these branches again will not restore their changes; revert the revert first',
+								)
+							: l10n.t('Merging this branch again will not restore its changes; revert the revert first'),
+					iconPath: new ThemeIcon('warning'),
+				}),
+			);
+		}
+
+		const step: QuickPickStep<DirectiveQuickPickItem | FlagsQuickPickItem<Flags>> = this.createConfirmStep(
 			appendReposToTitle(l10n.t('Confirm Revert'), state, context),
 			[
 				createFlagsQuickPickItem<Flags>(state.flags, ['--no-edit'], {
 					label: this.title,
-					description: '--no-edit',
+					description: `--no-edit${mainline}`,
 					detail: l10n.t('Will revert {0}', getReferenceLabel(state.references)),
 				}),
 				createFlagsQuickPickItem<Flags>(state.flags, ['--edit'], {
 					label: l10n.t('Revert & Edit'),
-					description: '--edit',
+					description: `--edit${mainline}`,
 					detail: l10n.t('Will revert and edit {0}', getReferenceLabel(state.references)),
 				}),
+				...notices,
 			],
 			l10n.t('Confirm Revert'),
 		);

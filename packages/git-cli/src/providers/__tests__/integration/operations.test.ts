@@ -4,7 +4,15 @@ import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import * as sinon from 'sinon';
 import type { SigningErrorReason } from '@gitlens/git/errors.js';
-import { CommitError, FetchError, MergeError, PullError, PushError, SigningError } from '@gitlens/git/errors.js';
+import {
+	CommitError,
+	FetchError,
+	MergeError,
+	PullError,
+	PushError,
+	RevertError,
+	SigningError,
+} from '@gitlens/git/errors.js';
 import type { GitBranchReference } from '@gitlens/git/models/reference.js';
 import type { SigningFormat } from '@gitlens/git/models/signature.js';
 import { createReference } from '@gitlens/git/utils/reference.utils.js';
@@ -27,6 +35,7 @@ import {
 	getHeadSha,
 	getRefTips,
 	makeTempDir,
+	mergeBranch,
 	revParse,
 } from './helpers.js';
 
@@ -2769,5 +2778,113 @@ suite('OperationsGitSubProvider — beforeIndexLockRetry rejection', () => {
 			rmSync(lock, { force: true });
 			r.cleanup();
 		}
+	});
+});
+
+suite('OperationsGitSubProvider.revert — merge commits', () => {
+	let r: TestRepo;
+	let mergeSha: string;
+	let nonMergeSha: string;
+
+	function subject(rev: string): string {
+		return execFileSync('git', ['log', '-1', '--format=%s', rev], { cwd: r.path, stdio: 'pipe' }).toString().trim();
+	}
+
+	setup(() => {
+		r = createTestRepo();
+		createBranch(r.path, 'feature', { checkout: true });
+		addCommit(r.path, 'feature.txt', 'feature\n', 'Feature commit');
+		checkout(r.path, 'main');
+		addCommit(r.path, 'main-side.txt', 'main side\n', 'Main commit');
+		mergeBranch(r.path, 'feature', 'Merge feature');
+		mergeSha = getHeadSha(r.path);
+		addCommit(r.path, 'after.txt', 'after\n', 'After merge');
+		nonMergeSha = getHeadSha(r.path);
+	});
+
+	teardown(() => {
+		r.cleanup();
+	});
+
+	test('reverting a merge commit without a mainline fails and leaves HEAD alone', async () => {
+		const head = getHeadSha(r.path);
+
+		await assert.rejects(
+			() => r.provider.ops.revert(r.path, [mergeSha], { editMessage: false }),
+			(ex: unknown) => RevertError.is(ex),
+		);
+
+		assert.strictEqual(getHeadSha(r.path), head);
+	});
+
+	test('mainline 1 reverts the changes brought in by the merged branch', async () => {
+		await r.provider.ops.revert(r.path, [mergeSha], { editMessage: false, mainline: 1 });
+
+		assert.ok(!existsSync(join(r.path, 'feature.txt')), 'feature file is reverted');
+		assert.ok(existsSync(join(r.path, 'main-side.txt')), 'main file remains');
+		assert.ok(subject('HEAD').startsWith('Revert "Merge'));
+	});
+
+	test('mainline 2 keeps the merged branch and reverts the first-parent side', async () => {
+		await r.provider.ops.revert(r.path, [mergeSha], { editMessage: false, mainline: 2 });
+
+		assert.ok(!existsSync(join(r.path, 'main-side.txt')), 'main side file is reverted');
+		assert.ok(existsSync(join(r.path, 'feature.txt')), 'feature file remains');
+	});
+
+	test('mainline 1 reverts a merge and a non-merge commit together', async () => {
+		const before = Number(
+			execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: r.path, stdio: 'pipe' }).toString().trim(),
+		);
+
+		await r.provider.ops.revert(r.path, [nonMergeSha, mergeSha], { editMessage: false, mainline: 1 });
+
+		const after = Number(
+			execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: r.path, stdio: 'pipe' }).toString().trim(),
+		);
+		assert.strictEqual(after - before, 2);
+		assert.ok(!existsSync(join(r.path, 'after.txt')));
+		assert.ok(!existsSync(join(r.path, 'feature.txt')));
+	});
+});
+
+suite('OperationsGitSubProvider.revert — octopus merge commits', () => {
+	let r: TestRepo;
+	let mergeSha: string;
+
+	setup(() => {
+		r = createTestRepo();
+		createBranch(r.path, 'one', { checkout: true });
+		addCommit(r.path, 'one.txt', 'one\n', 'One commit');
+		checkout(r.path, 'main');
+		createBranch(r.path, 'two', { checkout: true });
+		addCommit(r.path, 'two.txt', 'two\n', 'Two commit');
+		checkout(r.path, 'main');
+		addCommit(r.path, 'main-side.txt', 'main side\n', 'Main commit');
+		execFileSync('git', ['merge', '--no-ff', '-m', 'Merge one and two', 'one', 'two'], {
+			cwd: r.path,
+			stdio: 'pipe',
+		});
+		mergeSha = getHeadSha(r.path);
+	});
+
+	teardown(() => {
+		r.cleanup();
+	});
+
+	test('mainline 1 reverts the changes from every merged branch', async () => {
+		await r.provider.ops.revert(r.path, [mergeSha], { editMessage: false, mainline: 1 });
+
+		assert.ok(existsSync(join(r.path, 'main-side.txt')), 'main file remains');
+		assert.ok(!existsSync(join(r.path, 'one.txt')), 'first merged branch file is reverted');
+		assert.ok(!existsSync(join(r.path, 'two.txt')), 'second merged branch file is reverted');
+	});
+
+	test('mainline 3 keeps the third parent and reverts the other parents', async () => {
+		await r.provider.ops.revert(r.path, [mergeSha], { editMessage: false, mainline: 3 });
+
+		assert.ok(existsSync(join(r.path, 'two.txt')), 'third parent file remains');
+		assert.ok(!existsSync(join(r.path, 'main-side.txt')), 'first parent file is reverted');
+		assert.ok(!existsSync(join(r.path, 'one.txt')), 'second parent file is reverted');
 	});
 });
