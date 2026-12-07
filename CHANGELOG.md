@@ -65,6 +65,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes _Install Kepler_ failing when the connection drops or stalls during the download &mdash; the download now picks up where it stopped, and on Windows checking the setup's signature has more time before it gives up
 - Fixes _Force Create Tag_ not passing `--force` to Git, so it failed like a normal create when the tag already existed ([#4256](https://github.com/gitkraken/vscode-gitlens/issues/4256))
 - Fixes _Add Remote_ rejecting local-folder URLs such as `file://`, absolute paths, Windows drive paths and UNC shares ([#4117](https://github.com/gitkraken/vscode-gitlens/issues/4117))
+- Fixes the _Repositories_ view's _Stashes_, _Remotes_ and _Tags_ sections not updating until a manual refresh, such as after dropping a stash ([#4829](https://github.com/gitkraken/vscode-gitlens/issues/4829))
 
 ## [19.7.0] - 2026-11-24
 

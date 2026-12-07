@@ -736,21 +736,21 @@ export class RepositoryNode extends SubscribeableViewNode<'repository', ViewsWit
 		if (e.changed('remotes', 'remoteProviders')) {
 			const node = this.children.find(c => c.type === 'remotes');
 			if (node != null) {
-				this.view.triggerNodeChange(node);
+				void node.triggerChange(true);
 			}
 		}
 
 		if (e.changed('stash')) {
 			const node = this.children.find(c => c.type === 'stashes');
 			if (node != null) {
-				this.view.triggerNodeChange(node);
+				void node.triggerChange(true);
 			}
 		}
 
 		if (e.changed('tags')) {
 			const node = this.children.find(c => c.type === 'tags');
 			if (node != null) {
-				this.view.triggerNodeChange(node);
+				void node.triggerChange(true);
 			}
 		}
 	}
