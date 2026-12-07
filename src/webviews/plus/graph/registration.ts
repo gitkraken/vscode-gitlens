@@ -28,13 +28,13 @@ import type {
 	GraphActionTarget,
 	GraphCompareSeed,
 	GraphComposeScopeSeed,
+	GraphHealthTab,
 	GraphIntent,
 	GraphScopeBranch,
 	GraphScopeOrigin,
 	GraphShowAction,
 	GraphSidebarPanel,
 	State,
-	VisualizationMode,
 } from './protocol.js';
 import { stepReviewReading } from './reviewReading.js';
 import {
@@ -58,7 +58,7 @@ export type GraphWebviewShowingArgs = [
 	| { repository: GlRepository; search?: SearchQuery; intent?: GraphIntent; source?: Source }
 	| { repository: GlRepository; compare: GraphCompareSeed; source?: Source }
 	| { sidebarPanel: GraphSidebarPanel; source?: Source }
-	| { visualization: VisualizationMode; repository?: GlRepository; source?: Source }
+	| { displayMode: 'health'; tab?: GraphHealthTab; repository?: GlRepository; source?: Source }
 	/** Opens the Send Feedback dialog on the already-open graph (the panel's title-toolbar command). */
 	| { feedback: true; source?: Source }
 	| {
@@ -347,7 +347,7 @@ export function registerGraphWebviewCommands<T>(
 			// Health needs the maintenance sub-provider, which is absent on web builds, virtual repos, and
 			// Live Share guests. Select a concrete supported repository rather than merely proving one
 			// exists — the graph otherwise keeps whatever repo it currently has selected (e.g. a virtual
-			// repo in a mixed workspace), which silently falls back to Timeline. An empty workspace falls
+			// repo in a mixed workspace), which silently falls back to the graph. An empty workspace falls
 			// through and lets the graph handle its own empty state.
 			const { openRepositories } = container.git;
 			const best = container.git.getBestRepositoryOrFirst();
@@ -363,7 +363,8 @@ export function registerGraphWebviewCommands<T>(
 			}
 
 			const showingArg = {
-				visualization: 'health',
+				displayMode: 'health',
+				tab: 'optimizations',
 				repository: repository,
 				source: source,
 			} satisfies GraphWebviewShowingArgs[0];

@@ -23,6 +23,7 @@ import type { KeplerInstallStep, KeplerReleaseFileKind } from './plus/kepler/kep
 import type { DeepLinkServiceState } from './uris/deepLinks/deepLink.js';
 import type {
 	GraphDisplayMode,
+	GraphHealthTab,
 	GraphSidebarPanel,
 	GraphTreemapMode,
 	VisualizationMode,
@@ -490,6 +491,7 @@ export interface StoredGraphState {
 	treemap?: {
 		mode?: GraphTreemapMode;
 	};
+	healthTab?: GraphHealthTab;
 }
 
 /** A user-saved snapshot of the Commit Graph layout, stored globally and used to seed workspaces
