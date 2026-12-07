@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds `lazyFetch?: boolean` to `getPotentialMergeConflicts`, as on `getDiffStatus`; a read git refuses to download for answers the new `ConflictDetectionErrorReason` `'lazyFetchDisabled'` and is never cached (git, git-cli)
+
+### Changed
+
+- **Breaking (git, git-cli)** — `getPotentialMergeConflicts` takes `options` before `cancellation`: `getPotentialMergeConflicts(repoPath, branch, targetBranch, options?, cancellation?)`. A caller passing a cancellation positionally must pass `undefined` for `options` first. `ConflictDetectionErrorReason` gains `'lazyFetchDisabled'`, which breaks a host's exhaustive `switch` or `Record` over it
+
 ## [0.70.6] - 2026-12-06
 
 ### Added

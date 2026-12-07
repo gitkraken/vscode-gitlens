@@ -183,7 +183,7 @@ export class BranchesService {
 		} else {
 			const result = rebase
 				? await this.getPotentialRebaseConflicts(svc, upstream.name, branch.ref, signal)
-				: await svc.branches.getPotentialMergeConflicts?.(branch.name, upstream.name, signal);
+				: await svc.branches.getPotentialMergeConflicts?.(branch.name, upstream.name, undefined, signal);
 			signal?.throwIfAborted();
 
 			if (result == null || result.status === 'error') return { kind: 'unavailable' };

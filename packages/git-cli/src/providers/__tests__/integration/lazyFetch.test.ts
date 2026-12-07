@@ -1,7 +1,16 @@
 import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
 import { compare, fromString } from '@gitlens/utils/version.js';
-import { addCommit, addEmptyCommits, cloneTestRepo, createProvider, createTestRepo, getHeadSha } from './helpers.js';
+import {
+	addCommit,
+	addEmptyCommits,
+	checkout,
+	cloneTestRepo,
+	createBranch,
+	createProvider,
+	createTestRepo,
+	getHeadSha,
+} from './helpers.js';
 import type { TestRepo } from './helpers.js';
 
 function missingObjects(repoPath: string): number {
@@ -147,6 +156,44 @@ suite('lazyFetch: false in a partial clone', () => {
 
 		const ids = await partial.provider.commits.getCommitPatchIds(partial.path, [remoteOnly]);
 		assert.ok(ids?.get(remoteOnly));
+	});
+
+	test('getPotentialMergeConflicts answers lazyFetchDisabled, downloads nothing and caches nothing', async () => {
+		createBranch(source.path, 'a', { checkout: true });
+		addCommit(source.path, 'f.txt', 'a\nline 1\nline 2\n', 'a1');
+		checkout(source.path, 'main');
+		createBranch(source.path, 'b', { checkout: true });
+		addCommit(source.path, 'f.txt', 'b\nline 1\nline 2\n', 'b1');
+		execFileSync(
+			'git',
+			[
+				'fetch',
+				'--filter=blob:none',
+				'origin',
+				'refs/heads/a:refs/remotes/origin/a',
+				'refs/heads/b:refs/remotes/origin/b',
+			],
+			{ cwd: partial.path, stdio: 'pipe' },
+		);
+
+		const before = missingObjects(partial.path);
+		const a = 'refs/remotes/origin/a';
+		const b = 'refs/remotes/origin/b';
+
+		const refused = await partial.provider.branches.getPotentialMergeConflicts?.(partial.path, a, b, {
+			lazyFetch: false,
+		});
+		assert.strictEqual(refused?.status, 'error');
+		assert.strictEqual(refused.reason, 'lazyFetchDisabled');
+		assert.strictEqual(missingObjects(partial.path), before);
+
+		const fetched = await partial.provider.branches.getPotentialMergeConflicts?.(partial.path, a, b);
+		assert.strictEqual(fetched?.status, 'conflicts');
+
+		const afterFetch = await partial.provider.branches.getPotentialMergeConflicts?.(partial.path, a, b, {
+			lazyFetch: false,
+		});
+		assert.strictEqual(afterFetch?.status, 'conflicts');
 	});
 });
 

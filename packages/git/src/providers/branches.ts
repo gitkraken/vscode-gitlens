@@ -260,6 +260,14 @@ export interface GitBranchesSubProvider {
 		repoPath: string,
 		branch: string,
 		targetBranch: string,
+		options?: {
+			/**
+			 * Pass `false` to keep git from downloading missing objects in a partial clone; a read that needs one then
+			 * answers the error reason `'lazyFetchDisabled'`, which is never cached (git 2.45+; older git downloads
+			 * regardless)
+			 */
+			lazyFetch?: boolean;
+		},
 		cancellation?: AbortSignal,
 	): Promise<ConflictDetectionResult>;
 	/** Detects conflicts when an autostash is reapplied onto the tree an integration produced */
