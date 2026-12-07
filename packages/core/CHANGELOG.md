@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Adds an optional `options.force` to `createTag` on the git tags sub-provider, passing `--force` to `git tag` so an existing tag can be moved (git, git-cli) ([#4256](https://github.com/gitkraken/vscode-gitlens/issues/4256))
 
+## [0.70.7] - 2026-12-06
+
 ### Added
 
 - Adds `lazyFetch?: boolean` to `getPotentialMergeConflicts`, as on `getDiffStatus`; a read git refuses to download for answers the new `ConflictDetectionErrorReason` `'lazyFetchDisabled'` and is never cached (git, git-cli)
@@ -1704,7 +1706,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.6...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.7...core
+[0.70.7]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.6..releases/core/v0.70.7
 [0.70.6]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.5..releases/core/v0.70.6
 [0.70.5]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.4..releases/core/v0.70.5
 [0.70.4]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.3..releases/core/v0.70.4
