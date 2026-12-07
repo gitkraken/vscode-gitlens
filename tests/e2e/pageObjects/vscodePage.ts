@@ -135,23 +135,45 @@ export class VSCodePage {
 			(vscode, command, line, timeout) =>
 				new Promise<void>((resolve, reject) => {
 					let timer: ReturnType<typeof setTimeout> | undefined;
-					const listener = vscode.window.onDidChangeTextEditorSelection(e => {
+					let moved = false;
+					let completed = false;
+					let listener: { dispose(): void } | undefined;
+					const settle = (error?: Error) => {
+						clearTimeout(timer);
+						listener?.dispose();
+						if (error != null) {
+							reject(error);
+						} else {
+							resolve();
+						}
+					};
+					listener = vscode.window.onDidChangeTextEditorSelection(e => {
 						if (e.textEditor !== vscode.window.activeTextEditor) return;
 						if (e.selections[0]?.active.line !== line) return;
 
-						clearTimeout(timer);
-						listener.dispose();
-						resolve();
+						moved = true;
+						if (completed) {
+							settle();
+						}
 					});
 					timer = setTimeout(() => {
-						listener.dispose();
-						reject(new Error(`${command} did not move the cursor to line ${line}`));
+						settle(
+							new Error(
+								moved
+									? `${command} did not complete`
+									: `${command} did not move the cursor to line ${line}`,
+							),
+						);
 					}, timeout);
-					vscode.commands.executeCommand(command).then(undefined, (ex: unknown) => {
-						clearTimeout(timer);
-						listener.dispose();
-						reject(ex instanceof Error ? ex : new Error(String(ex)));
-					});
+					vscode.commands.executeCommand(command).then(
+						() => {
+							completed = true;
+							if (moved) {
+								settle();
+							}
+						},
+						(ex: unknown) => settle(ex instanceof Error ? ex : new Error(String(ex))),
+					);
 				}),
 			command,
 			line,
