@@ -756,7 +756,7 @@ function pickAliasChoice(target: UnrecognizedRemote): Promise<RemoteAliasChoice 
 				{
 					label: l10n.t('Set Up Custom URLs...'),
 					detail: l10n.t(
-						"Enter the real host's URL templates in Custom Remotes; pull requests and other host features stay off",
+						"Enter the real host's URLs in Custom Remotes; pull requests and host features stay off",
 					),
 					iconPath: new ThemeIcon('gear'),
 				},

@@ -1835,7 +1835,7 @@
 	"Enter a search value": "输入搜索值",
 	"Enter a term to search for a pull request to act on": "输入关键词以搜索要对其进行操作的拉取请求",
 	"Enter optional message": "输入可选消息",
-	"Enter the real host's URL templates in Custom Remotes; pull requests and other host features stay off": "在自定义远程中输入真实主机的 URL 模板；拉取请求和其他主机功能仍保持关闭",
+	"Enter the real host's URLs in Custom Remotes; pull requests and host features stay off": "在自定义远程中输入真实主机的 URL；拉取请求和主机功能仍保持关闭",
 	"Enter your Azure OpenAI Provider URL": "输入你的 Azure OpenAI 提供程序 URL",
 	"Enter your Ollama server URL": "输入你的 Ollama 服务器 URL",
 	"Enter your OpenAI-Compatible Provider URL": "输入你的 OpenAI 兼容提供程序 URL",

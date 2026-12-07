@@ -1896,7 +1896,7 @@
 	"Enter a search value": "Enter a search value",
 	"Enter a term to search for a pull request to act on": "Enter a term to search for a pull request to act on",
 	"Enter optional message": "Enter optional message",
-	"Enter the real host's URL templates in Custom Remotes; pull requests and other host features stay off": "Enter the real host's URL templates in Custom Remotes; pull requests and other host features stay off",
+	"Enter the real host's URLs in Custom Remotes; pull requests and host features stay off": "Enter the real host's URLs in Custom Remotes; pull requests and host features stay off",
 	"Enter your Azure OpenAI Provider URL": "Enter your Azure OpenAI Provider URL",
 	"Enter your Ollama server URL": "Enter your Ollama server URL",
 	"Enter your OpenAI-Compatible Provider URL": "Enter your OpenAI-Compatible Provider URL",

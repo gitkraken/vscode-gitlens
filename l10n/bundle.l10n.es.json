@@ -1835,7 +1835,7 @@
 	"Enter a search value": "Escriba un valor de búsqueda",
 	"Enter a term to search for a pull request to act on": "Escriba un término para buscar una solicitud de incorporación de cambios sobre la que actuar",
 	"Enter optional message": "Escriba un mensaje opcional",
-	"Enter the real host's URL templates in Custom Remotes; pull requests and other host features stay off": "Introduzca las plantillas de URL del host real en Remotos personalizados; las solicitudes de incorporación de cambios y otras funciones del host siguen desactivadas",
+	"Enter the real host's URLs in Custom Remotes; pull requests and host features stay off": "Introduzca las URL del host real en Remotos personalizados; las solicitudes de incorporación de cambios y las funciones del host siguen desactivadas",
 	"Enter your Azure OpenAI Provider URL": "Escriba la URL de su proveedor de Azure OpenAI",
 	"Enter your Ollama server URL": "Escriba la URL de su servidor Ollama",
 	"Enter your OpenAI-Compatible Provider URL": "Escriba la URL de su proveedor compatible con OpenAI",
