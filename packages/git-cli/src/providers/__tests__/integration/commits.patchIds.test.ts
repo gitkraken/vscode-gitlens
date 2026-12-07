@@ -205,14 +205,29 @@ suite('CommitsSubProvider.getCommitPatchIds', () => {
 		const merge = getHeadSha(repo.path);
 		git(repo.path, 'commit', '--allow-empty', '-m', 'Empty');
 		const empty = getHeadSha(repo.path);
+		git(repo.path, 'commit', '--allow-empty', '-m', 'Empty again');
+		const emptyAgain = getHeadSha(repo.path);
 
-		const ids = await repo.provider.commits.getCommitPatchIds(repo.path, [merge, feat, empty]);
-		assert.ok(ids != null);
-		assert.deepStrictEqual([...ids.keys()], [feat], 'only the real change is present');
+		const spy = sinon.spy(repo.provider.git, 'run');
+		const commandsRun = () => spy.getCalls().flatMap(c => c.args.slice(1).filter(a => typeof a === 'string'));
+		try {
+			const ids = await repo.provider.commits.getCommitPatchIds(repo.path, [merge, feat, empty]);
+			assert.ok(ids != null);
+			assert.deepStrictEqual([...ids.keys()], [feat], 'only the real change is present');
+			assert.ok(!commandsRun().includes('cat-file'), 'a commit without an id is not taken for a missing one');
 
-		const onlyMerge = await repo.provider.commits.getCommitPatchIds(repo.path, [merge]);
-		assert.ok(onlyMerge != null, 'no ids is an answer, not a failure');
-		assert.strictEqual(onlyMerge.size, 0);
+			spy.resetHistory();
+			const noChanges = await repo.provider.commits.getCommitPatchIds(repo.path, [emptyAgain]);
+			assert.ok(noChanges != null, 'no ids is an answer, not a failure');
+			assert.strictEqual(noChanges.size, 0);
+			assert.ok(!commandsRun().includes('patch-id'), 'with no change to hash, nothing is hashed');
+
+			spy.resetHistory();
+			await repo.provider.commits.getCommitPatchIds(repo.path, [merge, empty, emptyAgain]);
+			assert.ok(!commandsRun().includes('diff-tree'), 'and having no id is cached');
+		} finally {
+			spy.restore();
+		}
 	});
 
 	test('paths limit which commits are present and what their ids cover', async () => {
@@ -377,6 +392,37 @@ suite('CommitsSubProvider.getCommitPatchIds', () => {
 		} finally {
 			clone.cleanup();
 		}
+	});
+
+	test('a full sha not fetched yet has no id, and gets one once it is fetched', async () => {
+		const clone = cloneTestRepo(repo.path);
+		try {
+			addCommit(repo.path, 'a.txt', '1\n', 'One');
+			const later = getHeadSha(repo.path);
+			const expected = await repo.provider.commits.getCommitPatchIds(repo.path, [later]);
+			assert.ok(expected?.get(later), 'the source has an id');
+
+			const before = await clone.provider.commits.getCommitPatchIds(clone.path, [later]);
+			assert.strictEqual(before?.has(later), false, 'the clone does not have the commit yet');
+
+			git(clone.path, 'fetch');
+			const after = await clone.provider.commits.getCommitPatchIds(clone.path, [later]);
+			assert.deepStrictEqual(after, expected, 'the miss was not cached');
+		} finally {
+			clone.cleanup();
+		}
+	});
+
+	test('a full sha of an object that is not a commit has no id, and is not taken for a missing one', async () => {
+		addCommit(repo.path, 'a.txt', '1\n', 'One');
+		git(repo.path, 'tag', '-a', 'v1', '-m', 'v1');
+		const tag = execFileSync('git', ['rev-parse', 'v1'], { cwd: repo.path, encoding: 'utf8' }).trim();
+
+		const ids = await repo.provider.commits.getCommitPatchIds(repo.path, [tag], {
+			lazyFetch: false,
+			errors: 'throw',
+		});
+		assert.strictEqual(ids?.size, 0);
 	});
 
 	test('abbreviated shas and refs are resolved, and the map is keyed by full sha', async () => {

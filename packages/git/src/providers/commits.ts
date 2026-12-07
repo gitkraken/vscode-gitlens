@@ -142,7 +142,9 @@ export interface GitCommitsSubProvider {
 	 * before and after. Hashing is whitespace-insensitive (`--stable`) unless `verbatim` is set. `paths` are literal
 	 * paths relative to the repo root (never globs) and limit the diff too, so the ID covers only those files' changes.
 	 * IDs are cached per full SHA, `paths` and `verbatim`: commits are immutable. `lazyFetch` is as on `getDiffStatus`; a
-	 * read it makes fail, a full SHA missing locally included, returns `undefined`, and is never cached.
+	 * read it makes fail, a full SHA missing locally included, returns `undefined` and is never cached. Otherwise a full
+	 * SHA missing locally (not fetched yet, or a partial clone's download of it failing) has no entry and is not cached,
+	 * so it gets its ID once fetched.
 	 *
 	 * `errors: 'throw'` rejects instead of answering `undefined` when a read fails. Under `lazyFetch: false`, a refused
 	 * download (a missing blob, tree or full SHA) rejects with `LazyFetchRefusedError`, its `cause` git's `GitError` when
