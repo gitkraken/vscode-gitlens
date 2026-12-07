@@ -147,6 +147,35 @@ function getPatchIdCacheKeySuffix(paths: readonly string[] | undefined, verbatim
 		.digest('hex')}`;
 }
 
+function readPatchIdDiffHeaders(diff: Buffer, shas: readonly string[]): { readShas: Set<string>; headerBytes: number } {
+	const wanted = new Set(shas);
+	const shaLength = shas[0]?.length ?? 0;
+	const readShas = new Set<string>();
+	let headerBytes = 0;
+	let start = 0;
+	while (start < diff.length && readShas.size < wanted.size) {
+		let end = diff.indexOf(0x0a, start);
+		if (end === -1) {
+			end = diff.length;
+		}
+
+		if (end - start === shaLength) {
+			const line = diff.toString('latin1', start, end);
+			if (wanted.has(line)) {
+				readShas.add(line);
+				headerBytes += shaLength + 1;
+			}
+		}
+		start = end + 1;
+	}
+	return { readShas: readShas, headerBytes: headerBytes };
+}
+
+function hasPatchIdDiffChanges(diff: Buffer, batch: readonly string[]): boolean {
+	const headersOnlyBytes = batch.reduce((bytes, sha) => bytes + sha.length + 1, 0);
+	return diff.length > headersOnlyBytes || readPatchIdDiffHeaders(diff, batch).headerBytes < diff.length;
+}
+
 const refExclusionNamespaces = [
 	['branches', 'refs/heads/', '--branches'],
 	['remotes', 'refs/remotes/', '--remotes'],
@@ -562,8 +591,7 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 
 			const diffArgs = await this.getPatchIdDiffArgs();
 			for (const batch of chunkArray(readable, maxCommitsPerPatchIdSpawn)) {
-				// KEEP: full shas only; `diff-tree --stdin` prints nothing for an abbreviated or missing sha, a merge, or a
-				// change empty after `paths`
+				// KEEP: full shas only; `diff-tree --stdin` echoes an abbreviated one into the diff (seen on git 2.56.1)
 				const diff = await this.git.run<Buffer>(
 					{
 						cwd: repoPath,
@@ -576,15 +604,15 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 					},
 					...diffArgs,
 					'--root',
+					'--always',
 					'--stdin',
 					...(options?.paths?.length ? ['--', ...options.paths] : []),
 				);
 				if (cancellation?.aborted) throw new CancellationError();
 
-				const batchIds =
-					diff.stdout.length > 0
-						? await this.computePatchIds(repoPath, diff.stdout, options?.verbatim, cancellation)
-						: undefined;
+				const batchIds = hasPatchIdDiffChanges(diff.stdout, batch)
+					? await this.computePatchIds(repoPath, diff.stdout, options?.verbatim, cancellation)
+					: undefined;
 				// KEEP: an id under a commit not in the batch means `patch-id` split a patch
 				if (batchIds != null) {
 					const batchShas = new Set(batch);
@@ -593,23 +621,26 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 					}
 				}
 
-				if (options?.lazyFetch === false) {
-					const missing = await this.getMissingObjects(
-						repoPath,
-						batch.filter(sha => !batchIds?.has(sha)),
-						cancellation,
-					);
-					if (missing.length) {
-						throw new LazyFetchRefusedError('objects are missing and lazy fetching is off', missing);
-					}
+				const unanswered = batch.filter(sha => !batchIds?.has(sha));
+				const { readShas } = readPatchIdDiffHeaders(diff.stdout, unanswered);
+				const missing = await this.getMissingObjects(
+					repoPath,
+					unanswered.filter(sha => !readShas.has(sha)),
+					cancellation,
+				);
+				if (missing.length && options?.lazyFetch === false) {
+					throw new LazyFetchRefusedError('objects are missing and lazy fetching is off', missing);
 				}
 
+				const missingShas = new Set(missing);
 				for (const sha of batch) {
+					if (missingShas.has(sha)) continue;
+
 					const id = batchIds?.get(sha);
-					this.cache.patchIds.set(repoPath, `${sha}${keySuffix}`, Promise.resolve(id));
 					if (id != null) {
 						ids.set(sha, id);
 					}
+					this.cache.patchIds.set(repoPath, `${sha}${keySuffix}`, Promise.resolve(id));
 				}
 			}
 
@@ -632,6 +663,32 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 
 			return undefined;
 		}
+	}
+
+	private async getMissingObjects(
+		repoPath: string,
+		oids: readonly string[],
+		cancellation: AbortSignal | undefined,
+	): Promise<string[]> {
+		if (!oids.length) return [];
+
+		const result = await this.git.run(
+			{
+				cwd: repoPath,
+				cancellation: cancellation,
+				errors: 'throw',
+				env: getLazyFetchEnv(false),
+				stdin: `${oids.join('\n')}\n`,
+			},
+			'cat-file',
+			'--batch-check=%(objectname)',
+		);
+		if (cancellation?.aborted) throw new CancellationError();
+
+		return result.stdout
+			.split('\n')
+			.filter(line => line.endsWith(' missing'))
+			.map(line => line.slice(0, -' missing'.length));
 	}
 
 	/** The commits a shallow clone was cut at, read from the repository's common git directory so linked worktrees work. */
@@ -666,38 +723,7 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 		);
 	}
 
-	private async getMissingObjects(
-		repoPath: string,
-		oids: readonly string[],
-		cancellation: AbortSignal | undefined,
-	): Promise<string[]> {
-		if (!oids.length) return [];
-
-		const result = await this.git.run(
-			{
-				cwd: repoPath,
-				cancellation: cancellation,
-				errors: 'throw',
-				env: getLazyFetchEnv(false),
-				stdin: `${oids.join('\n')}\n`,
-			},
-			'cat-file',
-			'--batch-check=%(objectname)',
-		);
-		if (cancellation?.aborted) throw new CancellationError();
-
-		return result.stdout
-			.split('\n')
-			.filter(line => line.endsWith(' missing'))
-			.map(line => line.slice(0, -' missing'.length));
-	}
-
-	/**
-	 * Lists the full shas of the commits {@link getCommitPatchIds} reads diffs of, since `diff-tree --stdin` does not
-	 * accept abbreviated ones. A list of revisions that are all full shas is taken as is, and a merge commit among them
-	 * is dropped later by `diff-tree`. Resolves to `undefined` when more than `options.limit` commits match, never a
-	 * truncated list.
-	 */
+	// KEEP: `undefined` when more than `options.limit` commits match, never a truncated list
 	private async resolvePatchIdCommitShas(
 		repoPath: string,
 		revs: readonly string[] | GitRevisionRange,
@@ -730,9 +756,7 @@ export class CommitsGitSubProvider implements GitCommitsSubProvider {
 				return undefined;
 			}
 
-			// Full shas need no resolution, so `diff-tree --stdin` can read them directly: it prints nothing for a
-			// merge commit (without `-m`/`-c`), so merges still drop out. Deduplicated since it would print a
-			// repeated sha's diff twice, which `patch-id` would answer twice.
+			// KEEP: deduplicated; a repeated sha's diff would be printed, and answered by `patch-id`, twice
 			if (revs.every(r => fullShaRegex.test(r))) {
 				const shas = [...new Set(revs)];
 				return options?.limit != null && shas.length > options.limit ? undefined : shas;
