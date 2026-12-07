@@ -133,7 +133,10 @@ suite('Ignore config is read once per repository', () => {
 		const host = createProvider({ gitOptions: { getEnvironment: () => environment, spawn: held.spawn } });
 		try {
 			host.cache.registerRepoPath(fileUri(linked), await host.config.getGitDir(linked));
-			assert.strictEqual(await host.config.getIgnoreConfig(linked, { observableOnly: true }), undefined);
+			assert.strictEqual(
+				(await host.config.getIgnoreConfig(linked, { observableOnly: true }))?.excludesFile,
+				before,
+			);
 			const raw = host.config.getConfig(linked, 'core.excludesFile');
 			const release = await held.captured;
 			try {

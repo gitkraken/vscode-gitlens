@@ -15,6 +15,7 @@ export type GitFeatures =
 	| 'git:index:skipHash'
 	| 'git:log:diff-merges'
 	| 'git:ls-files:directory'
+	| 'git:ls-files:sparse'
 	| 'git:maintenance'
 	| 'git:maintenance:pack-refs'
 	| 'git:maintenance:start'
@@ -89,6 +90,8 @@ export const gitFeaturesByVersion = new Map<GitFeatures, string>([
 	// `ls-files --others --directory --no-empty-directory` answers from the directory walk as reworked in 2.27;
 	// the flags themselves are older
 	['git:ls-files:directory', '2.27'],
+	// SEE: git 2.35.0 release notes, `ls-files --sparse` lists a sparse index's directories without expanding it
+	['git:ls-files:sparse', '2.35'],
 	// `git maintenance run --task=…`. The `maintenance` builtin + `commit-graph`/`gc` tasks are 2.29, but
 	// the loose-objects + incremental-repack tasks the auto tier uses landed in 2.30 (and `core.multiPackIndex`
 	// is default-on from 2.30, so no separate midx config write is needed) — 2.30 is the safe floor.

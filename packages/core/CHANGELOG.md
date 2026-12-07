@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes delegated ignore handling turning off with `extensions.worktreeConfig`, which `git sparse-checkout init` sets, by reading and watching the checkout's own `config.worktree`. A checkout with `index.sparse` still gets no ignore watch inputs, since listing its tracked-but-ignored paths expands the sparse index (about 1 s per index change at 400k files); the `.gitignore` listing and conflicted-file reads pass `--sparse` (git 2.35+), so they no longer expand a sparse index whose working tree matches its cone (git, git-cli)
+
 ## [0.70.5] - 2026-12-06
 
 ### Added

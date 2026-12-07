@@ -1095,12 +1095,14 @@ export class CliGitProvider implements GitProvider {
 		}
 
 		const commonGitDirPath = (gitDir.commonUri ?? gitDir.uri).fsPath;
+		const worktreeConfigPath = config.worktreeConfig ? path.join(gitDir.uri.fsPath, 'config.worktree') : undefined;
 		const excludesFilePath =
 			config.excludesFile == null
 				? getDefaultGlobalExcludesPath(gitEnv)
 				: resolveGitPathConfig(config.excludesFile, repoPath, gitEnv);
 		if (
 			!path.isAbsolute(commonGitDirPath) ||
+			(worktreeConfigPath != null && !path.isAbsolute(worktreeConfigPath)) ||
 			(config.excludesFile != null && excludesFilePath == null) ||
 			(excludesFilePath != null && !path.isAbsolute(excludesFilePath))
 		) {
@@ -1168,7 +1170,13 @@ export class CliGitProvider implements GitProvider {
 			infoExcludePath: path.join(commonGitDirPath, 'info', 'exclude'),
 			excludesFilePath: excludesFilePath ?? null,
 			ignoreCase: ignoreCase ?? false,
-			configWatchPaths: [...new Set([...systemAndGlobalConfigPaths, path.join(commonGitDirPath, 'config')])],
+			configWatchPaths: [
+				...new Set([
+					...systemAndGlobalConfigPaths,
+					path.join(commonGitDirPath, 'config'),
+					...(worktreeConfigPath != null ? [worktreeConfigPath] : []),
+				]),
+			],
 			protectedPaths: [...protectedPaths].sort(),
 			protectedDirectories: Array.from(protectedDirectories, directory => directory.slice(0, -1)).sort(),
 		};
@@ -1544,11 +1552,12 @@ export class CliGitProvider implements GitProvider {
 		return { index: index, folderWide: /is (?:beyond a symbolic link|in submodule)/i.test(refusal.stderr ?? '') };
 	}
 
-	/** Every `.gitignore` git reads in the working tree (tracked, or untracked and not itself ignored), root included */
 	private async getGitIgnorePaths(repoPath: string): Promise<string[]> {
+		const sparse = (await this._git.supports('git:ls-files:sparse')) ? ['--sparse'] : [];
 		const result = await this._git.run(
 			{ cwd: repoPath, errors: 'throw' },
 			'ls-files',
+			...sparse,
 			'-z',
 			'--cached',
 			'--others',

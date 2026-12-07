@@ -662,12 +662,11 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 	}
 
 	hasConflictingFiles(repoPath: string, cancellation?: AbortSignal): Promise<boolean> {
-		// Route through `dedupeByStatusGeneration` (like every other point-in-time read here) for the join-fence
-		// and the `raceWithTimeout` backstop.
 		return this.dedupeByStatusGeneration(
 			repoPath,
 			'hasConflictingFiles',
 			async (_correlationKey, signal) => {
+				const sparse = (await this.git.supports('git:ls-files:sparse')) ? ['--sparse'] : [];
 				return hasOutput(
 					this.git.stream(
 						{
@@ -676,6 +675,7 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 							timeout: this.git.options.gitTimeout ?? defaultGitTimeout,
 						},
 						'ls-files',
+						...sparse,
 						'--unmerged',
 					),
 				);
@@ -692,9 +692,11 @@ export class StatusGitSubProvider implements GitStatusSubProvider {
 			repoPath,
 			'getConflictingFiles',
 			async (correlationKey, signal) => {
+				const sparse = (await this.git.supports('git:ls-files:sparse')) ? ['--sparse'] : [];
 				const result = await this.git.run(
 					{ cwd: repoPath, cancellation: signal, errors: 'throw', correlationKey: correlationKey },
 					'ls-files',
+					...sparse,
 					'-z',
 					'--unmerged',
 				);
