@@ -265,7 +265,7 @@ test.describe('File Annotations — changes and heatmap', () => {
 		const all = fileLines(editedFile);
 
 		await open(vscode, editedFile);
-		await vscode.gitlens.executeCommand('gitlens.toggleFileChanges');
+		await vscode.gitlens.executeCommandUntilCursorLine('gitlens.toggleFileChanges', 2, viewTimeout);
 
 		await expect.poll(() => glyphLines(vscode), { timeout: viewTimeout }).toEqual(numbers.map(n => all[n - 1]));
 		await expect.poll(() => cursorLine(vscode), { timeout: viewTimeout }).toBe(2);
@@ -277,7 +277,7 @@ test.describe('File Annotations — changes and heatmap', () => {
 			['previousChange', 10],
 			['nextChange', 2],
 		] as const) {
-			await vscode.gitlens.executeCommand(`gitlens.annotations.${command}`);
+			await vscode.gitlens.executeCommandUntilCursorLine(`gitlens.annotations.${command}`, line);
 			await expect.poll(() => cursorLine(vscode), { timeout: MaxTimeout, message: command }).toBe(line);
 		}
 	});
