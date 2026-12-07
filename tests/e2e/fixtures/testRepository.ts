@@ -1,7 +1,3 @@
-/**
- * The test repositories of the signed-in specs (#5682): a fresh clone per worker, the spec's own git, and the
- * GitLens log diagnosis printed when a signed-in test fails.
- */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';

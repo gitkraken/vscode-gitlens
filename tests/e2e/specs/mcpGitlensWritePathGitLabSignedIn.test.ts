@@ -14,7 +14,9 @@ import {
 } from '../fixtures/testRepository.js';
 import { quickInputSelector } from '../pageObjects/components/quickPick.js';
 
-const repoUrl = /^https:\/\/gitlab\.com(\/(?!-(\/|$))[\w.-]+){2,}(?<!\.git)$/.test(gitlabTestRepository.url ?? '')
+const repoUrl = /^https:\/\/gitlab\.com(\/(?!(-|\.{1,2})(\/|$))[\w.-]+){2,}(?<!\.git)$/.test(
+	gitlabTestRepository.url ?? '',
+)
 	? gitlabTestRepository.url
 	: undefined;
 
