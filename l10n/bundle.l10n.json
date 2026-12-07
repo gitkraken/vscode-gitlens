@@ -5356,6 +5356,8 @@
 	"Unable to install Kepler: the download was interrupted.": "Unable to install Kepler: the download was interrupted.",
 	"Unable to install Kepler: the installer failed.": "Unable to install Kepler: the installer failed.",
 	"Unable to install Kepler: the latest version could not be found.": "Unable to install Kepler: the latest version could not be found.",
+	"Unable to install Kepler: there is not enough disk space. Free up some space and try again.": "Unable to install Kepler: there is not enough disk space. Free up some space and try again.",
+	"Unable to install Kepler: there is not enough disk space. The download alone needs {0} MB; free up some space and try again.": "Unable to install Kepler: there is not enough disk space. The download alone needs {0} MB; free up some space and try again.",
 	"Unable to install Kepler: this platform is not supported.": "Unable to install Kepler: this platform is not supported.",
 	"Unable to load branch data.": "Unable to load branch data.",
 	"Unable to load branch reachability. Click to Retry": "Unable to load branch reachability. Click to Retry",

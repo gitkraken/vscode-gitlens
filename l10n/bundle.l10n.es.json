@@ -5169,6 +5169,8 @@
 	"Unable to install Kepler: kepler:// links could not be registered.": "No se puede instalar Kepler: no se pudieron registrar los enlaces kepler://.",
 	"Unable to install Kepler: the download could not be verified.": "No se puede instalar Kepler: no se pudo verificar la descarga.",
 	"Unable to install Kepler: the download was interrupted.": "No se puede instalar Kepler: la descarga se interrumpió.",
+	"Unable to install Kepler: there is not enough disk space. Free up some space and try again.": "No se puede instalar Kepler: no hay suficiente espacio en disco. Libera espacio e inténtalo de nuevo.",
+	"Unable to install Kepler: there is not enough disk space. The download alone needs {0} MB; free up some space and try again.": "No se puede instalar Kepler: no hay suficiente espacio en disco. Solo la descarga necesita {0} MB; libera espacio e inténtalo de nuevo.",
 	"Unable to install Kepler: the installer failed.": "No se puede instalar Kepler: el instalador falló.",
 	"Unable to install Kepler: the latest version could not be found.": "No se puede instalar Kepler: no se encontró la versión más reciente.",
 	"Unable to install Kepler: this platform is not supported.": "No se puede instalar Kepler: esta plataforma no es compatible.",
