@@ -789,7 +789,7 @@ export class GlLocationCapsule extends GlElement {
 		if (remote == null) return nothing;
 
 		const explanation = l10n.t(
-			"GitLens doesn't recognize this host, so commit links, avatars, and pull requests for {0} are off.",
+			"GitLens doesn't recognize this host, so commit and file links, avatars, and pull requests for {0} are off.",
 			remote.name,
 		);
 
@@ -845,6 +845,7 @@ export class GlLocationCapsule extends GlElement {
 					<p>${l10n.t('Not connected to {0}', provider.name)}</p>
 					<gl-button
 						class="repo-card__connect"
+						appearance=${this.unrecognizedRemote != null ? 'secondary' : nothing}
 						href=${createCommandLink<ConnectRemoteProviderCommandArgs>('gitlens.connectRemoteProvider', {
 							repoPath: repo.path,
 							remote: provider.bestRemoteName,

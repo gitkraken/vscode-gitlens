@@ -1237,10 +1237,11 @@ export class GlGraphAccessAccount extends SignalWatcher(LitElement) {
 		this._lastScreen = screen;
 
 		const previousCard = this._remoteSetupCard;
-		this._remoteSetupCard = screen === 'welcome' ? this.getRemoteSetupCard() : undefined;
-		if (previousCard != null && !previousCard.linked && this._remoteSetupCard?.linked === true) {
+		const card = screen === 'welcome' ? this.getRemoteSetupCard() : undefined;
+		this._remoteSetupCard = card;
+		if (previousCard != null && screen === 'welcome' && (card == null || (!previousCard.linked && card.linked))) {
 			const focused = this.shadowRoot?.activeElement;
-			this._refocusContinue = focused == null || focused.closest('.setup__card') != null;
+			this._refocusContinue = focused == null || focused.closest('.setup__card--remote') != null;
 		}
 
 		if (screen === 'signin' && !this.introVideo && this._stripInterval == null) {
@@ -1702,7 +1703,7 @@ export class GlGraphAccessAccount extends SignalWatcher(LitElement) {
 
 		const { domain, name } = card.remote;
 		return html`<gl-card
-			class="setup__card ${card.linked ? 'setup__card--linked' : ''}"
+			class="setup__card setup__card--remote ${card.linked ? 'setup__card--linked' : ''}"
 			href=${
 				card.linked
 					? nothing
@@ -1720,14 +1721,14 @@ export class GlGraphAccessAccount extends SignalWatcher(LitElement) {
 				></code-icon>
 				<div class="setup-card__content" aria-live="polite">
 					<span class="setup-card__title"
-						>${card.linked ? l10n.t('{0} is set up', domain) : l10n.t('Set up {0}', domain)}</span
+						>${card.linked ? l10n.t('{0} is set up', domain) : l10n.t('Set up {0} ({1})', domain, name)}</span
 					>
 					${
 						card.linked
 							? nothing
 							: html`<span class="setup-card__hint"
 									>${l10n.t(
-										"This repository's remote isn't recognized yet, so links to its commits and files are off.",
+										"This repository's remote isn't recognized, so commit and file links, avatars, and pull requests are off.",
 									)}</span
 								>`
 					}
