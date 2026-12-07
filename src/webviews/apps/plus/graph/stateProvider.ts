@@ -55,6 +55,7 @@ import type {
 	WipStats,
 	WorkDirStats,
 } from '../../../plus/graph/protocol.js';
+import { normalizeHealthTab, normalizeVisualizationMode } from '../../../plus/graph/protocol.js';
 import type { WebviewState } from '../../../protocol.js';
 import { getLastDecodedRpcFrameBytes } from '../../../rpc/constants.js';
 import type { Unsubscribe } from '../../../rpc/services/types.js';
@@ -379,6 +380,9 @@ export class GraphStateProvider implements Disposable {
 
 	@signalState()
 	accessor treemapMode: AppState['treemapMode'];
+
+	@signalState()
+	accessor healthTab: AppState['healthTab'];
 
 	/** Composes the three independent loading flags into one busy bit — memoized by the signal graph,
 	 *  so it only re-derives when one of them changes rather than on every read (the header binds it
@@ -1058,12 +1062,9 @@ export class GraphStateProvider implements Disposable {
 					);
 				}),
 			() =>
-				navigation.onRequestVisualization(data => {
-					// Both axes are needed: `visualizationMode` picks WHICH visualization, while `displayMode`
-					// is what makes the visualizations pane render at all — setting only the former leaves the
-					// graph on screen. (`openTimelineScope` sets the pair for the same reason.)
-					this.displayMode = 'visualizations';
-					this.visualizationMode = data.visualization;
+				navigation.onRequestDisplayMode(data => {
+					this.healthTab = data.tab;
+					this.displayMode = data.displayMode;
 				}),
 			() =>
 				navigation.onRequestActiveSidebarPanel(data => {
@@ -1277,7 +1278,14 @@ export class GraphStateProvider implements Disposable {
 		// selection time (see `graph-wrapper`), so nothing to rebuild here. Reachability is likewise
 		// decoded on demand from the accumulated table via `getRowReachability`. Seeded from a copy of
 		// the snapshot, not the mirror itself.
-		this.updateState({ ...bootstrap }, true);
+		this.updateState(
+			{
+				...bootstrap,
+				visualizationMode: normalizeVisualizationMode(bootstrap.visualizationMode),
+				healthTab: normalizeHealthTab(bootstrap.healthTab),
+			},
+			true,
+		);
 
 		// No rows-plane baseline to seed: the bootstrap `State` carries no rows plane at all, and the
 		// `graph:rows` channel starts with no inbound generation — it adopts whatever the host's first

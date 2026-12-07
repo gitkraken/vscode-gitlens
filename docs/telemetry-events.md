@@ -2321,6 +2321,64 @@ or
 }
 ```
 
+### graph/gitHealth/closed
+
+> Sent when the Graph leaves Repository Health display mode (close button, sidebar rail, external search request, etc.)
+
+```typescript
+{
+  'context.repository.closed': boolean,
+  'context.repository.folder.scheme': string,
+  'context.repository.id': string,
+  'context.repository.provider.id': string,
+  'context.repository.scheme': string,
+  'context.webview.host': 'editor' | 'panel' | 'view',
+  'context.webview.id': string,
+  'context.webview.instanceId': string,
+  'context.webview.type': string,
+  'tab': 'optimizations' | 'overview'
+}
+```
+
+### graph/gitHealth/shown
+
+> Sent when the Repository Health display mode becomes visible
+
+```typescript
+{
+  'context.repository.closed': boolean,
+  'context.repository.folder.scheme': string,
+  'context.repository.id': string,
+  'context.repository.provider.id': string,
+  'context.repository.scheme': string,
+  'context.webview.host': 'editor' | 'panel' | 'view',
+  'context.webview.id': string,
+  'context.webview.instanceId': string,
+  'context.webview.type': string,
+  'tab': 'optimizations' | 'overview'
+}
+```
+
+### graph/gitHealth/tabChanged
+
+> Sent when the user switches tabs in Repository Health
+
+```typescript
+{
+  'context.repository.closed': boolean,
+  'context.repository.folder.scheme': string,
+  'context.repository.id': string,
+  'context.repository.provider.id': string,
+  'context.repository.scheme': string,
+  'context.webview.host': 'editor' | 'panel' | 'view',
+  'context.webview.id': string,
+  'context.webview.instanceId': string,
+  'context.webview.type': string,
+  'tab.new': 'optimizations' | 'overview',
+  'tab.old': 'optimizations' | 'overview'
+}
+```
+
 ### graph/intro/shown
 
 > Sent when the one-time Graph intro (welcome + optional layout prompt) is shown on first entry
@@ -3723,7 +3781,7 @@ or
   'context.webview.id': string,
   'context.webview.instanceId': string,
   'context.webview.type': string,
-  'mode': 'health' | 'timeline' | 'treemap-activity' | 'treemap-commits' | 'treemap-files'
+  'mode': 'timeline' | 'treemap-activity' | 'treemap-commits' | 'treemap-files'
 }
 ```
 
@@ -3742,8 +3800,8 @@ or
   'context.webview.id': string,
   'context.webview.instanceId': string,
   'context.webview.type': string,
-  'mode.new': 'health' | 'timeline' | 'treemap-activity' | 'treemap-commits' | 'treemap-files',
-  'mode.old': 'health' | 'timeline' | 'treemap-activity' | 'treemap-commits' | 'treemap-files',
+  'mode.new': 'timeline' | 'treemap-activity' | 'treemap-commits' | 'treemap-files',
+  'mode.old': 'timeline' | 'treemap-activity' | 'treemap-commits' | 'treemap-files',
   // `fallback` when a virtual repo forced Commits → Files on mount (not a user action)
   'reason': 'fallback' | 'user'
 }

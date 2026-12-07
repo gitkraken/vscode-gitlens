@@ -15,8 +15,6 @@ export function getEffectiveVisualizationKey(
 ): GraphVisualizationKey {
 	const mode = visualizationMode ?? 'timeline';
 	if (mode === 'timeline') return 'timeline';
-	// Health has no sub-mode to collapse, so it maps straight across.
-	if (mode === 'health') return 'health';
 
 	return `treemap-${treemapMode ?? 'files'}`;
 }

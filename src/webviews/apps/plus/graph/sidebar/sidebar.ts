@@ -15,6 +15,7 @@ import type { GraphDisplayMode, GraphSidebarPanel } from '../../../../plus/graph
 import { filterAgentSessionsForFamily } from '../../../shared/agentUtils.js';
 import { emitTelemetrySentEvent } from '../../../shared/telemetry.js';
 import { graphStateContext } from '../context.js';
+import { getEffectiveDisplayMode } from '../utils/displayMode.utils.js';
 import { sidebarActionsContext } from './sidebarContext.js';
 import type { SidebarRailEntry } from './sidebarPanels.js';
 import { visibleSidebarRailEntries } from './sidebarPanels.js';
@@ -74,8 +75,15 @@ const displayModeToggleByMode: Record<Exclude<GraphDisplayMode, 'graph'>, Displa
 		mode: 'visualizations',
 		icon: 'pulse',
 		activeTooltip: l10n.t('Show Commit Graph'),
-		inactiveTooltip: l10n.t('Show Visualizations & Health'),
+		inactiveTooltip: l10n.t('Show Visualizations'),
 		onboardingKey: 'graph:visualizations:buttonCallout',
+	},
+	health: {
+		mode: 'health',
+		icon: 'heart',
+		activeTooltip: l10n.t('Show Commit Graph'),
+		inactiveTooltip: l10n.t('Show Repository Health'),
+		onboardingKey: 'graph:visualizations:health:callout',
 	},
 };
 
@@ -250,9 +258,6 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			--button-foreground: var(--gl-color-action-quiet-fg);
 		}
 
-		/* Evidence dot for the Git Health banner's indicator — armed only on the visualizations
-   toggle; see renderDisplayModeToggle. Suppresses the onboarding new-indicator dot while
-   shown, so the two never double up. */
 		.display-mode-toggle .health-dot {
 			position: absolute;
 			top: 0.1rem;
@@ -373,12 +378,9 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 		}
 	`;
 
-	/** Full rail order: panels, then display-mode toggles — mirrors `visibleSidebarRailEntries` in
-	 *  `sidebarPanels.ts`, the single source of truth also consulted by the Alt+digit shortcuts in
-	 *  `graph-app.ts`. */
 	private get railEntries(): readonly SidebarRailEntry[] {
 		const repo = this._state.repositories?.find(item => item.id === this._state.selectedRepository);
-		return visibleSidebarRailEntries(repo?.virtual ?? false);
+		return visibleSidebarRailEntries(repo?.virtual ?? false, this._state.config?.gitHealthAvailable === true);
 	}
 
 	/** The selected repo's family path (`commonPath ?? path`), for scoping the agents badge count
@@ -456,7 +458,7 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 	private toggleReserve = 0;
 
 	override render(): unknown {
-		const displayMode: GraphDisplayMode = this._state.displayMode ?? 'graph';
+		const displayMode = getEffectiveDisplayMode(this._state.displayMode, this._state.config?.gitHealthAvailable);
 		const isGraphMode = displayMode === 'graph';
 		const visible = this.visibleIcons;
 		const overflowAt = this.overflowFromIndex;
@@ -533,10 +535,7 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 		const isActive = current === toggle.mode;
 		const tooltip = isActive ? toggle.activeTooltip : toggle.inactiveTooltip;
 
-		// Health-banner state only applies to the visualizations toggle. The tooltip's suggestion line
-		// and the dot decouple deliberately: the hint is a current fact (suggestions outstanding), so it
-		// shows while any are; the dot means "you haven't seen this", so a health-view visit clears only it.
-		const banner = toggle.mode === 'visualizations' ? this._state.gitHealthBanner : undefined;
+		const banner = toggle.mode === 'health' ? this._state.gitHealthBanner : undefined;
 		const suggestedCount = banner?.suggestedCount ?? 0;
 		const showHint = this._state.config?.gitHealthAvailable === true && suggestedCount > 0;
 		const showEvidenceDot = showHint && banner?.indicator === true;
@@ -590,6 +589,10 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			<code-icon icon=${toggle.icon}></code-icon>
 			${showHealthDot ? html`<span class="health-dot" aria-hidden="true"></span>` : nothing}
 		</gl-button>`;
+	}
+
+	getDisplayModeToggle(mode: Exclude<GraphDisplayMode, 'graph'>): HTMLElement | undefined {
+		return this.renderRoot.querySelector<HTMLElement>(`[data-roving-key="displayMode:${mode}"]`) ?? undefined;
 	}
 
 	private handleDisplayModeToggle(toggle: DisplayModeToggle): void {

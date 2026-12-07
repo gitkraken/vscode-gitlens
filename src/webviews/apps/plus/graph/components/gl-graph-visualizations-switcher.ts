@@ -1,7 +1,7 @@
 import { SignalWatcher } from '@lit-labs/signals';
 import { consume } from '@lit/context';
 import * as l10n from '@vscode/l10n';
-import { css, html, LitElement, nothing } from 'lit';
+import { css, html, LitElement } from 'lit';
 import { customElement } from 'lit/decorators.js';
 import type { VisualizationMode } from '../../../../plus/graph/protocol.js';
 import type { TreemapMode } from '../../../../plus/treemap/protocol.js';
@@ -11,7 +11,6 @@ import { getSelectedRepo } from '../utils/repository.utils.js';
 import type { GraphVisualizationKey } from './visualizations.utils.js';
 import { getEffectiveVisualizationKey } from './visualizations.utils.js';
 import '@gitlens/components/components/codeIcon.js';
-import '../../../shared/components/indicators/new-indicator.js';
 import '@gitlens/components/components/overlays/tooltip.js';
 
 /** Flat enumeration of the visualizations the switcher offers. Each entry collapses the two-axis
@@ -43,20 +42,13 @@ const visualizationConfigs: Record<VisualizationKey, VisualizationConfig> = {
 		icon: 'robot',
 		label: l10n.t('Agent Activity Treemap'),
 	},
-	health: { mode: 'health', icon: 'heart', label: l10n.t('Repository Health') },
 };
 
-/**
- * Health sits last, after a separator. The four entries before it all render repository data as a
- * picture; Health is status and actions, so grouping it with them would misread it — and placing it
- * ahead of `timeline` would move the default out of first position for every existing user.
- */
 const visualizationOrder: readonly VisualizationKey[] = [
 	'timeline',
 	'treemap-files',
 	'treemap-commits',
 	'treemap-activity',
-	'health',
 ];
 
 export interface GraphVisualizationModeChangeDetail {
@@ -67,15 +59,6 @@ export interface GraphTreemapModeChangeDetail {
 	mode: TreemapMode;
 }
 
-/**
- * Compact icon-button group for switching between Visual History (timeline), the three treemap modes,
- * and Repository Health. Embedded directly into each visualization's header — the wrapping
- * `gl-graph-visualizations` routes the active mode; this component is the user-visible control.
- *
- * Clicking an entry dispatches `gl-graph-visualization-mode-change` and (when applicable)
- * `gl-graph-treemap-mode-change` so graph-app's existing per-axis handlers continue to own
- * persistence — the switcher is purely presentational.
- */
 @customElement('gl-graph-visualizations-switcher')
 export class GlGraphVisualizationsSwitcher extends SignalWatcher(LitElement) {
 	static override styles = css`
@@ -90,16 +73,6 @@ export class GlGraphVisualizationsSwitcher extends SignalWatcher(LitElement) {
 
 		.visualization-tablist {
 			display: contents;
-		}
-
-		/* Separates the visualization lenses from Repository Health, which is a control surface rather
-   than another way of drawing the repo. */
-		.visualization-separator {
-			align-self: center;
-			width: var(--gl-border-width);
-			height: 1.4rem;
-			margin-inline: var(--gl-space-4);
-			background-color: var(--gl-color-divider-base);
 		}
 
 		.visualization-button {
@@ -167,12 +140,7 @@ export class GlGraphVisualizationsSwitcher extends SignalWatcher(LitElement) {
 	/** Map current `(mode, treemapMode)` state to the active switcher key via the shared resolver, so
 	 *  the pressed button, the wrapper's routing, and the `closed` telemetry can't drift. */
 	private get activeKey(): VisualizationKey {
-		const key = getEffectiveVisualizationKey(this.mode, this.treemapMode);
-		// `health` is omitted where the capability is absent, so fall back to the button the router lands
-		// on instead. This also keeps exactly one rendered button pressed.
-		if (key === 'health' && this.graphState.config?.gitHealthAvailable !== true) return 'timeline';
-
-		return key;
+		return getEffectiveVisualizationKey(this.mode, this.treemapMode);
 	}
 
 	private select(key: VisualizationKey): void {
@@ -236,21 +204,8 @@ export class GlGraphVisualizationsSwitcher extends SignalWatcher(LitElement) {
 		const active = this.activeKey;
 		const commitsUnavailable = this.commitsUnavailable;
 
-		// Health is omitted entirely where the repo has no maintenance sub-provider (web, virtual repos,
-		// Live Share) — the button would render permanently empty with every lever unavailable.
-		const healthAvailable = this.graphState.config?.gitHealthAvailable === true;
-
 		return html`<div role="group" aria-label=${l10n.t('Visualization')} class="visualization-tablist">
 			${visualizationOrder.map(key => {
-				if (key === 'health') {
-					if (!healthAvailable) return nothing;
-
-					return html`<span class="visualization-separator" role="separator"></span>
-						<gl-new-indicator key="graph:visualizations:health:callout"
-							>${this.renderButton(key, active, false, undefined)}</gl-new-indicator
-						>`;
-				}
-
 				const disabled = key === 'treemap-commits' && commitsUnavailable;
 				const disabledMessage = disabled ? 'Commit history is unavailable for virtual repositories' : undefined;
 				return this.renderButton(key, active, disabled, disabledMessage);

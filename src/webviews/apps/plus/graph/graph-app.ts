@@ -84,6 +84,7 @@ import { shouldRestoreCapturedComparison } from './components/detailsState.js';
 import type { BranchSheetRef } from './components/gl-graph-branch-sheet-pane.js';
 import type { GlGraphDetailsPanel } from './components/gl-graph-details-panel.js';
 import type { GlGraphFeedbackDialog } from './components/gl-graph-feedback-dialog.js';
+import type { GraphHealthTabChangeDetail } from './components/gl-graph-health.js';
 import type { GlGraphKeyboardShortcuts } from './components/gl-graph-keyboard-shortcuts.js';
 import type {
 	GlGraphTimelineCommitSelectDetail,
@@ -131,6 +132,7 @@ import type { SidebarActions } from './sidebar/sidebarState.js';
 import { SidebarOverlayController } from './sidebarOverlayController.js';
 import type { SelectionBranch } from './utils/branchSelection.utils.js';
 import { getOverviewBranchSelectionSha } from './utils/branchSelection.utils.js';
+import { getEffectiveDisplayMode } from './utils/displayMode.utils.js';
 import { resolveMinimapShown } from './utils/minimap.utils.js';
 import { applyWorktreeGestureOutcome, isHomeWorktree, resolveWorktreeGesture } from './utils/rebind.utils.js';
 import { getSelectedRepoPath } from './utils/repository.utils.js';
@@ -154,6 +156,7 @@ import './components/gl-branch-hover.js';
 import './components/gl-graph-coachmark.js';
 import './components/gl-graph-details-panel.js';
 import './components/gl-graph-feedback-dialog.js';
+import './components/gl-graph-health.js';
 import './components/gl-graph-health-banner.js';
 import './components/gl-graph-preview-banner.js';
 import './components/gl-graph-jump-toast.js';
@@ -496,7 +499,7 @@ export class GraphApp extends SignalWatcher(LitElement) {
 	private _altModeSelectedCommit?: GraphSelectedCommit;
 
 	private get displayMode(): GraphDisplayMode {
-		return this.graphState.displayMode ?? 'graph';
+		return getEffectiveDisplayMode(this.graphState.displayMode, this.graphState.config?.gitHealthAvailable);
 	}
 
 	/** Everything the graph-level gate needs apart from the walkthrough banner. */
@@ -909,6 +912,7 @@ export class GraphApp extends SignalWatcher(LitElement) {
 			activateSidebarPanel: panel => this.activateSidebarPanel(panel),
 			sidebarEnabled: () => this.graphState.config?.sidebar ?? false,
 			toggleDisplayMode: mode => this.toggleDisplayMode(mode),
+			gitHealthAvailable: () => this.graphState.config?.gitHealthAvailable === true,
 			toggleMinimap: () => this.handleToggleMinimap(),
 			toggleSidebar: () => this.handleToggleSidebar(),
 			toggleDetails: e => this.handleToggleDetails(e),
@@ -1926,6 +1930,11 @@ export class GraphApp extends SignalWatcher(LitElement) {
 						),
 					},
 				});
+			} else if (this._wasDisplayMode === 'health') {
+				emitTelemetrySentEvent(this, {
+					name: 'graph/gitHealth/closed',
+					data: { tab: this.graphState.healthTab ?? 'overview' },
+				});
 			} else if (this._wasDisplayMode === 'kanban') {
 				emitTelemetrySentEvent(this, { name: 'graph/kanban/closed', data: {} });
 			}
@@ -2297,6 +2306,11 @@ export class GraphApp extends SignalWatcher(LitElement) {
 						: nothing
 				}
 				${
+					displayMode === 'health'
+						? html`<div class="graph__graph-content">${this.renderHealthMain()}</div>`
+						: nothing
+				}
+				${
 					displayMode === 'kanban'
 						? html`<div class="graph__graph-content">${this.renderKanbanMain()}</div>`
 						: nothing
@@ -2304,6 +2318,18 @@ export class GraphApp extends SignalWatcher(LitElement) {
 			</div>
 		`;
 	}
+
+	private renderHealthMain() {
+		return html`<gl-graph-health
+			?graph-ready=${this.coachMarksEligible}
+			.coachmarkAnchor=${this.getHealthRailToggle}
+			@gl-graph-health-tab-change=${this.handleHealthTabChange}
+			@gl-graph-health-close=${this.handleAlternateModeClose}
+		></gl-graph-health>`;
+	}
+
+	private readonly getHealthRailToggle = (): HTMLElement | undefined =>
+		this.sidebarRailEl?.getDisplayModeToggle('health');
 
 	private renderKanbanMain() {
 		return html`<gl-graph-kanban
@@ -3088,11 +3114,7 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		if (this.services == null) return;
 
 		const gs = this.graphState;
-		// `displayMode` is intentionally NOT persisted — every session starts in Graph mode.
-		// Toggling to Visualizations is an in-memory affordance only; users opt back in per session.
-		// `visualizationMode` and `treemapMode` ARE persisted so the user's last visualization choice
-		// (and treemap sub-mode) carries forward across sessions when they re-enter Visualizations.
-		// `maximized` is transient/derived (panel and sheet forms both) — never persisted.
+		// KEEP: `displayMode` and `details.maximized` stay unpersisted — every session starts in Graph mode.
 		const { maximized: _maximized, ...persistedDetails } = gs.details ?? {};
 		const state = {
 			panels: {
@@ -3105,6 +3127,7 @@ export class GraphApp extends SignalWatcher(LitElement) {
 				mode: gs.treemapMode,
 			},
 			visualizationMode: gs.visualizationMode,
+			healthTab: gs.healthTab,
 			overview: {
 				recentThreshold: gs.overviewRecentThreshold,
 			},
@@ -3796,26 +3819,18 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		this.persistState();
 	};
 
-	/** Opens Repository Health from the in-graph health banner — same target as picking Health from
-	 *  the visualizations switcher, plus the graph→visualizations entry the switcher never needs
-	 *  because it only renders once already in visualizations mode. */
 	private handleShowGitHealth = (): void => {
 		const gs = this.graphState;
-		gs.visualizationMode = 'health';
-		// Mirrors `handleVisualizationModeChange`'s guard: a user-driven pick must clear any pending
-		// scope-restore mode, or `handleTimelineScopeApplied` could clobber this choice later.
-		this._modeBeforeScope = undefined;
+		gs.healthTab = 'optimizations';
+		gs.displayMode = 'health';
+		this.persistState();
+	};
 
-		if (gs.displayMode !== 'visualizations') {
-			// Mirrors `handleDisplayModeChange`'s own gate on entering 'visualizations' — a fresh
-			// entry primes rowsStats the same way the sidebar rail toggle and the visualizations
-			// switcher already do, in case the user switches to Visual History from here.
-			if (!gs.rowsStatsIncluded) {
-				gs.rowsStatsLoading = true;
-			}
-			gs.displayMode = 'visualizations';
-		}
+	private handleHealthTabChange = (e: CustomEvent<GraphHealthTabChangeDetail>): void => {
+		const gs = this.graphState;
+		if (gs.healthTab === e.detail.tab) return;
 
+		gs.healthTab = e.detail.tab;
 		this.persistState();
 	};
 

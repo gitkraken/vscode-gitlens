@@ -1,8 +1,9 @@
 import { SignalWatcher } from '@lit-labs/signals';
 import { consume } from '@lit/context';
 import * as l10n from '@vscode/l10n';
+import type { PropertyValues } from 'lit';
 import { css, html, LitElement, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
+import { customElement, state } from 'lit/decorators.js';
 import { srOnly } from '@gitlens/components/components/styles/lit/a11y.css.js';
 import { scrollableBase } from '@gitlens/components/components/styles/lit/base.css.js';
 import { cspStyleMap } from '@gitlens/components/cspStyleMap.directive.js';
@@ -17,10 +18,15 @@ import type { Unsubscribe } from '../../../../rpc/services/types.js';
 import { graphServicesContext, graphStateContext } from '../context.js';
 import '../../../shared/components/button.js';
 import '@gitlens/components/components/codeIcon.js';
-import './gl-graph-coachmark.js';
-import './gl-graph-visualizations-switcher.js';
 
 type LeverDetails = { mechanics: string; considerations?: string };
+
+export interface GitHealthSummary {
+	loading: boolean;
+	checked: boolean;
+	suggestedCount: number;
+	incomplete: boolean;
+}
 
 /**
  * The suggestion card's always-visible "Enabling sets `key = value`…" line — `code` renders as an inline
@@ -239,21 +245,6 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 			border-bottom: var(--gl-border-width) solid var(--gl-color-divider-base);
 		}
 
-		.header-row gl-graph-visualizations-switcher {
-			flex: none;
-		}
-
-		.header-row__title {
-			flex: 0 1 auto;
-			min-width: 0;
-			overflow: hidden;
-			text-overflow: ellipsis;
-			font-size: var(--gl-font-sm);
-			font-weight: var(--gl-font-weight-semibold);
-			text-transform: uppercase;
-			white-space: nowrap;
-		}
-
 		.header-row__right {
 			display: flex;
 			flex: none;
@@ -264,11 +255,6 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 
 		@container (max-width: 44rem) {
 			.run-label {
-				display: none;
-			}
-			/* A one-character ellipsis is worse than no title — the active switcher tab already names
-	   the view at this width. */
-			.header-row__title {
 				display: none;
 			}
 			/* The fixed name column starves the status column at side-bar width, clipping the state/owner
@@ -681,10 +667,6 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 	`;
 	static override styles = [scrollableBase, srOnly, GlGraphGitHealth.componentStyles];
 
-	/** Mirrors graph-app's coach-mark eligibility gate — the mark auto-shows only once the app is ready. */
-	@property({ type: Boolean, attribute: 'graph-ready' })
-	graphReady = false;
-
 	@consume({ context: graphStateContext, subscribe: false })
 	private graphState!: typeof graphStateContext.__context__;
 
@@ -861,10 +843,6 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		this._details = getSettledValue(details);
 		this._loading = false;
 	}
-
-	private readonly onCloseClick = (): void => {
-		this.dispatchEvent(new CustomEvent('gl-graph-timeline-close', { bubbles: true, composed: true }));
-	};
 
 	private readonly onToggleDetails = (key: GitOptimizationId | 'commitGraph'): void => {
 		const expanded = new Set(this._expanded);
@@ -1569,14 +1547,20 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		);
 	}
 
-	/** `.header-row__title` goes display: none at side-bar widths (container query) — anchor to the
-	 *  switcher instead, a real box in every state. */
-	private readonly queryHeaderAnchor = (): HTMLElement | undefined => {
-		const title = this.renderRoot.querySelector<HTMLElement>('.header-row__title');
-		if (title != null && title.offsetWidth > 0) return title;
-
-		return this.renderRoot.querySelector<HTMLElement>('gl-graph-visualizations-switcher') ?? undefined;
-	};
+	protected override updated(changedProperties: PropertyValues): void {
+		if (changedProperties.has('_report') || changedProperties.has('_levers') || changedProperties.has('_loading')) {
+			this.dispatchEvent(
+				new CustomEvent<GitHealthSummary>('gl-graph-git-health-summary-change', {
+					detail: {
+						loading: this._loading,
+						checked: this._report != null,
+						suggestedCount: this._levers.filter(l => l.status === 'suggested').length,
+						incomplete: this._levers.some(l => l.checkFailed === true),
+					},
+				}),
+			);
+		}
+	}
 
 	override render(): unknown {
 		const maintenanceBusy = this.isBusy('maintenance');
@@ -1590,14 +1574,6 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 
 		return html`
 			<div class="header-row">
-				<gl-graph-visualizations-switcher></gl-graph-visualizations-switcher>
-				<span class="header-row__title">${l10n.t('Repository Health')}</span>
-				<gl-graph-coachmark
-					mark="gitHealth"
-					placement="bottom"
-					.anchor=${this.queryHeaderAnchor}
-					?auto-show=${this.graphReady}
-				></gl-graph-coachmark>
 				<div class="header-row__right">
 					<gl-button
 						data-health-action="maintenance"
@@ -1619,14 +1595,6 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 							>${maintenanceBusy ? l10n.t('Running…') : l10n.t('Run Maintenance Now')}</span
 						></gl-button
 					>
-					<gl-button
-						appearance="toolbar"
-						tooltip=${l10n.t('Close Visualizations')}
-						aria-label=${l10n.t('Close Visualizations')}
-						@click=${this.onCloseClick}
-					>
-						<code-icon icon="close"></code-icon>
-					</gl-button>
 				</div>
 			</div>
 			<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">${this._announcement}</span>
@@ -1663,5 +1631,9 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 declare global {
 	interface HTMLElementTagNameMap {
 		'gl-graph-git-health': GlGraphGitHealth;
+	}
+
+	interface GlobalEventHandlersEventMap {
+		'gl-graph-git-health-summary-change': CustomEvent<GitHealthSummary>;
 	}
 }

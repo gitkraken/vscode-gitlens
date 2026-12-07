@@ -5,7 +5,6 @@ import { customElement, property } from 'lit/decorators.js';
 import type { VisualizationMode } from '../../../../plus/graph/protocol.js';
 import { graphStateContext } from '../context.js';
 import { getEffectiveVisualizationKey } from './visualizations.utils.js';
-import './gl-graph-git-health.js';
 import './gl-graph-timeline.js';
 import './gl-graph-treemap.js';
 
@@ -53,21 +52,11 @@ export class GlGraphVisualizations extends SignalWatcher(LitElement) {
 
 	private get mode(): VisualizationMode {
 		const key = getEffectiveVisualizationKey(this.graphState.visualizationMode, this.graphState.treemapMode);
-		if (key === 'timeline') return 'timeline';
-		// Gated identically to the switcher tab: without the maintenance sub-provider there is nothing to
-		// report, so a persisted `health` choice carried onto a virtual/web/Live Share repo must fall back
-		// rather than render an all-clear for a repository that was never examined.
-		if (key === 'health') {
-			return this.graphState.config?.gitHealthAvailable === true ? 'health' : 'timeline';
-		}
-
-		return 'treemap';
+		return key === 'timeline' ? 'timeline' : 'treemap';
 	}
 
 	override render(): unknown {
 		switch (this.mode) {
-			case 'health':
-				return html`<gl-graph-git-health ?graph-ready=${this.graphReady}></gl-graph-git-health>`;
 			case 'treemap':
 				return html`<gl-graph-treemap ?graph-ready=${this.graphReady}></gl-graph-treemap>`;
 			default:

@@ -341,7 +341,7 @@ export type GraphSidebarPanel =
 	| 'worktrees';
 
 /** Top-level rendering mode for the Graph webview. New modes (e.g. kanban) plug in here. */
-export type GraphDisplayMode = 'graph' | 'visualizations' | 'kanban';
+export type GraphDisplayMode = 'graph' | 'visualizations' | 'health' | 'kanban';
 
 export type GraphShowAction =
 	| 'show-wip'
@@ -422,7 +422,25 @@ export interface GraphScopeBranch {
  *  Adding a new visualization is a 4-step extension: extend this union, render its component in
  *  `gl-graph-visualizations`, persist any per-visualization config in `graph-app.persistStateNow`,
  *  and add the host-side data service to `GraphServices`. */
-export type VisualizationMode = 'timeline' | 'treemap' | 'health';
+export type VisualizationMode = 'timeline' | 'treemap';
+
+export function normalizeVisualizationMode(mode: string | undefined): VisualizationMode | undefined {
+	switch (mode) {
+		case undefined:
+			return undefined;
+		case 'treemap':
+			return 'treemap';
+		default:
+			return 'timeline';
+	}
+}
+
+export const graphHealthTabs = ['overview', 'optimizations'] as const;
+export type GraphHealthTab = (typeof graphHealthTabs)[number];
+
+export function normalizeHealthTab(tab: string | undefined): GraphHealthTab {
+	return graphHealthTabs.find(t => t === tab) ?? 'overview';
+}
 
 /** Aliased from the canonical treemap protocol so both the storage type and the graph state refer
  *  to the same union — adding a fourth mode in `treemap/protocol.ts` flows here automatically. */
@@ -698,6 +716,7 @@ export interface State extends WebviewState<'gitlens.graph' | 'gitlens.views.gra
 	// Persisted Visualizations-mode state (when `displayMode === 'visualizations'`).
 	visualizationMode?: VisualizationMode;
 	treemapMode?: GraphTreemapMode;
+	healthTab?: GraphHealthTab;
 }
 
 export interface BranchState extends GitTrackingState {
@@ -1480,10 +1499,9 @@ export interface DidRequestActiveSidebarPanelParams {
 	panel: GraphSidebarPanel;
 }
 
-/** Carried by `GraphNavigationService.onRequestVisualization` when a command (e.g.
- *  `gitlens.showGitHealth`) opens the graph on a specific visualization. */
-export interface DidRequestVisualizationParams {
-	visualization: VisualizationMode;
+export interface DidRequestDisplayModeParams {
+	displayMode: 'health';
+	tab: GraphHealthTab;
 }
 
 export interface DidRequestGraphActionParams {

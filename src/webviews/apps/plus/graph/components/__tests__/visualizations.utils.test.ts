@@ -17,13 +17,6 @@ suite('getEffectiveVisualizationKey', () => {
 		assert.strictEqual(getEffectiveVisualizationKey(undefined, undefined), 'timeline');
 		assert.strictEqual(getEffectiveVisualizationKey('treemap', undefined), 'treemap-files');
 	});
-
-	test('maps health across, ignoring any persisted treemap sub-mode', () => {
-		// Health has no sub-mode, so a stale `treemapMode` left over from a previous choice must not
-		// leak into its key.
-		assert.strictEqual(getEffectiveVisualizationKey('health', undefined), 'health');
-		assert.strictEqual(getEffectiveVisualizationKey('health', 'commits'), 'health');
-	});
 });
 
 suite('classifyTreemapZoom', () => {

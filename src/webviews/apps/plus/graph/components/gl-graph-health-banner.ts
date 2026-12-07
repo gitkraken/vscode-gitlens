@@ -207,8 +207,7 @@ export class GlGraphHealthBanner extends SignalWatcher(LitElement) {
 			repoPath != null &&
 			this._loadedRepoPath === repoPath &&
 			this._state?.indicator === true &&
-			this.graphState.displayMode === 'visualizations' &&
-			this.graphState.visualizationMode === 'health' &&
+			this.graphState.displayMode === 'health' &&
 			this._visitMarkedFor !== repoPath
 		) {
 			this._visitMarkedFor = repoPath;

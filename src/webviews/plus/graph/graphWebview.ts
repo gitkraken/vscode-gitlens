@@ -248,11 +248,11 @@ import type {
 	DidGetSidebarDataParams,
 	DidRebindGraphParams,
 	DidRequestActiveSidebarPanelParams,
+	DidRequestDisplayModeParams,
 	DidRequestGraphActionParams,
 	DidRequestOpenCompareModeParams,
 	DidRequestOpenTimelineScopeParams,
 	DidRequestSearchParams,
-	DidRequestVisualizationParams,
 	DidResolveGraphScopeParams,
 	GetWipLineStatsResponse,
 	GetWipStatsResponse,
@@ -273,6 +273,7 @@ import type {
 	GraphExcludedRef,
 	GraphExcludeRefs,
 	GraphExcludeTypes,
+	GraphHealthTab,
 	GraphIncludeOnlyRef,
 	GraphIncludeOnlyRefs,
 	GraphIntent,
@@ -302,8 +303,8 @@ import type {
 	RowActionParams,
 	SidebarWorktreeChange,
 	State,
-	VisualizationMode,
 } from './protocol.js';
+import { normalizeHealthTab, normalizeVisualizationMode } from './protocol.js';
 import type { GraphWebviewShowingArgs } from './registration.js';
 
 export interface SelectedRowState {
@@ -348,10 +349,10 @@ function hasFeedback(arg: any): arg is { feedback: true; source?: Source } {
 	return arg?.feedback === true;
 }
 
-function hasVisualization(
+function hasHealthDisplayMode(
 	arg: any,
-): arg is { visualization: VisualizationMode; repository?: GlRepository; source?: Source } {
-	return typeof arg?.visualization === 'string';
+): arg is { displayMode: 'health'; tab?: GraphHealthTab; repository?: GlRepository; source?: Source } {
+	return arg?.displayMode === 'health';
 }
 
 function hasAction(arg: any): arg is {
@@ -1172,8 +1173,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		'requestShowFeedback',
 		'signal',
 	);
-	/** Visualization requested by a command during a cold show, replayed once the app is ready. */
-	private _pendingVisualization: VisualizationMode | undefined;
+	private _pendingHealthTab: GraphHealthTab | undefined;
 	private readonly _sidebarWorktreeEvent = createRpcEvent<{
 		changes: Record<string, SidebarWorktreeChange | undefined>;
 	}>('sidebarWorktreeState', 'save-last');
@@ -1265,8 +1265,8 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		'requestOpenTimelineScope',
 		'save-last',
 	);
-	private readonly _requestVisualizationEvent = createRpcEvent<DidRequestVisualizationParams>(
-		'requestVisualization',
+	private readonly _requestDisplayModeEvent = createRpcEvent<DidRequestDisplayModeParams>(
+		'requestDisplayMode',
 		'save-last',
 	);
 	private readonly _requestActiveSidebarPanelEvent = createRpcEvent<DidRequestActiveSidebarPanelParams>(
@@ -1390,7 +1390,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 				onRequestAction: this._requestActionEvent.subscribe(buffer, tracker),
 				onRequestOpenCompareMode: this._requestOpenCompareModeEvent.subscribe(buffer, tracker),
 				onRequestOpenTimelineScope: this._requestOpenTimelineScopeEvent.subscribe(buffer, tracker),
-				onRequestVisualization: this._requestVisualizationEvent.subscribe(buffer, tracker),
+				onRequestDisplayMode: this._requestDisplayModeEvent.subscribe(buffer, tracker),
 				onRequestActiveSidebarPanel: this._requestActiveSidebarPanelEvent.subscribe(buffer, tracker),
 			},
 			walkthrough: new WalkthroughService(this.container, buffer, tracker),
@@ -1679,23 +1679,18 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			if (this.host.ready) {
 				this.showFeedback();
 			}
-		} else if (hasVisualization(arg)) {
-			// Checked ahead of `hasCompare`/`hasRepository` — both duck-type on `arg.repository` alone,
-			// which a visualization request now carries too, and would otherwise steal this branch.
-			//
-			// Mirrors the compare-mode path below when a repository rides along: a repo switch must not
-			// notify immediately (the webview would apply the visualization against the outgoing repo's
-			// context) — deferring lets the switch's own state rebuild carry it, same as a cold show's
-			// bootstrap.
+		} else if (hasHealthDisplayMode(arg)) {
+			// KEEP: checked ahead of `hasCompare`/`hasRepository`, which also match on `arg.repository`.
 			const repoChanged = arg.repository != null && this._repository !== arg.repository;
 			if (arg.repository != null) {
 				this.repository = arg.repository;
 			}
 
+			const tab = arg.tab ?? 'optimizations';
 			if (loading || repoChanged || !this.host.ready) {
-				this._pendingVisualization = arg.visualization;
+				this._pendingHealthTab = tab;
 			} else {
-				this._requestVisualizationEvent.fire({ visualization: arg.visualization });
+				this._requestDisplayModeEvent.fire({ displayMode: 'health', tab: tab });
 			}
 		} else if (hasCompare(arg)) {
 			this._pendingIntent = {
@@ -2812,9 +2807,6 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			configuration.changed(e, 'defaultCurrentUserNameStyle') ||
 			configuration.changed(e, 'defaultDateFormat') ||
 			configuration.changed(e, 'defaultDateStyle') ||
-			// Feeds the component config's `gitHealthAvailable`. Without a re-push, enabling it with a graph
-			// already open (exactly what `gitlens.showGitHealth`'s prompt does) leaves the Health tab hidden
-			// and routes the requested visualization to the timeline until the webview reloads.
 			configuration.changed(e, 'gitOptimizations.enabled') ||
 			configuration.changed(e, 'graph')
 		) {
@@ -6437,16 +6429,10 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 				showAllBranches: storedGraphState?.timeline?.showAllBranches,
 			},
 			overviewRecentThreshold: this._panels.overviewRecentThreshold,
-			// A command that asked for a specific visualization seeds the cold show. This DOES become the
-			// user's persisted choice on the next `persistState` — same as clicking the tab — because
-			// running "Show Repository Health" is itself a choice of visualization.
-			//
-			// `displayMode` must be seeded alongside it: picking a visualization is meaningless while the
-			// pane showing visualizations isn't the one rendered. Left undefined otherwise so a normal show
-			// keeps whatever the app decides.
-			displayMode: this._pendingVisualization != null ? 'visualizations' : undefined,
-			visualizationMode: this._pendingVisualization ?? storedGraphState?.visualizationMode,
+			displayMode: this._pendingHealthTab != null ? 'health' : undefined,
+			visualizationMode: normalizeVisualizationMode(storedGraphState?.visualizationMode),
 			treemapMode: storedGraphState?.treemap?.mode,
+			healthTab: this._pendingHealthTab ?? normalizeHealthTab(storedGraphState?.healthTab),
 		};
 		// Only the bootstrap build emits the side bar slice, so only it may consume the pending panel —
 		// clearing it on a refresh would drop the request. It's set only while `loading`, so a bootstrap
@@ -6454,11 +6440,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		if (bootstrap) {
 			this._pendingSidebarPanel = undefined;
 		}
-		// `displayMode`/`visualizationMode` above are unconditional fields on every build, bootstrap or
-		// not — a repo-switch-triggered rebuild (see `hasVisualization`'s `onShowing` branch) delivers
-		// this outside bootstrap too, so it must clear alike or the next unrelated rebuild would re-force
-		// visualizations mode. Mirrors `_pendingAction`/`_pendingCompare` below.
-		this._pendingVisualization = undefined;
+		this._pendingHealthTab = undefined;
 		this._pendingAction = undefined;
 		this._pendingCompare = undefined;
 		this._pendingIntent = undefined;

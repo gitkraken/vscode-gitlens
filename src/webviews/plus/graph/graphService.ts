@@ -55,11 +55,11 @@ import type {
 	DidLoadRowParams,
 	DidRebindGraphParams,
 	DidRequestActiveSidebarPanelParams,
+	DidRequestDisplayModeParams,
 	DidRequestGraphActionParams,
 	DidRequestOpenCompareModeParams,
 	DidRequestOpenTimelineScopeParams,
 	DidRequestSearchParams,
-	DidRequestVisualizationParams,
 	DidResolveGraphScopeParams,
 	DidSearchHistoryGetParams,
 	DidSearchRepairParams,
@@ -1697,7 +1697,7 @@ export interface GraphHealthService {
  *
  * The COLD paths do not live here: a request arriving before the app is ready (or one that switches
  * repositories) rides the state bootstrap instead — `State.pendingAction`, `State.pendingCompare`,
- * `State.displayMode`/`visualizationMode`, `State.sidebar.activePanel` — so it lands together with the
+ * `State.displayMode`/`healthTab`, `State.sidebar.activePanel` — so it lands together with the
  * repo's state rather than racing it.
  */
 export interface GraphNavigationService {
@@ -1707,7 +1707,7 @@ export interface GraphNavigationService {
 	/** Switch the graph into its embedded Visual History mode, scoped to a file/folder. No cold
 	 *  counterpart — the only callers are graph-details items, reachable solely from a visible graph. */
 	readonly onRequestOpenTimelineScope: RpcEventSubscription<DidRequestOpenTimelineScopeParams>;
-	readonly onRequestVisualization: RpcEventSubscription<DidRequestVisualizationParams>;
+	readonly onRequestDisplayMode: RpcEventSubscription<DidRequestDisplayModeParams>;
 	readonly onRequestActiveSidebarPanel: RpcEventSubscription<DidRequestActiveSidebarPanelParams>;
 }
 

@@ -297,11 +297,6 @@ export class GitHealthService implements Disposable {
 		return this._levers.get(repo.path) ?? [];
 	}
 
-	/**
-	 * Evidence-gated Git Health banner state for a repo — undefined when there's nothing to show. Combines
-	 * {@link isBannerEligible}'s report/slowness gate with the suggested-lever count and the dismiss/visit
-	 * suppression windows so the graph and the Visualizations toggle read the same verdict.
-	 */
 	async getBannerState(repoPath: string): Promise<GitHealthBannerState | undefined> {
 		const repo = this.container.git.getRepository(repoPath);
 		if (repo == null) return undefined;

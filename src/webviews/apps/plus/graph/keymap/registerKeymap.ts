@@ -49,6 +49,7 @@ export type GraphKeymapActions = {
 	activateSidebarPanel(panel: GraphSidebarPanel): void;
 	sidebarEnabled(): boolean;
 	toggleDisplayMode(mode: Exclude<GraphDisplayMode, 'graph'>): void;
+	gitHealthAvailable(): boolean;
 	toggleMinimap(): void;
 	toggleSidebar(): void;
 	toggleDetails(e: CustomEvent<{ altKey?: boolean } | void>): void;
@@ -225,7 +226,7 @@ export function registerGraphKeymap(keymap: KeymapDispatcher<GraphKeymapScope>, 
 		// Alt+letter/digit types nothing on Windows/Linux and is safely reclaimable on macOS (see the
 		// `webviewGlobal` scope's registration comment for the Option-character cost); Shift+letter
 		// would type a real character into a focused input.
-		// The two display-mode toggles route through `toggleDisplayMode`, the same path the rail's
+		// The display-mode toggles route through `toggleDisplayMode`, the same path the rail's
 		// bottom toggle click takes. Alt also drives the lane dim now, and none of these toggle actions
 		// is lane navigation, so each calls `suppressModifierChainUntilRelease()` right before acting.
 		{
@@ -253,11 +254,28 @@ export function registerGraphKeymap(keymap: KeymapDispatcher<GraphKeymapScope>, 
 			},
 		},
 		{
+			id: 'modes.toggleHealth',
+			keys: ['alt+KeyH'],
+			scope: 'webviewGlobal',
+			when: [actions.gitHealthAvailable],
+			sheet: {
+				group: 'panels',
+				label: l10n.t('Toggle Repository Health'),
+				order: 4,
+				keysOverride: ['alt+KeyH'],
+			},
+			run: () => {
+				actions.graph()?.suppressModifierChainUntilRelease?.();
+				actions.toggleDisplayMode('health');
+				return true;
+			},
+		},
+		{
 			id: 'panels.toggleMinimap',
 			keys: ['alt+KeyM'],
 			scope: 'webviewGlobal',
 			when: [actions.isGraphModeShortcut],
-			sheet: { group: 'panels', label: l10n.t('Toggle minimap'), order: 4, keysOverride: ['alt+KeyM'] },
+			sheet: { group: 'panels', label: l10n.t('Toggle minimap'), order: 5, keysOverride: ['alt+KeyM'] },
 			run: () => {
 				actions.graph()?.suppressModifierChainUntilRelease?.();
 				actions.toggleMinimap();
@@ -269,7 +287,7 @@ export function registerGraphKeymap(keymap: KeymapDispatcher<GraphKeymapScope>, 
 			keys: ['alt+KeyS'],
 			scope: 'webviewGlobal',
 			when: [actions.isGraphModeShortcut, actions.sidebarEnabled],
-			sheet: { group: 'panels', label: l10n.t('Toggle side bar'), order: 5, keysOverride: ['alt+KeyS'] },
+			sheet: { group: 'panels', label: l10n.t('Toggle side bar'), order: 6, keysOverride: ['alt+KeyS'] },
 			run: () => {
 				actions.graph()?.suppressModifierChainUntilRelease?.();
 				actions.toggleSidebar();
@@ -281,7 +299,7 @@ export function registerGraphKeymap(keymap: KeymapDispatcher<GraphKeymapScope>, 
 			keys: ['alt+KeyD'],
 			scope: 'webviewGlobal',
 			when: [actions.isGraphModeShortcut],
-			sheet: { group: 'panels', label: l10n.t('Toggle details panel'), order: 6, keysOverride: ['alt+KeyD'] },
+			sheet: { group: 'panels', label: l10n.t('Toggle details panel'), order: 7, keysOverride: ['alt+KeyD'] },
 			run: () => {
 				actions.graph()?.suppressModifierChainUntilRelease?.();
 				actions.toggleDetails(new CustomEvent('toggle-details'));
@@ -296,7 +314,7 @@ export function registerGraphKeymap(keymap: KeymapDispatcher<GraphKeymapScope>, 
 			keys: ['shift+alt+KeyD'],
 			scope: 'webviewGlobal',
 			when: [actions.isGraphModeShortcut],
-			sheet: { group: 'panels', label: l10n.t('Dock details elsewhere'), order: 7 },
+			sheet: { group: 'panels', label: l10n.t('Dock details elsewhere'), order: 8 },
 			run: () => {
 				actions.graph()?.suppressModifierChainUntilRelease?.();
 				actions.toggleDetails(new CustomEvent('toggle-details', { detail: { altKey: true } }));
