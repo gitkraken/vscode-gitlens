@@ -256,6 +256,7 @@ export class KeplerService implements Disposable {
 			);
 		} catch (ex) {
 			const reason: KeplerInstallFailureReason = ex instanceof KeplerInstallError ? ex.reason : 'install';
+			const code = getKeplerInstallFailureCode(ex);
 			this.container.telemetry.sendEvent(
 				'kepler/install/failed',
 				{
@@ -263,7 +264,7 @@ export class KeplerService implements Disposable {
 					version: release?.version,
 					...timings.stop(),
 					'failure.reason': reason,
-					'failure.code': reason === 'cancelled' ? undefined : getKeplerInstallFailureCode(ex),
+					'failure.code': reason === 'cancelled' ? undefined : code,
 				},
 				source,
 			);
@@ -274,7 +275,7 @@ export class KeplerService implements Disposable {
 			if (ex instanceof KeplerInstallError && ex.cause != null) {
 				Logger.error(ex.cause, 'KeplerService.install: caused by');
 			}
-			void this.showInstallFailed(reason, id, source);
+			void this.showInstallFailed(reason, code === 'ENOSPC' ? { size: release?.size } : undefined, id, source);
 			return false;
 		}
 
@@ -333,12 +334,16 @@ export class KeplerService implements Disposable {
 
 	private async showInstallFailed(
 		reason: KeplerInstallFailureReason,
+		diskFull: { size: number | undefined } | undefined,
 		installId: string,
 		source: Source | undefined,
 	): Promise<void> {
 		const download = { title: l10n.t('Download Kepler') };
 		const output = { title: l10n.t('Open Output Channel') };
-		const result = await window.showErrorMessage(getInstallFailureMessage(reason), download, output);
+		const result =
+			diskFull != null
+				? await window.showErrorMessage(getDiskFullMessage(diskFull.size), output)
+				: await window.showErrorMessage(getInstallFailureMessage(reason), download, output);
 		this.container.telemetry.sendEvent(
 			'kepler/install/action',
 			{
@@ -405,6 +410,15 @@ export class KeplerService implements Disposable {
 /** Where Windows' registry or macOS' Launch Services says Kepler is — each answers only on its own platform */
 async function locateKepler(channel: KeplerChannel): Promise<string | undefined> {
 	return (await findKeplerRegistryInstallLocation(channel)) ?? findKeplerLaunchServicesInstallLocation(channel);
+}
+
+function getDiskFullMessage(size: number | undefined): string {
+	return size != null
+		? l10n.t(
+				'Unable to install Kepler: there is not enough disk space. The download alone needs {0} MB; free up some space and try again.',
+				toMegabytes(size),
+			)
+		: l10n.t('Unable to install Kepler: there is not enough disk space. Free up some space and try again.');
 }
 
 function getInstallFailureMessage(reason: KeplerInstallFailureReason): string {

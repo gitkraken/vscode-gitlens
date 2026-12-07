@@ -652,6 +652,43 @@ suite('KeplerService.install', () => {
 		assert.strictEqual(showOutputChannel.callCount, 1);
 	});
 
+	test('offers no download when the install fails because the disk is full', async () => {
+		const sendEvent = sandbox.spy((_event: string, _data?: Record<string, unknown>, _source?: unknown) => {});
+		const showOutputChannel = sandbox.stub(Logger, 'showOutputChannel');
+		const showErrorMessage = sandbox
+			.stub(window, 'showErrorMessage')
+			.callsFake((_message: string, ...items: unknown[]) => Promise.resolve(items[0]) as Thenable<undefined>);
+		const noSpace = Object.assign(new Error('no space'), { code: 'ENOSPC' });
+		sandbox.stub(globalThis, 'fetch').resolves(
+			new Response(
+				new ReadableStream({
+					pull: controller => {
+						controller.error(noSpace);
+					},
+				}),
+			),
+		);
+		const service = makeInstallService(sendEvent);
+		sandbox.stub(service, 'getRelease').resolves({ ...release, size: 167_000_000 });
+
+		assert.strictEqual(await service.install(), false);
+		await flush();
+
+		assert.strictEqual(sendEvent.getCall(1).args[1]!['failure.code'], 'ENOSPC');
+		assert.strictEqual(showErrorMessage.callCount, 1);
+		const [message, ...items] = showErrorMessage.firstCall.args as unknown as [string, ...{ title: string }[]];
+		assert.strictEqual(
+			message,
+			'Unable to install Kepler: there is not enough disk space. The download alone needs 167 MB; free up some space and try again.',
+		);
+		assert.deepStrictEqual(
+			items.map(i => i.title),
+			['Open Output Channel'],
+		);
+		assert.strictEqual(sendEvent.getCall(2).args[1]?.action, 'output');
+		assert.strictEqual(showOutputChannel.callCount, 1);
+	});
+
 	test("flags an install started while another window's is running, and leaves no record of its own once it ends", async () => {
 		const sendEvent = sandbox.spy((_event: string, _data?: Record<string, unknown>, _source?: unknown) => {});
 		sandbox.stub(window, 'showErrorMessage').resolves(undefined);

@@ -5169,6 +5169,8 @@
 	"Unable to install Kepler: kepler:// links could not be registered.": "無法安裝 Kepler：無法註冊 kepler:// 連結。",
 	"Unable to install Kepler: the download could not be verified.": "無法安裝 Kepler：無法驗證下載。",
 	"Unable to install Kepler: the download was interrupted.": "無法安裝 Kepler：下載已中斷。",
+	"Unable to install Kepler: there is not enough disk space. Free up some space and try again.": "無法安裝 Kepler：磁碟空間不足。請釋放一些空間後再試一次。",
+	"Unable to install Kepler: there is not enough disk space. The download alone needs {0} MB; free up some space and try again.": "無法安裝 Kepler：磁碟空間不足。僅下載就需要 {0} MB；請釋放一些空間後再試一次。",
 	"Unable to install Kepler: the installer failed.": "無法安裝 Kepler：安裝程式失敗。",
 	"Unable to install Kepler: the latest version could not be found.": "無法安裝 Kepler：找不到最新版本。",
 	"Unable to install Kepler: this platform is not supported.": "無法安裝 Kepler：不支援此平台。",
