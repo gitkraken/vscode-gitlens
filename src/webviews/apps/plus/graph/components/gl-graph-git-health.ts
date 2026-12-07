@@ -578,6 +578,13 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 			letter-spacing: 0.08em;
 		}
 
+		.section-blurb {
+			max-width: 54rem;
+			font-size: var(--gl-font-md);
+			line-height: 1.5;
+			color: var(--vscode-descriptionForeground);
+		}
+
 		/* ── Ledger: everything not needing attention. Repository-specific state stays readable. */
 		.ledger {
 			display: flex;
@@ -642,6 +649,12 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 			flex: none;
 			width: 17rem;
 			font-weight: 500;
+		}
+
+		.ledger-row--setup .ledger-name {
+			flex-shrink: 1;
+			min-width: 0;
+			overflow-wrap: anywhere;
 		}
 
 		.ledger-status {
@@ -1650,6 +1663,9 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 
 		return html`<div class="section">
 			<span class="section-label">${l10n.t('Setup')}</span>
+			<span class="section-blurb"
+				>${l10n.t('Commit and file links, avatars, and pull requests are off until a remote is set up.')}</span
+			>
 			<div class="ledger">
 				${repeat(
 					remotes,
@@ -1664,8 +1680,8 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		return html`<div class="ledger-row ledger-row--setup" data-remote=${remote.name}>
 			<span class="ledger-twistie-spacer"></span>
 			<code-icon class="ledger-state" data-tone="warn" icon="warning"></code-icon>
-			<span class="ledger-name">${l10n.t('Remote links')}</span>
-			<span class="ledger-status">${l10n.t('{0} · {1} · Not set up', remote.name, remote.domain)}</span>
+			<span class="ledger-name">${l10n.t('{0} · {1}', remote.name, remote.domain)}</span>
+			<span class="ledger-status">${l10n.t('Not set up')}</span>
 			<span class="ledger-action"
 				><gl-button
 					appearance="toolbar"
@@ -1677,11 +1693,6 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 						source: { source: 'graph', detail: 'health' },
 					})}
 					>${l10n.t('Set Up Remote...')}</gl-button
-				></span
-			>
-			<span class="ledger-line"
-				><span class="ledger-line-text"
-					>${l10n.t('Affects commit and file links, autolinks, and pull requests for this repository.')}</span
 				></span
 			>
 		</div>`;

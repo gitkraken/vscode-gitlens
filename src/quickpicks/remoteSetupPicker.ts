@@ -289,7 +289,7 @@ async function explainNothingToSetUp(
 		return { status: 'nothingToSetUp', reason: 'marked' };
 	}
 
-	void window.showInformationMessage(l10n.t('No remote in {0} has a host to set up.', repo.name));
+	void window.showInformationMessage(l10n.t('{0} has no remote with a web interface.', repo.name));
 	return { status: 'nothingToSetUp', reason: 'noHost' };
 }
 
@@ -408,7 +408,7 @@ async function setUpRemoteHostType(
 		return { status: 'cancelled' };
 	}
 
-	void showLinkedConfirmation(container, repo, linked.provider, confirmation);
+	void showLinkedConfirmation(container, repo, linked, confirmation);
 	return { status: 'linked', remote: linked, provider: linked.provider };
 }
 
@@ -450,19 +450,20 @@ async function findRemoteWithProvider(
 async function showLinkedConfirmation(
 	container: Container,
 	repo: GlRepository,
-	provider: RemoteProvider,
+	remote: GitRemote<RemoteProvider>,
 	confirmation: LinkedConfirmation,
 ): Promise<void> {
 	const { domain, type, rule, scope, source } = confirmation;
 
-	const example = await getCommitExample(repo, provider);
-	const message = getLinkedMessage(scope, domain, getRemoteHostTypeLabel(type), example);
+	const label = getRemoteHostTypeLabel(type);
+	const example = await getCommitExample(repo, remote);
+	const message = getLinkedMessage(scope, domain, label, example);
 
 	const undo: MessageItem = { title: l10n.t('Undo') };
 	const edit: MessageItem = { title: l10n.t('Edit Rule') };
 	const integrationId = selfManagedIntegrationIds[type];
 	const connect: MessageItem | undefined =
-		integrationId != null ? { title: l10n.t('Connect for Pull Requests...') } : undefined;
+		integrationId != null ? { title: l10n.t('Connect to {0}...', label) } : undefined;
 
 	const result = await window.showInformationMessage(
 		message,
@@ -486,18 +487,18 @@ async function showNotPickedUpMessage(
 	remoteName: string,
 	confirmation: LinkedConfirmation,
 ): Promise<void> {
-	const tryAgain: MessageItem = { title: l10n.t('Try Again') };
+	const checkAgain: MessageItem = { title: l10n.t('Check Again') };
 	const undo: MessageItem = { title: l10n.t('Undo') };
 	const result = await window.showInformationMessage(
 		l10n.t("Saved the rule for {0}. GitLens hasn't picked it up yet.", confirmation.domain),
-		tryAgain,
+		checkAgain,
 		undo,
 	);
 	if (result === undo) {
 		await undoAddedRemoteRule(container, confirmation);
 		return;
 	}
-	if (result !== tryAgain) return;
+	if (result !== checkAgain) return;
 
 	const linked = await waitForRemoteProvider(container, repo, remoteName);
 	if (linked == null) {
@@ -505,7 +506,7 @@ async function showNotPickedUpMessage(
 		return;
 	}
 
-	void showLinkedConfirmation(container, repo, linked.provider, confirmation);
+	void showLinkedConfirmation(container, repo, linked, confirmation);
 }
 
 async function undoAddedRemoteRule(container: Container, confirmation: LinkedConfirmation): Promise<void> {
@@ -539,7 +540,7 @@ async function showNoWebInterfaceConfirmation(
 	const undo: MessageItem = { title: l10n.t('Undo') };
 	const result = await window.showInformationMessage(
 		l10n.t(
-			"GitLens won't ask about {0} again. To change this later, run Set Up Remote Provider from the Command Palette.",
+			"{0} is marked as having no web interface. GitLens won't ask about it again; to change this, run Set Up Remote Provider from the Command Palette.",
 			domain,
 		),
 		undo,
@@ -551,15 +552,27 @@ async function showNoWebInterfaceConfirmation(
 
 async function getCommitExample(
 	repo: GlRepository,
-	provider: RemoteProvider,
+	remote: GitRemote<RemoteProvider>,
 ): Promise<{ sha: string; url: string } | undefined> {
 	let url: string | undefined;
-	let sha: string;
+	let sha: string | undefined;
 	try {
-		({ sha } = await repo.git.revision.resolveRevision('HEAD'));
-		if (!isSha(sha)) return undefined;
+		const refs = [`${remote.name}/HEAD`];
+		const branch = await repo.git.branches.getBranch();
+		if (branch?.upstream != null && !branch.upstream.missing && branch.remoteName === remote.name) {
+			refs.unshift(branch.upstream.name);
+		}
 
-		url = await provider.url({ type: RemoteResourceType.Commit, sha: sha });
+		for (const ref of refs) {
+			const resolved = await repo.git.revision.resolveRevision(ref);
+			if (isSha(resolved.sha)) {
+				sha = resolved.sha;
+				break;
+			}
+		}
+		if (sha == null) return undefined;
+
+		url = await remote.provider.url({ type: RemoteResourceType.Commit, sha: sha });
 	} catch {
 		return undefined;
 	}
@@ -578,7 +591,7 @@ function getLinkedMessage(
 		case 'workspaceFolder':
 			return example != null
 				? l10n.t(
-						'{0} is now set up as {1} in your workspace folder settings. Example: [commit {2}]({3})',
+						'{0} is now set up as {1} in your workspace folder settings. Try it: [commit {2}]({3})',
 						domain,
 						label,
 						example.sha,
@@ -588,7 +601,7 @@ function getLinkedMessage(
 		case 'workspace':
 			return example != null
 				? l10n.t(
-						'{0} is now set up as {1} in your workspace settings. Example: [commit {2}]({3})',
+						'{0} is now set up as {1} in your workspace settings. Try it: [commit {2}]({3})',
 						domain,
 						label,
 						example.sha,
@@ -598,7 +611,7 @@ function getLinkedMessage(
 		default:
 			return example != null
 				? l10n.t(
-						'{0} is now set up as {1} in your user settings. Example: [commit {2}]({3})',
+						'{0} is now set up as {1} in your user settings. Try it: [commit {2}]({3})',
 						domain,
 						label,
 						example.sha,
@@ -716,17 +729,21 @@ function createNoWebInterfaceHostItems<T>(
 		}
 	}
 
-	return Array.from(hosts.values(), m =>
-		createQuickPickItemOfT(
+	return Array.from(hosts.values(), m => {
+		const repoName = getRepoName(m);
+		return createQuickPickItemOfT(
 			{
-				label: m.domain,
-				description: m.remote.name,
-				detail: getRepoName(m),
+				label: m.remote.name,
+				description: m.domain,
+				detail:
+					repoName != null
+						? l10n.t('{0} · No web interface. Select to ask about it again', repoName)
+						: l10n.t('No web interface. Select to ask about it again'),
 				iconPath: new ThemeIcon('circle-slash'),
 			},
 			toItem(m),
-		),
-	);
+		);
+	});
 }
 
 function getRepoNameResolver(
@@ -749,7 +766,7 @@ function getRepoNameResolver(
 
 function pickAliasChoice(target: UnrecognizedRemote): Promise<RemoteAliasChoice | undefined> {
 	return showQuickPickOfT<RemoteAliasChoice>(
-		l10n.t('{0} looks like an SSH host alias', target.domain),
+		l10n.t('{0} ({1}) looks like an SSH host alias', target.domain, target.remote.name),
 		l10n.t("GitLens can't resolve SSH host aliases yet; choose how to set up {0}", target.remote.name),
 		[
 			createQuickPickItemOfT<RemoteAliasChoice>(
@@ -795,7 +812,11 @@ function pickHostChoice(
 	items.push(
 		createQuickPickSeparator(),
 		createQuickPickItemOfT<RemoteSetupChoice>(
-			{ label: l10n.t('Something Else (Custom URLs)...'), iconPath: new ThemeIcon('gear') },
+			{
+				label: l10n.t('Something Else (Custom URLs)...'),
+				detail: l10n.t("Enter the host's URLs in Custom Remotes; pull requests and host features stay off"),
+				iconPath: new ThemeIcon('gear'),
+			},
 			{ action: 'custom' },
 		),
 		createQuickPickSeparator(),
@@ -812,7 +833,7 @@ function pickHostChoice(
 function createNoWebInterfaceItem(domain: string): QuickPickItemOfT<RemoteSetupChoice> {
 	return createQuickPickItemOfT<RemoteSetupChoice>(
 		{
-			label: l10n.t('This Remote Has No Web Interface'),
+			label: l10n.t('This Host Has No Web Interface'),
 			detail: l10n.t('Stop asking about {0} in every repository', domain),
 			iconPath: new ThemeIcon('circle-slash'),
 		},
