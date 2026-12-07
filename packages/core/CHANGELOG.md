@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Added
 
 - Adds `lazyFetch?: boolean` to `getPotentialMergeConflicts`, as on `getDiffStatus`; a read git refuses to download for answers the new `ConflictDetectionErrorReason` `'lazyFetchDisabled'` and is never cached (git, git-cli)
+- Adds `errors?: 'throw'` to `getCommitPatchIds` and `getDiffPatchId`, so a failed read rejects instead of answering `undefined`: with `LazyFetchRefusedError` when `lazyFetch: false` made git refuse a download, otherwise with its own error. Input they refuse before running git, an unsupported `verbatim` and a result over `limit` still answer `undefined` (git, git-cli)
 
 ### Changed
 

@@ -1,6 +1,8 @@
 import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
+import { LazyFetchRefusedError } from '@gitlens/git/errors.js';
 import { compare, fromString } from '@gitlens/utils/version.js';
+import { GitError } from '../../../exec/git.js';
 import {
 	addCommit,
 	addEmptyCommits,
@@ -128,6 +130,50 @@ suite('lazyFetch: false in a partial clone', () => {
 		assert.ok(ids?.get(shas[1]));
 	});
 
+	test('getCommitPatchIds and getDiffPatchId reject under errors: throw, download nothing and cache nothing', async () => {
+		const before = missingObjects(partial.path);
+		const off = { lazyFetch: false, errors: 'throw' } as const;
+		const refused = (ex: unknown) =>
+			LazyFetchRefusedError.is(ex) &&
+			ex.cause instanceof GitError &&
+			/lazy fetching disabled/i.test(ex.cause.stderr ?? '');
+
+		await assert.rejects(partial.provider.commits.getCommitPatchIds(partial.path, [shas[1]], off), refused);
+		await assert.rejects(partial.provider.commits.getDiffPatchId(partial.path, shas[0], shas[2], off), refused);
+		assert.strictEqual(missingObjects(partial.path), before);
+
+		assert.strictEqual(
+			await partial.provider.commits.getCommitPatchIds(partial.path, [shas[1]], { lazyFetch: false }),
+			undefined,
+		);
+		assert.strictEqual(
+			await partial.provider.commits.getDiffPatchId(partial.path, shas[0], shas[2], { lazyFetch: false }),
+			undefined,
+		);
+		assert.strictEqual(missingObjects(partial.path), before);
+
+		const ids = await partial.provider.commits.getCommitPatchIds(partial.path, [shas[1]]);
+		assert.ok(ids?.get(shas[1]));
+		assert.ok(await partial.provider.commits.getDiffPatchId(partial.path, shas[0], shas[2]));
+	});
+
+	test('getCommitPatchIds rejects under errors: throw for a full sha missing locally', async () => {
+		addCommit(source.path, 'f.txt', 'line 0\nline 1\nline 2\nline 3\n', 'c4');
+		const remoteOnly = getHeadSha(source.path);
+
+		await assert.rejects(
+			partial.provider.commits.getCommitPatchIds(partial.path, [remoteOnly], {
+				lazyFetch: false,
+				errors: 'throw',
+			}),
+			(ex: unknown) => LazyFetchRefusedError.is(ex) && ex.oids?.includes(remoteOnly) === true,
+		);
+		assert.strictEqual(hasObject(partial.path, remoteOnly), false);
+
+		const ids = await partial.provider.commits.getCommitPatchIds(partial.path, [remoteOnly]);
+		assert.ok(ids?.get(remoteOnly));
+	});
+
 	test('getDiffStatus downloads no commit to tell whether it is a root', async () => {
 		addCommit(source.path, 'f.txt', 'line 0\nline 1\nline 2\nline 3\n', 'c4');
 		const remoteOnly = getHeadSha(source.path);
@@ -225,6 +271,18 @@ suite('lazyFetch: false in a full clone', () => {
 			assert.ok(ids?.get(second));
 			assert.strictEqual(ids?.has(empty), false);
 			assert.ok(await full.provider.commits.getDiffPatchId(full.path, first, second, off));
+
+			const strict = { lazyFetch: false, errors: 'throw' } as const;
+			const cold = createProvider();
+			try {
+				assert.deepStrictEqual(await cold.commits.getCommitPatchIds(full.path, [second, empty], strict), ids);
+			} finally {
+				cold.dispose();
+			}
+			assert.strictEqual(
+				await full.provider.commits.getDiffPatchId(full.path, first, second, strict),
+				await full.provider.commits.getDiffPatchId(full.path, first, second),
+			);
 		} finally {
 			full.cleanup();
 			source.cleanup();
