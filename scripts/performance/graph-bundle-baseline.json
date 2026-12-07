@@ -4,17 +4,17 @@
 	"sourceCommit": "e8c959533405e5fdb1c4e32107d74cdc5221f7cf",
 	"entrypoint": "graph",
 	"enforcedMetrics": ["entrypoint", "graph.css", "shared.js"],
-	"budgetRationale": "Re-pinned for Repository Health as its own Commit Graph display mode and its branch and worktree cleanup: the entrypoint grows by 19,895 bytes (+0.6%) against the Layout popover pin, from 3,181,150 to 3,201,045; graph.js grows by 19,243, shared.js by 652 and graph.css is unchanged. The growth is new feature code in the graph chunk: the gl-graph-health shell with its Overview, Branches & Worktrees and Optimizations tabs, its rail toggle and keyboard chord; the Branches & Worktrees overview card and the gl-graph-branch-cleanup list with a label for every cleanup reason; the controller that keeps the rail's safe-to-delete count badge current; and the tab availability helpers. Not a new dependency or a module moving between chunks: package.json's dependencies, the lockfile and the entrypoint's three assets are unchanged. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js, and graph.css's accounted allowance. Previous pin: Re-pinned for the Commit Graph header's Layout button and popover (#6228): the entrypoint grows by 23,061 bytes (+0.7%) against the first-row redesign pin, from 3,158,089 to 3,181,150; graph.js grows by 22,467, shared.js by 594 and graph.css is unchanged. The growth is new feature code: the gl-graph-layout-popover component (the show and hide rows with their state and shortcut hints, the details placement thumbnails moved out of the header, the default-layout commands, and its keyboard handling), the controller that folds the search row's layout buttons into it when the search field runs short of room, and the minimap state mapping; the shared.js growth is the search box's compact mode, which hides its match toggles and Show Results in Side Bar in a narrow view. Not a new dependency or a module moving between chunks.",
+	"budgetRationale": "Re-pinned for Repository Health as its own Commit Graph display mode and its branch and worktree cleanup: the entrypoint grows by 34,767 bytes (+1.1%) against the Layout popover pin, from 3,181,150 to 3,215,917; graph.js grows by 31,060, shared.js by 3,707 and graph.css is unchanged. The growth is new feature code: the gl-graph-health shell with its Overview, Branches & Worktrees and Optimizations tabs, its rail toggle and keyboard chord; the Branches & Worktrees overview card; the controller that keeps the rail's safe-to-delete count badge current; the tab availability helpers; and the gl-graph-branch-cleanup wizard, whose Review step is a selectable table with a Safe / Needs review / All filter, name search, select-all and the remote-branch option, whose Confirm step groups the plan by consequence, and whose pure selection and plan helpers drive both (that step alone added 14,872 bytes: 11,817 in graph.js and 3,055 in shared.js). The shared.js part is the existing gl-segmented-control, which the wizard's filter reuses: it was only in settings.js and now sits in the shared chunk because two entrypoints import it. No new dependency: package.json's dependencies, the lockfile and the entrypoint's three assets are unchanged. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js, and graph.css's accounted allowance. Previous pin: Re-pinned for the Commit Graph header's Layout button and popover (#6228): the entrypoint grows by 23,061 bytes (+0.7%) against the first-row redesign pin, from 3,158,089 to 3,181,150; graph.js grows by 22,467, shared.js by 594 and graph.css is unchanged. The growth is new feature code: the gl-graph-layout-popover component (the show and hide rows with their state and shortcut hints, the details placement thumbnails moved out of the header, the default-layout commands, and its keyboard handling), the controller that folds the search row's layout buttons into it when the search field runs short of room, and the minimap state mapping; the shared.js growth is the search box's compact mode, which hides its match toggles and Show Results in Side Bar in a narrow view. Not a new dependency or a module moving between chunks.",
 	"baselineBytes": {
-		"entrypoint": 3201045,
-		"graph.js": 2241173,
+		"entrypoint": 3215917,
+		"graph.js": 2252990,
 		"graph.css": 160050,
-		"shared.js": 799822
+		"shared.js": 802877
 	},
 	"maximumBytes": {
-		"entrypoint": 3213333,
-		"graph.js": 2241173,
+		"entrypoint": 3228205,
+		"graph.js": 2252990,
 		"graph.css": 166931,
-		"shared.js": 803918
+		"shared.js": 806973
 	}
 }
