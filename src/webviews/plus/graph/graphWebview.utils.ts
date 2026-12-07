@@ -268,7 +268,7 @@ export function buildBranchContextSuffix(
 		branch.upstream != null && !branch.upstream.missing ? '+tracking' : ''
 	}${
 		branch.worktree != null && branch.worktree !== false && !branch.worktree.isDefault ? '+worktree' : ''
-	}${branch.current || options.isCheckedOut ? '+checkedout' : ''}${
+	}${branch.current || options.isCheckedOut ? '+checkedout' : ''}${branch.starred ? '+starred' : ''}${
 		branch.upstream?.state.ahead ? '+ahead' : ''
 	}${branch.upstream?.state.behind ? '+behind' : ''}${
 		options.pinnedRefId != null && branch.id === options.pinnedRefId ? '+pinned' : ''

@@ -78,6 +78,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes translucent theme colors in the _Commit Graph_ being flattened onto the editor background instead of showing as the theme defines them
 - Fixes <kbd>Escape</kbd> not closing the _Commit Graph_'s overlay side bar while focus is on the rows and nothing is selected
 - Fixes the _Commit Graph_ never retrying avatars that failed to load
+- Fixes the _Commit Graph_'s side bar and _Overview_ never offering _Remove from Favorites_ for a favorite branch ([#4822](https://github.com/gitkraken/vscode-gitlens/issues/4822))
 - Fixes GitLens using a removed repository's or worktree's Git data for a new repository later created at the same path, when the removal happened while GitLens was still looking that path up
 - Fixes the _Repositories_ view's _Stashes_, _Remotes_ and _Tags_ sections not updating until a manual refresh, such as after dropping a stash ([#4829](https://github.com/gitkraken/vscode-gitlens/issues/4829))
 - Fixes _Add Remote_ rejecting local-folder URLs such as `file://`, absolute paths, Windows drive paths and UNC shares ([#4117](https://github.com/gitkraken/vscode-gitlens/issues/4117))

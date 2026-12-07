@@ -761,7 +761,9 @@ export class GraphPanelsService {
 					context: {
 						webview: this.host.id,
 						webviewItemOrigin: sidebarItemOrigin,
-						webviewItem: `gitlens:branch+remote${pinnedRefId != null && b.id === pinnedRefId ? '+pinned' : ''}${
+						webviewItem: `gitlens:branch+remote${b.starred ? '+starred' : ''}${
+							pinnedRefId != null && b.id === pinnedRefId ? '+pinned' : ''
+						}${
 							hiddenIds.has(b.id) ? '+hidden' : ''
 						}${remoteExcept != null && !remoteExcept.has(b.id) ? '+hiddenbyremote' : ''}`,
 						webviewItemValue: {
