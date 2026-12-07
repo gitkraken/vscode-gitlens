@@ -46,7 +46,14 @@ import { fromUri, toFsPath } from '@gitlens/utils/uri.js';
 import type { CliGitProviderInternal } from '../cliGitProvider.js';
 import type { GitResult } from '../exec/exec.types.js';
 import type { Git } from '../exec/git.js';
-import { batchLiteralPathspecs, gitConfigsDiff, gitConfigsLog, GitError, GitErrors } from '../exec/git.js';
+import {
+	batchLiteralPathspecs,
+	getLazyFetchEnv,
+	gitConfigsDiff,
+	gitConfigsLog,
+	GitError,
+	GitErrors,
+} from '../exec/git.js';
 import type { LogParsedFile } from '../parsers/logParser.js';
 import {
 	getShaAndFileRangeLogParser,
@@ -68,7 +75,12 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 		repoPath: string,
 		to?: string,
 		from?: string,
-		options?: { uris?: (string | Uri)[]; includeUntracked?: boolean; errors?: GitErrorHandling },
+		options?: {
+			uris?: (string | Uri)[];
+			includeUntracked?: boolean;
+			errors?: GitErrorHandling;
+			lazyFetch?: boolean;
+		},
 		_cancellation?: AbortSignal,
 	): Promise<GitDiffShortStat | undefined> {
 		const scope = getScopedLogger();
@@ -90,6 +102,7 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 					cwd: repoPath,
 					configs: await this.git.getDiffReadConfigs(),
 					errors: options?.errors === 'throw' ? 'throw' : undefined,
+					env: getLazyFetchEnv(options?.lazyFetch),
 				},
 				'diff',
 				'--shortstat',
@@ -131,7 +144,7 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 	async getChangedFilesCountByCommit(
 		repoPath: string,
 		shas: readonly string[],
-		options?: { priority?: GitCommandPriority },
+		options?: { priority?: GitCommandPriority; lazyFetch?: boolean },
 		cancellation?: AbortSignal,
 	): Promise<Map<string, GitDiffShortStat>> {
 		const stats = new Map<string, GitDiffShortStat>();
@@ -145,6 +158,7 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 				stdin: shas.join('\n'),
 				errors: 'throw',
 				cancellation: cancellation,
+				env: getLazyFetchEnv(options?.lazyFetch),
 				...(options?.priority != null ? { priority: options.priority } : undefined),
 			},
 			'log',
@@ -330,6 +344,7 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 			similarityThreshold?: number;
 			untrackedInSubmodules?: boolean;
 			errors?: GitErrorHandling;
+			lazyFetch?: boolean;
 		},
 	): Promise<GitFile[] | undefined> {
 		try {
@@ -370,6 +385,7 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 									cwd: repoPath,
 									configs: configs,
 									errors: options?.errors === 'throw' ? 'throw' : undefined,
+									env: getLazyFetchEnv(options?.lazyFetch),
 								},
 								...args,
 								'--',
@@ -380,7 +396,12 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 					stdouts = results.map(r => r.stdout);
 				} else {
 					const result = await this.git.run(
-						{ cwd: repoPath, configs: configs, errors: options?.errors === 'throw' ? 'throw' : undefined },
+						{
+							cwd: repoPath,
+							configs: configs,
+							errors: options?.errors === 'throw' ? 'throw' : undefined,
+							env: getLazyFetchEnv(options?.lazyFetch),
+						},
 						...args,
 						'--',
 						options?.path ? options.path : undefined,
@@ -388,7 +409,7 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 					stdouts = [result.stdout];
 				}
 			} catch (ex) {
-				const retry = await this.getEmptyTreeRetry(repoPath, ref1OrRange, ref2, ex);
+				const retry = await this.getEmptyTreeRetry(repoPath, ref1OrRange, ref2, ex, options?.lazyFetch);
 				if (retry == null) throw ex;
 
 				return await this.getDiffStatus(repoPath, retry.ref1OrRange, retry.ref2, options);
@@ -444,17 +465,13 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 		}
 	}
 
-	/**
-	 * What to diff instead when a status read fails only because there is nothing to diff from: an unborn `HEAD`
-	 * (before the first commit) or a root commit's missing parent. Both are the empty tree, as `getDiff` treats them.
-	 */
 	private async getEmptyTreeRetry(
 		repoPath: string,
 		ref1OrRange: string | GitRevisionRange,
 		ref2: string | undefined,
 		ex: unknown,
+		lazyFetch: boolean | undefined,
 	): Promise<{ ref1OrRange: string; ref2: string | undefined } | undefined> {
-		// Before its first commit HEAD names nothing, so a diff from it fails
 		if ((isHead(ref1OrRange) || isHead(ref2)) && (await isUnbornHeadFailure(this.provider, repoPath, ex))) {
 			const emptyTree = await this.provider.revision.getEmptyTreeSha(repoPath);
 			return {
@@ -463,29 +480,26 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 			};
 		}
 
-		// A root commit has no `<sha>^` to diff from
 		let parent = ref1OrRange;
 		let commit = ref2;
 		if (commit == null) {
-			// `isRevisionRange` and `getRevisionRangeParts` don't accept the `^` and `~` suffixes of a parent, and only a
-			// two-dot range diffs the parent against the commit
+			// KEEP: a regex, not `isRevisionRange`, so a parent's `^` or `~1` suffix still matches
 			const match = /^(.+?)\.\.(?!\.)(.+)$/.exec(ref1OrRange);
 			if (match == null) return undefined;
 
 			[, parent, commit] = match;
 		}
 		if (!commit || (parent !== `${commit}^` && parent !== `${commit}~1`)) return undefined;
-		if (!(await this.isRootCommit(repoPath, commit))) return undefined;
+		if (!(await this.isRootCommit(repoPath, commit, lazyFetch))) return undefined;
 
 		return { ref1OrRange: await this.provider.revision.getEmptyTreeSha(repoPath), ref2: commit };
 	}
 
-	/** Whether `commit` has no parent, told from the history rather than from a failure's text. */
-	private async isRootCommit(repoPath: string, commit: string): Promise<boolean> {
+	private async isRootCommit(repoPath: string, commit: string, lazyFetch?: boolean): Promise<boolean> {
 		try {
-			// `rev-list --parents` prints the commit followed by its parents, so a lone sha is a commit with none
+			// SEE: `rev-list --parents` prints a root commit's sha alone (`git rev-list --parents -n 1 <root>`, git 2.56.1)
 			const result = await this.git.run(
-				{ cwd: repoPath, errors: 'throw' },
+				{ cwd: repoPath, errors: 'throw', env: getLazyFetchEnv(lazyFetch) },
 				'rev-list',
 				'--parents',
 				'-n',
