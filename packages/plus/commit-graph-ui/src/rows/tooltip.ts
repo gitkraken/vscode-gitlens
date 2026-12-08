@@ -56,6 +56,7 @@ export class DelegatedTooltipController implements ReactiveController {
 	private _placement: 'top' | 'left' = 'top';
 	private _showTimer?: ReturnType<typeof setTimeout>;
 	private _hideTimer?: ReturnType<typeof setTimeout>;
+	private _refreshFrame?: number;
 
 	private readonly _controllerHost: ReactiveControllerHost;
 
@@ -70,6 +71,10 @@ export class DelegatedTooltipController implements ReactiveController {
 	hostDisconnected(): void {
 		this._clearShowTimer();
 		this._clearHideTimer();
+		if (this._refreshFrame != null) {
+			cancelAnimationFrame(this._refreshFrame);
+			this._refreshFrame = undefined;
+		}
 	}
 
 	showForTarget(target: HTMLElement): void {
@@ -90,20 +95,79 @@ export class DelegatedTooltipController implements ReactiveController {
 
 		this._shownKey = key;
 
+		const resolved = this._resolveTarget(target);
+		if (resolved == null) {
+			this.scheduleHide();
+			return;
+		}
+
+		const { content, text, icon, placement, delay } = resolved;
+		if (content != null) {
+			this.showContent(target, content, placement, delay);
+		} else {
+			this.show(target, text, icon, placement, delay);
+		}
+	}
+
+	get isOpen(): boolean {
+		return this._open && this._anchor != null && this._showTimer == null;
+	}
+
+	scheduleRefresh(): void {
+		if (!this.isOpen || this._refreshFrame != null) return;
+
+		// KEEP: a frame, not `updateComplete`; a new `items` array re-renders the rows in later microtasks.
+		this._refreshFrame = requestAnimationFrame(() => {
+			this._refreshFrame = undefined;
+			this.refreshIfChanged();
+		});
+	}
+
+	refreshIfChanged(): void {
+		const anchor = this._anchor;
+		if (!this.isOpen || anchor == null) return;
+
+		if (!anchor.isConnected) {
+			this.scheduleHide();
+			return;
+		}
+
+		const key = tooltipKey(anchor);
+		if (key === this._shownKey) return;
+
+		this._shownKey = key;
+
+		const resolved = this._resolveTarget(anchor);
+		if (resolved == null) {
+			this.scheduleHide();
+			return;
+		}
+
+		this._content = resolved.content;
+		this._text = resolved.content != null ? '' : resolved.text;
+		this._icon = resolved.content != null ? '' : resolved.icon;
+		this._controllerHost.requestUpdate();
+	}
+
+	private _resolveTarget(target: HTMLElement):
+		| {
+				content: TemplateResult | undefined;
+				text: string;
+				icon: string;
+				placement: 'top' | 'left';
+				delay: number;
+		  }
+		| undefined {
 		const metadataType = target.dataset.refMetadataType;
 		if (metadataType === 'pullRequest' || metadataType === 'issue' || metadataType === 'associated') {
 			const content = this._resolveRefMetadataTooltip(metadataType, target.dataset.refId);
 			if (content != null) {
-				this.showContent(target, content, 'top', 280);
-				return;
+				return { content: content, text: '', icon: '', placement: 'top', delay: 280 };
 			}
 		}
 
 		const text = target.dataset.tooltip ?? '';
-		if (text.length === 0) {
-			this.scheduleHide();
-			return;
-		}
+		if (text.length === 0) return undefined;
 
 		const placement = target.dataset.tooltipPlacement === 'left' ? 'left' : 'top';
 		const delay = placement === 'left' ? 60 : 280;
@@ -120,9 +184,8 @@ export class DelegatedTooltipController implements ReactiveController {
 					: icon.length > 0
 						? html`<code-icon class="gl-graph__tooltip-icon" icon=${icon}></code-icon>${text}`
 						: text;
-			this.showContent(
-				target,
-				html`<span class="gl-graph__tooltip-lines"
+			return {
+				content: html`<span class="gl-graph__tooltip-lines"
 					><span class="gl-graph__tooltip-line">${line}</span
 					><span class="gl-graph__tooltip-detail"
 						>${
@@ -134,25 +197,26 @@ export class DelegatedTooltipController implements ReactiveController {
 						}</span
 					></span
 				>`,
-				placement,
-				delay,
-			);
-			return;
+				text: '',
+				icon: '',
+				placement: placement,
+				delay: delay,
+			};
 		}
 
 		if (action != null && action.length > 0 && icon.length > 0) {
-			this.showContent(
-				target,
-				html`${action}
+			return {
+				content: html`${action}
 					<code-icon class="gl-graph__tooltip-icon" icon=${icon}></code-icon>
 					${text}`,
-				placement,
-				delay,
-			);
-			return;
+				text: '',
+				icon: '',
+				placement: placement,
+				delay: delay,
+			};
 		}
 
-		this.show(target, text, icon, placement, delay);
+		return { content: undefined, text: text, icon: icon, placement: placement, delay: delay };
 	}
 
 	// Keyboard focus → same delegated tooltip resolver. Cheap + delegated (rides the viewport `focusin`).

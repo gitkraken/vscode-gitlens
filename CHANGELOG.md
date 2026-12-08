@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Improves _Commit Graph_ performance &mdash; scrolling does less style and layout work, and pull request and upstream details are requested only for the branches on screen, redrawing only the rows an answer affects
 - Improves the accessibility of the _Commit Graph_ overview bar &mdash; screen readers hear a pill's uncommitted, unpushed and agent states, arrow keys, <kbd>Home</kbd> and <kbd>End</kbd> move between pills, the menu key or <kbd>Shift+F10</kbd> opens a pill's context menu, and the merge target jump says whether it can jump
 - Shows a specific error on macOS when Git can't run because the Xcode license agreement hasn't been accepted, with the command to accept it, instead of reporting that Git couldn't be found ([#6343](https://github.com/gitkraken/vscode-gitlens/issues/6343))
+- Updates an open _Commit Graph_ tooltip in place when what it describes changes, such as a branch's ahead and behind counts after a fetch, instead of keeping the old text until you hover again ([#6573](https://github.com/gitkraken/vscode-gitlens/issues/6573))
 
 ### Fixed
 

@@ -8826,6 +8826,7 @@ export class GlCommitGraph extends LitElement {
 		// KEEP: after the flush; a find's later page-in batches move the row the flush already consumed itself on.
 		this.retryRefFindReveal();
 		this._chainLaneOverlay.syncDom(this.virtualizerRef.value);
+		this._tooltip.scheduleRefresh();
 		// KEEP: the measuring syncs below are self-gated; ungated, each would force a synchronous layout per update.
 		this.syncChangesOptIn();
 		this.checkWipFitConvergence();

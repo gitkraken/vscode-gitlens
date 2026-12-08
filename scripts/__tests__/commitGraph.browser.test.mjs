@@ -1326,6 +1326,55 @@ test('an associated item answered after the pill is drawn adds its chip, and cle
 	assert.deepEqual(errors, []);
 });
 
+test('an open upstream tooltip takes new ahead/behind counts in place, and stays put when they do not change', async () => {
+	await load();
+	await mountRefGraph({ upstream: { name: 'origin/feature', owner: 'origin', ahead: 1, behind: 2 } });
+	await page.hover('.gl-graph__row[data-sha="a"] .gl-graph__ref-pill > .gl-graph__ref-pill-upstream');
+	const actual = await page.evaluate(async () => {
+		const popover = graph.querySelector('gl-popover.gl-graph__tooltip');
+		const segment = pill().querySelector(':scope > .gl-graph__ref-pill-upstream');
+		let closes = 0;
+		new MutationObserver(() => {
+			if (!popover.open) closes++;
+		}).observe(popover, { attributes: true, attributeFilter: ['open'] });
+		const read = async () => {
+			await settle(graph);
+			return {
+				open: popover.open,
+				text: popover.querySelector('.gl-graph__tooltip-content').textContent.replace(/\s+/g, ' ').trim(),
+			};
+		};
+		await pause(400);
+		const before = await read();
+		const upstream = behind => ({
+			'feature-id': { upstream: { name: 'origin/feature', owner: 'origin', ahead: 1, behind: behind } },
+		});
+		graph.refsMetadata = upstream(3);
+		const fetched = await read();
+		const content = popover.querySelector('.gl-graph__tooltip-content').firstElementChild;
+		graph.refsMetadata = upstream(3);
+		const unchanged = await read();
+		return {
+			before,
+			fetched,
+			unchanged,
+			sameContent: popover.querySelector('.gl-graph__tooltip-content').firstElementChild === content,
+			sameSegment: pill().querySelector(':scope > .gl-graph__ref-pill-upstream') === segment,
+			closes,
+		};
+	});
+	assert.equal(actual.before.open, true);
+	assert.match(actual.before.text, /2 behind/);
+	assert.equal(actual.fetched.open, true);
+	assert.match(actual.fetched.text, /3 behind/);
+	assert.doesNotMatch(actual.fetched.text, /2 behind/);
+	assert.deepEqual(actual.unchanged, actual.fetched);
+	assert.equal(actual.sameContent, true);
+	assert.equal(actual.sameSegment, true);
+	assert.equal(actual.closes, 0);
+	assert.deepEqual(errors, []);
+});
+
 test('an overview bar icon is drawn hidden before the label without moving the dirty dot or unpushed arrow', async () => {
 	await load();
 	const actual = await page.evaluate(async icon => {
