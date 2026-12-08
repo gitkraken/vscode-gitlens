@@ -422,6 +422,8 @@ suite('Remote Rules Test Suite', () => {
 			{ fetchUrl: 'git@github-work:acme/api.git', expected: true },
 			{ fetchUrl: 'ssh://git@github-work/acme/api.git', expected: true },
 			{ fetchUrl: 'ssh://git@github-work:2222/acme/api.git', expected: true },
+			{ fetchUrl: 'myalias:org/repo.git', expected: true },
+			{ fetchUrl: 'github.com:org/repo.git', expected: false },
 			{ fetchUrl: 'https://gitserver/x.git', expected: false },
 			{ fetchUrl: 'http://gitserver:8080/x.git', expected: false },
 			{ fetchUrl: 'git://gitserver/x.git', expected: false },

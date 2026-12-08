@@ -108,10 +108,11 @@ git://host.xz/path/to/repo.git/
 ssh://host.xz/project.git
 ssh://user@host.xz/path/to/repo.git
 user@host.xz:path/to/repo.git
+host.xz:path/to/repo.git
 */
 // A user or host never contains a `/` (nor `?` or `#` on the web), and an scp-like host ends at the first `:` — past that, `@` and `:` are path
 export const remoteUrlRegex =
-	/^(?:(git:\/\/)(.*?)\/|(https?:\/\/)(?:[^/?#]*@)?([^/?#]*?)\/|(ssh:\/\/)(?:[^/]*@)?([^/]*?)(?::[^/]*?)?(?:\/|(?=~))|[^/:]*?@(\[[^\]/]*\]|[^/:@]*):)(.*)$/;
+	/^(?:(git:\/\/)(.*?)\/|(https?:\/\/)(?:[^/?#]*@)?([^/?#]*?)\/|(ssh:\/\/)(?:[^/]*@)?([^/]*?)(?::[^/]*?)?(?:\/|(?=~))|[^/:]*?@(\[[^\]/]*\]|[^/:@]*):|(?![A-Za-z]:)(\[[^\]/]*\]|[^/:@]+):(?!\/\/))(.*)$/;
 
 export function parseGitRemoteUrl(url: string): [scheme: string, domain: string, path: string] {
 	const match = remoteUrlRegex.exec(url);
@@ -119,8 +120,8 @@ export function parseGitRemoteUrl(url: string): [scheme: string, domain: string,
 
 	return [
 		match[1] || match[3] || match[5],
-		match[2] || match[4] || match[6] || match[7],
-		match[8].replace(gitSuffixRegex, ''),
+		match[2] || match[4] || match[6] || match[7] || match[8],
+		match[9].replace(gitSuffixRegex, ''),
 	];
 }
 
