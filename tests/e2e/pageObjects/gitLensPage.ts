@@ -364,7 +364,10 @@ export class GitLensPage extends VSCodePage {
 	}
 
 	editorTitleAction(label: string): Locator {
-		return this.page.locator(`.editor-group-container.active .editor-actions [aria-label^="${label}"]`);
+		// KEEP: Positron replaces `.editor-actions` with its own `.editor-action-bar`
+		return this.page.locator(
+			`.editor-group-container.active :is(.editor-actions, .editor-action-bar) [aria-label^="${label}"]`,
+		);
 	}
 
 	// ============================================================================

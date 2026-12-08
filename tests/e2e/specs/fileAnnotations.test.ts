@@ -41,8 +41,13 @@ const heatmapPalette = [
 const hotColors = heatmapPalette.slice(0, 10);
 const coldColors = heatmapPalette.slice(10);
 
-// KEEP: the colours GitLens gives changes glyphs in dark and high-contrast themes (`fileAnnotationController.ts`)
-const changeFills = { added: 'rgb(72,126,2)', changed: 'rgb(27,129,168)', removed: 'rgb(241,76,76)' } as const;
+// KEEP: the colours GitLens gives changes glyphs for `ColorThemeKind.Light` and for every other kind (`fileAnnotationController.ts`)
+const changeFills = {
+	light: { added: 'rgb(72,152,93)', changed: 'rgb(32,144,211)', removed: 'rgb(229,20,0)' },
+	default: { added: 'rgb(72,126,2)', changed: 'rgb(27,129,168)', removed: 'rgb(241,76,76)' },
+} as const;
+
+type ChangeKind = keyof (typeof changeFills)['default'];
 
 const viewTimeout = MaxTimeout * 3;
 
@@ -132,8 +137,8 @@ function changedLineNumbers(file: string, ...range: string[]): number[] {
 	return numbers;
 }
 
-function changedLineKinds(file: string): { line: number; kind: keyof typeof changeFills }[] {
-	const kinds: { line: number; kind: keyof typeof changeFills }[] = [];
+function changedLineKinds(file: string): { line: number; kind: ChangeKind }[] {
+	const kinds: { line: number; kind: ChangeKind }[] = [];
 	for (const [, oldCount, start, count] of runGit('diff', '-U0', 'HEAD', '--', file).matchAll(
 		/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm,
 	)) {
@@ -289,11 +294,12 @@ test.describe('File Annotations — changes and heatmap', () => {
 		await open(vscode, kindsFile);
 		await vscode.gitlens.executeCommand('gitlens.toggleFileChanges');
 
+		const fills = changeFills[(await vscode.gitlens.isLightThemeKind()) ? 'light' : 'default'];
 		await expect
 			.poll(async () => (await glyphs(vscode)).map(g => ({ line: g.lineNumber, fill: g.fill })), {
 				timeout: viewTimeout,
 			})
-			.toEqual(expected.map(k => ({ line: k.line, fill: changeFills[k.kind] })));
+			.toEqual(expected.map(k => ({ line: k.line, fill: fills[k.kind] })));
 	});
 
 	test('heatmap gives every line the colour of the age of the commit that last changed it, and every line is hot when the age threshold covers all commits', async ({
