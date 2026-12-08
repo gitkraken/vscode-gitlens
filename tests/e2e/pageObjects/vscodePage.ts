@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import type { CodeLens, DocumentSymbol, Hover, MarkdownString, SymbolKind, Uri } from 'vscode';
-import { MaxTimeout, ShortTimeout } from '../baseTest.js';
+import { DefaultTimeout, MaxTimeout, ShortTimeout } from '../baseTest.js';
 import type { VSCodeEvaluator } from '../fixtures/vscodeEvaluator.js';
 import { ActivityBar } from './components/activityBar.js';
 import { Panel } from './components/panel.js';
@@ -186,9 +186,10 @@ export class VSCodePage {
 		line: number,
 		character: number | 'end',
 		cursorLine: number = line,
+		timeout: number = DefaultTimeout,
 	): Promise<EditorHoverContent[][]> {
 		return this.evaluate(
-			async (vscode, file, line, character, cursorLine) => {
+			async (vscode, file, line, character, cursorLine, timeout) => {
 				const folder = vscode.workspace.workspaceFolders?.[0];
 				if (folder == null) throw new Error('No workspace folder is open');
 
@@ -196,7 +197,31 @@ export class VSCodePage {
 
 				const editor = await vscode.window.showTextDocument(uri);
 				if (editor.selection.active.line !== cursorLine || !editor.selection.isEmpty) {
-					editor.selection = new vscode.Selection(cursorLine, 0, cursorLine, 0);
+					// KEEP: wait for the editor's own selection echo — a late echo of an earlier move overwrites the extension host's `selection`
+					await new Promise<void>((resolve, reject) => {
+						let timer: ReturnType<typeof setTimeout> | undefined;
+						const listener = vscode.window.onDidChangeTextEditorSelection(e => {
+							if (e.textEditor !== editor) return;
+
+							const selection = e.selections[0];
+							if (selection?.active.line !== cursorLine || !selection.isEmpty) return;
+
+							clearTimeout(timer);
+							listener.dispose();
+							resolve();
+						});
+						timer = setTimeout(() => {
+							listener.dispose();
+							reject(new Error(`The editor did not move the cursor to line ${cursorLine}`));
+						}, timeout);
+						try {
+							editor.selection = new vscode.Selection(cursorLine, 0, cursorLine, 0);
+						} catch (ex) {
+							clearTimeout(timer);
+							listener.dispose();
+							reject(ex instanceof Error ? ex : new Error(String(ex)));
+						}
+					});
 				}
 				editor.revealRange(new vscode.Range(cursorLine, 0, cursorLine, 0));
 
@@ -226,6 +251,7 @@ export class VSCodePage {
 			line,
 			character,
 			cursorLine,
+			timeout,
 		);
 	}
 
