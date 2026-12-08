@@ -1466,7 +1466,11 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 					tracker,
 					() => this._wip.lastWorkingTreeChange,
 				),
-				onWorktreeEnrichment: this._worktreeEnrichmentEvent.subscribe(buffer, tracker),
+				onWorktreeEnrichment: this._worktreeEnrichmentEvent.subscribe(
+					buffer,
+					tracker,
+					() => this._wip.lastWorktreeEnrichment,
+				),
 				onWipRefetched: this._wipRefetchedEvent.subscribe(buffer, tracker),
 			},
 			hover: {

@@ -215,6 +215,11 @@ export class GraphWipService {
 	get lastWorkingTreeChange(): GraphWorkingTreeChange | undefined {
 		return this._lastFiredWorkingTreeChange;
 	}
+	private _lastWorktreeEnrichment: GraphWorktreeEnrichment | undefined;
+	get lastWorktreeEnrichment(): GraphWorktreeEnrichment | undefined {
+		const latched = this._lastWorktreeEnrichment;
+		return latched != null && latched.repoPath === this.repository?.path ? latched : undefined;
+	}
 
 	/** Whether the client has ever been given authoritative working-tree content for this graph, by push or by
 	 *  out-of-band RPC. Distinct from `_lastSentWipNotificationParams`, which records CONTENT and therefore has to
@@ -742,6 +747,10 @@ export class GraphWipService {
 		// it. An unstamped payload has no ordering to lose: the client always applies it.
 		const revision = params.wip?.revision;
 		this._lastFiredWorkingTreeChange = params;
+		// KEEP: the enrichment replay lands after this one on subscribe, so it must not carry older topology.
+		if (this._lastWorktreeEnrichment?.repoPath === params.repoPath) {
+			this._lastWorktreeEnrichment = rebaseWorktreeEnrichment(this._lastWorktreeEnrichment, params);
+		}
 		this.context.fireWorkingTreeChanged(params);
 		this._wipEverServed = true;
 		const stamped =
@@ -885,7 +894,17 @@ export class GraphWipService {
 				// graph's own worktree gets authoritative stats from the working-tree push), and the
 				// topology this would carry is the same one `getState` already sent.
 				const primaryWipRowId = createWipRowId(repo.path);
-				if (!Object.keys(wipRows.rows).some(id => id !== primaryWipRowId)) return;
+				if (!Object.keys(wipRows.rows).some(id => id !== primaryWipRowId)) {
+					this._lastWorktreeEnrichment = undefined;
+					return;
+				}
+
+				const enrichment: GraphWorktreeEnrichment = {
+					repoPath: repo.path,
+					wipRowsById: wipRows.rows,
+					wipStateById: wipRows.state,
+				};
+				this._lastWorktreeEnrichment = enrichment;
 
 				// Hidden panel — DROP, don't defer. Same reasoning the cooldown drop above already rests on:
 				// the payload is enrichment-only and `mergeWipState` keeps the last probe's fields, so the bar
@@ -894,11 +913,7 @@ export class GraphWipService {
 				// only source of the primary's `wip`, hence its deferred flag.)
 				if (!this.host.visible) return;
 
-				this.context.fireWorktreeEnrichment({
-					repoPath: repo.path,
-					wipRowsById: wipRows.rows,
-					wipStateById: wipRows.state,
-				});
+				this.context.fireWorktreeEnrichment(enrichment);
 			} catch {
 			} finally {
 				run.running = false;
@@ -1470,6 +1485,7 @@ export class GraphWipService {
 		this._lastSentWipDraftsInitialized = false;
 		this._lastSentWipNotificationParams = undefined;
 		this._lastFiredWorkingTreeChange = undefined;
+		this._lastWorktreeEnrichment = undefined;
 		this._lastWorktreeChanges.clear();
 		this._wipEverServed = false;
 		// Revisions are per-repo, so the outgoing repo's out-of-band high-water can't fence the incoming one's pushes.
@@ -1525,6 +1541,32 @@ export class GraphWipService {
  */
 function stripWipRevision(params: GraphWorkingTreeChange): GraphWorkingTreeChange {
 	return params.wip?.revision == null ? params : { ...params, wip: { ...params.wip, revision: undefined } };
+}
+
+export function rebaseWorktreeEnrichment(
+	probe: GraphWorktreeEnrichment,
+	tick: GraphWorkingTreeChange,
+): GraphWorktreeEnrichment {
+	const wipStateById: GraphWipStateById = {};
+	for (const id of Object.keys(tick.wipRowsById)) {
+		const {
+			workDirStats: _s,
+			workDirStatsStale: _ss,
+			hasConflicts: _c,
+			conflictsCount: _cc,
+			pausedOpStatus: _p,
+			...enumeration
+		} = tick.wipStateById[id] ?? {};
+		const probed = probe.wipStateById[id];
+		wipStateById[id] = {
+			...enumeration,
+			...(probed?.hasChanges != null ? { hasChanges: probed.hasChanges } : {}),
+			...(enumeration.hasUnpushed == null && probed?.hasUnpushed != null
+				? { hasUnpushed: probed.hasUnpushed }
+				: {}),
+		};
+	}
+	return { repoPath: tick.repoPath, wipRowsById: tick.wipRowsById, wipStateById: wipStateById };
 }
 
 /** Projects a {@link Wip}'s embedded git-authoritative counts onto the hot WIP plane's status group.

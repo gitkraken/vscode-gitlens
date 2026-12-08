@@ -1,6 +1,8 @@
 import * as assert from 'assert';
+import { createWipRowId } from '@gitkraken/commit-graph/wip/identity.js';
 import * as sinon from 'sinon';
-import { GraphWipService } from '../graphWipService.js';
+import type { GraphWorkingTreeChange, GraphWorktreeEnrichment } from '../graphService.js';
+import { GraphWipService, rebaseWorktreeEnrichment } from '../graphWipService.js';
 
 // `probeSecondaryWipInBackground` reaches only `this.repository`, `this.getWipRows`, `this.host.visible`,
 // `this.context.fireWorktreeEnrichment`, `this._disposed`, its own probe fields, and the module-level
@@ -25,12 +27,18 @@ type FakeThis = {
 	_wipProbeGeneration: number;
 	_wipProbeCancellation: { cancel: () => void; dispose: () => void } | undefined;
 	_wipProbeRun: ProbeRun;
+	_lastWorktreeEnrichment?: GraphWorktreeEnrichment;
 };
 
 function invoke(fakeThis: FakeThis): void {
 	const fn = (GraphWipService.prototype as unknown as { probeSecondaryWipInBackground: ProbeFn })
 		.probeSecondaryWipInBackground;
 	fn.call(fakeThis);
+}
+
+function toEnrichmentPlanes(repoPath: string) {
+	const { rows, state } = rowsWithPeer(repoPath);
+	return { wipRowsById: rows, wipStateById: state };
 }
 
 /** Rows carrying a PEER, so the probe gets past its "nothing to report without a peer" guard and fires. */
@@ -49,6 +57,12 @@ function createFakeThis(repoPath = '/repo'): FakeThis {
 		_wipProbeCancellation: undefined,
 		_wipProbeRun: undefined,
 	};
+}
+
+function readLatch(fakeThis: object): GraphWorktreeEnrichment | undefined {
+	return Object.getOwnPropertyDescriptor(GraphWipService.prototype, 'lastWorktreeEnrichment')!.get!.call(fakeThis) as
+		| GraphWorktreeEnrichment
+		| undefined;
 }
 
 /** Lets the probe's async IIFE run to completion. */
@@ -146,6 +160,60 @@ suite('GraphWipService.probeSecondaryWipInBackground Test Suite', () => {
 		assert.strictEqual(fakeThis.getWipRows.callCount, 3, 'A->B->A must re-probe A');
 	});
 
+	test('latches the fired payload as the replay for a late subscriber', async () => {
+		const fakeThis = createFakeThis();
+		invoke(fakeThis);
+		await settle();
+
+		assert.strictEqual(fakeThis.context.fireWorktreeEnrichment.callCount, 1);
+		assert.strictEqual(readLatch(fakeThis), fakeThis.context.fireWorktreeEnrichment.firstCall.args[0]);
+		assert.deepStrictEqual(readLatch(fakeThis), { repoPath: '/repo', ...toEnrichmentPlanes('/repo') });
+	});
+
+	test('latches the result even while hidden, without firing it', async () => {
+		const fakeThis = createFakeThis();
+		fakeThis.host.visible = false;
+		invoke(fakeThis);
+		await settle();
+
+		assert.strictEqual(fakeThis.context.fireWorktreeEnrichment.callCount, 0);
+		assert.deepStrictEqual(readLatch(fakeThis), { repoPath: '/repo', ...toEnrichmentPlanes('/repo') });
+	});
+
+	test('a probe that finds no peers clears the latch', async () => {
+		const fakeThis = createFakeThis();
+		invoke(fakeThis);
+		await settle();
+		assert.notStrictEqual(readLatch(fakeThis), undefined);
+
+		fakeThis._wipProbeRun!.startedAt -= 60_000;
+		fakeThis.getWipRows.resolves({ rows: { [createWipRowId('/repo')]: {} }, state: {} });
+		invoke(fakeThis);
+		await settle();
+
+		assert.strictEqual(readLatch(fakeThis), undefined, 'a removed peer must not be resurrected by a replay');
+	});
+
+	test("never replays another repo's latch", async () => {
+		const fakeThis = createFakeThis('/repo-a');
+		invoke(fakeThis);
+		await settle();
+
+		fakeThis.repository = { path: '/repo-b' };
+		assert.strictEqual(readLatch(fakeThis), undefined);
+	});
+
+	test('resetSendState clears the latch', async () => {
+		const fakeThis = createFakeThis();
+		invoke(fakeThis);
+		await settle();
+
+		const resetThis = Object.assign(fakeThis, { _lastWorktreeChanges: new Map() });
+		(GraphWipService.prototype as unknown as { resetSendState: () => void }).resetSendState.call(resetThis);
+
+		assert.strictEqual(readLatch(fakeThis), undefined);
+	});
+
 	test('does nothing without a repository', () => {
 		const fakeThis = createFakeThis();
 		fakeThis.repository = undefined;
@@ -236,5 +304,53 @@ suite('GraphWipService.runWipRefetch Test Suite', () => {
 		// Every channel that serves the client directly must invalidate the tick's content dedup, or a later
 		// push carrying this same content is suppressed as "identical".
 		assert.strictEqual(fakeThis.onWipServedOutOfBand.callCount, 1);
+	});
+});
+
+suite('rebaseWorktreeEnrichment Test Suite', () => {
+	const primary = 'wip:/repo';
+	const localOnly = 'wip:/local-only';
+	const tracked = 'wip:/tracked';
+	const removed = 'wip:/removed';
+	const added = 'wip:/added';
+
+	const probe = {
+		repoPath: '/repo',
+		wipRowsById: { [primary]: {}, [localOnly]: {}, [tracked]: {}, [removed]: {} },
+		wipStateById: {
+			[localOnly]: { hasChanges: true, hasUnpushed: true },
+			[tracked]: { hasChanges: false, ahead: 3, hasUnpushed: true },
+			[removed]: { hasChanges: true, hasUnpushed: true },
+		},
+	} as unknown as GraphWorktreeEnrichment;
+
+	const tick = {
+		repoPath: '/repo',
+		wipRowsById: { [primary]: {}, [localOnly]: {}, [tracked]: { label: 'newer' }, [added]: {} },
+		wipStateById: {
+			[primary]: {
+				workDirStats: { added: 1, deleted: 0, modified: 0, renamed: 0 },
+				hasConflicts: false,
+				conflictsCount: 0,
+				ahead: 1,
+				hasUnpushed: true,
+			},
+			[localOnly]: {},
+			[tracked]: { ahead: 0, hasUnpushed: false },
+			[added]: {},
+		},
+		wip: undefined,
+	} as unknown as GraphWorkingTreeChange;
+
+	test('takes the newer topology and keeps only the probed bits the tick does not carry', () => {
+		const rebased = rebaseWorktreeEnrichment(probe, tick);
+
+		assert.strictEqual(rebased.wipRowsById, tick.wipRowsById);
+		assert.deepStrictEqual(rebased.wipStateById, {
+			[primary]: { ahead: 1, hasUnpushed: true },
+			[localOnly]: { hasChanges: true, hasUnpushed: true },
+			[tracked]: { ahead: 0, hasUnpushed: false, hasChanges: false },
+			[added]: {},
+		});
 	});
 });

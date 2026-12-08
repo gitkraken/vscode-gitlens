@@ -874,6 +874,36 @@ suite('EventVisibilityBuffer Test Suite', () => {
 			assert.deepStrictEqual({ a: a, b: b }, { a: [1], b: [1] }, 'both concurrent subscribers must receive');
 		});
 
+		test('a subscriber registering after a fire receives the replay', () => {
+			const event = createRpcEvent<string>('key', 'save-last');
+			let latest: string | undefined;
+			const fire = (data: string) => {
+				latest = data;
+				event.fire(data);
+			};
+
+			fire('before-subscribe');
+			const cb = sinon.spy();
+			event.subscribe(undefined, undefined, () => latest)(cb);
+
+			assert.strictEqual(cb.callCount, 1);
+			assert.strictEqual(cb.firstCall.args[0], 'before-subscribe');
+
+			fire('after-subscribe');
+			assert.deepStrictEqual(
+				cb.args.map(a => a[0] as string),
+				['before-subscribe', 'after-subscribe'],
+			);
+		});
+
+		test('no replay is delivered while the replay source is undefined', () => {
+			const event = createRpcEvent<string>('key', 'save-last');
+			const cb = sinon.spy();
+			event.subscribe(undefined, undefined, () => undefined)(cb);
+
+			assert.strictEqual(cb.callCount, 0);
+		});
+
 		test('should replay signalValue in signal mode', () => {
 			const buffer = new EventVisibilityBuffer();
 			const event = createRpcEvent<undefined>('key', 'signal');
