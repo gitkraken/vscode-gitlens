@@ -1,5 +1,6 @@
-import { chmod, mkdir, readFile, writeFile } from 'fs/promises';
-import { dirname, resolve, sep } from 'path';
+import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promises';
+import { basename, dirname, join, resolve, sep } from 'path';
+import { pid } from 'process';
 import { Uri } from 'vscode';
 import { run } from '@gitlens/utils/env/node/exec.js';
 import { Logger } from '@gitlens/utils/logger.js';
@@ -72,11 +73,69 @@ export async function extractZipFile(
 		}
 
 		await mkdir(dirname(filePath), { recursive: true });
-		await writeFile(filePath, data);
-		// Make 'gk' executable on Unix systems
-		if (getPlatform() !== 'windows' && (filename === 'gk' || filename.endsWith('/gk'))) {
-			await chmod(filePath, 0o755);
+		await replaceFile(filePath, data, {
+			mode: getPlatform() !== 'windows' && (filename === 'gk' || filename.endsWith('/gk')) ? 0o755 : undefined,
+		});
+	}
+}
+
+// KEEP: never write into the existing file; it may be a running `gk` (ETXTBSY on Linux, EBUSY/EPERM on Windows)
+export async function replaceFile(filePath: string, data: Uint8Array, options?: { mode?: number }): Promise<void> {
+	const tempPath = `${filePath}.${pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`;
+
+	try {
+		await writeFile(tempPath, data);
+		if (options?.mode != null) {
+			await chmod(tempPath, options.mode);
 		}
+
+		try {
+			await rename(tempPath, filePath);
+		} catch (ex) {
+			if (!isWindows) throw ex;
+
+			await replaceFileByMovingAside(filePath, tempPath, ex);
+		}
+	} finally {
+		await rm(tempPath, { force: true }).catch(() => {});
+	}
+}
+
+export async function replaceFileByMovingAside(filePath: string, sourcePath: string, reason?: unknown): Promise<void> {
+	await removeReplacedFiles(filePath);
+
+	const asidePath = `${sourcePath}.old`;
+	try {
+		await rename(filePath, asidePath);
+	} catch (ex) {
+		throw reason ?? ex;
+	}
+
+	try {
+		await rename(sourcePath, filePath);
+	} catch (ex) {
+		await rename(asidePath, filePath).catch(() => {});
+		throw ex;
+	}
+
+	await rm(asidePath, { force: true }).catch(() => {});
+}
+
+async function removeReplacedFiles(filePath: string): Promise<void> {
+	const dir = dirname(filePath);
+	const prefix = `${basename(filePath)}.`;
+
+	let entries: string[];
+	try {
+		entries = await readdir(dir);
+	} catch {
+		return;
+	}
+
+	for (const entry of entries) {
+		if (!entry.startsWith(prefix) || !entry.endsWith('.old')) continue;
+
+		await rm(join(dir, entry), { force: true }).catch(() => {});
 	}
 }
 
@@ -104,8 +163,11 @@ export function clearResolvedCLIExecutableCache(): void {
 
 export function resolveCLIExecutable(cliPath?: string | null): Promise<Uri | undefined> {
 	const uri = getCLIExecutable(cliPath);
-	return resolvedExecutablesCache.getOrCreate(uri.toString(), async () => {
-		return (await exists(uri)) ? uri : undefined;
+	return resolvedExecutablesCache.getOrCreate(uri.toString(), async cacheable => {
+		if (await exists(uri)) return uri;
+
+		cacheable.invalidate();
+		return undefined;
 	});
 }
 
@@ -194,10 +256,10 @@ export async function getCLIVersions(cliPath?: string): Promise<{ proxy: string;
 	}
 }
 
-/** Windows-only: detects EBUSY/EPERM when overwriting a running executable. macOS/Linux allow replacing an open executable, so this is never relevant there. */
 export function isLockedBinaryError(ex: unknown): boolean {
+	const code = (ex as NodeJS.ErrnoException | null | undefined)?.code;
+	if (code === 'ETXTBSY') return true;
 	if (!isWindows) return false;
 
-	const code = (ex as NodeJS.ErrnoException | null | undefined)?.code;
 	return code === 'EBUSY' || code === 'EPERM';
 }

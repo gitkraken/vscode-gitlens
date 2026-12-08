@@ -312,6 +312,7 @@ export class CliBinaryInstaller implements Disposable {
 					// Verify the extracted binary exists (stat throws if it doesn't)
 					const extractedBinaryPath = Uri.joinPath(globalStorageUri, expectedBinary);
 					await workspace.fs.stat(extractedBinaryPath);
+					clearResolvedCLIExecutableCache();
 				} catch (ex) {
 					const reason = isLockedBinaryError(ex)
 						? CLIInstallErrorReason.ProxyExtractLocked
