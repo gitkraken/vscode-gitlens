@@ -605,6 +605,15 @@ export const test = base.extend<BaseFixtures, WorkerFixtures>({
 
 			try {
 				const page = await electronApp.firstWindow();
+				// KEEP: Xvfb has no window manager; at the default size Positron overflows the GitLens activity bar tab
+				if (process.platform === 'linux') {
+					await electronApp.evaluate(({ BrowserWindow }) => {
+						for (const window of BrowserWindow.getAllWindows()) {
+							window.setBounds({ x: 0, y: 0, width: 1920, height: 1080 });
+						}
+					});
+				}
+
 				const gitlens = new GitLensPage(page, evaluate);
 
 				// Wait for GitLens to activate before providing to tests.
