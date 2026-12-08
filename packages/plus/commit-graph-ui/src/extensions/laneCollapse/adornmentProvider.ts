@@ -8,6 +8,7 @@ import { cspStyleMap } from '@gitlens/components/cspStyleMap.directive.js';
 import { getShiftKeySymbol } from '@gitlens/utils/platform.js';
 import type { CommitGraphSourceRow } from '../../contracts/rows.js';
 import '@gitlens/components/components/codeIcon.js';
+import { describeLaneFold, formatLaneFoldAriaLabel, formatLaneFoldTooltip } from './adornmentMessages.js';
 
 export interface LaneCollapseChipContext {
 	segment: LaneSegment;
@@ -129,42 +130,20 @@ export function createLaneCollapseAdornmentProvider(
 				return null;
 			}
 
-			const hidden = ctx.hiddenCount;
-			if (ctx.isCollapsed) {
-				return ctx.branchHint != null
-					? l10n.t('lane collapsed: {0} commits hidden in {1}', hidden, ctx.branchHint)
-					: l10n.t('lane collapsed: {0} commits hidden', hidden);
-			}
-
-			return ctx.branchHint != null
-				? l10n.t('lane expanded: {0} commits from {1} can be folded', hidden, ctx.branchHint)
-				: l10n.t('lane expanded: {0} commits can be folded', hidden);
+			return describeLaneFold(ctx);
 		},
 	};
 }
 
 function renderLaneFoldChevron(ctx: LaneCollapseChipContext): TemplateResult {
-	const hidden = ctx.hiddenCount;
 	const color = colorForColumn(ctx.column);
 	const tipSha = ctx.segment.tipSha;
 
-	const base = ctx.isCollapsed
-		? ctx.branchHint != null
-			? l10n.t('Click to expand {0} hidden commits from {1}', hidden, ctx.branchHint)
-			: l10n.t('Click to expand {0} hidden commits', hidden)
-		: ctx.branchHint != null
-			? l10n.t('Click to fold {0} commits in {1}', hidden, ctx.branchHint)
-			: l10n.t('Click to fold {0} commits in this lane', hidden);
+	const base = formatLaneFoldTooltip(ctx);
 	const detail = ctx.isCollapsed
 		? l10n.t('{keys} + Click to expand all lanes')
 		: l10n.t('{keys} + Click to fold all lanes');
-	const ariaLabel = ctx.isCollapsed
-		? ctx.branchHint != null
-			? l10n.t('Expand collapsed lane {0} ({1} commits hidden)', ctx.branchHint, hidden)
-			: l10n.t('Expand collapsed lane ({0} commits hidden)', hidden)
-		: ctx.branchHint != null
-			? l10n.t('Fold lane {0} ({1} commits)', ctx.branchHint, hidden)
-			: l10n.t('Fold lane ({0} commits)', hidden);
+	const ariaLabel = formatLaneFoldAriaLabel(ctx);
 
 	return html`<button
 		type="button"
