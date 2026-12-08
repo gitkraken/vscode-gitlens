@@ -74,6 +74,10 @@ export class VSCodePage {
 		}, section);
 	}
 
+	async isLightThemeKind(): Promise<boolean> {
+		return this.evaluate(vscode => vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Light);
+	}
+
 	async getSetting<T>(section: string): Promise<T | undefined> {
 		return this.evaluate((vscode, section) => vscode.workspace.getConfiguration().get<T>(section), section);
 	}
