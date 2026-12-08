@@ -15,10 +15,10 @@
  */
 import { execFileSync, execSync, spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -198,16 +198,74 @@ function readProcFile(pid, name) {
 	}
 }
 
+function readProcessArgs(pid) {
+	const cmdline = readProcFile(pid, 'cmdline');
+	if (cmdline != null) return cmdline;
+
+	try {
+		return execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).trim() || null;
+	} catch {
+		return null;
+	}
+}
+
+function listProcessArgs() {
+	const argsByPid = new Map();
+	let out;
+	try {
+		out = execFileSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' });
+	} catch {
+		return argsByPid;
+	}
+	for (const line of out.split('\n')) {
+		const m = line.trim().match(/^(\d+)\s+(.*)$/);
+		if (m == null || Number(m[1]) === process.pid) continue;
+
+		argsByPid.set(Number(m[1]), m[2]);
+	}
+	return argsByPid;
+}
+
+function listProcessesUsing(dir) {
+	const pids = [];
+	for (const [pid, args] of listProcessArgs()) {
+		if (args.includes(dir)) {
+			pids.push(pid);
+		}
+	}
+	return pids;
+}
+
+function hasUserDataDirArg(args, dir) {
+	const flag = `--user-data-dir=${dir}`;
+	const at = args.indexOf(flag);
+	return at !== -1 && (at + flag.length === args.length || /\s/.test(args[at + flag.length]));
+}
+
+// KEEP: match the flag, not the bare dir — orphaned helpers (globalStorage/eamodio.gitlens/gk) carry the dir too
+function listVSCodeUsingUserDataDir(dir, argsByPid = listProcessArgs(), exclude = new Set()) {
+	const pids = [];
+	for (const [pid, args] of argsByPid) {
+		if (!exclude.has(pid) && hasUserDataDirArg(args, dir)) {
+			pids.push(pid);
+		}
+	}
+	return pids;
+}
+
 // TERM then KILL a set of pids, but only ones whose cmdline matches an expected pattern —
 // guards against killing an unrelated process that happens to reuse a leaked pid.
 async function killPids(pids, expectedPatterns) {
 	const matches = pid => {
-		const cmdline = readProcFile(pid, 'cmdline');
+		const cmdline = readProcessArgs(pid);
 		if (!cmdline) return false;
 		return expectedPatterns.some(p => (p instanceof RegExp ? p.test(cmdline) : cmdline.includes(p)));
 	};
 
-	const targets = pids.filter(matches);
+	await terminatePids(pids.filter(matches));
+}
+
+async function terminatePids(targets) {
 	for (const pid of targets) {
 		try {
 			process.kill(pid, 'SIGTERM');
@@ -230,11 +288,12 @@ async function killPids(pids, expectedPatterns) {
 	}
 }
 
-// Sweep processes leaked by a prior inspector run that got SIGKILLed before cleanup() could reap
-// its descendants (crashpad_handler / the gsettings proxy-monitor watcher). Runs before every
-// launch so leaks don't accumulate across sessions. Only touches processes reparented to init
-// whose args match our own leak signatures — never a live inspector's children (those still have
-// an electron/code/.vscode-test parent) and never Xvfb itself.
+// KEEP: unchanged args prove the pid was not reused since the snapshot was taken
+async function killUnchangedPids(snapshot) {
+	const argsByPid = listProcessArgs();
+	await terminatePids(snapshot.filter(p => argsByPid.get(p.pid) === p.args).map(p => p.pid));
+}
+
 function sweepOrphans() {
 	try {
 		const out = execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' });
@@ -257,6 +316,13 @@ function sweepOrphans() {
 			return lower.includes('electron') || lower.includes('code') || lower.includes('.vscode-test');
 		};
 
+		// KEEP: crashpad and gsettings reparent to init while their VS Code still runs, so no parent check clears them
+		const anyInspectorVSCode = procs.some(
+			p =>
+				p.args.includes('--user-data-dir=') &&
+				(p.args.includes('vscode-agent-') || p.args.includes('/.vscode-test/')),
+		);
+
 		const toKill = [];
 		for (const { pid, ppid, args } of procs) {
 			if (args.includes('Xvfb')) continue;
@@ -269,8 +335,14 @@ function sweepOrphans() {
 			const isGsettingsProxyMonitor =
 				args.includes('gsettings') && args.includes('monitor') && args.includes('org.gnome.system.proxy');
 			if (isCrashpad) {
-				toKill.push(pid);
-			} else if (isGsettingsProxyMonitor) {
+				const crashpadUserDataDir = args.match(/--database=(.+?)\/Crashpad(?:\s|$)/)?.[1];
+				if (
+					crashpadUserDataDir != null &&
+					!listVSCodeUsingUserDataDir(crashpadUserDataDir, argsByPid, new Set([pid])).length
+				) {
+					toKill.push(pid);
+				}
+			} else if (isGsettingsProxyMonitor && !anyInspectorVSCode) {
 				const environ = readProcFile(pid, 'environ');
 				if (environ?.includes('DISPLAY=:99')) toKill.push(pid);
 			}
@@ -550,6 +622,167 @@ const defaultSettings = {
 	'window.dialogStyle': 'custom',
 };
 
+function getUserExtensionsRoot(flavor) {
+	if (process.env.VSCODE_EXTENSIONS) return path.resolve(process.env.VSCODE_EXTENSIONS);
+	return path.join(os.homedir(), flavor === 'insiders' ? '.vscode-insiders' : '.vscode', 'extensions');
+}
+
+function compareVersions(a, b) {
+	const pa = a.split('-')[0].split('.');
+	const pb = b.split('-')[0].split('.');
+	for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+		const diff = (parseInt(pa[i], 10) || 0) - (parseInt(pb[i], 10) || 0);
+		if (diff !== 0) return diff;
+	}
+	return Number(!a.includes('-')) - Number(!b.includes('-'));
+}
+
+async function resolveLocalExtensions(ids, root) {
+	let entries = [];
+	try {
+		entries = await readdir(root, { withFileTypes: true });
+	} catch {}
+
+	let obsolete = {};
+	try {
+		obsolete = JSON.parse(await readFile(path.join(root, '.obsolete'), 'utf8')) ?? {};
+	} catch {}
+
+	const resolved = [];
+	const missing = [];
+	for (const rawId of ids) {
+		const id = rawId.toLowerCase();
+		let best;
+		for (const entry of entries) {
+			if (!(entry.isDirectory() || entry.isSymbolicLink()) || obsolete[entry.name] === true) continue;
+			if (!entry.name.toLowerCase().startsWith(`${id}-`)) continue;
+
+			const dir = path.join(root, entry.name);
+			let pkg;
+			try {
+				pkg = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'));
+			} catch {
+				continue;
+			}
+			if (`${pkg.publisher}.${pkg.name}`.toLowerCase() !== id || typeof pkg.version !== 'string') continue;
+
+			if (best == null || compareVersions(pkg.version, best.version) > 0) {
+				best = {
+					id: `${pkg.publisher}.${pkg.name}`,
+					version: pkg.version,
+					dir: dir,
+					themes: pkg.contributes?.themes ?? [],
+				};
+			}
+		}
+
+		if (best == null) {
+			missing.push(rawId);
+		} else {
+			resolved.push(best);
+		}
+	}
+
+	if (missing.length) {
+		throw new Error(
+			`Extension${missing.length > 1 ? 's' : ''} not installed locally: ${missing.join(', ')} (searched ${root})`,
+		);
+	}
+	return resolved;
+}
+
+function fileUriJson(fsPath) {
+	const url = pathToFileURL(fsPath);
+	return { $mid: 1, fsPath: fsPath, external: url.href, path: decodeURIComponent(url.pathname), scheme: 'file' };
+}
+
+async function seedExtensions(resolved, extensionsDir) {
+	const manifestPath = path.join(extensionsDir, 'extensions.json');
+	let manifest = [];
+	try {
+		const parsed = JSON.parse(await readFile(manifestPath, 'utf8'));
+		if (Array.isArray(parsed)) manifest = parsed;
+	} catch {}
+
+	for (const ext of resolved) {
+		const dest = path.join(extensionsDir, path.basename(ext.dir));
+		await cp(await realpath(ext.dir), dest, { recursive: true, force: true });
+
+		const id = ext.id.toLowerCase();
+		manifest = manifest.filter(e => e?.identifier?.id?.toLowerCase() !== id);
+		manifest.push({
+			identifier: { id: ext.id },
+			version: ext.version,
+			location: fileUriJson(dest),
+			relativeLocation: path.basename(dest),
+		});
+	}
+	await writeFile(manifestPath, JSON.stringify(manifest));
+}
+
+async function readEditorBackground() {
+	return page.evaluate(() => {
+		const el = document.querySelector('.monaco-workbench');
+		return el ? getComputedStyle(el).getPropertyValue('--vscode-editor-background').trim() : '';
+	});
+}
+
+function getThemeClass(extensions, theme) {
+	for (const ext of extensions) {
+		const match = ext.themes.find(t => (t.id ?? t.label) === theme);
+		if (typeof match?.path !== 'string') continue;
+
+		// SEE: toCSSSelector in vscode src/vs/workbench/services/themes/common/colorThemeData.ts
+		const selector = `${ext.id}-${match.path.replace(/^\.\//, '')}`.replace(/[^_a-zA-Z0-9-]/g, '-');
+		return /^[0-9-]/.test(selector) ? `_${selector}` : selector;
+	}
+	return undefined;
+}
+
+async function waitForWorkbenchClass(themeClass, timeout) {
+	try {
+		await page.waitForFunction(
+			c => document.querySelector('.monaco-workbench')?.classList.contains(c),
+			themeClass,
+			{ timeout: timeout },
+		);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function ensureColorTheme(theme, settingsPath, extensions) {
+	try {
+		const themeClass = getThemeClass(extensions, theme);
+		if (themeClass == null) {
+			return `Theme: ${theme} — editor background ${await readEditorBackground()} (not verified: no launch extension contributes this theme)`;
+		}
+
+		let note = '';
+		const applied = await page.evaluate(
+			c => document.querySelector('.monaco-workbench')?.classList.contains(c),
+			themeClass,
+		);
+		if (!applied) {
+			const current = await readFile(settingsPath, 'utf8');
+			// KEEP: an identical rewrite fires no config change, so swap to another theme and back
+			await writeFile(
+				settingsPath,
+				JSON.stringify({ ...JSON.parse(current), 'workbench.colorTheme': 'Default Dark Modern' }, null, '\t'),
+			);
+			await page.waitForTimeout(1000);
+			await writeFile(settingsPath, current);
+			note = (await waitForWorkbenchClass(themeClass, 5000))
+				? ' (re-applied after startup)'
+				: ' (NOT applied — the workbench is still on another theme)';
+		}
+		return `Theme: ${theme} — editor background ${await readEditorBackground()}${note}`;
+	} catch (e) {
+		return `Theme: ${theme} — check failed: ${e.message}`;
+	}
+}
+
 // =============================================================================
 // Console listener helper — attaches console+pageerror capture to a page.
 // Used by `launch` and the screenshot fallback path that re-acquires `page`.
@@ -601,22 +834,42 @@ async function cleanup() {
 				// Window may already be closing — safe to ignore
 			}
 		}
-		// electronApp.close() only exits the Electron main process. crashpad_handler and the
-		// gsettings proxy-monitor watcher are grandchildren that detach and reparent to init —
-		// they never exit on their own, so reap them explicitly (Linux only).
 		let electronPid;
 		try {
 			electronPid = electronApp?.process?.()?.pid;
 		} catch {
 			electronPid = undefined;
 		}
-		const descendants = electronPid ? listDescendants(electronPid) : [];
+		const ownPids = electronPid ? [...listDescendants(electronPid), electronPid] : [];
+		const argsBeforeClose = listProcessArgs();
+		const ownProcesses = ownPids
+			.filter(pid => argsBeforeClose.has(pid))
+			.map(pid => ({ pid: pid, args: argsBeforeClose.get(pid) }));
+		// KEEP: close() only exits the Electron main — crashpad, gsettings and ext-host children (git, language
+		// servers, pty shells) outlive it, and crashpad/gsettings detach to init, so reap them from the snapshot
 		await electronApp?.close().catch(() => {});
+		await killUnchangedPids(ownProcesses).catch(() => {});
 		if (process.platform === 'linux') {
-			await killPids(
-				[...descendants, ...(electronPid ? [electronPid] : [])],
-				['chrome_crashpad_handler', 'gsettings', '.vscode-test/', 'vscode-agent-'],
-			).catch(() => {});
+			await killPids(ownPids, ['chrome_crashpad_handler', 'gsettings', '.vscode-test/', 'vscode-agent-']).catch(
+				() => {},
+			);
+		}
+		// KEEP: scoped to this session's own dirs — other agents' inspector sessions must survive. A named
+		// session's dir is ours only once our Electron started, and never while a foreign VS Code still uses it.
+		const ownDirs = [tempDir];
+		if (
+			sessionDir != null &&
+			electronPid &&
+			!listVSCodeUsingUserDataDir(userDataDir, undefined, new Set(ownProcesses.map(p => p.pid))).length
+		) {
+			ownDirs.push(sessionDir);
+		}
+		for (const ownDir of ownDirs) {
+			if (ownDir == null) continue;
+
+			// KEEP: trailing separator — session "foo" must not match session "foo-bar"'s dir
+			const ownPrefix = `${ownDir}${path.sep}`;
+			await killPids(listProcessesUsing(ownPrefix), [ownPrefix]).catch(() => {});
 		}
 	} finally {
 		electronApp = null;
@@ -713,6 +966,308 @@ async function imageResult(buffer, opts) {
 
 function errorResult(message) {
 	return { content: [{ type: 'text', text: `Error: ${message}` }], isError: true };
+}
+
+const defaultHighlightColor = '#b78cff';
+const defaultHighlightPadding = 12;
+// KEEP: fitted (in CSS px) to the release-note reference image: 2px stroke, 8px outer radius, 25% glow at the stroke
+const highlightStyle = { stroke: 2, radius: 8, blurSigma: 6.5, glowOpacity: 0.5 };
+
+function wantsComposedScreenshot(args) {
+	return (
+		args.selector != null ||
+		args.clip != null ||
+		args.save_path != null ||
+		args.highlights != null ||
+		args.clean === true ||
+		args.park_mouse != null
+	);
+}
+
+async function blurActiveElements() {
+	const frames = page
+		.frames()
+		.filter(f => !f.isDetached())
+		.reverse();
+	for (const frame of frames) {
+		await Promise.race([
+			frame
+				.evaluate(() => {
+					const chain = [];
+					let el = document.activeElement;
+					while (el != null && el !== document.body) {
+						chain.push(el);
+						el = el.shadowRoot?.activeElement ?? null;
+					}
+					for (const e of chain.reverse()) {
+						e.blur?.();
+					}
+				})
+				.catch(() => {}),
+			new Promise(r => setTimeout(r, 1000)),
+		]);
+	}
+}
+
+function roundedRectPath(x, y, w, h, r) {
+	const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+	return `M${x + rr},${y}H${x + w - rr}A${rr},${rr} 0 0 1 ${x + w},${y + rr}V${y + h - rr}A${rr},${rr} 0 0 1 ${x + w - rr},${y + h}H${x + rr}A${rr},${rr} 0 0 1 ${x},${y + h - rr}V${y + rr}A${rr},${rr} 0 0 1 ${x + rr},${y}Z`;
+}
+
+async function drawHighlights(buffer, cssBoxes, color, cssWidth) {
+	const sharp = (await import('sharp')).default;
+	const { width, height, hasAlpha } = await sharp(buffer).metadata();
+	const s = width / cssWidth;
+	const sw = Math.max(1, Math.round(highlightStyle.stroke * s));
+	const radius = highlightStyle.radius * s;
+	const sigma = highlightStyle.blurSigma * s;
+	const margin = Math.ceil(sigma * 4);
+
+	const canvasWidth = width + margin * 2;
+	const canvasHeight = height + margin * 2;
+	const region = `x="${-margin}" y="${-margin}" width="${canvasWidth}" height="${canvasHeight}"`;
+
+	const notes = [];
+	const defs = [
+		`<filter id="glow" filterUnits="userSpaceOnUse" ${region}><feGaussianBlur stdDeviation="${sigma}"/></filter>`,
+	];
+	const layers = [];
+	for (const [i, box] of cssBoxes.entries()) {
+		const n = box.n ?? i + 1;
+		let x0 = Math.round(box.x * s);
+		let y0 = Math.round(box.y * s);
+		let x1 = Math.round((box.x + box.width) * s);
+		let y1 = Math.round((box.y + box.height) * s);
+		if (x1 <= 0 || y1 <= 0 || x0 >= width || y0 >= height) {
+			notes.push(`Highlight ${n} skipped: it lies outside the image`);
+			continue;
+		}
+
+		const clampedSides = [];
+		if (x0 < 0) {
+			x0 = 0;
+			clampedSides.push('left');
+		}
+		if (y0 < 0) {
+			y0 = 0;
+			clampedSides.push('top');
+		}
+		if (x1 > width) {
+			x1 = width;
+			clampedSides.push('right');
+		}
+		if (y1 > height) {
+			y1 = height;
+			clampedSides.push('bottom');
+		}
+		if (x1 - x0 <= sw * 2 || y1 - y0 <= sw * 2) {
+			notes.push(
+				`Highlight ${n} skipped: ${clampedSides.length ? 'the part inside the image is' : 'it is'} too small to outline`,
+			);
+			continue;
+		}
+		if (clampedSides.length) notes.push(`Highlight ${n} clamped on: ${clampedSides.join(', ')}`);
+
+		const w = x1 - x0;
+		const h = y1 - y0;
+		const outer = roundedRectPath(x0, y0, w, h, radius);
+		const inner = roundedRectPath(x0 + sw, y0 + sw, w - sw * 2, h - sw * 2, radius - sw);
+		const frame = `M${x0 - margin},${y0 - margin}H${x1 + margin}V${y1 + margin}H${x0 - margin}Z`;
+		defs.push(
+			`<mask id="out${i}" maskUnits="userSpaceOnUse" ${region}><rect ${region} fill="white"/><path d="${outer}" fill="black"/></mask>`,
+			`<clipPath id="in${i}"><path d="${inner}"/></clipPath>`,
+		);
+		layers.push(
+			`<g mask="url(#out${i})"><path d="${outer}" fill="${color}" fill-opacity="${highlightStyle.glowOpacity}" filter="url(#glow)"/></g>`,
+			`<g clip-path="url(#in${i})"><path d="${frame}${inner}" fill-rule="evenodd" fill="${color}" fill-opacity="${highlightStyle.glowOpacity}" filter="url(#glow)"/></g>`,
+			`<path d="${outer}${inner}" fill-rule="evenodd" fill="${color}"/>`,
+		);
+	}
+
+	// KEEP: librsvg drops blur source outside the SVG canvas, so draw on a canvas padded by the blur margin
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvasWidth}" height="${canvasHeight}" viewBox="${-margin} ${-margin} ${canvasWidth} ${canvasHeight}"><defs>${defs.join('')}</defs>${layers.join('')}</svg>`;
+	const padded = await sharp(buffer)
+		.extend({
+			top: margin,
+			bottom: margin,
+			left: margin,
+			right: margin,
+			background: { r: 0, g: 0, b: 0, alpha: 0 },
+		})
+		.composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
+		.raw()
+		.toBuffer({ resolveWithObject: true });
+	let pipeline = sharp(padded.data, { raw: padded.info }).extract({
+		left: margin,
+		top: margin,
+		width: width,
+		height: height,
+	});
+	if (!hasAlpha) pipeline = pipeline.removeAlpha();
+	return { data: await pipeline.png().toBuffer(), notes: notes };
+}
+
+async function captureComposedScreenshot(args, encodeOpts) {
+	const highlights = args.highlights ?? [];
+	for (const [i, h] of highlights.entries()) {
+		const rect = [h.x, h.y, h.width, h.height];
+		const hasRect = rect.every(Number.isFinite);
+		const anyRect = rect.some(v => v != null);
+		if (h.selector != null ? anyRect : !hasRect) {
+			throw new Error(`Highlight ${i + 1} needs either a selector or all of x, y, width and height`);
+		}
+	}
+	const color = args.highlight_color ?? defaultHighlightColor;
+	if (!/^(#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|[a-zA-Z]+|rgba?\([\d\s.,%]+\))$/.test(color)) {
+		throw new Error(`Invalid highlight_color "${color}" — use a hex, rgb()/rgba() or named color`);
+	}
+	if (args.save_path != null && path.extname(args.save_path).toLowerCase() !== '.png') {
+		throw new Error(`save_path must end in .png (got "${args.save_path}")`);
+	}
+
+	let scope = page;
+	let scopeName = 'the workbench';
+	let frameBox;
+	if (args.target === 'webview' && (args.webview_title || args.webview_url || args.webview_index != null)) {
+		const webview = await findWebviewFrameLocator({
+			title: args.webview_title,
+			url: args.webview_url,
+			index: args.webview_index,
+			extensionId: sessionConfig.extensionId,
+		});
+		if (webview == null) throw new Error('No webview matched webview_title / webview_url / webview_index');
+
+		frameBox = await (await webview.outerFrame.frameElement()).boundingBox();
+		if (frameBox == null) throw new Error('The matched webview is not visible');
+
+		scope = webview.frameLocator;
+		scopeName = 'the webview';
+	}
+
+	const resolveBox = async (selector, label) => {
+		const box = await scope
+			.locator(selector)
+			.first()
+			.boundingBox({ timeout: 2000 })
+			.catch(() => null);
+		if (box == null || box.width === 0 || box.height === 0) {
+			throw new Error(`${label} "${selector}" matched no visible element in ${scopeName}`);
+		}
+		return box;
+	};
+	const win = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+	const getOrigin = async () =>
+		args.selector != null
+			? resolveBox(args.selector, 'selector')
+			: (frameBox ?? { x: 0, y: 0, width: win.width, height: win.height });
+
+	if (args.clean) await blurActiveElements();
+	if (args.park_mouse != null) {
+		const o = await getOrigin();
+		await page.mouse.move(o.x + args.park_mouse.x, o.y + args.park_mouse.y);
+	}
+	if (args.clean || args.park_mouse != null) await page.waitForTimeout(150);
+
+	const origin = await getOrigin();
+	const rect = args.clip
+		? { x: origin.x + args.clip.x, y: origin.y + args.clip.y, width: args.clip.width, height: args.clip.height }
+		: origin;
+	// KEEP: snap outward to whole CSS px; Playwright floors a fractional clip width/height (enclosingIntSize)
+	const snap = r => ({
+		x0: Math.floor(r.x + 1e-3),
+		y0: Math.floor(r.y + 1e-3),
+		x1: Math.ceil(r.x + r.width - 1e-3),
+		y1: Math.ceil(r.y + r.height - 1e-3),
+	});
+	const boundsName = frameBox != null ? 'the webview' : 'the window';
+	const bounds = { x0: 0, y0: 0, x1: win.width, y1: win.height };
+	if (frameBox != null) {
+		const frame = snap(frameBox);
+		bounds.x0 = Math.max(bounds.x0, frame.x0);
+		bounds.y0 = Math.max(bounds.y0, frame.y0);
+		bounds.x1 = Math.min(bounds.x1, frame.x1);
+		bounds.y1 = Math.min(bounds.y1, frame.y1);
+	}
+	const crop = snap(rect);
+	const x0 = Math.max(bounds.x0, crop.x0);
+	const y0 = Math.max(bounds.y0, crop.y0);
+	const x1 = Math.min(bounds.x1, crop.x1);
+	const y1 = Math.min(bounds.y1, crop.y1);
+	if (x1 <= x0 || y1 <= y0) throw new Error(`The crop rectangle lies entirely outside ${boundsName}`);
+
+	const notes = [];
+	const clampedSides = [
+		crop.x0 < bounds.x0 && 'left',
+		crop.y0 < bounds.y0 && 'top',
+		crop.x1 > bounds.x1 && 'right',
+		crop.y1 > bounds.y1 && 'bottom',
+	].filter(Boolean);
+	if (clampedSides.length) notes.push(`Crop clamped to ${boundsName} on: ${clampedSides.join(', ')}`);
+
+	const boxes = [];
+	for (const [i, h] of highlights.entries()) {
+		let box =
+			h.selector != null
+				? await resolveBox(h.selector, `Highlight ${i + 1} selector`)
+				: { x: origin.x + h.x, y: origin.y + h.y, width: h.width, height: h.height };
+		if (h.selector != null && frameBox != null) {
+			const bx0 = Math.max(box.x, frameBox.x);
+			const by0 = Math.max(box.y, frameBox.y);
+			const bx1 = Math.min(box.x + box.width, frameBox.x + frameBox.width);
+			const by1 = Math.min(box.y + box.height, frameBox.y + frameBox.height);
+			if (bx1 <= bx0 || by1 <= by0) {
+				notes.push(`Highlight ${i + 1} skipped: its element lies outside the webview`);
+				continue;
+			}
+			const frameSides = [
+				bx0 > box.x && 'left',
+				by0 > box.y && 'top',
+				bx1 < box.x + box.width && 'right',
+				by1 < box.y + box.height && 'bottom',
+			].filter(Boolean);
+			if (frameSides.length) {
+				notes.push(`Highlight ${i + 1} element clamped to the webview on: ${frameSides.join(', ')}`);
+				box = { x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 };
+			}
+		}
+		const pad = h.padding ?? defaultHighlightPadding;
+		boxes.push({
+			n: i + 1,
+			x: box.x - pad - x0,
+			y: box.y - pad - y0,
+			width: box.width + pad * 2,
+			height: box.height + pad * 2,
+		});
+	}
+
+	let data = await page.screenshot({
+		clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+		scale: args.save_path != null ? 'device' : (args.scale ?? 'device'),
+	});
+	if (boxes.length) {
+		const drawn = await drawHighlights(data, boxes, color, x1 - x0);
+		data = drawn.data;
+		notes.push(...drawn.notes);
+	}
+
+	if (args.save_path != null) {
+		const savePath = path.resolve(args.save_path);
+		await mkdir(path.dirname(savePath), { recursive: true });
+		await writeFile(savePath, data);
+		// SEE: PNG IHDR stores width/height as big-endian uint32 at byte offsets 16 and 20
+		notes.unshift(`Saved ${savePath} (${data.readUInt32BE(16)}x${data.readUInt32BE(20)} px)`);
+		if (args.scale === 'css') {
+			const sharp = (await import('sharp')).default;
+			data = await sharp(data)
+				.resize({ width: x1 - x0, height: y1 - y0, fit: 'fill' })
+				.png()
+				.toBuffer();
+		}
+	}
+
+	const preview = await imageResult(data, encodeOpts);
+	if (notes.length) preview.content.unshift({ type: 'text', text: notes.join('\n') });
+	return preview;
 }
 
 // =============================================================================
@@ -911,6 +1466,19 @@ server.tool(
 			.describe(
 				'Simulate a subscription right after activation, so Pro-gated features are usable without a separate set_account round-trip. See the set_account tool for what each plan means.',
 			),
+		extensions: z
+			.array(z.string())
+			.optional()
+			.describe(
+				'IDs (publisher.name) of extensions installed in your own VS Code to copy into the session, e.g. a theme: ["daylerees.rainglow"]. Read from ~/.vscode/extensions (~/.vscode-insiders/extensions for flavor "insiders"; $VSCODE_EXTENSIONS overrides); the highest installed version wins. An ID that is not installed fails the launch before VS Code starts.',
+			),
+		device_scale_factor: z
+			.number()
+			.positive()
+			.optional()
+			.describe(
+				"Force the window device scale factor (e.g. 2 for 2x screenshots on a 1x display). Default: the display's own.",
+			),
 	},
 	async args => {
 		if (state === 'ready') {
@@ -922,6 +1490,11 @@ server.tool(
 
 		state = 'launching';
 		try {
+			if (tempDir != null || sessionDir != null) {
+				await cleanup();
+				state = 'launching';
+			}
+
 			// Reap anything a prior SIGKILLed inspector run leaked (crashpad_handler /
 			// gsettings proxy-monitor) before starting a new one.
 			if (process.platform === 'linux') sweepOrphans();
@@ -932,6 +1505,9 @@ server.tool(
 			const flavor = args.flavor ?? 'stable';
 			const activationWait = args.activation_wait ?? agentConfig.activationWait ?? 8000;
 			const workspace = args.workspace_path ? path.resolve(args.workspace_path) : extensionPath;
+			const localExtensions = args.extensions?.length
+				? await resolveLocalExtensions(args.extensions, getUserExtensionsRoot(flavor))
+				: [];
 
 			sessionConfig = {
 				extensionPath,
@@ -964,6 +1540,13 @@ server.tool(
 				sessionDir = path.join(extensionPath, '.vscode-test', 'agent-sessions', args.session);
 				userDataDir = path.join(sessionDir, 'user-data');
 				extensionsDir = path.join(sessionDir, 'extensions');
+
+				const livePids = listVSCodeUsingUserDataDir(userDataDir);
+				if (livePids.length) {
+					throw new Error(
+						`Session "${args.session}" is already in use by a running VS Code (pid ${livePids.join(', ')}) — likely another agent's. Pass a different session name.`,
+					);
+				}
 			} else {
 				tempDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'vscode-agent-')));
 				userDataDir = path.join(tempDir, 'user-data');
@@ -974,6 +1557,7 @@ server.tool(
 			const settingsDir = path.join(userDataDir, 'User');
 			await mkdir(settingsDir, { recursive: true });
 			await mkdir(extensionsDir, { recursive: true });
+			if (localExtensions.length) await seedExtensions(localExtensions, extensionsDir);
 
 			// Write settings
 			const settings = {
@@ -995,6 +1579,10 @@ server.tool(
 				`--extensions-dir=${extensionsDir}`,
 				`--user-data-dir=${userDataDir}`,
 			];
+
+			if (args.device_scale_factor != null) {
+				launchArgs.push(`--force-device-scale-factor=${args.device_scale_factor}`);
+			}
 
 			if (sessionDir != null) {
 				// Store secrets in an encrypted file inside the session dir rather than an OS keyring,
@@ -1120,6 +1708,20 @@ server.tool(
 				}
 			}
 
+			if (localExtensions.length) {
+				parts.push(`Extensions: ${localExtensions.map(e => `${e.id}@${e.version}`).join(', ')}`);
+			}
+
+			if (settings['workbench.colorTheme'] != null) {
+				parts.push(
+					await ensureColorTheme(
+						settings['workbench.colorTheme'],
+						path.join(settingsDir, 'settings.json'),
+						localExtensions,
+					),
+				);
+			}
+
 			if (sessionDir != null) parts.push(`Session: "${args.session}" (persisted at ${sessionDir})`);
 
 			if (args.account != null) {
@@ -1179,7 +1781,7 @@ server.tool('get_status', 'Get the current session state.', async () => {
 // --- screenshot --------------------------------------------------------------
 server.tool(
 	'screenshot',
-	`Capture a screenshot of the VS Code window or a specific webview. Returns an inline image, downscaled to ${DEFAULT_SCREENSHOT_DIMENSION}px longest side and ${DEFAULT_SCREENSHOT_FORMAT}-compressed by default (image cost scales with resolution). Prefer target:"webview" for a scoped shot, or aria_snapshot/evaluate_in_webview for text/geometry when you don't need pixels.`,
+	`Capture a screenshot of the VS Code window or a specific webview. Returns an inline image, downscaled to ${DEFAULT_SCREENSHOT_DIMENSION}px longest side and ${DEFAULT_SCREENSHOT_FORMAT}-compressed by default (image cost scales with resolution). Prefer target:"webview" for a scoped shot, or aria_snapshot/evaluate_in_webview for text/geometry when you don't need pixels. For docs/release-note images: crop with selector and/or clip, draw highlights, and write a full-resolution PNG with save_path. Coordinates (clip, highlight rects, park_mouse) are CSS px relative to the crop origin: the selector's element box if selector is set, else the matched webview's box (target:"webview"), else the window's top-left.`,
 	{
 		target: z.enum(['full', 'webview']).optional().describe('What to capture (default: full)'),
 		webview_title: z.string().optional().describe('Title of the webview to capture (for target: webview)'),
@@ -1199,7 +1801,9 @@ server.tool(
 		scale: z
 			.enum(['css', 'device'])
 			.optional()
-			.describe('Screenshot scale — "device" for full DPI, "css" for CSS pixels (default: device)'),
+			.describe(
+				'Screenshot scale — "device" for full DPI, "css" for CSS pixels (default: device). With save_path, the saved PNG stays device scale and "css" applies only to the inline preview.',
+			),
 		max_dimension: z
 			.number()
 			.int()
@@ -1220,12 +1824,68 @@ server.tool(
 			.describe(
 				`Compression quality 1-100 for webp/jpeg (default ${DEFAULT_SCREENSHOT_QUALITY}); ignored for png.`,
 			),
+		selector: z
+			.string()
+			.optional()
+			.describe(
+				'CSS selector to crop to (first match). Resolved inside the targeted webview when target:"webview" with a webview match arg, else in the workbench. Its box becomes the crop origin.',
+			),
+		clip: z
+			.object({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() })
+			.optional()
+			.describe(
+				'Crop rectangle in CSS px relative to the crop origin. With selector, use it to pad or trim around the element (negative x/y pads). Clamped to the window, or to the webview with target "webview".',
+			),
+		save_path: z
+			.string()
+			.optional()
+			.describe(
+				'Write the final image to this .png path (absolute recommended; relative resolves against the server cwd) at device scale with no downscale; parent dirs are created. The inline preview still follows max_dimension/format/quality.',
+			),
+		highlights: z
+			.array(
+				z.object({
+					selector: z.string().optional(),
+					x: z.number().optional(),
+					y: z.number().optional(),
+					width: z.number().positive().optional(),
+					height: z.number().positive().optional(),
+					padding: z.number().min(0).optional(),
+				}),
+			)
+			.optional()
+			.describe(
+				`Boxes drawn onto the captured image (never into the DOM): each is a selector (resolved like selector) or an x/y/width/height rect relative to the crop origin, grown by padding (default ${defaultHighlightPadding} CSS px). A stroke that would cross the image edge is pulled inside and reported.`,
+			),
+		highlight_color: z
+			.string()
+			.optional()
+			.describe(`Highlight stroke and glow color (default ${defaultHighlightColor})`),
+		clean: z
+			.boolean()
+			.optional()
+			.describe(
+				'Blur the focused element in every frame (incl. shadow roots) before capture, to drop focus rings and open dropdowns.',
+			),
+		park_mouse: z
+			.object({ x: z.number(), y: z.number() })
+			.optional()
+			.describe(
+				'Move the mouse here (relative to the crop origin) before capture so hover states/tooltips go away. Park inside empty webview space: moving outside a webview does not clear hovers within it.',
+			),
 	},
 	async args => {
 		requireReady();
 		const screenshotOpts = { fullPage: true };
 		if (args.scale) screenshotOpts.scale = args.scale;
 		const encodeOpts = { maxDimension: args.max_dimension, format: args.format, quality: args.quality };
+		if (wantsComposedScreenshot(args)) {
+			try {
+				return await captureComposedScreenshot(args, encodeOpts);
+			} catch (e) {
+				return errorResult(`Screenshot failed: ${e.message}`);
+			}
+		}
 		try {
 			if (args.target === 'webview' && (args.webview_title || args.webview_url || args.webview_index != null)) {
 				// Try to find and screenshot just the webview

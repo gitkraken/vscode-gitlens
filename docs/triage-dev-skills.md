@@ -772,6 +772,7 @@ absolute path, even from a worktree-isolated session.
 | `.work/reviews/`                        | `/deep-review`, `/ux-review`                               | Review write-ups not tied to a dev folder                         |
 | `.work/live/{feature}-{exercise,perf}/` | `/live-exercise`, `/live-perf`                             | `findings.md`, `baseline.md`, `open-questions.md`, `decisions.md` |
 | `.work/design/`                         | Design mocks and prototypes                                | Standalone HTML/asset mocks                                       |
+| `.work/screenshots/{set}/`              | `/demo-screenshots`                                        | Raw PNG crops for release notes, help center and marketing        |
 
 The distinction between `dev/` and `live/` is intent versus observation: `dev/` records what we are
 going to do and why, keyed by work item; `live/` records what a running instance actually did, keyed
