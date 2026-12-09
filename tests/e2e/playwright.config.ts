@@ -27,6 +27,8 @@ const performanceRequested =
 		return false;
 	});
 
+const reportDir = process.env.GL_E2E_REPORT_DIR ?? '../../out/e2e-report';
+
 // oxlint-disable-next-line import/no-default-export
 export default defineConfig<CustomOptions>({
 	use: {
@@ -41,9 +43,19 @@ export default defineConfig<CustomOptions>({
 		video: 'on-first-retry',
 		screenshot: 'only-on-failure',
 	},
-	reporter: 'list', // process.env.CI ? 'html' : 'list',
+	// KEEP: the benchmark runs this config right after the functional run — report only the functional run
+	reporter:
+		process.env.CI && !performanceRequested
+			? [
+					['list'],
+					['html', { open: 'never', outputFolder: `${reportDir}/html` }],
+					['json', { outputFile: `${reportDir}/results.json` }],
+					['junit', { outputFile: `${reportDir}/junit.xml` }],
+				]
+			: 'list',
 	timeout: 60000, // 1 minute
 	retries: process.env.CI ? 2 : 0,
+	forbidOnly: Boolean(process.env.CI),
 	fullyParallel: true,
 	workers: process.env.CI ? 4 : 8,
 	expect: {
@@ -51,7 +63,8 @@ export default defineConfig<CustomOptions>({
 	},
 	globalSetup: './setup',
 	testDir: './specs',
-	outputDir: '../../out/test-results',
+	// KEEP: a separate dir — Playwright clears outputDir at start, and the benchmark would wipe the functional run's traces
+	outputDir: performanceRequested ? '../../out/test-results-performance' : '../../out/test-results',
 	// One project per editor (see editors.ts). VS Code is always registered; a fork is registered only
 	// when its binary path env var is set, so a plain `pnpm test:e2e` (no --project) runs just VS Code
 	// instead of trying to launch forks that aren't provisioned locally.
