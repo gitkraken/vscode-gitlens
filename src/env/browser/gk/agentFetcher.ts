@@ -7,6 +7,7 @@ export type GkAgent = {
 	readonly displayName: string;
 	readonly detected: boolean;
 	readonly executable?: string;
+	readonly type?: 'cli' | 'gui';
 	readonly mcpSupported: boolean;
 	readonly mcpInstalled: boolean;
 	readonly hooksSupported: boolean;

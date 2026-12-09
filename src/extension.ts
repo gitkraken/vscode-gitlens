@@ -14,6 +14,7 @@ import { getLoggableName, Logger } from '@gitlens/utils/logger.js';
 import { flatten } from '@gitlens/utils/object.js';
 import { Stopwatch } from '@gitlens/utils/stopwatch.js';
 import { compare, fromString, satisfies } from '@gitlens/utils/version.js';
+import { registerAgentTelemetry } from './agents/agentTelemetry.js';
 import { Api } from './api/api.js';
 import type {
 	CreatePullRequestActionContext,
@@ -277,6 +278,7 @@ export async function activate(context: ExtensionContext): Promise<GitLensApi | 
 	setFeatureFlagTelemetryGlobalAttributes(container);
 	// Re-set once the fetch lands so a first activation still carries flag attribution
 	void container.featureFlags.whenReady.then(() => setFeatureFlagTelemetryGlobalAttributes(container));
+	context.subscriptions.push(registerAgentTelemetry(container));
 
 	const api = new Api(container);
 	const mode = container.mode;

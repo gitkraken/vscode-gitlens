@@ -26,6 +26,14 @@
   'global.account.createdOn': string,
   'global.account.id': string,
   'global.account.verified': boolean,
+  // Comma-joined, sorted, lowercased names of CLI agents the GitKraken CLI reports as detected (e.g. `claude-cli,codex`); empty when none, absent when unknown
+  'global.agents.cli.ids': string,
+  // Comma-joined, sorted, lowercased ids of installed agent extensions
+  'global.agents.extensions.ids': string,
+  // The host IDE's built-in chat, by host id (e.g. `code`, `cursor`); absent when the host has none GitLens supports
+  'global.agents.ideChat': string,
+  // JSON map of agent id to version (sorted keys), for agents whose version is known
+  'global.agents.versions': string,
   'global.cloudIntegrations.connected.count': number,
   'global.cloudIntegrations.connected.ids': string,
   'global.debugging': boolean,

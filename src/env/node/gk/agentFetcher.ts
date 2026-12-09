@@ -8,6 +8,7 @@ export type GkAgent = {
 	readonly displayName: string;
 	readonly detected: boolean;
 	readonly executable?: string;
+	readonly type?: 'cli' | 'gui';
 	readonly mcpSupported: boolean;
 	readonly mcpInstalled: boolean;
 	readonly hooksSupported: boolean;
@@ -68,6 +69,7 @@ function parseAgents(output: string): GkAgent[] {
 			displayName: a.displayName,
 			detected: a.detected,
 			executable: typeof a.executable === 'string' ? a.executable : undefined,
+			type: a.type === 'cli' || a.type === 'gui' ? a.type : undefined,
 			mcpSupported: a.mcpSupported,
 			mcpInstalled: a.mcpInstalled,
 			hooksSupported: a.hooksSupported,
