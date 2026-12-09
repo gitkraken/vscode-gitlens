@@ -7116,6 +7116,7 @@
 	"{count, plural, one{{count} pull request needs reviewers} other{{count} pull requests need reviewers}}": "{count, plural, one{{count} solicitud de incorporación de cambios necesita revisores} other{{count} solicitudes de incorporación de cambios necesitan revisores}}",
 	"{count, plural, one{{count} pull request needs your review} other{{count} pull requests need your review}}": "{count, plural, one{{count} solicitud de incorporación de cambios necesita su revisión} other{{count} solicitudes de incorporación de cambios necesitan su revisión}}",
 	"{count, plural, one{{count} pull request requires follow-up} other{{count} pull requests require follow-up}}": "{count, plural, one{{count} solicitud de incorporación de cambios requiere seguimiento} other{{count} solicitudes de incorporación de cambios requieren seguimiento}}",
+	"{count, plural, one{{count} selected item is no longer offered for cleanup.} other{{count} selected items are no longer offered for cleanup.}}": "{count, plural, one{{count} elemento seleccionado ya no se ofrece para la limpieza.} other{{count} elementos seleccionados ya no se ofrecen para la limpieza.}}",
 	"{count, plural, one{{count} selected} other{{count} selected}}": "{count, plural, one{{count} seleccionado} other{{count} seleccionados}}",
 	"{count, plural, one{{count} session} other{{count} sessions}}": "{count, plural, one{{count} sesión} other{{count} sesiones}}",
 	"{count, plural, one{{count} subagent} other{{count} subagents}}": "{count, plural, one{{count} subagente} other{{count} subagentes}}",

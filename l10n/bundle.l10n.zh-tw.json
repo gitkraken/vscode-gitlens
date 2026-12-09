@@ -7116,6 +7116,7 @@
 	"{count, plural, one{{count} pull request needs reviewers} other{{count} pull requests need reviewers}}": "{count, plural, other{{count} 個提取要求需要審查者}}",
 	"{count, plural, one{{count} pull request needs your review} other{{count} pull requests need your review}}": "{count, plural, other{{count} 個提取要求需要你的審查}}",
 	"{count, plural, one{{count} pull request requires follow-up} other{{count} pull requests require follow-up}}": "{count, plural, other{{count} 個提取要求需要跟進}}",
+	"{count, plural, one{{count} selected item is no longer offered for cleanup.} other{{count} selected items are no longer offered for cleanup.}}": "{count, plural, one{{count} 個已選取的項目不再提供清理。} other{{count} 個已選取的項目不再提供清理。}}",
 	"{count, plural, one{{count} selected} other{{count} selected}}": "{count, plural, one{已選取 {count} 個} other{已選取 {count} 個}}",
 	"{count, plural, one{{count} session} other{{count} sessions}}": "{count, plural, other{{count} 個工作階段}}",
 	"{count, plural, one{{count} subagent} other{{count} subagents}}": "{count, plural, other{{count} 個子代理}}",

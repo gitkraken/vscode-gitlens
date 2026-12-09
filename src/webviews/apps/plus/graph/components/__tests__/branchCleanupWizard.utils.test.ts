@@ -248,13 +248,40 @@ suite('reconcileBranchCleanupSelection', () => {
 
 		assert.deepStrictEqual(result.selected, selected);
 		assert.strictEqual(result.changed.size, 0);
+		assert.strictEqual(result.missing, 0);
 	});
 
-	test('drops items that disappeared without reporting them as changed', () => {
+	test('drops items that disappeared without reporting them as changed, and counts them as missing', () => {
 		const result = reconcileBranchCleanupSelection(keys([merged, rebased]), [merged, stale]);
 
 		assert.deepStrictEqual(keySet(result.selected), keySet(keys([merged])));
 		assert.strictEqual(result.changed.size, 0);
+		assert.strictEqual(result.missing, 1);
+	});
+
+	test('counts a selected item whose key changed because a worktree appeared as missing', () => {
+		const withWorktree = branch('feature/merged', {
+			worktree: { path: '/worktrees/m', hasWorkingChanges: false, agentActive: false },
+		});
+
+		const result = reconcileBranchCleanupSelection(keys([merged]), [withWorktree]);
+
+		assert.strictEqual(result.selected.size, 0);
+		assert.strictEqual(result.changed.size, 0);
+		assert.strictEqual(result.missing, 1);
+	});
+
+	test('does not count unselected items or changed items as missing', () => {
+		const moved = branch('feature/merged', { sha: 'new-sha' });
+
+		const result = reconcileBranchCleanupSelection(keys([merged]), [moved, stale]);
+
+		assert.strictEqual(result.changed.size, 1);
+		assert.strictEqual(result.missing, 0);
+	});
+
+	test('counts every selected item as missing when nothing is listed', () => {
+		assert.strictEqual(reconcileBranchCleanupSelection(keys([merged, stale]), []).missing, 2);
 	});
 
 	test('deselects and reports an item that got riskier', () => {

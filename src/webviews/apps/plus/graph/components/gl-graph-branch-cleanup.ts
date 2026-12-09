@@ -459,6 +459,17 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			outline: var(--gl-border-width) solid var(--gl-color-border-focus);
 			outline-offset: 2px;
 		}
+
+		@media (height <= 640px) {
+			:host {
+				overflow: hidden auto;
+			}
+
+			.body {
+				flex: none;
+				overflow: visible;
+			}
+		}
 	`;
 	static override styles = [scrollableBase, srOnly, GlGraphBranchCleanup.componentStyles];
 
@@ -485,6 +496,8 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 
 	@state()
 	private _planChanged = false;
+	private _missing = 0;
+	private _ignoreMissing = false;
 
 	@state()
 	private _repoChangedWhileConfirming = false;
@@ -541,6 +554,8 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		this._step = 'review';
 		this._changed = new Set();
 		this._planChanged = false;
+		this._missing = 0;
+		this._ignoreMissing = false;
 		this._repoChangedWhileConfirming = false;
 		super.disconnectedCallback?.();
 	}
@@ -597,8 +612,13 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 				}
 			} else {
 				const previousPlan = this._step === 'confirm' ? this.getPlan(this._reconciledScan) : undefined;
-				const { selected, changed } = reconcileBranchCleanupSelection(this._selected, scan.items);
+				const { selected, changed, missing } = reconcileBranchCleanupSelection(this._selected, scan.items);
 				this._selected = selected;
+				if (this._ignoreMissing) {
+					this._ignoreMissing = false;
+				} else {
+					this._missing += missing;
+				}
 				if (changed.size) {
 					this._changed = new Set([...this._changed, ...changed]);
 				}
@@ -728,6 +748,8 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			this._changed = new Set();
 		}
 		this._planChanged = false;
+		this._missing = 0;
+		this._ignoreMissing = false;
 	}
 
 	private goToStep(step: BranchCleanupStep, focus: boolean): void {
@@ -837,6 +859,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		this._deleteResult = undefined;
 		this._deleteFailed = false;
 		this.goToStep('review', true);
+		this._ignoreMissing = true;
 
 		const repoPath = this.repoPath;
 		if (repoPath == null) return;
@@ -887,7 +910,8 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		}
 
 		const changed = scan?.items.filter(item => this._changed.has(getBranchCleanupItemKey(item))).length ?? 0;
-		if (!changed && !this._planChanged) return nothing;
+		const missing = this._missing;
+		if (!changed && !missing && !this._planChanged) return nothing;
 
 		return html`<div class="notice">
 			<code-icon icon="info"></code-icon>
@@ -899,6 +923,16 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 									'{count, plural, one{{count} item changed since it was selected and was deselected.} other{{count} items changed since they were selected and were deselected.}}',
 								),
 								{ count: changed },
+							)
+						: nothing
+				}
+				${
+					missing
+						? formatPlural(
+								l10n.t(
+									'{count, plural, one{{count} selected item is no longer offered for cleanup.} other{{count} selected items are no longer offered for cleanup.}}',
+								),
+								{ count: missing },
 							)
 						: nothing
 				}

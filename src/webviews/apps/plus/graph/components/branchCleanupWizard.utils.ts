@@ -120,21 +120,23 @@ export function getDefaultBranchCleanupSelection(
 export function reconcileBranchCleanupSelection(
 	selected: BranchCleanupSelection,
 	items: readonly BranchCleanupScanItem[],
-): { selected: Map<string, BranchCleanupScanItem>; changed: Set<string> } {
+): { selected: Map<string, BranchCleanupScanItem>; changed: Set<string>; missing: number } {
 	const reconciled = new Map<string, BranchCleanupScanItem>();
 	const changed = new Set<string>();
+	let listed = 0;
 	for (const item of items) {
 		const key = getBranchCleanupItemKey(item);
 		const previous = selected.get(key);
 		if (previous == null) continue;
 
+		listed++;
 		if (isBranchCleanupItemRiskier(previous, item)) {
 			changed.add(key);
 		} else {
 			reconciled.set(key, item);
 		}
 	}
-	return { selected: reconciled, changed: changed };
+	return { selected: reconciled, changed: changed, missing: selected.size - listed };
 }
 
 export function setBranchCleanupItemSelected(
