@@ -878,14 +878,21 @@ suite('agentProviderIcon', () => {
 		assert.strictEqual(agentProviderIcon('claude-code'), 'claude');
 		assert.strictEqual(agentProviderIcon('copilot'), 'copilot');
 		assert.strictEqual(agentProviderIcon('codex'), 'openai');
-		assert.strictEqual(agentProviderIcon('cursor'), 'cursor');
 		assert.strictEqual(agentProviderIcon('opencode'), 'gl-provider-opencode');
+	});
+
+	test('marks the agents the CLI relays that have no descriptor yet', () => {
+		assert.strictEqual(agentProviderIcon('antigravity'), 'gl-provider-antigravity');
+		assert.strictEqual(agentProviderIcon('augment'), 'gl-provider-augment');
+		assert.strictEqual(agentProviderIcon('cursor'), 'gl-provider-cursor');
+		assert.strictEqual(agentProviderIcon('grok'), 'gl-provider-grok');
+		assert.strictEqual(agentProviderIcon('pi'), 'gl-provider-pi');
 	});
 
 	test('falls back to the generic mark for an agent with no glyph', () => {
 		// A glyph name absent from the font renders as tofu rather than falling back, so an agent
 		// without a mark of its own must resolve to `robot` here.
-		assert.strictEqual(agentProviderIcon('antigravity'), 'robot');
+		assert.strictEqual(agentProviderIcon('kiro'), 'robot');
 		assert.strictEqual(agentProviderIcon(undefined), 'robot');
 		assert.strictEqual(agentProviderIcon(''), 'robot');
 	});
@@ -906,8 +913,21 @@ suite('agentProviderIcon', () => {
 
 	test('every GitLens-contributed mark names a glyph the glicons font actually carries', () => {
 		// The tofu check: a `gl-` name absent from the generated map renders as an empty box.
-		for (const capabilities of agentCapabilities) {
-			const icon = agentProviderIcon(capabilities.providerId);
+		const ids = [
+			...agentCapabilities.map(c => c.providerId),
+			'antigravity',
+			'antigravity-cli',
+			'augment',
+			'cursor',
+			'grok',
+			'jules',
+			'pi',
+			'trae',
+			'windsurf',
+			'zed',
+		];
+		for (const id of ids) {
+			const icon = agentProviderIcon(id);
 			if (!icon.startsWith('gl-')) continue;
 
 			assert.ok(Object.hasOwn(iconMap, icon.slice('gl-'.length)), icon);

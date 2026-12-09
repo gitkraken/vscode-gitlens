@@ -10,7 +10,11 @@ import {
 	window,
 	workspace,
 } from 'vscode';
-import { claudeCodeCapabilities, getAgentCapabilitiesByProviderId } from '@gitlens/agents/agentCapabilities.js';
+import {
+	claudeCodeCapabilities,
+	getAgentCapabilitiesByProviderId,
+	getAgentIcon,
+} from '@gitlens/agents/agentCapabilities.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { arePathsEqual } from '@gitlens/utils/path.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
@@ -63,7 +67,6 @@ import {
 	getManualActivationHint,
 	stripHintCodeMarkers,
 } from './utils/agentHooks.js';
-import { getAgentProviderIcon } from './utils/agentIcon.js';
 
 /** Value carried by a `gitlens:agent-session…` webview-item context — mirrors
  *  `agentUtils.ts`'s `AgentSessionContextValue` (webview-side). Declared separately here rather
@@ -1500,7 +1503,7 @@ export class AgentStatusService implements Disposable {
 				for (const s of workspaceSessions) {
 					const worktreeName = this.getWorktreeMetadataForSession(s)?.name;
 					items.push({
-						label: `$(${getAgentProviderIcon(s.providerId)}) ${getSessionDisplayName(s, worktreeName)}`,
+						label: `$(${getAgentIcon(s.providerId)}) ${getSessionDisplayName(s, worktreeName)}`,
 						description: s.status,
 						detail: worktreeName ? l10n.t('worktree: {0}', worktreeName) : undefined,
 						session: s,
@@ -1512,7 +1515,7 @@ export class AgentStatusService implements Disposable {
 				items.push(createQuickPickSeparator(l10n.t('Other workspaces')));
 				for (const s of externalSessions) {
 					items.push({
-						label: `$(${getAgentProviderIcon(s.providerId)}) ${getSessionDisplayName(s, this.getWorktreeMetadataForSession(s)?.name)}`,
+						label: `$(${getAgentIcon(s.providerId)}) ${getSessionDisplayName(s, this.getWorktreeMetadataForSession(s)?.name)}`,
 						description: s.status,
 						detail: s.workspacePath ?? undefined,
 						session: s,

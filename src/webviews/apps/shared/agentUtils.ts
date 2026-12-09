@@ -1,5 +1,9 @@
 import * as l10n from '@vscode/l10n';
-import { getAgentCapabilities, getAgentCapabilitiesByProviderId } from '@gitlens/agents/agentCapabilities.js';
+import {
+	getAgentCapabilities,
+	getAgentCapabilitiesByProviderId,
+	getAgentIcon,
+} from '@gitlens/agents/agentCapabilities.js';
 import { getNumericFormat } from '@gitlens/utils/date.js';
 import type {
 	AgentSessionState,
@@ -53,20 +57,10 @@ export function canResolvePermission(
  *  moment something is punched through it or laid over it. Phase belongs on `gl-agent-mark`; this
  *  only says who.
  *
- *  Both id namespaces are tried, since callers pass either a `providerId` (`claudeCode`) or the CLI's
- *  hook-client id (`claude-code`). `cursor` — relayed by the CLI but with no descriptor GitLens can
- *  consume (see `areHooksOfferedForAgent`) — keeps its explicit glyph. An unknown id lands on the
- *  robot rather than falling back to the raw id the way the label does: a bogus label still reads as
- *  something, whereas a glyph name in neither font renders as tofu. */
+ *  Callers pass either a `providerId` (`claudeCode`) or the CLI's hook-client id (`claude-code`); see
+ *  {@link getAgentIcon}. */
 export function agentProviderIcon(providerId: string | undefined): string {
-	if (!providerId) return 'robot';
-
-	const capabilities = getAgentCapabilitiesByProviderId(providerId) ?? getAgentCapabilities(providerId);
-	if (capabilities != null) return toWebviewIconName(capabilities.icon);
-
-	if (providerId === 'cursor') return 'cursor';
-
-	return 'robot';
+	return toWebviewIconName(getAgentIcon(providerId));
 }
 
 /** Converts a host `ThemeIcon` id from `AgentCapabilities.icon` into the `<code-icon>` name for the
