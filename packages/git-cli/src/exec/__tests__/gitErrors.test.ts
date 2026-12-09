@@ -482,6 +482,20 @@ suite('getGitCommandError() Test Suite', () => {
 		assert.strictEqual(captureReason('worktree-delete', ex), 'defaultWorkingTree');
 	});
 
+	test('maps worktree-delete stderr to "notAWorktree" reason when the folder has no .git file', () => {
+		const ex = makeGitError(
+			"fatal: validation failed, cannot remove working tree: '/repo/../wt/.git' does not exist",
+		);
+		assert.strictEqual(captureReason('worktree-delete', ex), 'notAWorktree');
+	});
+
+	test('does not map other worktree-delete validation failures to "notAWorktree"', () => {
+		const ex = makeGitError(
+			"fatal: validation failed, cannot remove working tree: '/wt/.git' is not a .git file, error code 7",
+		);
+		assert.strictEqual(captureReason('worktree-delete', ex), undefined);
+	});
+
 	// Both routes to `emptyCommit` gate the same UI choice (record the empty commit, or skip it), so
 	// both have to land on that reason rather than falling through to a raw git error.
 	test('maps paused-operation-continue stderr to "emptyCommit" reason (sequencer message)', () => {

@@ -17,6 +17,7 @@ export type BranchCleanupSelection = ReadonlyMap<string, BranchCleanupScanItem>;
 export type BranchCleanupPlan = {
 	items: BranchCleanupScanItem[];
 	nothingLost: BranchCleanupScanItem[];
+	nothingLostWorktreeFolders: boolean;
 	unmergedCommits: BranchCleanupScanItem[];
 	uncommittedChanges: BranchCleanupScanItem[];
 	agentSessions: BranchCleanupScanItem[];
@@ -58,7 +59,8 @@ export function isBranchCleanupItemRiskier(previous: BranchCleanupScanItem, next
 	if (hasLandedReason(previous) && !hasLandedReason(next)) return true;
 	if ((next.ownCommits ?? Infinity) > (previous.ownCommits ?? Infinity)) return true;
 
-	if (next.worktree != null && previous.worktree != null) {
+	if (next.worktree != null) {
+		if (previous.worktree == null || next.worktree.path !== previous.worktree.path) return true;
 		if (next.worktree.agentActive && !previous.worktree.agentActive) return true;
 		if (
 			getWorkingChangesRisk(next.worktree.hasWorkingChanges) >
@@ -203,6 +205,10 @@ export function hasBranchCleanupUnmergedCommits(item: BranchCleanupScanItem): bo
 	return item.kind === 'review' && item.ownCommits !== 0 && !hasLandedReason(item);
 }
 
+export function hasBranchCleanupWorktreeFolder(item: BranchCleanupScanItem): boolean {
+	return item.type === 'branch' && item.worktree != null && !item.reasons.includes('worktreeLocked');
+}
+
 export function buildBranchCleanupPlan(
 	selectedItems: readonly BranchCleanupScanItem[],
 	options: { deleteRemotes: boolean },
@@ -210,6 +216,7 @@ export function buildBranchCleanupPlan(
 	const plan: BranchCleanupPlan = {
 		items: [...selectedItems],
 		nothingLost: [],
+		nothingLostWorktreeFolders: false,
 		unmergedCommits: [],
 		uncommittedChanges: [],
 		agentSessions: [],
@@ -238,6 +245,9 @@ export function buildBranchCleanupPlan(
 		}
 		if (!hasWarning) {
 			plan.nothingLost.push(item);
+			if (hasBranchCleanupWorktreeFolder(item)) {
+				plan.nothingLostWorktreeFolders = true;
+			}
 		}
 		if (options.deleteRemotes && hasBranchCleanupRemoteBranch(item)) {
 			plan.remoteBranches.push(item);

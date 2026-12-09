@@ -38,6 +38,7 @@ import {
 	getSelectedBranchCleanupItems,
 	groupBranchCleanupDeleteResult,
 	hasBranchCleanupDeleteLeftovers,
+	hasBranchCleanupWorktreeFolder,
 	isBranchCleanupDeleteResultRecent,
 	isSameBranchCleanupPlan,
 	reconcileBranchCleanupSelection,
@@ -126,6 +127,11 @@ export function getBranchCleanupDeleteReasonLabel(reason: BranchCleanupDeleteRea
 			return l10n.t('Its worktree is now the main worktree');
 		case 'worktreeLocked':
 			return l10n.t('Its worktree is locked — unlock it, then try again');
+		case 'worktreeFolderPresent':
+			return l10n.t(
+				"A folder at its worktree's path isn't a valid worktree — run {0} to remove the record",
+				'git worktree prune',
+			);
 		case 'agentAttached':
 			return l10n.t('An agent is now active in its worktree');
 		case 'error':
@@ -1078,8 +1084,11 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 					item.worktree != null
 						? html`<span class="plan-item__detail"
 								>${
-									item.type === 'branch' && !item.reasons.includes('worktreeLocked')
-										? l10n.t('Its worktree folder is removed too: {0}', item.worktree.path)
+									hasBranchCleanupWorktreeFolder(item)
+										? l10n.t(
+												'Its worktree folder is deleted too, including any ignored files: {0}',
+												item.worktree.path,
+											)
 										: item.worktree.path
 								}</span
 							>`
@@ -1136,6 +1145,9 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 					'pass',
 					plan.nothingLost,
 					items => items.map(item => this.renderPlanItem(item, undefined)),
+					plan.nothingLostWorktreeFolders
+						? l10n.t('Worktree folders are deleted along with any git-ignored files in them.')
+						: undefined,
 				)}
 				${this.renderPlanGroup(
 					'unmerged',

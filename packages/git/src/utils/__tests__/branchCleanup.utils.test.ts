@@ -1276,6 +1276,10 @@ suite('Branch Cleanup Utils Test Suite', () => {
 				{ status: 'skipped', reason: 'worktreeDefault' },
 			);
 			assert.deepStrictEqual(
+				getBranchCleanupWorktreeDeleteFailure(new WorktreeDeleteError({ reason: 'notAWorktree' })),
+				{ status: 'skipped', reason: 'worktreeFolderPresent' },
+			);
+			assert.deepStrictEqual(
 				getBranchCleanupWorktreeDeleteFailure(new WorktreeDeleteError({ reason: 'directoryNotEmpty' })),
 				{ status: 'failed', reason: 'error' },
 			);

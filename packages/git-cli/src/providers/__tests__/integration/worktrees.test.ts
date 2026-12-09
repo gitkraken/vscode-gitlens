@@ -397,6 +397,26 @@ suite('WorktreesSubProvider mutations', () => {
 		}
 	});
 
+	test('deleteWorktree reports a notAWorktree error for a record whose folder exists without a .git file', async () => {
+		const parent = makeTempDir('gitlens-worktree-no-gitfile-');
+		const path = join(parent, 'folder');
+		try {
+			createBranch(repo.path, 'orphan-no-gitfile-target');
+			addWorktree(repo.path, path, 'orphan-no-gitfile-target');
+			rmSync(join(path, '.git'), { force: true });
+
+			await assert.rejects(repo.provider.worktrees.deleteWorktree(repo.path, path), (err: unknown) =>
+				WorktreeDeleteError.is(err, 'notAWorktree'),
+			);
+
+			const out = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: repo.path, encoding: 'utf8' });
+			assert.ok(out.includes('branch refs/heads/orphan-no-gitfile-target'), 'the record should remain');
+		} finally {
+			execFileSync('git', ['worktree', 'prune'], { cwd: repo.path, stdio: 'pipe' });
+			rmSync(parent, { recursive: true, force: true });
+		}
+	});
+
 	test('a cancelled createWorktree rejects as CancellationError, not WorktreeCreateError', async () => {
 		createBranch(repo.path, 'create-cancelled-target');
 		const parent = makeTempDir('gitlens-worktree-create-cancelled-');

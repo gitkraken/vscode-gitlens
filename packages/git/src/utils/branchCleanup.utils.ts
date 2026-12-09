@@ -438,6 +438,7 @@ export type BranchCleanupDeleteSkipReason =
 	| 'worktreeOpened'
 	| 'worktreeDefault'
 	| 'worktreeLocked'
+	| 'worktreeFolderPresent'
 	| 'agentAttached';
 
 export type BranchCleanupDeleteReason = BranchCleanupDeleteSkipReason | 'error';
@@ -613,6 +614,7 @@ export function getBranchCleanupWorktreeDeleteFailure(ex: unknown): BranchCleanu
 	if (WorktreeDeleteError.is(ex, 'uncommittedChanges')) return { status: 'skipped', reason: 'worktreeChanged' };
 	if (WorktreeDeleteError.is(ex, 'locked')) return { status: 'skipped', reason: 'worktreeLocked' };
 	if (WorktreeDeleteError.is(ex, 'defaultWorkingTree')) return { status: 'skipped', reason: 'worktreeDefault' };
+	if (WorktreeDeleteError.is(ex, 'notAWorktree')) return { status: 'skipped', reason: 'worktreeFolderPresent' };
 
 	return { status: 'failed', reason: 'error' };
 }

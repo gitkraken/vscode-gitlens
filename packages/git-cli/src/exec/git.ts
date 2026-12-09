@@ -250,6 +250,8 @@ export const GitErrors = {
 	unsafeRepository:
 		/(?:^fatal:\s*detected dubious ownership in repository at '([^']+)'|unsafe repository \('([^']+)' is owned by someone else\))[\s\S]*(git config --global --add safe\.directory [^\n•]+)/m,
 	unstagedChanges: /You have unstaged changes/i,
+	// SEE: `git worktree remove` on a record whose folder has no `.git` file, verified with git 2.43
+	worktreeGitFileMissing: /validation failed, cannot remove working tree: '.*\.git' does not exist/i,
 	// Matches both variants: with a lock reason (`..., lock reason: <reason>`) and without (`...;`)
 	worktreeLocked: /fatal:\s*cannot remove a locked working tree/i,
 	// Only matches the variant where Git reports a lock reason; the reason is free text, so capture the whole line
@@ -606,6 +608,7 @@ const errorToReasonMap = new Map<GitCommand, [RegExp, GitCommandToReasonMap[GitC
 		[
 			// Must come first -- a locked worktree's lock reason is free text that can otherwise match the errors below
 			[GitErrors.worktreeLocked, 'locked'],
+			[GitErrors.worktreeGitFileMissing, 'notAWorktree'],
 			[GitErrors.mainWorkingTree, 'defaultWorkingTree'],
 			[GitErrors.uncommittedChanges, 'uncommittedChanges'],
 			[GitErrors.failedToDeleteDirectoryNotEmpty, 'directoryNotEmpty'],

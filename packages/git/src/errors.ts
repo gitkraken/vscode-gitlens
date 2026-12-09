@@ -2147,7 +2147,12 @@ export class WorktreeCreateError extends GitCommandError<WorktreeCreateErrorDeta
 	}
 }
 
-export type WorktreeDeleteErrorReason = 'defaultWorkingTree' | 'directoryNotEmpty' | 'locked' | 'uncommittedChanges';
+export type WorktreeDeleteErrorReason =
+	| 'defaultWorkingTree'
+	| 'directoryNotEmpty'
+	| 'locked'
+	| 'notAWorktree'
+	| 'uncommittedChanges';
 interface WorktreeDeleteErrorDetails {
 	reason?: WorktreeDeleteErrorReason;
 	/** The reason the worktree was locked, when known and provided by the locker */
@@ -2173,6 +2178,8 @@ export class WorktreeDeleteError extends GitCommandError<WorktreeDeleteErrorDeta
 				return l10n.t('Unable to delete worktree because the directory is not empty');
 			case 'locked':
 				return l10n.t('Unable to delete worktree because it is locked');
+			case 'notAWorktree':
+				return l10n.t('Unable to delete worktree because its folder is not a valid worktree');
 			case 'uncommittedChanges':
 				return l10n.t('Unable to delete worktree because there are uncommitted changes');
 			default:

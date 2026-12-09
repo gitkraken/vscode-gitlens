@@ -22,6 +22,7 @@ import {
 	groupBranchCleanupDeleteResult,
 	hasBranchCleanupDeleteLeftovers,
 	hasBranchCleanupUnmergedCommits,
+	hasBranchCleanupWorktreeFolder,
 	isBranchCleanupDeleteResultRecent,
 	isBranchCleanupItemRiskier,
 	isSameBranchCleanupPlan,
@@ -181,6 +182,21 @@ suite('isBranchCleanupItemRiskier', () => {
 		assert.strictEqual(isBranchCleanupItemRiskier(merged, { ...merged, sha: 'moved' }), true);
 		assert.strictEqual(isBranchCleanupItemRiskier(stale, { ...stale, ownCommits: 4 }), true);
 		assert.strictEqual(isBranchCleanupItemRiskier(stale, { ...stale, ownCommits: undefined }), true);
+	});
+
+	test('is true when a worktree folder appears on a branch that had none', () => {
+		assert.strictEqual(isBranchCleanupItemRiskier(merged, branch(merged.name, { worktree: cleanTree })), true);
+		assert.strictEqual(isBranchCleanupItemRiskier(branch('wt3', { worktree: cleanTree }), branch('wt3')), false);
+	});
+
+	test('is true when the worktree folder is a different one', () => {
+		assert.strictEqual(
+			isBranchCleanupItemRiskier(
+				clean,
+				branch('wt3', { worktree: { ...cleanTree, path: '/worktrees/elsewhere' } }),
+			),
+			true,
+		);
 	});
 
 	test('is true when a landed branch no longer counts as landed', () => {
@@ -478,6 +494,43 @@ suite('buildBranchCleanupPlan', () => {
 		assert.deepStrictEqual(plan.remoteBranches, []);
 	});
 
+	test('flags a nothing lost group that deletes a worktree folder', () => {
+		const withFolder = branch('feature/folder', {
+			worktree: { path: '/worktrees/folder', hasWorkingChanges: false, agentActive: false },
+		});
+
+		assert.strictEqual(
+			buildBranchCleanupPlan([merged, prunable], { deleteRemotes: false }).nothingLostWorktreeFolders,
+			false,
+		);
+		assert.strictEqual(
+			buildBranchCleanupPlan([merged, withFolder], { deleteRemotes: false }).nothingLostWorktreeFolders,
+			true,
+		);
+		assert.strictEqual(
+			buildBranchCleanupPlan([stale, withFolder], { deleteRemotes: false }).nothingLostWorktreeFolders,
+			true,
+		);
+		assert.strictEqual(buildBranchCleanupPlan([], { deleteRemotes: false }).nothingLostWorktreeFolders, false);
+	});
+
+	test('does not flag worktree folders that are warned about or skipped', () => {
+		assert.strictEqual(buildBranchCleanupPlan([dirty], { deleteRemotes: false }).nothingLostWorktreeFolders, false);
+		assert.strictEqual(
+			buildBranchCleanupPlan(
+				[
+					branch('feature/locked', {
+						kind: 'review',
+						reasons: ['worktreeLocked', 'merged'],
+						worktree: { path: '/worktrees/locked', hasWorkingChanges: false, agentActive: false },
+					}),
+				],
+				{ deleteRemotes: false },
+			).nothingLostWorktreeFolders,
+			false,
+		);
+	});
+
 	test('is empty when nothing is selected', () => {
 		assert.strictEqual(buildBranchCleanupPlan([], { deleteRemotes: true }).items.length, 0);
 	});
@@ -492,6 +545,20 @@ suite('buildBranchCleanupPlan', () => {
 		assert.strictEqual(
 			getBranchCleanupPlanDeleteCount(buildBranchCleanupPlan([locked], { deleteRemotes: false })),
 			0,
+		);
+	});
+});
+
+suite('hasBranchCleanupWorktreeFolder', () => {
+	const folder = { path: '/worktrees/x', hasWorkingChanges: false, agentActive: false };
+
+	test('is true only for a branch whose unlocked worktree folder is deleted with it', () => {
+		assert.strictEqual(hasBranchCleanupWorktreeFolder(branch('x', { worktree: folder })), true);
+		assert.strictEqual(hasBranchCleanupWorktreeFolder(branch('x')), false);
+		assert.strictEqual(hasBranchCleanupWorktreeFolder(worktree('x')), false);
+		assert.strictEqual(
+			hasBranchCleanupWorktreeFolder(branch('x', { reasons: ['worktreeLocked'], worktree: folder })),
+			false,
 		);
 	});
 });
