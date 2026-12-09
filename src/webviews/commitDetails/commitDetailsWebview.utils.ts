@@ -3,6 +3,7 @@ import { GitCommit } from '@gitlens/git/models/commit.js';
 import type { GitDiffFileStats } from '@gitlens/git/models/diff.js';
 import { GitFileChange } from '@gitlens/git/models/fileChange.js';
 import { uncommitted } from '@gitlens/git/models/revision.js';
+import { getCommitAgents } from '@gitlens/git/utils/commitAgent.utils.js';
 import { isUncommitted } from '@gitlens/git/utils/revision.utils.js';
 import { uniqueBy } from '@gitlens/utils/iterable.js';
 import { getSettledValue } from '@gitlens/utils/promise.js';
@@ -132,6 +133,11 @@ export async function getCoreCommitDetails(
 	const hasDistinctCommitter = commit.committer.email != null && commit.committer.email !== commit.author.email;
 	const knownAvatars = options?.knownAvatars;
 
+	const agents =
+		commit.isUncommitted || commit.refType === 'stash'
+			? []
+			: getCommitAgents(commit.author, commit.committer, commit.message);
+
 	return {
 		repoPath: commit.repoPath,
 		sha: commit.sha,
@@ -145,6 +151,7 @@ export async function getCoreCommitDetails(
 		parents: commit.parents,
 		stashNumber: commit.refType === 'stash' ? commit.stashNumber : undefined,
 		stashOnRef: commit.refType === 'stash' ? commit.stashOnRef : undefined,
+		...(agents.length ? { agents: agents } : undefined),
 		// Serialize files to plain objects - GitFileChange class instances contain
 		// a Container reference which causes circular reference errors during JSON serialization
 		files: changedFiles?.map(f => ({

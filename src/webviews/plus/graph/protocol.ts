@@ -965,6 +965,7 @@ export interface GraphComponentConfig {
 	 *  `gitlens.graph.shortcuts.enabled` is off — the host folds the master switch in here so the
 	 *  webview only ever has one thing to apply. */
 	shortcuts?: GraphShortcutOverrides;
+	showAgentAttribution?: boolean;
 	showGhostRefsOnRowHover?: boolean;
 	showRemoteNamesOnRefs?: boolean;
 	showWorktreeWipStats?: boolean;

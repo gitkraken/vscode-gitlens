@@ -97,6 +97,36 @@ gl-commit-graph {
 		background: none;
 		border-radius: 0;
 	}
+
+	code-icon.agent-attribution {
+		--code-icon-size: 1.6rem;
+		--gl-agent-attribution-accent: var(--gl-ai-accent-1);
+
+		color: var(--gl-agent-attribution-accent);
+		background: linear-gradient(
+			135deg,
+			var(--gl-agent-attribution-accent),
+			var(--gl-ai-accent-2) 60%,
+			var(--gl-ai-accent-3)
+		);
+		background-clip: text;
+		-webkit-text-fill-color: transparent;
+	}
+}
+
+@include utils.dark-theme(
+	$selectorPrefix: ':root:has(',
+	$selectorPostfix: ') gl-commit-graph code-icon.agent-attribution'
+) {
+	--gl-agent-attribution-accent: color-mix(in srgb, #fff 35%, var(--gl-ai-accent-1));
+}
+
+@media (forced-colors: active) {
+	gl-commit-graph code-icon.agent-attribution {
+		color: CanvasText;
+		background: none;
+		-webkit-text-fill-color: currentcolor;
+	}
 }
 
 @mixin focusStyles() {

@@ -2659,6 +2659,9 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 					case 'dimMergeCommits':
 						pending.push(configuration.updateEffective('graph.dimMergeCommits', changes[key]));
 						break;
+					case 'showAgentAttribution':
+						pending.push(configuration.updateEffective('graph.showAgentAttribution', changes[key]));
+						break;
 					case 'onlyFollowFirstParent':
 						pending.push(configuration.updateEffective('graph.onlyFollowFirstParent', changes[key]));
 						break;
@@ -5530,6 +5533,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			scrollMarkerTypes: this.getScrollMarkerTypes(),
 			searchAutocompleteOnFocus: configuration.get('graph.searchAutocompleteOnFocus'),
 			shortcuts: shortcutsEnabled ? shortcutOverrides : { '*': false },
+			showAgentAttribution: configuration.get('graph.showAgentAttribution'),
 			showGhostRefsOnRowHover: configuration.get('graph.showGhostRefsOnRowHover'),
 			showRemoteNamesOnRefs: configuration.get('graph.showRemoteNames'),
 			showWorktreeWipStats: configuration.get('graph.showWorktreeWipStats'),

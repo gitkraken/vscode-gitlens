@@ -13,6 +13,7 @@ import { getPullRequestDisplayStatus, getPullRequestNumberFromUrl } from '@gitle
 import { createReference } from '@gitlens/git/utils/reference.utils.js';
 import { getNumericFormat } from '@gitlens/utils/date.js';
 import { dispatchContextMenuAt } from '@gitlens/utils/dom.js';
+import { getPluralLocale } from '@gitlens/utils/plural.js';
 import type { Autolink } from '../../../../autolinks/models/autolinks.js';
 import type { GlExtensionCommands } from '../../../../constants.commands.js';
 import { getWipFileWebviewItem, serializeWebviewItemContext } from '../../../../system/webview.js';
@@ -31,6 +32,7 @@ import type {
 } from '../../../plus/graph/protocol.js';
 import type { AiModelInfo } from '../../../rpc/services/types.js';
 import type { RunningOperationExecState } from '../../plus/graph/components/detailsState.js';
+import { agentProviderIcon, getCommitAgentRoleText } from '../../shared/agentUtils.js';
 import { renderLearnAboutAutolinks } from '../../shared/components/chips/learn-about-autolinks.js';
 import { renderDetailsMaximizeChip } from '../../shared/components/details-header/details-maximize-chip.js';
 import type { TreeItemAction, TreeItemBase } from '../../shared/components/tree/base.js';
@@ -404,6 +406,7 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 			.showAvatar="${this.preferences?.avatars ?? true}"
 			.showSignature="${this.preferences?.showSignatureBadges ?? true}"
 			.signature="${this.signature}"
+			.agents="${commit.agents}"
 			.repoPath="${commit.repoPath}"
 		></gl-commit-author>`;
 
@@ -866,12 +869,35 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 	}
 
 	private renderEmbeddedAutolinks() {
-		// Drop the whole strip when autolinks are off — otherwise `computeAutolinkState` returns
-		// undefined and the chips fall through to the "Configure autolinks" promo, advertising a
-		// feature the user just disabled. Matches the compare and multi-commit panels.
-		if (!this.autolinksEnabled) return nothing;
+		const agentChip = this.renderAgentChip();
 
-		return html`<div class="autolinks">${this.renderAutoLinksChips()}</div>`;
+		// KEEP: with autolinks off, never fall through to the "Configure autolinks" promo for a feature the user disabled
+		if (!this.autolinksEnabled) {
+			return agentChip === nothing ? nothing : html`<div class="autolinks">${agentChip}</div>`;
+		}
+
+		return html`<div class="autolinks">${agentChip}${this.renderAutoLinksChips()}</div>`;
+	}
+
+	private renderAgentChip() {
+		const agents = this.commit?.agents;
+		if (!agents?.length) return nothing;
+
+		const [first, ...rest] = agents;
+		const roles = agents.map(getCommitAgentRoleText);
+		const label = new Intl.ListFormat(getPluralLocale() || undefined, {
+			style: 'long',
+			type: 'conjunction',
+		}).format(roles);
+
+		return html`<gl-tooltip content=${roles.join('\n')}
+			><span class="agent-chip" role="img" tabindex="0" aria-label=${label}
+				><code-icon class="agent-icon" icon=${agentProviderIcon(first.id)}></code-icon
+				><span class="agent-chip__name">${first.name}</span>${
+					rest.length ? html`<span class="agent-chip__more">${l10n.t('+{0}', rest.length)}</span>` : nothing
+				}</span
+			></gl-tooltip
+		>`;
 	}
 
 	private renderEmbeddedExplainInput() {

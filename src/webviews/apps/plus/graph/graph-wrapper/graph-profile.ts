@@ -5,6 +5,8 @@ import { scrollMarkersExtension } from '@gitkraken/commit-graph-ui/extensions/sc
 import { stickyTimelineExtension } from '@gitkraken/commit-graph-ui/extensions/stickyTimeline.js';
 import { wipStatsExtension } from '@gitkraken/commit-graph-ui/extensions/wipStats.js';
 import type { CommitGraphProfile } from '@gitkraken/commit-graph-ui/profile.js';
+import type { RowAdornmentProvider } from '@gitkraken/commit-graph/engine/adornments.js';
+import type { TemplateResult } from 'lit';
 import type { GitGraphRow } from '@gitlens/git/models/graph.js';
 import { renderGitLensGraphRefFinder } from '../components/gl-graph-ref-find.js';
 import { serializeWipContext } from '../utils/rowContext.utils.js';
@@ -26,3 +28,10 @@ export const gitLensGraphRuntime: CommitGraphProfile = Object.freeze({
 	renderRefFinder: renderGitLensGraphRefFinder,
 	resolveWipRowContext: serializeWipContext,
 });
+
+export function withRowAdornments(
+	profile: CommitGraphProfile,
+	rowAdornments: readonly RowAdornmentProvider<TemplateResult>[],
+): CommitGraphProfile {
+	return Object.freeze({ ...profile, rowAdornments: rowAdornments });
+}

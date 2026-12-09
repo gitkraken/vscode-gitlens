@@ -1,8 +1,10 @@
 import * as l10n from '@vscode/l10n';
 import { css, html, LitElement, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import type { CommitAgent } from '@gitlens/git/models/commitAgent.js';
 import { formatDate, fromNow } from '@gitlens/utils/date.js';
 import type { CommitSignatureShape } from '../../../../commitDetails/protocol.js';
+import { agentProviderIcon, getCommitAgentRoleText } from '../../agentUtils.js';
 import { dateConverter } from '../converters/date-converter.js';
 import '@gitlens/components/components/codeIcon.js';
 import '@gitlens/components/components/overlays/popover.js';
@@ -99,6 +101,58 @@ export class GlCommitAuthor extends LitElement {
 		gl-signature-badge {
 			margin-left: var(--gl-space-4);
 			vertical-align: middle;
+		}
+
+		.agent-icon {
+			--code-icon-size: 12px;
+
+			flex: none;
+			color: var(--gl-ai-accent-1);
+			background: linear-gradient(
+				135deg,
+				var(--gl-ai-accent-1),
+				var(--gl-ai-accent-2) 60%,
+				var(--gl-ai-accent-3)
+			);
+			background-clip: text;
+			-webkit-text-fill-color: transparent;
+		}
+
+		:host-context(.vscode-dark) .agent-icon,
+		:host-context(.vscode-high-contrast:not(.vscode-high-contrast-light)) .agent-icon {
+			--gl-ai-accent-1: #aa7ff3;
+		}
+
+		@media (forced-colors: active) {
+			.agent-icon {
+				color: CanvasText;
+				background: none;
+				-webkit-text-fill-color: currentcolor;
+			}
+		}
+
+		.agents {
+			display: flex;
+			flex-direction: column;
+			gap: var(--gl-space-4);
+		}
+
+		.agents-heading {
+			font-size: var(--gl-font-sm);
+			font-weight: var(--gl-font-weight-semibold);
+			color: var(--vscode-descriptionForeground);
+			text-transform: uppercase;
+		}
+
+		.agent-row {
+			display: flex;
+			gap: var(--gl-space-6);
+			align-items: center;
+		}
+
+		.agent-source {
+			font-size: var(--gl-font-sm);
+			color: var(--vscode-descriptionForeground);
 		}
 
 		.popover-content {
@@ -237,6 +291,9 @@ export class GlCommitAuthor extends LitElement {
 	@property({ type: Object })
 	signature?: CommitSignatureShape;
 
+	@property({ type: Array })
+	agents?: CommitAgent[];
+
 	/** Forwarded to the signature details so an unverified SSH signer can be added to this repo's allowed_signers. */
 	@property({ type: String })
 	repoPath?: string;
@@ -308,6 +365,42 @@ export class GlCommitAuthor extends LitElement {
 		></gl-signature-badge>`;
 	}
 
+	private renderAgentRoleWithBoldName(agent: CommitAgent) {
+		const text = getCommitAgentRoleText(agent);
+		const index = text.indexOf(agent.name);
+		if (index === -1) return text;
+
+		return html`${text.slice(0, index)}<strong>${agent.name}</strong>${text.slice(index + agent.name.length)}`;
+	}
+
+	private renderAgentsBlock() {
+		const agents = this.agents;
+		if (!agents?.length) return nothing;
+
+		const hasCoauthor = agents.some(a => a.role === 'coauthor');
+		const hasIdentity = agents.some(a => a.role !== 'coauthor');
+
+		return html`<div class="agents">
+			<div class="agents-heading">${l10n.t('AI assistance')}</div>
+			${agents.map(
+				a => html`<div class="agent-row">
+					<code-icon class="agent-icon" icon=${agentProviderIcon(a.id)}></code-icon
+					><span class="agent-name">${this.renderAgentRoleWithBoldName(a)}</span>
+				</div>`,
+			)}
+			${
+				hasIdentity
+					? html`<div class="agent-source">${l10n.t("From the commit's author and committer")}</div>`
+					: nothing
+			}
+			${
+				hasCoauthor
+					? html`<div class="agent-source">${l10n.t("From the commit's Co-authored-by trailers")}</div>`
+					: nothing
+			}
+		</div>`;
+	}
+
 	private renderPopoverContent() {
 		const hasDates = this.authorDate != null || this.committerDate != null;
 		const datesMatch =
@@ -365,6 +458,7 @@ export class GlCommitAuthor extends LitElement {
 							</div>`
 						: nothing
 				}
+				${this.renderAgentsBlock()}
 				${
 					hasSignature
 						? html`<gl-signature-details
@@ -414,9 +508,8 @@ export class GlCommitAuthor extends LitElement {
 					><span class="avatar">${this.renderAvatar()}</span>${
 						this.layout === 'stacked'
 							? html`<span class="name-group"
-									><span class="name">${this.name}${this.renderSignatureBadge()}</span>${
-										dateLabel ? html`<span class="date">${dateLabel}</span>` : nothing
-									}</span
+									><span class="name">${this.name}${this.renderSignatureBadge()}</span
+									>${dateLabel ? html`<span class="date">${dateLabel}</span>` : nothing}</span
 								>`
 							: html`<span class="name">${this.name}</span>${this.renderSignatureBadge()}`
 					}</span
