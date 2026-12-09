@@ -344,6 +344,14 @@ jobs:
                   --project=${{ matrix.editor.id }} --workers=${{ matrix.editor.ciWorkers || 4 }}
                   --grep-invert @signed-in
 
+            - name: Self-test the E2E summary
+              if: ${{ !cancelled() && matrix.editor.id == 'vscode' }}
+              run: node --test scripts/__tests__/e2eSummary.test.mjs
+
+            - name: Summarize E2E results
+              if: ${{ !cancelled() }}
+              run: node scripts/e2eSummary.mjs out/e2e-report/results.json "E2E (${{ matrix.editor.name }})"
+
             # The frame/heap benchmark is deliberately excluded from the default functional suite. Run it
             # serially and repeatedly in the canonical VS Code leg so its measurements remain comparable.
             - name: Run graph browser performance benchmark
@@ -360,7 +368,9 @@ jobs:
               uses: actions/upload-artifact@v7
               with:
                   name: playwright-results-${{ matrix.editor.id }}
-                  path: out/test-results/
+                  path: |
+                      out/test-results/
+                      out/test-results-performance/
                   retention-days: 7
                   if-no-files-found: ignore
 
@@ -369,8 +379,17 @@ jobs:
               uses: actions/upload-artifact@v7
               with:
                   name: playwright-report-${{ matrix.editor.id }}
-                  path: playwright-report/
-                  retention-days: 7
+                  path: out/e2e-report/
+                  retention-days: 14
+                  if-no-files-found: ignore
+
+            - name: Upload E2E summary
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v7
+              with:
+                  name: e2e-summary-${{ matrix.editor.id }}
+                  path: out/e2e-report/summary.json
+                  retention-days: 14
                   if-no-files-found: ignore
 
             - name: Upload graph performance measurements
@@ -464,21 +483,23 @@ jobs:
                   E2E_GITHUB_ISSUE_URL: ${{ vars.E2E_GITHUB_ISSUE_URL }}
                   E2E_GITHUB_PR_URL: ${{ vars.E2E_GITHUB_PR_URL }}
                   E2E_GITLAB_REPO_URL: ${{ vars.E2E_GITLAB_REPO_URL }}
+                  # KEEP: outside the regular report dir, where the scan below covers it
+                  GL_E2E_REPORT_DIR: ${{ github.workspace }}/out/e2e-report-signed-in
               run: >
                   xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x16"
                   pnpm exec playwright test -c tests/e2e/playwright.config.ts
                   --project=vscode --workers=4
                   --grep @signed-in --output out/test-results-signed-in --retries=0
 
-            # Nothing is uploaded from this job: a failed test's `error-context.md` snapshots account UI (other PRs'
-            # titles and authors in Launchpad), which no scan can tell from fixture data, and the repository is
+            # Only the summary is uploaded from this job: a failed test's `error-context.md` snapshots account UI (other
+            # PRs' titles and authors in Launchpad), which no scan can tell from fixture data, and the repository is
             # public. Don't add an upload of `out/test-results-signed-in` back. The scan still runs, so a credential it
             # is given that reaches the output fails the job: a file holding a secret value (verbatim, base64,
             # base64url, URL-encoded; inside trace zips too, or in its path) — or that can't be read — is deleted,
             # and e-mail addresses and JWT-shaped tokens in text files are masked. It prints only the file and what
             # happened to it. Any other upload added to this job must also require
-            # `steps.scan.outputs.complete == 'true'`. `playwright-report` is only written when the `html` reporter is
-            # on; it's scanned in case it is.
+            # `steps.scan.outputs.complete == 'true'`. The reports (HTML, JSON, JUnit) go to `out/e2e-report-signed-in`,
+            # which is scanned too.
             - name: Scan e2e output for secrets
               id: scan
               if: ${{ !cancelled() }}
@@ -490,4 +511,18 @@ jobs:
                   GK_E2E_CF_ACCESS_CLIENT_SECRET: ${{ secrets.GK_E2E_CF_ACCESS_CLIENT_SECRET }}
                   GK_E2E_GITHUB_TOKEN: ${{ secrets.GK_E2E_GITHUB_TOKEN }}
                   GK_E2E_GITLAB_TOKEN: ${{ secrets.GK_E2E_GITLAB_TOKEN }}
-              run: node scripts/e2eScanForSecrets.mjs out/test-results-signed-in playwright-report
+              run: node scripts/e2eScanForSecrets.mjs out/test-results-signed-in out/e2e-report-signed-in
+
+            - name: Summarize signed-in E2E results
+              if: ${{ !cancelled() && steps.scan.outputs.complete == 'true' }}
+              run: node scripts/e2eSummary.mjs out/e2e-report-signed-in/results.json "E2E (VS Code, signed in - staging)"
+
+            # KEEP: the summary only (titles, counts, masked skip reasons), never the report it is written from
+            - name: Upload signed-in E2E summary
+              if: ${{ !cancelled() && steps.scan.outputs.complete == 'true' }}
+              uses: actions/upload-artifact@v7
+              with:
+                  name: e2e-summary-signed-in
+                  path: out/e2e-report-signed-in/summary.json
+                  retention-days: 14
+                  if-no-files-found: ignore

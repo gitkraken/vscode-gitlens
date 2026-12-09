@@ -350,7 +350,17 @@ too. On a login-walled fork nothing runs — UI or `mcp*` — until the fork is 
 - PASS = test passed
 - FAIL = test failed (look for error message and stack trace)
 - Look for `Error:`, `AssertionError:`, or `expect(` lines for failure details
-- E2E tests show screenshots on failure in `tests/e2e/test-results/`
+- E2E tests show screenshots on failure in `out/test-results/` (`out/test-results-performance/` for the `@performance` benchmark)
+
+### E2E results in CI
+
+With `CI` set, a functional run writes an HTML report, `results.json` and `junit.xml` to `out/e2e-report/` and rejects a committed `test.only` (`forbidOnly`); `CI` also turns on 2 retries and 4 workers. `GL_E2E_REPORT_DIR` moves the reports (a relative path resolves against `tests/e2e/`). The `@performance` benchmark reports to the console and writes to `out/test-results-performance/`, so it can't overwrite the functional run's report or traces; both folders are uploaded as `playwright-results-vscode`.
+
+`scripts/e2eSummary.mjs` then writes a summary to the run page and `summary.json` next to the report: totals, the failed tests, the **flaky** ones (failed, then passed on a retry — still green, so they show up only here), known bugs (a `test.fail`, with the issue number from its reason; one that passed on some attempts only is listed here too, not as flaky), a `test.fail` that passed (the bug no longer reproduces — remove the pin), tests that did not run (a serial group stopped, interrupted or max failures), and skips grouped by reason (paths and quoted values are masked so the same reason groups). Tests are keyed as `file > describe > title` — keep titles stable, with no line numbers or editor names in them (the JUnit report names the same test `describe › title` in its file's `classname`). The summary never includes error text.
+
+Each regular E2E job uploads the reports as `playwright-report-<editor>` and the summary as `e2e-summary-<editor>`, for 14 days. The signed-in job uploads only `e2e-summary-signed-in`, after the secret scan.
+
+To summarize a local run the same way, set `CI=1` (`$env:CI = '1'` in PowerShell), run `pnpm run test:e2e …`, then `node scripts/e2eSummary.mjs out/e2e-report/results.json`.
 
 ## Before Running Tests
 
@@ -375,6 +385,6 @@ pnpm run check
 - **GitHub Copilot (VS Code)**: Has access to `runTests` and `testFailures` tools - use these for integrated test running and debugging
 - **Claude Code / Augment / Terminal-based tools**: Use the terminal commands above
 - Always run tests after making changes to verify correctness
-- For E2E test failures, check `tests/e2e/test-results/` for screenshots and traces
+- For E2E test failures, check `out/test-results/` for screenshots and traces
 - Parse test output looking for `FAIL`, `Error:`, `AssertionError:`, or failed `expect()` calls
 - When debugging test failures, DON'T simplify NOR change the intent of the tests just to get them to pass. Instead, INVESTIGATE and UNDERSTAND the root cause of the failure and address that directly, or raise an issue to the user if you can't resolve it.
