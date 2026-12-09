@@ -4,6 +4,7 @@ import {
 	agentCapabilities,
 	getAgentCapabilities,
 	getAgentCapabilitiesByProviderId,
+	getAgentIcon,
 	resolveCanonicalHookEvent,
 	resolveCanonicalToolName,
 } from '../agentCapabilities.js';
@@ -78,6 +79,41 @@ suite('agentCapabilities', () => {
 			assert.strictEqual(getAgentCapabilitiesByProviderId(''), undefined);
 			// `claude-code` is a hook client id, not a provider id.
 			assert.strictEqual(getAgentCapabilitiesByProviderId('claude-code'), undefined);
+		});
+	});
+
+	suite('getAgentIcon', () => {
+		test('marks every agent the table describes, in either id namespace', () => {
+			for (const capabilities of agentCapabilities) {
+				assert.strictEqual(getAgentIcon(capabilities.providerId), capabilities.icon, capabilities.providerId);
+				assert.strictEqual(
+					getAgentIcon(capabilities.hookClientId),
+					capabilities.icon,
+					capabilities.hookClientId,
+				);
+			}
+		});
+
+		test('marks agents the CLI relays or lists that the table does not describe', () => {
+			assert.strictEqual(getAgentIcon('antigravity'), 'gitlens-provider-antigravity');
+			assert.strictEqual(getAgentIcon('antigravity-cli'), 'gitlens-provider-antigravity');
+			assert.strictEqual(getAgentIcon('augment'), 'gitlens-provider-augment');
+			assert.strictEqual(getAgentIcon('claude'), 'claude');
+			assert.strictEqual(getAgentIcon('cursor'), 'gitlens-provider-cursor');
+			assert.strictEqual(getAgentIcon('grok'), 'gitlens-provider-grok');
+			assert.strictEqual(getAgentIcon('jetbrains-copilot'), 'copilot');
+			assert.strictEqual(getAgentIcon('jules'), 'gitlens-provider-jules');
+			assert.strictEqual(getAgentIcon('pi'), 'gitlens-provider-pi');
+			assert.strictEqual(getAgentIcon('trae'), 'gitlens-provider-trae');
+			assert.strictEqual(getAgentIcon('windsurf'), 'gitlens-provider-windsurf');
+			assert.strictEqual(getAgentIcon('zed'), 'gitlens-provider-zed');
+		});
+
+		test('falls back to robot for an unknown, empty or missing id', () => {
+			assert.strictEqual(getAgentIcon('kiro'), 'robot');
+			assert.strictEqual(getAgentIcon('constructor'), 'robot');
+			assert.strictEqual(getAgentIcon(''), 'robot');
+			assert.strictEqual(getAgentIcon(undefined), 'robot');
 		});
 	});
 

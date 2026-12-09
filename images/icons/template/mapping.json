@@ -94,5 +94,14 @@
   "unscope": 61787,
   "kepler": 61788,
   "provider-asana": 61789,
-  "pr-queued": 61790
+  "pr-queued": 61790,
+  "provider-augment": 61791,
+  "provider-antigravity": 61792,
+  "provider-cursor": 61793,
+  "provider-grok": 61794,
+  "provider-pi": 61795,
+  "provider-trae": 61796,
+  "provider-windsurf": 61797,
+  "provider-zed": 61798,
+  "provider-jules": 61799
 }
