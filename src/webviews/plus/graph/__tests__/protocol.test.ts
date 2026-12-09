@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { graphHealthTabs, normalizeHealthTab, normalizeVisualizationMode } from '../protocol.js';
+import { getStateHealthTab, graphHealthTabs, normalizeHealthTab, normalizeVisualizationMode } from '../protocol.js';
 
 suite('normalizeVisualizationMode', () => {
 	test('maps the retired health visualization to timeline', () => {
@@ -37,5 +37,21 @@ suite('normalizeHealthTab', () => {
 
 	test('falls back to overview for an unknown tab', () => {
 		assert.strictEqual(normalizeHealthTab('bogus'), 'overview');
+	});
+});
+
+suite('getStateHealthTab', () => {
+	test('ships a requested tab on any state build', () => {
+		assert.strictEqual(getStateHealthTab('branches', 'overview', true), 'branches');
+		assert.strictEqual(getStateHealthTab('branches', 'overview', false), 'branches');
+	});
+
+	test('seeds the stored tab only on the bootstrap build', () => {
+		assert.strictEqual(getStateHealthTab(undefined, 'optimizations', true), 'optimizations');
+		assert.strictEqual(getStateHealthTab(undefined, undefined, true), 'overview');
+	});
+
+	test('leaves the tab out of a later state push so it cannot replace the shown tab', () => {
+		assert.strictEqual(getStateHealthTab(undefined, 'overview', false), undefined);
 	});
 });

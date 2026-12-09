@@ -305,7 +305,7 @@ import type {
 	SidebarWorktreeChange,
 	State,
 } from './protocol.js';
-import { normalizeHealthTab, normalizeVisualizationMode } from './protocol.js';
+import { getStateHealthTab, normalizeVisualizationMode } from './protocol.js';
 import type { GraphWebviewShowingArgs } from './registration.js';
 
 export interface SelectedRowState {
@@ -6485,7 +6485,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			displayMode: this._pendingHealthTab != null ? 'health' : undefined,
 			visualizationMode: normalizeVisualizationMode(storedGraphState?.visualizationMode),
 			treemapMode: storedGraphState?.treemap?.mode,
-			healthTab: this._pendingHealthTab ?? normalizeHealthTab(storedGraphState?.healthTab),
+			healthTab: getStateHealthTab(this._pendingHealthTab, storedGraphState?.healthTab, bootstrap === true),
 		};
 		// Only the bootstrap build emits the side bar slice, so only it may consume the pending panel —
 		// clearing it on a refresh would drop the request. It's set only while `loading`, so a bootstrap

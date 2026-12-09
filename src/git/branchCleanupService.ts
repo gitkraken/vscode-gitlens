@@ -513,9 +513,12 @@ export class BranchCleanupService implements Disposable {
 		const scan = await this.collect(repoPath, false, signal);
 		if (scan == null) return undefined;
 
-		if (epoch === this._epoch) {
-			this._summaries.set(repoPath, scan.summary);
-		}
+		if (epoch !== this._epoch) return scan.summary;
+
+		const latest = this._summaries.get(repoPath);
+		if (latest != null) return latest;
+
+		this._summaries.set(repoPath, scan.summary);
 		return scan.summary;
 	}
 

@@ -23,7 +23,7 @@ import type { Resource } from '../../../shared/state/resource.js';
 import { createResource } from '../../../shared/state/resource.js';
 import { graphServicesContext, graphStateContext } from '../context.js';
 import { getSelectedRepoPath } from '../utils/repository.utils.js';
-import type { BranchCleanupFilter, BranchCleanupPlan } from './branchCleanupWizard.utils.js';
+import type { BranchCleanupFilter, BranchCleanupPlan, BranchCleanupSelection } from './branchCleanupWizard.utils.js';
 import {
 	buildBranchCleanupPlan,
 	countBranchCleanupItems,
@@ -32,12 +32,14 @@ import {
 	filterBranchCleanupItems,
 	getBranchCleanupDeleteProgress,
 	getBranchCleanupItemKey,
+	getBranchCleanupPlanDeleteCount,
 	getBranchCleanupSelectAllState,
 	getDefaultBranchCleanupSelection,
 	getSelectedBranchCleanupItems,
 	groupBranchCleanupDeleteResult,
 	hasBranchCleanupDeleteLeftovers,
 	isBranchCleanupDeleteResultRecent,
+	isSameBranchCleanupPlan,
 	reconcileBranchCleanupSelection,
 	setBranchCleanupItemSelected,
 	setBranchCleanupVisibleSelected,
@@ -83,12 +85,14 @@ export function getBranchCleanupReasonLabel(reason: BranchCleanupReason, mergedI
 			return l10n.t('Detached commit not found on any branch or tag');
 		case 'upstreamGoneWithOwnCommits':
 			return l10n.t('Upstream is gone, but it has unmerged commits');
+		case 'possiblySquashMerged':
+			return mergedInto != null
+				? l10n.t('Possibly squash merged into {0}', mergedInto)
+				: l10n.t('Possibly squash merged');
 		case 'stale':
 			return l10n.t('No recent commits');
 		case 'merged':
 			return mergedInto != null ? l10n.t('Merged into {0}', mergedInto) : l10n.t('Merged');
-		case 'squashMerged':
-			return mergedInto != null ? l10n.t('Squash merged into {0}', mergedInto) : l10n.t('Squash merged');
 		case 'rebaseMerged':
 			return mergedInto != null ? l10n.t('Rebase merged into {0}', mergedInto) : l10n.t('Rebase merged');
 		case 'upstreamGoneNoOwnCommits':
@@ -220,6 +224,34 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			color: var(--vscode-descriptionForeground);
 		}
 
+		.footer gl-checkbox {
+			min-width: 0;
+		}
+
+		.footer gl-checkbox::part(label) {
+			white-space: normal;
+		}
+
+		.notice {
+			display: flex;
+			gap: var(--gl-space-8);
+			align-items: center;
+			padding: var(--gl-space-4) var(--gl-space-8);
+			margin: 0 var(--gl-space-16) var(--gl-space-8);
+			border: var(--gl-border-width) solid var(--gl-color-feedback-warning-quiet-border);
+			border-radius: var(--gl-radius-sm);
+		}
+
+		.notice > code-icon {
+			flex: none;
+			color: var(--gl-color-feedback-warning-quiet-fg);
+		}
+
+		.notice__text {
+			flex: 1 1 auto;
+			min-width: 0;
+		}
+
 		gl-checkbox {
 			--checkbox-spacing: var(--gl-space-6);
 
@@ -258,7 +290,12 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			display: flex;
 			gap: var(--gl-space-4);
 			align-items: center;
-			overflow-wrap: anywhere;
+			min-width: 12rem;
+			overflow-wrap: break-word;
+		}
+
+		tr[data-changed] > td:first-child {
+			box-shadow: inset 0.2rem 0 0 var(--gl-color-feedback-warning-quiet-fg);
 		}
 
 		.sublabel {
@@ -408,8 +445,8 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		}
 
 		.group__summary code-icon {
-			color: var(--gl-color-feedback-success-quiet-fg);
 			vertical-align: text-bottom;
+			color: var(--gl-color-feedback-success-quiet-fg);
 		}
 
 		.group__summary:focus-visible {
@@ -435,7 +472,16 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 	private _query = '';
 
 	@state()
-	private _selected: ReadonlySet<string> = new Set();
+	private _selected: BranchCleanupSelection = new Map();
+
+	@state()
+	private _changed: ReadonlySet<string> = new Set();
+
+	@state()
+	private _planChanged = false;
+
+	@state()
+	private _repoChangedWhileConfirming = false;
 
 	@state()
 	private _deleteRemotes = false;
@@ -487,6 +533,9 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		this._deleteFailed = false;
 		this._cancelling = false;
 		this._step = 'review';
+		this._changed = new Set();
+		this._planChanged = false;
+		this._repoChangedWhileConfirming = false;
 		super.disconnectedCallback?.();
 	}
 
@@ -510,7 +559,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			if (this._step === 'progress' || this._step === 'result') {
 				this._step = 'review';
 			}
-			void this._scan.fetch(repoPath);
+			this.fetchScan(repoPath);
 			void this.restoreDeleteResult(services, repoPath).catch(noop);
 		}
 	}
@@ -536,11 +585,21 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		if (scan != null && scan !== this._reconciledScan) {
 			if (scan.repoPath !== this._reconciledScan?.repoPath) {
 				this._selected = getDefaultBranchCleanupSelection(scan.items);
+				this.clearChangeNotice();
 				if (this._step === 'confirm') {
 					this._step = 'review';
 				}
 			} else {
-				this._selected = reconcileBranchCleanupSelection(this._selected, scan.items);
+				const previousPlan = this._step === 'confirm' ? this.getPlan(this._reconciledScan) : undefined;
+				const { selected, changed } = reconcileBranchCleanupSelection(this._selected, scan.items);
+				this._selected = selected;
+				if (changed.size) {
+					this._changed = new Set([...this._changed, ...changed]);
+				}
+				if (previousPlan != null && !isSameBranchCleanupPlan(previousPlan, this.getPlan(scan))) {
+					this._planChanged = true;
+					this.goToStep('review', this.matches(':focus-within'));
+				}
 			}
 			this._reconciledScan = scan;
 		}
@@ -567,7 +626,12 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			cleanup.onChanged(e => {
 				if (e.repoPath !== this._repoPath || this._step === 'progress' || this._step === 'result') return;
 
-				void this._scan.fetch(e.repoPath);
+				if (this._step === 'confirm') {
+					this._repoChangedWhileConfirming = true;
+					return;
+				}
+
+				this.fetchScan(e.repoPath);
 			}),
 			cleanup.onDeleteProgress(e => this.onDeleteProgress(e)),
 		];
@@ -618,7 +682,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			const cleanup = await services.branchCleanup;
 			result = await cleanup.delete(
 				repoPath,
-				createBranchCleanupDeleteRequest(scan, plan, { deleteRemotes: this._deleteRemotes }),
+				createBranchCleanupDeleteRequest(scan, plan, this._selected, { deleteRemotes: this._deleteRemotes }),
 				controller.signal,
 			);
 		} catch {
@@ -648,6 +712,18 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		return buildBranchCleanupPlan(this.getSelectedItems(scan), { deleteRemotes: this._deleteRemotes });
 	}
 
+	private fetchScan(repoPath: string): void {
+		this._repoChangedWhileConfirming = false;
+		void this._scan.fetch(repoPath);
+	}
+
+	private clearChangeNotice(): void {
+		if (this._changed.size) {
+			this._changed = new Set();
+		}
+		this._planChanged = false;
+	}
+
 	private goToStep(step: BranchCleanupStep, focus: boolean): void {
 		this._step = step;
 		if (focus) {
@@ -660,7 +736,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		if (repoPath == null) return;
 
 		this._repoPath = repoPath;
-		void this._scan.fetch(repoPath);
+		this.fetchScan(repoPath);
 	};
 
 	private readonly onFilterChange = (e: Event): void => {
@@ -676,7 +752,11 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 
 	private readonly onItemSelectedChange = (e: Event): void => {
 		const checkbox = e.target as Checkbox;
-		this._selected = setBranchCleanupItemSelected(this._selected, checkbox.value, checkbox.checked);
+		const item = this.loadedScan?.items.find(i => getBranchCleanupItemKey(i) === checkbox.value);
+		if (item == null) return;
+
+		this._selected = setBranchCleanupItemSelected(this._selected, item, checkbox.checked);
+		this.clearChangeNotice();
 	};
 
 	private readonly onVisibleSelectedChange = (e: Event): void => {
@@ -688,6 +768,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			this._selected,
 			(e.target as Checkbox).checked,
 		);
+		this.clearChangeNotice();
 	};
 
 	private readonly onDeleteRemotesChange = (e: Event): void => {
@@ -697,27 +778,38 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 	private readonly onContinue = (): void => {
 		if (!this.getSelectedItems(this.loadedScan).length) return;
 
+		this.clearChangeNotice();
 		this.goToStep('confirm', true);
 	};
 
 	private readonly onBack = (): void => {
 		this.goToStep('review', true);
+
+		const repoPath = this._repoPath;
+		if (this._repoChangedWhileConfirming && repoPath != null) {
+			this.fetchScan(repoPath);
+		}
+	};
+
+	private readonly onDismissNotice = (): void => {
+		this.clearChangeNotice();
 	};
 
 	private readonly onRemoveFromPlan = (e: Event): void => {
 		const key = (e.currentTarget as HTMLElement).dataset.key;
-		if (key == null) return;
+		const item = key != null ? this._selected.get(key) : undefined;
+		if (item == null) return;
 
-		this._selected = setBranchCleanupItemSelected(this._selected, key, false);
+		this._selected = setBranchCleanupItemSelected(this._selected, item, false);
 		this._pendingFocus = 'confirm';
 	};
 
 	private readonly onDelete = (): void => {
 		const scan = this.loadedScan;
-		if (scan == null) return;
+		if (scan == null || scan !== this._reconciledScan) return;
 
 		const plan = this.getPlan(scan);
-		if (!plan.items.length) return;
+		if (!getBranchCleanupPlanDeleteCount(plan)) return;
 
 		void this.runDelete(scan, plan);
 	};
@@ -744,7 +836,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		if (repoPath == null) return;
 
 		this._repoPath = repoPath;
-		void this._scan.fetch(repoPath);
+		this.fetchScan(repoPath);
 	};
 
 	private renderStatus(scan: BranchCleanupScan | undefined) {
@@ -771,6 +863,53 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		);
 	}
 
+	private renderNotice(scan: BranchCleanupScan | undefined) {
+		if (this._step === 'confirm') {
+			if (!this._repoChangedWhileConfirming) return nothing;
+
+			return html`<div class="notice">
+				<code-icon icon="info"></code-icon>
+				<span class="notice__text"
+					>${l10n.t(
+						"The repository changed since this check. Refresh to see what changed — each item is checked again before it's deleted.",
+					)}</span
+				>
+				<gl-button appearance="secondary" density="compact" @click=${this.onRefresh}
+					>${l10n.t('Refresh')}</gl-button
+				>
+			</div>`;
+		}
+
+		const changed = scan?.items.filter(item => this._changed.has(getBranchCleanupItemKey(item))).length ?? 0;
+		if (!changed && !this._planChanged) return nothing;
+
+		return html`<div class="notice">
+			<code-icon icon="info"></code-icon>
+			<span class="notice__text">
+				${
+					changed
+						? formatPlural(
+								l10n.t(
+									'{count, plural, one{{count} item changed since it was selected and was deselected.} other{{count} items changed since they were selected and were deselected.}}',
+								),
+								{ count: changed },
+							)
+						: nothing
+				}
+				${this._planChanged ? l10n.t('The plan changed while you were confirming it — please review it again.') : nothing}
+			</span>
+			<gl-button
+				appearance="toolbar"
+				density="compact"
+				tooltip=${l10n.t('Dismiss')}
+				aria-label=${l10n.t('Dismiss')}
+				@click=${this.onDismissNotice}
+			>
+				<code-icon icon="close"></code-icon>
+			</gl-button>
+		</div>`;
+	}
+
 	private renderKind(item: BranchCleanupScanItem) {
 		return item.kind === 'safe'
 			? html`<span class="kind" data-kind="safe"
@@ -794,7 +933,8 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 
 	private renderItem(item: BranchCleanupScanItem) {
 		const key = getBranchCleanupItemKey(item);
-		return html`<tr>
+		const changed = this._changed.has(key);
+		return html`<tr ?data-changed=${changed}>
 			<td class="select">
 				<gl-checkbox
 					class="check"
@@ -819,6 +959,13 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 					item.worktree?.agentActive
 						? html`<span class="sublabel" data-tone="warning">
 								<code-icon icon="robot"></code-icon>${l10n.t('Known agent session attached')}
+							</span>`
+						: nothing
+				}
+				${
+					changed
+						? html`<span class="sublabel" data-tone="warning">
+								<code-icon icon="history"></code-icon>${l10n.t('Changed since it was selected')}
 							</span>`
 						: nothing
 				}
@@ -978,6 +1125,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 	}
 
 	private renderConfirm(plan: BranchCleanupPlan) {
+		const deleteCount = getBranchCleanupPlanDeleteCount(plan);
 		return html`
 			<div class="body scrollable" aria-busy=${this._scan.loading.get() ? 'true' : 'false'}>
 				<h3 class="step-title" tabindex="-1">${l10n.t('Confirm Deletion')}</h3>
@@ -1073,9 +1221,12 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			</div>
 			<div class="footer">
 				<gl-button appearance="secondary" @click=${this.onBack}>${l10n.t('Back')}</gl-button>
-				<gl-button variant="danger" ?disabled=${this._scan.loading.get()} @click=${this.onDelete}
+				<gl-button
+					variant="danger"
+					?disabled=${this._scan.loading.get() || !deleteCount}
+					@click=${this.onDelete}
 					>${formatPlural(l10n.t('{count, plural, one{Delete {count} item} other{Delete {count} items}}'), {
-						count: plan.items.length,
+						count: deleteCount,
 					})}</gl-button
 				>
 			</div>
@@ -1348,6 +1499,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 					<code-icon icon="refresh"></code-icon>
 				</gl-button>
 			</div>
+			<div class="notice-region" role="status" aria-live="polite">${this.renderNotice(scan)}</div>
 			${
 				scan?.items.length
 					? this._step === 'confirm'

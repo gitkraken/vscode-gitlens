@@ -442,6 +442,16 @@ export function normalizeHealthTab(tab: string | undefined): GraphHealthTab {
 	return graphHealthTabs.find(t => t === tab) ?? 'overview';
 }
 
+export function getStateHealthTab(
+	pending: GraphHealthTab | undefined,
+	stored: string | undefined,
+	bootstrap: boolean,
+): GraphHealthTab | undefined {
+	if (pending != null) return pending;
+
+	return bootstrap ? normalizeHealthTab(stored) : undefined;
+}
+
 /** Aliased from the canonical treemap protocol so both the storage type and the graph state refer
  *  to the same union — adding a fourth mode in `treemap/protocol.ts` flows here automatically. */
 export type GraphTreemapMode = TreemapMode;

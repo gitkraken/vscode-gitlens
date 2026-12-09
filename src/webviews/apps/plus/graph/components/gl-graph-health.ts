@@ -69,6 +69,7 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 
 		.tabs {
 			display: flex;
+			flex-wrap: wrap;
 			gap: var(--gl-space-2);
 			align-items: center;
 			min-width: 0;

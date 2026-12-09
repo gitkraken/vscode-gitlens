@@ -3,10 +3,12 @@ import { css } from 'lit';
 export const segmentedStyles = css`
 	:host {
 		display: inline-flex;
+		max-width: 100%;
 	}
 
 	.group {
 		display: inline-flex;
+		flex-wrap: wrap;
 		gap: var(--gl-space-2);
 		padding: var(--gl-space-2);
 		background-color: var(--vscode-input-background);

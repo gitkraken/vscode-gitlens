@@ -6,10 +6,13 @@ import type {
 	BranchCleanupScan,
 	BranchCleanupScanItem,
 } from '@gitlens/git/utils/branchCleanup.utils.js';
+import { getBranchCleanupItemSignature } from '@gitlens/git/utils/branchCleanup.utils.js';
 
 export type BranchCleanupFilter = 'safe' | 'review' | 'all';
 
 export type BranchCleanupSelectAllState = 'all' | 'some' | 'none';
+
+export type BranchCleanupSelection = ReadonlyMap<string, BranchCleanupScanItem>;
 
 export type BranchCleanupPlan = {
 	items: BranchCleanupScanItem[];
@@ -30,15 +33,46 @@ export type BranchCleanupDeleteGroups = {
 
 const recentDeleteResultMs = 10 * 60 * 1000;
 
-const landedReasons: readonly BranchCleanupReason[] = [
-	'merged',
-	'squashMerged',
-	'rebaseMerged',
-	'upstreamGoneNoOwnCommits',
-];
+const landedReasons: readonly BranchCleanupReason[] = ['merged', 'rebaseMerged', 'upstreamGoneNoOwnCommits'];
+const riskFreeReasons: readonly BranchCleanupReason[] = [...landedReasons, 'worktreePrunable'];
 
 export function getBranchCleanupItemKey(item: BranchCleanupScanItem): string {
-	return [item.type, item.name, item.sha, item.worktree?.path ?? ''].join('\n');
+	return [item.type, item.name, item.worktree?.path ?? ''].join('\n');
+}
+
+function hasLandedReason(item: BranchCleanupScanItem): boolean {
+	return item.reasons.some(reason => landedReasons.includes(reason));
+}
+
+function getWorkingChangesRisk(hasWorkingChanges: boolean | undefined): number {
+	if (hasWorkingChanges === false) return 0;
+	return hasWorkingChanges === undefined ? 1 : 2;
+}
+
+export function isBranchCleanupItemRiskier(previous: BranchCleanupScanItem, next: BranchCleanupScanItem): boolean {
+	if (next.sha !== previous.sha) return true;
+	if (next.kind === 'review' && previous.kind === 'safe') return true;
+	if (next.reasons.some(reason => !previous.reasons.includes(reason) && !riskFreeReasons.includes(reason))) {
+		return true;
+	}
+	if (hasLandedReason(previous) && !hasLandedReason(next)) return true;
+	if ((next.ownCommits ?? Infinity) > (previous.ownCommits ?? Infinity)) return true;
+
+	if (next.worktree != null && previous.worktree != null) {
+		if (next.worktree.agentActive && !previous.worktree.agentActive) return true;
+		if (
+			getWorkingChangesRisk(next.worktree.hasWorkingChanges) >
+			getWorkingChangesRisk(previous.worktree.hasWorkingChanges)
+		) {
+			return true;
+		}
+	}
+
+	const { upstream } = next;
+	return (
+		upstream?.state === 'tracking' &&
+		(previous.upstream?.state !== 'tracking' || previous.upstream.sha !== upstream.sha)
+	);
 }
 
 function matchesBranchCleanupQuery(item: BranchCleanupScanItem, query: string): boolean {
@@ -75,28 +109,41 @@ export function countBranchCleanupItems(
 	return counts;
 }
 
-export function getDefaultBranchCleanupSelection(items: readonly BranchCleanupScanItem[]): Set<string> {
-	return new Set(items.filter(item => item.kind === 'safe').map(getBranchCleanupItemKey));
+export function getDefaultBranchCleanupSelection(
+	items: readonly BranchCleanupScanItem[],
+): Map<string, BranchCleanupScanItem> {
+	return new Map(items.filter(item => item.kind === 'safe').map(item => [getBranchCleanupItemKey(item), item]));
 }
 
 export function reconcileBranchCleanupSelection(
-	selected: ReadonlySet<string>,
+	selected: BranchCleanupSelection,
 	items: readonly BranchCleanupScanItem[],
-): Set<string> {
-	const reconciled = new Set<string>();
+): { selected: Map<string, BranchCleanupScanItem>; changed: Set<string> } {
+	const reconciled = new Map<string, BranchCleanupScanItem>();
+	const changed = new Set<string>();
 	for (const item of items) {
 		const key = getBranchCleanupItemKey(item);
-		if (selected.has(key)) {
-			reconciled.add(key);
+		const previous = selected.get(key);
+		if (previous == null) continue;
+
+		if (isBranchCleanupItemRiskier(previous, item)) {
+			changed.add(key);
+		} else {
+			reconciled.set(key, item);
 		}
 	}
-	return reconciled;
+	return { selected: reconciled, changed: changed };
 }
 
-export function setBranchCleanupItemSelected(selected: ReadonlySet<string>, key: string, value: boolean): Set<string> {
-	const next = new Set(selected);
+export function setBranchCleanupItemSelected(
+	selected: BranchCleanupSelection,
+	item: BranchCleanupScanItem,
+	value: boolean,
+): Map<string, BranchCleanupScanItem> {
+	const next = new Map(selected);
+	const key = getBranchCleanupItemKey(item);
 	if (value) {
-		next.add(key);
+		next.set(key, item);
 	} else {
 		next.delete(key);
 	}
@@ -105,7 +152,7 @@ export function setBranchCleanupItemSelected(selected: ReadonlySet<string>, key:
 
 export function getBranchCleanupSelectAllState(
 	visible: readonly BranchCleanupScanItem[],
-	selected: ReadonlySet<string>,
+	selected: BranchCleanupSelection,
 ): BranchCleanupSelectAllState {
 	let count = 0;
 	for (const item of visible) {
@@ -120,14 +167,14 @@ export function getBranchCleanupSelectAllState(
 
 export function setBranchCleanupVisibleSelected(
 	visible: readonly BranchCleanupScanItem[],
-	selected: ReadonlySet<string>,
+	selected: BranchCleanupSelection,
 	value: boolean,
-): Set<string> {
-	const next = new Set(selected);
+): Map<string, BranchCleanupScanItem> {
+	const next = new Map(selected);
 	for (const item of visible) {
 		const key = getBranchCleanupItemKey(item);
 		if (value) {
-			next.add(key);
+			next.set(key, item);
 		} else {
 			next.delete(key);
 		}
@@ -137,7 +184,7 @@ export function setBranchCleanupVisibleSelected(
 
 export function getSelectedBranchCleanupItems(
 	items: readonly BranchCleanupScanItem[],
-	selected: ReadonlySet<string>,
+	selected: BranchCleanupSelection,
 ): BranchCleanupScanItem[] {
 	return items.filter(item => selected.has(getBranchCleanupItemKey(item)));
 }
@@ -153,9 +200,7 @@ export function countBranchCleanupRemoteBranches(items: readonly BranchCleanupSc
 export function hasBranchCleanupUnmergedCommits(item: BranchCleanupScanItem): boolean {
 	if (item.type === 'worktree') return item.reasons.includes('worktreeDetachedUnreachable');
 
-	return (
-		item.kind === 'review' && item.ownCommits !== 0 && !item.reasons.some(reason => landedReasons.includes(reason))
-	);
+	return item.kind === 'review' && item.ownCommits !== 0 && !hasLandedReason(item);
 }
 
 export function buildBranchCleanupPlan(
@@ -202,19 +247,49 @@ export function buildBranchCleanupPlan(
 	return plan;
 }
 
+export function getBranchCleanupPlanDeleteCount(plan: BranchCleanupPlan): number {
+	return plan.items.length - plan.lockedWorktrees.length;
+}
+
+export function isSameBranchCleanupPlan(a: BranchCleanupPlan, b: BranchCleanupPlan): boolean {
+	const groups = [
+		'items',
+		'nothingLost',
+		'unmergedCommits',
+		'uncommittedChanges',
+		'agentSessions',
+		'remoteBranches',
+		'lockedWorktrees',
+	] as const;
+	return groups.every(
+		group =>
+			a[group].length === b[group].length &&
+			a[group].every((item, i) => getBranchCleanupItemKey(item) === getBranchCleanupItemKey(b[group][i])),
+	);
+}
+
 export function createBranchCleanupDeleteRequest(
 	scan: BranchCleanupScan,
 	plan: BranchCleanupPlan,
+	selected: BranchCleanupSelection,
 	options: { deleteRemotes: boolean },
 ): BranchCleanupDeleteRequest {
 	return {
 		scannedAt: scan.scannedAt,
-		items: plan.items.map(item => ({
-			type: item.type,
-			name: item.name,
-			sha: item.sha,
-			worktreePath: item.worktree?.path,
-		})),
+		items: plan.items.flatMap(item => {
+			const confirmed = selected.get(getBranchCleanupItemKey(item));
+			if (confirmed == null) return [];
+
+			return [
+				{
+					type: confirmed.type,
+					name: confirmed.name,
+					sha: confirmed.sha,
+					worktreePath: confirmed.worktree?.path,
+					signature: getBranchCleanupItemSignature(confirmed),
+				},
+			];
+		}),
 		deleteRemotes: options.deleteRemotes && plan.remoteBranches.length > 0,
 	};
 }

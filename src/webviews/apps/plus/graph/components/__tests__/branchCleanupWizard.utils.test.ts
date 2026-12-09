@@ -5,6 +5,8 @@ import type {
 	BranchCleanupScan,
 	BranchCleanupScanItem,
 } from '@gitlens/git/utils/branchCleanup.utils.js';
+import { getBranchCleanupItemSignature } from '@gitlens/git/utils/branchCleanup.utils.js';
+import type { BranchCleanupSelection } from '../branchCleanupWizard.utils.js';
 import {
 	buildBranchCleanupPlan,
 	countBranchCleanupItems,
@@ -13,6 +15,7 @@ import {
 	filterBranchCleanupItems,
 	getBranchCleanupDeleteProgress,
 	getBranchCleanupItemKey,
+	getBranchCleanupPlanDeleteCount,
 	getBranchCleanupSelectAllState,
 	getDefaultBranchCleanupSelection,
 	getSelectedBranchCleanupItems,
@@ -20,6 +23,8 @@ import {
 	hasBranchCleanupDeleteLeftovers,
 	hasBranchCleanupUnmergedCommits,
 	isBranchCleanupDeleteResultRecent,
+	isBranchCleanupItemRiskier,
+	isSameBranchCleanupPlan,
 	reconcileBranchCleanupSelection,
 	setBranchCleanupItemSelected,
 	setBranchCleanupVisibleSelected,
@@ -49,8 +54,12 @@ function worktree(name: string, overrides?: Partial<BranchCleanupScanItem>): Bra
 	};
 }
 
-function keys(items: readonly BranchCleanupScanItem[]): Set<string> {
-	return new Set(items.map(getBranchCleanupItemKey));
+function keys(items: readonly BranchCleanupScanItem[]): Map<string, BranchCleanupScanItem> {
+	return new Map(items.map(item => [getBranchCleanupItemKey(item), item]));
+}
+
+function keySet(selected: BranchCleanupSelection): Set<string> {
+	return new Set(selected.keys());
 }
 
 function names(items: readonly BranchCleanupScanItem[]): string[] {
@@ -58,7 +67,7 @@ function names(items: readonly BranchCleanupScanItem[]): string[] {
 }
 
 const merged = branch('feature/merged');
-const squashed = branch('feature/squashed', { reasons: ['squashMerged'] });
+const rebased = branch('feature/rebased', { reasons: ['rebaseMerged'] });
 const stale = branch('feature/stale', { kind: 'review', reasons: ['stale'], ownCommits: 3, mergedInto: undefined });
 const prunable = worktree('old-tree');
 const detachedLost = worktree('lost-tree', {
@@ -66,17 +75,26 @@ const detachedLost = worktree('lost-tree', {
 	kind: 'review',
 	reasons: ['worktreeDetachedUnreachable', 'worktreePrunable'],
 });
-const items = [merged, squashed, prunable, stale];
+const items = [merged, rebased, prunable, stale];
 
 suite('getBranchCleanupItemKey', () => {
 	test('distinguishes a branch from a worktree with the same name', () => {
 		assert.notStrictEqual(getBranchCleanupItemKey(branch('x')), getBranchCleanupItemKey(worktree('x')));
 	});
 
-	test('changes when the sha changes', () => {
-		assert.notStrictEqual(
+	test('stays the same when the sha changes, so a moved item is matched to its selection', () => {
+		assert.strictEqual(
 			getBranchCleanupItemKey(branch('x')),
 			getBranchCleanupItemKey(branch('x', { sha: 'other' })),
+		);
+	});
+
+	test('changes with the worktree path', () => {
+		assert.notStrictEqual(
+			getBranchCleanupItemKey(worktree('x')),
+			getBranchCleanupItemKey(
+				worktree('x', { worktree: { path: '/elsewhere', hasWorkingChanges: false, agentActive: false } }),
+			),
 		);
 	});
 });
@@ -89,21 +107,21 @@ suite('filterBranchCleanupItems', () => {
 	test('keeps only the items of the selected kind', () => {
 		assert.deepStrictEqual(names(filterBranchCleanupItems(items, 'safe', '')), [
 			'feature/merged',
-			'feature/squashed',
+			'feature/rebased',
 			'old-tree',
 		]);
 		assert.deepStrictEqual(names(filterBranchCleanupItems(items, 'review', '')), ['feature/stale']);
 	});
 
 	test('matches the name case-insensitively and ignores surrounding whitespace', () => {
-		assert.deepStrictEqual(names(filterBranchCleanupItems(items, 'all', '  SQUASH ')), ['feature/squashed']);
+		assert.deepStrictEqual(names(filterBranchCleanupItems(items, 'all', '  REBASED ')), ['feature/rebased']);
 	});
 
 	test('combines the kind filter with the query', () => {
 		assert.deepStrictEqual(names(filterBranchCleanupItems(items, 'review', 'merged')), []);
 		assert.deepStrictEqual(names(filterBranchCleanupItems(items, 'safe', 'feature')), [
 			'feature/merged',
-			'feature/squashed',
+			'feature/rebased',
 		]);
 	});
 });
@@ -121,7 +139,8 @@ suite('countBranchCleanupItems', () => {
 
 suite('getDefaultBranchCleanupSelection', () => {
 	test('selects safe items and leaves review items unselected', () => {
-		assert.deepStrictEqual(getDefaultBranchCleanupSelection(items), keys([merged, squashed, prunable]));
+		assert.deepStrictEqual(getDefaultBranchCleanupSelection(items), keys([merged, rebased, prunable]));
+		assert.strictEqual(getDefaultBranchCleanupSelection(items).get(getBranchCleanupItemKey(merged)), merged);
 	});
 
 	test('selects nothing when there are no items', () => {
@@ -129,49 +148,139 @@ suite('getDefaultBranchCleanupSelection', () => {
 	});
 });
 
+suite('isBranchCleanupItemRiskier', () => {
+	const cleanTree = { path: '/worktrees/wt3', hasWorkingChanges: false, agentActive: false };
+	const clean = branch('wt3', { worktree: cleanTree });
+	const dirty = branch('wt3', {
+		kind: 'review',
+		reasons: ['worktreeHasChanges', 'merged'],
+		worktree: { ...cleanTree, hasWorkingChanges: true },
+	});
+	const tracked = branch('x', { upstream: { name: 'origin/x', state: 'tracking', sha: 'r1' } });
+
+	test('is false for an unchanged item', () => {
+		assert.strictEqual(isBranchCleanupItemRiskier(merged, { ...merged }), false);
+	});
+
+	test('is true when a clean worktree gains changes or its changes can no longer be checked', () => {
+		const unknown = branch('wt3', {
+			kind: 'review',
+			reasons: ['worktreeChangesUnknown', 'merged'],
+			worktree: { ...cleanTree, hasWorkingChanges: undefined },
+		});
+
+		assert.strictEqual(isBranchCleanupItemRiskier(clean, dirty), true);
+		assert.strictEqual(isBranchCleanupItemRiskier(clean, unknown), true);
+	});
+
+	test('is true when an agent attaches, the branch moves, or more commits would be lost', () => {
+		assert.strictEqual(
+			isBranchCleanupItemRiskier(clean, branch('wt3', { worktree: { ...cleanTree, agentActive: true } })),
+			true,
+		);
+		assert.strictEqual(isBranchCleanupItemRiskier(merged, { ...merged, sha: 'moved' }), true);
+		assert.strictEqual(isBranchCleanupItemRiskier(stale, { ...stale, ownCommits: 4 }), true);
+		assert.strictEqual(isBranchCleanupItemRiskier(stale, { ...stale, ownCommits: undefined }), true);
+	});
+
+	test('is true when a landed branch no longer counts as landed', () => {
+		assert.strictEqual(isBranchCleanupItemRiskier(dirty, { ...dirty, reasons: ['worktreeHasChanges'] }), true);
+		assert.strictEqual(isBranchCleanupItemRiskier(merged, { ...stale, name: merged.name, sha: merged.sha }), true);
+	});
+
+	test('is true when its remote branch appears or moves', () => {
+		assert.strictEqual(isBranchCleanupItemRiskier(branch('x'), tracked), true);
+		assert.strictEqual(
+			isBranchCleanupItemRiskier(
+				tracked,
+				branch('x', { upstream: { name: 'origin/x', state: 'tracking', sha: 'r2' } }),
+			),
+			true,
+		);
+	});
+
+	test('is false for a change that only makes the item safer', () => {
+		assert.strictEqual(isBranchCleanupItemRiskier(dirty, clean), false);
+		assert.strictEqual(isBranchCleanupItemRiskier(stale, { ...stale, ownCommits: 1 }), false);
+		assert.strictEqual(
+			isBranchCleanupItemRiskier(stale, { ...stale, kind: 'safe', reasons: ['merged'], ownCommits: 0 }),
+			false,
+		);
+		assert.strictEqual(
+			isBranchCleanupItemRiskier(tracked, branch('x', { upstream: { name: 'origin/x', state: 'gone' } })),
+			false,
+		);
+		assert.strictEqual(
+			isBranchCleanupItemRiskier(merged, { ...merged, reasons: ['upstreamGoneNoOwnCommits'] }),
+			false,
+		);
+	});
+});
+
 suite('reconcileBranchCleanupSelection', () => {
-	test('keeps the selected items that are still present', () => {
+	const cleanTree = { path: '/worktrees/wt3', hasWorkingChanges: false, agentActive: false };
+	const clean = branch('wt3', { worktree: cleanTree });
+	const dirty = branch('wt3', {
+		kind: 'review',
+		reasons: ['worktreeHasChanges', 'merged'],
+		worktree: { ...cleanTree, hasWorkingChanges: true },
+	});
+
+	test('keeps the selected items that are still present and unchanged', () => {
 		const selected = keys([merged, stale]);
+		const result = reconcileBranchCleanupSelection(selected, items);
 
-		assert.deepStrictEqual(reconcileBranchCleanupSelection(selected, items), selected);
+		assert.deepStrictEqual(result.selected, selected);
+		assert.strictEqual(result.changed.size, 0);
 	});
 
-	test('drops items that disappeared', () => {
-		const selected = keys([merged, squashed]);
+	test('drops items that disappeared without reporting them as changed', () => {
+		const result = reconcileBranchCleanupSelection(keys([merged, rebased]), [merged, stale]);
 
-		assert.deepStrictEqual(reconcileBranchCleanupSelection(selected, [merged, stale]), keys([merged]));
+		assert.deepStrictEqual(keySet(result.selected), keySet(keys([merged])));
+		assert.strictEqual(result.changed.size, 0);
 	});
 
-	test('drops items whose sha changed', () => {
-		const selected = keys([merged, squashed]);
+	test('deselects and reports an item that got riskier', () => {
 		const moved = branch('feature/merged', { sha: 'new-sha' });
 
-		assert.deepStrictEqual(reconcileBranchCleanupSelection(selected, [moved, squashed]), keys([squashed]));
+		const result = reconcileBranchCleanupSelection(keys([clean, merged, rebased]), [dirty, moved, rebased]);
+
+		assert.deepStrictEqual(keySet(result.selected), keySet(keys([rebased])));
+		assert.deepStrictEqual(result.changed, keySet(keys([dirty, moved])));
+	});
+
+	test('keeps an item that only got safer, and remembers its new state', () => {
+		const result = reconcileBranchCleanupSelection(keys([dirty]), [clean]);
+
+		assert.strictEqual(result.selected.get(getBranchCleanupItemKey(clean)), clean);
+		assert.strictEqual(result.changed.size, 0);
 	});
 
 	test('does not select new items', () => {
-		const selected = keys([merged]);
 		const added = branch('feature/new');
 
-		assert.deepStrictEqual(reconcileBranchCleanupSelection(selected, [merged, added]), keys([merged]));
+		assert.deepStrictEqual(
+			keySet(reconcileBranchCleanupSelection(keys([merged]), [merged, added]).selected),
+			keySet(keys([merged])),
+		);
 	});
 });
 
 suite('setBranchCleanupItemSelected', () => {
-	test('adds and removes a key without mutating the input', () => {
+	test('adds and removes an item without mutating the input', () => {
 		const selected = keys([merged]);
-		const key = getBranchCleanupItemKey(stale);
 
-		const added = setBranchCleanupItemSelected(selected, key, true);
+		const added = setBranchCleanupItemSelected(selected, stale, true);
 		assert.deepStrictEqual(added, keys([merged, stale]));
-		assert.deepStrictEqual(setBranchCleanupItemSelected(added, key, false), keys([merged]));
+		assert.deepStrictEqual(setBranchCleanupItemSelected(added, stale, false), keys([merged]));
 		assert.deepStrictEqual(selected, keys([merged]));
 	});
 });
 
 suite('getBranchCleanupSelectAllState', () => {
 	test('is none when no visible item is selected', () => {
-		assert.strictEqual(getBranchCleanupSelectAllState(items, new Set()), 'none');
+		assert.strictEqual(getBranchCleanupSelectAllState(items, new Map()), 'none');
 	});
 
 	test('is none when nothing is visible', () => {
@@ -187,7 +296,7 @@ suite('getBranchCleanupSelectAllState', () => {
 	});
 
 	test('ignores selected items that are filtered out', () => {
-		assert.strictEqual(getBranchCleanupSelectAllState([stale], keys([merged, squashed])), 'none');
+		assert.strictEqual(getBranchCleanupSelectAllState([stale], keys([merged, rebased])), 'none');
 		assert.strictEqual(getBranchCleanupSelectAllState([stale], keys([merged, stale])), 'all');
 	});
 });
@@ -200,9 +309,9 @@ suite('setBranchCleanupVisibleSelected', () => {
 	});
 
 	test('deselects only the visible items', () => {
-		const selected = keys([merged, squashed, stale]);
+		const selected = keys([merged, rebased, stale]);
 
-		assert.deepStrictEqual(setBranchCleanupVisibleSelected([merged, squashed], selected, false), keys([stale]));
+		assert.deepStrictEqual(setBranchCleanupVisibleSelected([merged, rebased], selected, false), keys([stale]));
 	});
 });
 
@@ -242,6 +351,17 @@ suite('hasBranchCleanupUnmergedCommits', () => {
 
 	test('is false for a review branch without own commits', () => {
 		assert.strictEqual(hasBranchCleanupUnmergedCommits({ ...stale, ownCommits: 0 }), false);
+	});
+
+	test('is true for a possibly squash merged branch unless it has no commits of its own', () => {
+		const possiblySquashed = branch('squashed', {
+			kind: 'review',
+			reasons: ['possiblySquashMerged'],
+			ownCommits: 2,
+		});
+
+		assert.strictEqual(hasBranchCleanupUnmergedCommits(possiblySquashed), true);
+		assert.strictEqual(hasBranchCleanupUnmergedCommits({ ...possiblySquashed, ownCommits: 0 }), false);
 	});
 
 	test('is true only for a worktree record whose commit no ref holds', () => {
@@ -330,7 +450,7 @@ suite('buildBranchCleanupPlan', () => {
 
 	test('drops a removed item from every group', () => {
 		const all = [merged, stale, agent, tracked];
-		const selected = setBranchCleanupItemSelected(keys(all), getBranchCleanupItemKey(agent), false);
+		const selected = setBranchCleanupItemSelected(keys(all), agent, false);
 		const plan = buildBranchCleanupPlan(getSelectedBranchCleanupItems(all, selected), { deleteRemotes: true });
 
 		assert.deepStrictEqual(plan.items, [merged, stale, tracked]);
@@ -361,6 +481,40 @@ suite('buildBranchCleanupPlan', () => {
 	test('is empty when nothing is selected', () => {
 		assert.strictEqual(buildBranchCleanupPlan([], { deleteRemotes: true }).items.length, 0);
 	});
+
+	test('counts only the items a delete will attempt, leaving out locked worktrees', () => {
+		const locked = branch('feature/locked', { kind: 'review', reasons: ['worktreeLocked', 'merged'] });
+
+		assert.strictEqual(
+			getBranchCleanupPlanDeleteCount(buildBranchCleanupPlan([merged, stale, locked], { deleteRemotes: false })),
+			2,
+		);
+		assert.strictEqual(
+			getBranchCleanupPlanDeleteCount(buildBranchCleanupPlan([locked], { deleteRemotes: false })),
+			0,
+		);
+	});
+});
+
+suite('isSameBranchCleanupPlan', () => {
+	const dirtyMerged = branch('feature/merged', {
+		kind: 'review',
+		reasons: ['worktreeHasChanges', 'merged'],
+		worktree: undefined,
+	});
+	const plan = (selected: BranchCleanupScanItem[]) => buildBranchCleanupPlan(selected, { deleteRemotes: false });
+
+	test('is true when every group holds the same items', () => {
+		assert.strictEqual(
+			isSameBranchCleanupPlan(plan([merged, stale]), plan([merged, { ...stale, ownCommits: 2 }])),
+			true,
+		);
+	});
+
+	test('is false when an item was removed or moved to another group', () => {
+		assert.strictEqual(isSameBranchCleanupPlan(plan([merged, stale]), plan([merged])), false);
+		assert.strictEqual(isSameBranchCleanupPlan(plan([merged, stale]), plan([dirtyMerged, stale])), false);
+	});
 });
 
 suite('createBranchCleanupDeleteRequest', () => {
@@ -378,27 +532,63 @@ suite('createBranchCleanupDeleteRequest', () => {
 		summary: { safe: 2, review: 1 },
 	};
 
-	test('sends only the identity of each planned item and the scan it came from', () => {
+	test('sends the identity and the confirmed consequences of each planned item, and the scan it came from', () => {
 		const plan = buildBranchCleanupPlan(scan.items, { deleteRemotes: true });
 
-		assert.deepStrictEqual(createBranchCleanupDeleteRequest(scan, plan, { deleteRemotes: true }), {
-			scannedAt: 42,
-			items: [
-				{ type: 'branch', name: 'tracked', sha: 'tracked-sha', worktreePath: undefined },
-				{ type: 'branch', name: 'wt', sha: 'wt-sha', worktreePath: '/worktrees/wt' },
-				{ type: 'worktree', name: 'orphan', sha: '', worktreePath: '/worktrees/orphan' },
-			],
-			deleteRemotes: true,
-		});
+		assert.deepStrictEqual(
+			createBranchCleanupDeleteRequest(scan, plan, keys(scan.items), { deleteRemotes: true }),
+			{
+				scannedAt: 42,
+				items: [
+					{
+						type: 'branch',
+						name: 'tracked',
+						sha: 'tracked-sha',
+						worktreePath: undefined,
+						signature: getBranchCleanupItemSignature(tracked),
+					},
+					{
+						type: 'branch',
+						name: 'wt',
+						sha: 'wt-sha',
+						worktreePath: '/worktrees/wt',
+						signature: getBranchCleanupItemSignature(withWorktree),
+					},
+					{
+						type: 'worktree',
+						name: 'orphan',
+						sha: '',
+						worktreePath: '/worktrees/orphan',
+						signature: getBranchCleanupItemSignature(orphan),
+					},
+				],
+				deleteRemotes: true,
+			},
+		);
+	});
+
+	test('sends the state the user confirmed, not a newer one the selection was not reconciled with', () => {
+		const clean = { ...withWorktree, kind: 'safe' as const, reasons: ['merged' as const] };
+		const confirmed = keys([
+			{ ...clean, worktree: { path: '/worktrees/wt', hasWorkingChanges: false, agentActive: false } },
+		]);
+		const plan = buildBranchCleanupPlan([withWorktree], { deleteRemotes: false });
+		const [item] = createBranchCleanupDeleteRequest(scan, plan, confirmed, { deleteRemotes: false }).items;
+
+		assert.strictEqual(item.signature, getBranchCleanupItemSignature([...confirmed.values()][0]));
+		assert.notStrictEqual(item.signature, getBranchCleanupItemSignature(withWorktree));
 	});
 
 	test('asks for no remote deletes when the option is off or no planned branch has one', () => {
 		const all = buildBranchCleanupPlan(scan.items, { deleteRemotes: false });
-		assert.strictEqual(createBranchCleanupDeleteRequest(scan, all, { deleteRemotes: false }).deleteRemotes, false);
+		assert.strictEqual(
+			createBranchCleanupDeleteRequest(scan, all, keys(scan.items), { deleteRemotes: false }).deleteRemotes,
+			false,
+		);
 
 		const noRemotes = buildBranchCleanupPlan([withWorktree, orphan], { deleteRemotes: true });
 		assert.strictEqual(
-			createBranchCleanupDeleteRequest(scan, noRemotes, { deleteRemotes: true }).deleteRemotes,
+			createBranchCleanupDeleteRequest(scan, noRemotes, keys(scan.items), { deleteRemotes: true }).deleteRemotes,
 			false,
 		);
 	});

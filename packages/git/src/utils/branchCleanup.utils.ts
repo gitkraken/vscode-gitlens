@@ -12,14 +12,10 @@ export type BranchCleanupReviewReason =
 	| 'worktreeLocked'
 	| 'worktreeDetachedUnreachable'
 	| 'upstreamGoneWithOwnCommits'
+	| 'possiblySquashMerged'
 	| 'stale';
 
-export type BranchCleanupSafeReason =
-	| 'merged'
-	| 'squashMerged'
-	| 'rebaseMerged'
-	| 'upstreamGoneNoOwnCommits'
-	| 'worktreePrunable';
+export type BranchCleanupSafeReason = 'merged' | 'rebaseMerged' | 'upstreamGoneNoOwnCommits' | 'worktreePrunable';
 
 export type BranchCleanupReason = BranchCleanupNeverReason | BranchCleanupReviewReason | BranchCleanupSafeReason;
 
@@ -34,7 +30,7 @@ export type BranchCleanupFacts = {
 	isDefault: boolean;
 	protected: boolean;
 	upstream: { state: 'none' | 'tracking' | 'gone' };
-	merged: { kind: 'merged' | 'squashed' | 'rebased' | 'none' | 'unknown'; into?: string };
+	merged: { kind: 'merged' | 'rebased' | 'possiblySquashed' | 'none' | 'unknown'; into?: string };
 	mergeTargetSha?: string;
 	ownCommits: number | undefined;
 	lastCommitDate: number | undefined;
@@ -150,9 +146,6 @@ export function classifyBranchForCleanup(
 				safe.push('merged');
 			}
 			break;
-		case 'squashed':
-			safe.push('squashMerged');
-			break;
 		case 'rebased':
 			safe.push('rebaseMerged');
 			break;
@@ -181,6 +174,9 @@ export function classifyBranchForCleanup(
 	}
 
 	if (!landed) {
+		if (facts.merged.kind === 'possiblySquashed') {
+			review.push('possiblySquashMerged');
+		}
 		if (gone && (facts.ownCommits === undefined || facts.ownCommits > 0)) {
 			review.push('upstreamGoneWithOwnCommits');
 		}
@@ -252,8 +248,8 @@ export function getBranchCleanupMergedState(
 			return { kind: 'merged', into: into };
 		case 'high':
 			return { kind: 'rebased', into: into };
-		default:
-			return { kind: 'unknown' };
+		case 'medium':
+			return { kind: 'possiblySquashed', into: into };
 	}
 }
 
@@ -406,6 +402,17 @@ export function createBranchCleanupScan(
 	return { repoPath: repoPath, scannedAt: options.now, items: items, summary: summarizeBranchCleanup(items) };
 }
 
+export function getBranchCleanupItemSignature(item: BranchCleanupScanItem): string {
+	return JSON.stringify([
+		item.sha,
+		item.kind,
+		[...item.reasons].sort(),
+		item.ownCommits ?? null,
+		item.worktree != null ? [item.worktree.hasWorkingChanges ?? null, item.worktree.agentActive] : null,
+		item.upstream != null ? [item.upstream.state, item.upstream.sha ?? null] : null,
+	]);
+}
+
 export type BranchCleanupDeleteRequestItem = {
 	type: 'branch' | 'worktree';
 	name: string;
@@ -415,7 +422,7 @@ export type BranchCleanupDeleteRequestItem = {
 
 export type BranchCleanupDeleteRequest = {
 	scannedAt: number;
-	items: BranchCleanupDeleteRequestItem[];
+	items: (BranchCleanupDeleteRequestItem & { signature: string })[];
 	deleteRemotes: boolean;
 };
 
@@ -534,6 +541,11 @@ export function resolveBranchCleanupDeleteRequest(
 		if (seen.has(scanned)) continue;
 
 		seen.add(scanned);
+		if (getBranchCleanupItemSignature(scanned) !== requested.signature) {
+			entries.push({ item: { ...identity, status: 'skipped', reason: 'changed' }, scanned: undefined });
+			continue;
+		}
+
 		entries.push({ item: { ...identity, status: 'pending' }, scanned: scanned });
 	}
 

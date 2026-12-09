@@ -22,6 +22,7 @@ import {
 	decideBranchCleanupDelete,
 	getAgentActiveWorktreePaths,
 	getBranchCleanupBranchDeleteFailure,
+	getBranchCleanupItemSignature,
 	getBranchCleanupMergedState,
 	getBranchCleanupUpstreamState,
 	getBranchCleanupWorktreeDeleteFailure,
@@ -134,7 +135,6 @@ suite('Branch Cleanup Utils Test Suite', () => {
 
 		const safeCases: [string, Partial<BranchCleanupFacts>, string[]][] = [
 			['merged', { merged: { kind: 'merged', into: 'main' } }, ['merged']],
-			['squashed', { merged: { kind: 'squashed', into: 'main' } }, ['squashMerged']],
 			['rebased', { merged: { kind: 'rebased', into: 'main' } }, ['rebaseMerged']],
 			[
 				'upstream gone, no own commits',
@@ -184,6 +184,16 @@ suite('Branch Cleanup Utils Test Suite', () => {
 				['upstreamGoneWithOwnCommits'],
 			],
 			['stale', { lastCommitDate: now - 91 * day }, ['stale']],
+			[
+				'possibly squash merged',
+				{ merged: { kind: 'possiblySquashed', into: 'main' } },
+				['possiblySquashMerged'],
+			],
+			[
+				'possibly squash merged with upstream gone',
+				{ merged: { kind: 'possiblySquashed', into: 'main' }, upstream: { state: 'gone' }, ownCommits: 2 },
+				['possiblySquashMerged', 'upstreamGoneWithOwnCommits'],
+			],
 		];
 		for (const [title, overrides, reasons] of reviewCases) {
 			test(`review: ${title}`, () => {
@@ -197,7 +207,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 		test('review lists every review reason followed by holding safe reasons', () => {
 			const result = classifyBranchForCleanup(
 				facts({
-					merged: { kind: 'squashed' },
+					merged: { kind: 'rebased' },
 					upstream: { state: 'gone' },
 					ownCommits: 0,
 					worktree: worktree({ agentActive: true, hasWorkingChanges: true, locked: true }),
@@ -210,7 +220,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 					'worktreeAgentActive',
 					'worktreeHasChanges',
 					'worktreeLocked',
-					'squashMerged',
+					'rebaseMerged',
 					'upstreamGoneNoOwnCommits',
 				],
 			});
@@ -313,7 +323,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 				);
 			});
 
-			test('does not hold back rebase or squash evidence', () => {
+			test('does not hold back rebase evidence', () => {
 				assert.deepStrictEqual(
 					classifyBranchForCleanup(facts({ ...atTip, merged: { kind: 'rebased', into: 'main' } }), options),
 					{ kind: 'safe', reasons: ['rebaseMerged'] },
@@ -392,7 +402,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 		test('counts safe and review, ignoring never and undefined', () => {
 			const results: (BranchCleanupResult | undefined)[] = [
 				{ kind: 'safe', reasons: ['merged'] },
-				{ kind: 'safe', reasons: ['squashMerged'] },
+				{ kind: 'safe', reasons: ['rebaseMerged'] },
 				{ kind: 'review', reasons: ['stale'] },
 				{ kind: 'never', reasons: ['current'] },
 				undefined,
@@ -460,10 +470,25 @@ suite('Branch Cleanup Utils Test Suite', () => {
 			});
 		});
 
-		test('a medium-confidence squash detection stays unknown', () => {
+		test('a medium-confidence squash detection is only a possible squash merge', () => {
 			assert.deepStrictEqual(getBranchCleanupMergedState({ merged: true, confidence: 'medium' }, 'origin/main'), {
-				kind: 'unknown',
+				kind: 'possiblySquashed',
+				into: 'origin/main',
 			});
+		});
+
+		test('a possible squash merge is offered for review, never as safe', () => {
+			assert.deepStrictEqual(
+				classifyBranchForCleanup(
+					facts({
+						merged: getBranchCleanupMergedState({ merged: true, confidence: 'medium' }, 'main'),
+						upstream: { state: 'none' },
+						ownCommits: 0,
+					}),
+					options,
+				),
+				{ kind: 'review', reasons: ['possiblySquashMerged'] },
+			);
 		});
 
 		test('names the local branch when only it holds the merge', () => {
@@ -740,6 +765,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 			return { type: 'branch', name: 'feature', sha: 'abc', kind: 'safe', reasons: ['merged'], ...overrides };
 		}
 
+		const plain = scanItem();
 		const withWorktree = scanItem({
 			name: 'wt-branch',
 			sha: 'def',
@@ -748,9 +774,11 @@ suite('Branch Cleanup Utils Test Suite', () => {
 		const scan: BranchCleanupScan = {
 			repoPath: '/repo',
 			scannedAt: now,
-			items: [scanItem(), withWorktree],
+			items: [plain, withWorktree],
 			summary: { safe: 2, review: 0 },
 		};
+		const plainSignature = getBranchCleanupItemSignature(plain);
+		const worktreeSignature = getBranchCleanupItemSignature(withWorktree);
 
 		function request(items: BranchCleanupDeleteRequest['items'], scannedAt = now): BranchCleanupDeleteRequest {
 			return { scannedAt: scannedAt, items: items, deleteRemotes: false };
@@ -760,15 +788,21 @@ suite('Branch Cleanup Utils Test Suite', () => {
 			const entries = resolveBranchCleanupDeleteRequest(
 				scan,
 				request([
-					{ type: 'branch', name: 'feature', sha: 'abc' },
-					{ type: 'branch', name: 'wt-branch', sha: 'def', worktreePath: '/wt' },
+					{ type: 'branch', name: 'feature', sha: 'abc', signature: plainSignature },
+					{
+						type: 'branch',
+						name: 'wt-branch',
+						sha: 'def',
+						worktreePath: '/wt',
+						signature: worktreeSignature,
+					},
 				]),
 			);
 
 			assert.deepStrictEqual(
 				entries.map(e => [e.item.name, e.item.status, e.scanned]),
 				[
-					['feature', 'pending', scan.items[0]],
+					['feature', 'pending', plain],
 					['wt-branch', 'pending', withWorktree],
 				],
 			);
@@ -778,11 +812,17 @@ suite('Branch Cleanup Utils Test Suite', () => {
 			const entries = resolveBranchCleanupDeleteRequest(
 				scan,
 				request([
-					{ type: 'branch', name: 'feature', sha: 'moved' },
-					{ type: 'worktree', name: 'feature', sha: 'abc' },
-					{ type: 'branch', name: 'wt-branch', sha: 'def' },
-					{ type: 'branch', name: 'wt-branch', sha: 'def', worktreePath: '/elsewhere' },
-					{ type: 'branch', name: 'unknown', sha: 'abc' },
+					{ type: 'branch', name: 'feature', sha: 'moved', signature: plainSignature },
+					{ type: 'worktree', name: 'feature', sha: 'abc', signature: plainSignature },
+					{ type: 'branch', name: 'wt-branch', sha: 'def', signature: worktreeSignature },
+					{
+						type: 'branch',
+						name: 'wt-branch',
+						sha: 'def',
+						worktreePath: '/elsewhere',
+						signature: worktreeSignature,
+					},
+					{ type: 'branch', name: 'unknown', sha: 'abc', signature: plainSignature },
 				]),
 			);
 
@@ -794,8 +834,40 @@ suite('Branch Cleanup Utils Test Suite', () => {
 			}
 		});
 
+		test('skips an item whose consequences in the scan differ from the ones the user confirmed as changed', () => {
+			const confirmedClean = getBranchCleanupItemSignature(withWorktree);
+			const nowDirty = scanItem({
+				name: 'wt-branch',
+				sha: 'def',
+				kind: 'review',
+				reasons: ['worktreeHasChanges', 'merged'],
+				worktree: { path: '/wt', hasWorkingChanges: true, agentActive: false },
+			});
+			const confirmedTracking = getBranchCleanupItemSignature(
+				scanItem({ upstream: { name: 'origin/feature', state: 'tracking', sha: 'remote-1' } }),
+			);
+			const remoteMoved = scanItem({ upstream: { name: 'origin/feature', state: 'tracking', sha: 'remote-2' } });
+			const rescanned: BranchCleanupScan = { ...scan, items: [remoteMoved, nowDirty] };
+
+			const entries = resolveBranchCleanupDeleteRequest(
+				rescanned,
+				request([
+					{ type: 'branch', name: 'feature', sha: 'abc', signature: confirmedTracking },
+					{ type: 'branch', name: 'wt-branch', sha: 'def', worktreePath: '/wt', signature: confirmedClean },
+				]),
+			);
+
+			assert.deepStrictEqual(
+				entries.map(e => [e.item.name, e.item.status, e.item.reason, e.scanned]),
+				[
+					['feature', 'skipped', 'changed', undefined],
+					['wt-branch', 'skipped', 'changed', undefined],
+				],
+			);
+		});
+
 		test('skips everything when the request was built from a different scan, or there is none', () => {
-			const items = [{ type: 'branch' as const, name: 'feature', sha: 'abc' }];
+			const items = [{ type: 'branch' as const, name: 'feature', sha: 'abc', signature: plainSignature }];
 
 			for (const entries of [
 				resolveBranchCleanupDeleteRequest(scan, request(items, now - 1)),
@@ -812,8 +884,8 @@ suite('Branch Cleanup Utils Test Suite', () => {
 			const entries = resolveBranchCleanupDeleteRequest(
 				scan,
 				request([
-					{ type: 'branch', name: 'feature', sha: 'abc' },
-					{ type: 'branch', name: 'feature', sha: 'abc' },
+					{ type: 'branch', name: 'feature', sha: 'abc', signature: plainSignature },
+					{ type: 'branch', name: 'feature', sha: 'abc', signature: plainSignature },
 				]),
 			);
 
@@ -821,7 +893,14 @@ suite('Branch Cleanup Utils Test Suite', () => {
 		});
 
 		test('carries only the identity of a requested item, never other fields', () => {
-			const forged = { type: 'branch', name: 'feature', sha: 'abc', status: 'deleted', force: true } as const;
+			const forged = {
+				type: 'branch',
+				name: 'feature',
+				sha: 'abc',
+				signature: plainSignature,
+				status: 'deleted',
+				force: true,
+			} as const;
 			const [entry] = resolveBranchCleanupDeleteRequest(scan, request([forged]));
 
 			assert.deepStrictEqual(entry.item, {
@@ -831,6 +910,49 @@ suite('Branch Cleanup Utils Test Suite', () => {
 				worktreePath: undefined,
 				status: 'pending',
 			});
+		});
+	});
+
+	suite('getBranchCleanupItemSignature', () => {
+		const base: BranchCleanupScanItem = {
+			type: 'branch',
+			name: 'feature',
+			sha: 'abc',
+			kind: 'review',
+			reasons: ['stale', 'worktreeHasChanges'],
+			ownCommits: 2,
+			upstream: { name: 'origin/feature', state: 'tracking', sha: 'remote' },
+			worktree: { path: '/wt', hasWorkingChanges: true, agentActive: false },
+		};
+
+		test('ignores the order of the reasons and fields that carry no consequence', () => {
+			assert.strictEqual(
+				getBranchCleanupItemSignature({ ...base, reasons: ['worktreeHasChanges', 'stale'] }),
+				getBranchCleanupItemSignature(base),
+			);
+			assert.strictEqual(
+				getBranchCleanupItemSignature({ ...base, lastCommitDate: 1, mergedInto: 'main' }),
+				getBranchCleanupItemSignature(base),
+			);
+		});
+
+		test('changes with every consequence', () => {
+			const variants: BranchCleanupScanItem[] = [
+				{ ...base, sha: 'moved' },
+				{ ...base, kind: 'safe' },
+				{ ...base, reasons: ['stale'] },
+				{ ...base, ownCommits: 3 },
+				{ ...base, ownCommits: undefined },
+				{ ...base, worktree: { path: '/wt', hasWorkingChanges: false, agentActive: false } },
+				{ ...base, worktree: { path: '/wt', hasWorkingChanges: undefined, agentActive: false } },
+				{ ...base, worktree: { path: '/wt', hasWorkingChanges: true, agentActive: true } },
+				{ ...base, upstream: { name: 'origin/feature', state: 'gone', sha: 'remote' } },
+				{ ...base, upstream: { name: 'origin/feature', state: 'tracking', sha: 'moved' } },
+				{ ...base, upstream: undefined },
+			];
+			const signatures = new Set([base, ...variants].map(getBranchCleanupItemSignature));
+
+			assert.strictEqual(signatures.size, variants.length + 1);
 		});
 	});
 
