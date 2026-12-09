@@ -400,11 +400,21 @@ suite('Log Parser - Batched Async Parsing Test Suite', () => {
 		return out;
 	}
 
-	// The graph mapping has 8 fields: sha, author, authorEmail, authorDate, committerDate, parents, tips, message
 	const recs = [
-		record(['sha1', 'Alice', 'a@x.com', '100', '101', 'p1 p2', 'HEAD -> main', 'first commit\n\nbody line']),
-		record(['sha2', 'Bob', 'b@x.com', '200', '201', 'p3', '', 'second: with \x00 odd bytes']),
-		record(['sha3', 'Carol', 'c@x.com', '300', '301', '', 'tag: v1', 'third']),
+		record([
+			'sha1',
+			'Alice',
+			'a@x.com',
+			'100',
+			'101',
+			'Cal',
+			'c@y.com',
+			'p1 p2',
+			'HEAD -> main',
+			'first commit\n\nbody line',
+		]),
+		record(['sha2', 'Bob', 'b@x.com', '200', '201', 'Cal', 'c@y.com', 'p3', '', 'second: with \x00 odd bytes']),
+		record(['sha3', 'Carol', 'c@x.com', '300', '301', 'Cal', 'c@y.com', '', 'tag: v1', 'third']),
 	];
 	const input = recs.join('');
 
@@ -423,7 +433,7 @@ suite('Log Parser - Batched Async Parsing Test Suite', () => {
 
 	test('empty records are skipped and a trailing record without a final separator parses', async () => {
 		const parser = getGraphParser() as GraphLogParser;
-		const raw = `\0\x1E\0\x1E${record(['sha9', 'Dee', 'd@x.com', '900', '901', '', '', 'tail']).slice(1)}`;
+		const raw = `\0\x1E\0\x1E${record(['sha9', 'Dee', 'd@x.com', '900', '901', 'Cal', 'c@y.com', '', '', 'tail']).slice(1)}`;
 		const expected = await collect(parser.parseAsync(streamOf([raw])));
 		const batches = await collect(parser.parseAsyncBatched!(streamOf(chunk(raw, 5))));
 		assert.deepStrictEqual(batches.flat(), expected);
@@ -449,11 +459,21 @@ suite('Log Parser - Truncated Record Guard', () => {
 		return out;
 	}
 
-	// Graph mapping has 8 fields: sha, author, authorEmail, authorDate, committerDate, parents, tips, message
-	const complete1 = record(['sha1', 'Alice', 'a@x.com', '100', '101', 'p1', 'HEAD -> main', 'first commit']);
-	const complete2 = record(['sha2', 'Bob', 'b@x.com', '200', '201', '', '', 'second commit']);
+	const complete1 = record([
+		'sha1',
+		'Alice',
+		'a@x.com',
+		'100',
+		'101',
+		'Cal',
+		'c@y.com',
+		'p1',
+		'HEAD -> main',
+		'first commit',
+	]);
+	const complete2 = record(['sha2', 'Bob', 'b@x.com', '200', '201', 'Cal', 'c@y.com', '', '', 'second commit']);
 	const truncatedMidMessage =
-		'\0\x1Esha3\0\x1DCarol\0\x1Dc@x.com\0\x1D300\0\x1D301\0\x1D\0\x1D\0\x1Dthird commit partial';
+		'\0\x1Esha3\0\x1DCarol\0\x1Dc@x.com\0\x1D300\0\x1D301\0\x1DCal\0\x1Dc@y.com\0\x1D\0\x1D\0\x1Dthird commit partial';
 	const truncatedEarlyField = '\0\x1Esha4\0\x1D';
 
 	test('parseAsyncBatched drops a truncated mid-message tail, keeps preceding complete records', async () => {
@@ -471,7 +491,18 @@ suite('Log Parser - Truncated Record Guard', () => {
 
 	test('parseAsyncBatched control: a complete final record without a trailing record separator is parsed', async () => {
 		const parser = getGraphParser() as GraphLogParser;
-		const finalComplete = record(['sha3', 'Carol', 'c@x.com', '300', '301', '', '', 'third commit']);
+		const finalComplete = record([
+			'sha3',
+			'Carol',
+			'c@x.com',
+			'300',
+			'301',
+			'Cal',
+			'c@y.com',
+			'',
+			'',
+			'third commit',
+		]);
 		const batches = await collect(parser.parseAsyncBatched!(streamOf([complete1 + complete2 + finalComplete])));
 		const flat = batches.flat();
 		assert.strictEqual(flat.length, 3, 'A genuinely complete trailing record must still be parsed');
@@ -490,7 +521,18 @@ suite('Log Parser - Truncated Record Guard', () => {
 
 	test('parseAsync control: a complete final record without a trailing record separator is parsed', async () => {
 		const parser = getGraphParser() as GraphLogParser;
-		const finalComplete = record(['sha3', 'Carol', 'c@x.com', '300', '301', '', '', 'third commit']);
+		const finalComplete = record([
+			'sha3',
+			'Carol',
+			'c@x.com',
+			'300',
+			'301',
+			'Cal',
+			'c@y.com',
+			'',
+			'',
+			'third commit',
+		]);
 		const entries = await collect(parser.parseAsync(streamOf([complete1 + complete2 + finalComplete])));
 		assert.strictEqual(entries.length, 3);
 		assert.strictEqual(entries[2].message, 'third commit');
@@ -601,7 +643,18 @@ suite('Log Parser - Embedded Separator Characters (#5659)', () => {
 
 	test('parseAsyncBatched (graph) keeps a commit with embedded separators intact across chunkings', async () => {
 		const parser = getGraphParser() as GraphLogParser;
-		const fields = (sha: string) => [sha, evilAuthor, 'e@x.com', '100', '101', 'p1', evilTips, evilMessage];
+		const fields = (sha: string) => [
+			sha,
+			evilAuthor,
+			'e@x.com',
+			'100',
+			'101',
+			'Cal',
+			'c@y.com',
+			'p1',
+			evilTips,
+			evilMessage,
+		];
 		const data = record(parser.separators, fields('sha1')) + record(parser.separators, fields('sha2'));
 		const expected = await collect(parser.parseAsync(streamOf([data])));
 		assert.strictEqual(expected.length, 2);
@@ -1113,11 +1166,23 @@ suite('Log Parser - Truncated Tails, Mid-Stream Drops, and Leading Bare Separato
 	});
 
 	suite('graph parser (parse, parseAsync, parseAsyncBatched)', () => {
-		const fields = (sha: string) => [sha, 'Alice', 'a@x.com', '100', '101', 'p1', '', `${sha} message`];
+		const fields = (sha: string) => [
+			sha,
+			'Alice',
+			'a@x.com',
+			'100',
+			'101',
+			'Cal',
+			'c@y.com',
+			'p1',
+			'',
+			`${sha} message`,
+		];
 
 		test('parseAsyncBatched drops an incomplete record in the middle of the stream and keeps its neighbours', async () => {
 			const parser = getGraphParser() as GraphLogParser;
-			const broken = '\0\x1Esha2\0\x1DBob\0\x1Db@x.com\0\x1D200\0\x1D201\0\x1Dp1\0\x1D\0\x1Dpartial';
+			const broken =
+				'\0\x1Esha2\0\x1DBob\0\x1Db@x.com\0\x1D200\0\x1D201\0\x1DCal\0\x1Dc@y.com\0\x1Dp1\0\x1D\0\x1Dpartial';
 			const data = record(parser.separators, fields('sha1')) + broken + record(parser.separators, fields('sha3'));
 
 			const expected = ['sha1', 'sha3'];
@@ -1145,7 +1210,7 @@ suite('Log Parser - Truncated Tails, Mid-Stream Drops, and Leading Bare Separato
 			const author = '\x1EAlice';
 			const message = '\x1Dstarts with a field sep\n\x1E';
 			const tips = '\x1D\x1E';
-			const f = (sha: string) => [sha, author, 'a@x.com', '100', '101', 'p1', tips, message];
+			const f = (sha: string) => [sha, author, 'a@x.com', '100', '101', 'Cal', 'c@y.com', 'p1', tips, message];
 			const data = record(parser.separators, f('sha1')) + record(parser.separators, f('sha2'));
 
 			const check = (
@@ -1416,7 +1481,18 @@ suite('Log Parser - Generated Input, Malformed Input, and Streaming (#5659)', ()
 		};
 	}
 
-	const graphKeys = ['sha', 'author', 'authorEmail', 'authorDate', 'committerDate', 'parents', 'tips', 'message'];
+	const graphKeys = [
+		'sha',
+		'author',
+		'authorEmail',
+		'authorDate',
+		'committerDate',
+		'committerName',
+		'committerEmail',
+		'parents',
+		'tips',
+		'message',
+	];
 	const commitsKeys = [
 		'sha',
 		'author',
@@ -1585,7 +1661,18 @@ suite('Log Parser - Generated Input, Malformed Input, and Streaming (#5659)', ()
 		}[] = [
 			{
 				variant: 'graph',
-				fields: sha => [sha, 'Alice', 'a@x.com', '100', '101', 'p1', 'tag: v1', `${sha} message`],
+				fields: sha => [
+					sha,
+					'Alice',
+					'a@x.com',
+					'100',
+					'101',
+					'Cal',
+					'c@y.com',
+					'p1',
+					'tag: v1',
+					`${sha} message`,
+				],
 				payload: '\n',
 				first: {},
 				empty: {},
@@ -1722,7 +1809,8 @@ suite('Log Parser - Generated Input, Malformed Input, and Streaming (#5659)', ()
 	});
 
 	suite('early termination', () => {
-		const graphRecord = (sha: string) => record([sha, 'Alice', 'a@x.com', '100', '101', '', '', 'msg']);
+		const graphRecord = (sha: string) =>
+			record([sha, 'Alice', 'a@x.com', '100', '101', 'Cal', 'c@y.com', '', '', 'msg']);
 
 		test('breaking out of parseAsync neither closes the stream nor waits on its cleanup (the caller owns it)', async () => {
 			const parser = getGraphParser() as GraphLogParser;
@@ -1839,7 +1927,18 @@ suite('Log Parser - Generated Input, Malformed Input, and Streaming (#5659)', ()
 	});
 
 	suite('chunk boundaries', () => {
-		const fields = (sha: string) => [sha, 'Alice', 'a@x.com', '100', '101', 'p1', '', `${sha} \x1Emessage`];
+		const fields = (sha: string) => [
+			sha,
+			'Alice',
+			'a@x.com',
+			'100',
+			'101',
+			'Cal',
+			'c@y.com',
+			'p1',
+			'',
+			`${sha} \x1Emessage`,
+		];
 		const expected = ['sha1', 'sha2'];
 
 		async function shasForChunks(chunks: string[]): Promise<[string, string[]][]> {
@@ -1924,7 +2023,18 @@ suite('Log Parser - Generated Input, Malformed Input, and Streaming (#5659)', ()
 		test('a 2MB graph message in 100-char chunks parses in linear work (parse, parseAsync, parseAsyncBatched)', async () => {
 			const parser = getGraphParser() as GraphLogParser;
 			const message = 'm\x1E\x1D😀'.repeat(400_000);
-			const fields = (sha: string) => [sha, 'Alice', 'a@x.com', '100', '101', 'p1', '', message];
+			const fields = (sha: string) => [
+				sha,
+				'Alice',
+				'a@x.com',
+				'100',
+				'101',
+				'Cal',
+				'c@y.com',
+				'p1',
+				'',
+				message,
+			];
 			const data = record(fields('sha1')) + record(fields('sha2'));
 			const chunks = chunk(data, 100);
 

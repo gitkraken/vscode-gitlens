@@ -512,6 +512,59 @@ export const detailsCommitPanelStyles = css`
 		--code-icon-size: 12px;
 	}
 
+	:host([variant='embedded']) .agent-chip {
+		display: inline-flex;
+		flex: none;
+		gap: var(--gl-space-4);
+		align-items: center;
+		max-width: 24ch;
+		height: 2rem;
+		padding: var(--gl-space-2);
+		color: var(--vscode-descriptionForeground);
+		white-space: nowrap;
+		cursor: default;
+		border-radius: var(--gl-radius-sm);
+	}
+
+	:host([variant='embedded']) .agent-chip:focus-visible {
+		outline: var(--gl-border-width) solid var(--color-focus-border);
+		outline-offset: -1px;
+	}
+
+	:host([variant='embedded']) .agent-chip__name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	:host([variant='embedded']) .agent-chip__more {
+		flex: none;
+	}
+
+	:host([variant='embedded']) .agent-icon {
+		--code-icon-size: 12px;
+
+		flex: none;
+		color: var(--gl-ai-accent-1);
+		background: linear-gradient(135deg, var(--gl-ai-accent-1), var(--gl-ai-accent-2) 60%, var(--gl-ai-accent-3));
+		background-clip: text;
+		-webkit-text-fill-color: transparent;
+	}
+
+	:host-context(.vscode-dark) .agent-icon,
+	:host-context(.vscode-high-contrast:not(.vscode-high-contrast-light)) .agent-icon {
+		--gl-ai-accent-1: #aa7ff3;
+	}
+
+	@media (forced-colors: active) {
+		:host([variant='embedded']) .agent-chip,
+		:host([variant='embedded']) .agent-icon {
+			color: CanvasText;
+			background: none;
+			-webkit-text-fill-color: currentcolor;
+		}
+	}
+
 	:host([variant='embedded']) .autolinks__label {
 		display: flex;
 		gap: var(--gl-space-4);

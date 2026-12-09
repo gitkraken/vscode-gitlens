@@ -1,20 +1,20 @@
 {
 	"schemaVersion": 2,
 	"producer": "webpack --mode production --config-name webviews:common --config-name webviews --env analyzeBundle --env quick",
-	"sourceCommit": "fe83bae9414dc3db4f9369076d0e55c7c4bda76e",
+	"sourceCommit": "eda74401b62c4cff70423f56a199ef84e8c48253",
 	"entrypoint": "graph",
 	"enforcedMetrics": ["entrypoint", "graph.css", "shared.js"],
-	"budgetRationale": "Re-pinned for syncing core v0.66.0 to v0.70.8 onto main: the entrypoint grows by 13,919 bytes (+0.4%) against the Layout button pin, from 3,181,150 to 3,195,069; graph.js grows by 12,066, graph.css by 1,270 and shared.js by 583. Each side fit under the ceiling alone; together they crossed it by 1,631 bytes. A like-for-like local measurement with `benchmark:graph:bundle` puts the merge base at 3,106,414 and the sync at 3,195,138 (+88,724). From that base, core's side is +4,872 (graph.js +3,602, graph.css +1,270, shared.js 0) and main's +83,962 (graph.js +83,052, shared.js +910), 110 bytes more than the sync's growth together. Main's side is mostly already pinned (the Commit Graph header's first-row redesign and Layout popover); what main added after the Layout pin is remote setup in the Commit Graph header, welcome and Repository Health, which left main 9,226 bytes above that pin and about 3 KiB under the ceiling. Core's growth is its commit graph v0.5.1 to v0.5.6 work: second lines on commit graph tooltips for tracking counts, task card actions and modifier hints drawn as keycaps coloured from VS Code's keybinding label colours, plus fixes for a ResizeObserver loop, ASCII-only minified templates, no-op refresh recomputes and the graph's own scroll hold. Not a new dependency or a module moving between chunks: the lockfile and the entrypoint's three assets are unchanged. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js (loaded by every webview), and graph.css's accounted allowance. Previous pin: Re-pinned for the Commit Graph header's Layout button and popover (#6228): the entrypoint grows by 23,061 bytes (+0.7%) against the first-row redesign pin, from 3,158,089 to 3,181,150; graph.js grows by 22,467, shared.js by 594 and graph.css is unchanged. The growth is new feature code: the gl-graph-layout-popover component (the show and hide rows with their state and shortcut hints, the details placement thumbnails moved out of the header, the default-layout commands, and its keyboard handling), the controller that folds the search row's layout buttons into it when the search field runs short of room, and the minimap state mapping; the shared.js growth is the search box's compact mode, which hides its match toggles and Show Results in Side Bar in a narrow view. Not a new dependency or a module moving between chunks.",
+	"budgetRationale": "Re-pinned for agent attribution and the agent provider icons: the entrypoint grows by 6,577 bytes (+0.2%) against the core sync pin, from 3,195,069 to 3,201,646; graph.js grows by 1,406, graph.css by 726 and shared.js by 4,445, which crossed shared.js's 4 KiB allowance by 349 bytes. The growth is new feature code: graph.js holds the author-zone adornment provider for the Commit Graph (its sha map, tooltip and accessible text, and the profile with and without it) plus the setting's toggle in the Graph options popover; graph.css the icon's AI-accent gradient with its dark-theme and forced-colors variants; shared.js the agent chip in the commit details autolinks strip, the AI assistance section in the author hover, the shared role phrases, getAgentIcon's map for agents without a capability descriptor and nine more glicons map entries. Not a new dependency or a module moving between chunks: the detector runs host-side and only its types reach the webview. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js, and graph.css's accounted allowance. Previous pin: Re-pinned for syncing core v0.66.0 to v0.70.8 onto main: the entrypoint grows by 13,919 bytes (+0.4%) against the Layout button pin, from 3,181,150 to 3,195,069; graph.js grows by 12,066, graph.css by 1,270 and shared.js by 583. Each side fit under the ceiling alone; together they crossed it by 1,631 bytes. A like-for-like local measurement with `benchmark:graph:bundle` puts the merge base at 3,106,414 and the sync at 3,195,138 (+88,724). From that base, core's side is +4,872 (graph.js +3,602, graph.css +1,270, shared.js 0) and main's +83,962 (graph.js +83,052, shared.js +910), 110 bytes more than the sync's growth together. Main's side is mostly already pinned (the Commit Graph header's first-row redesign and Layout popover); what main added after the Layout pin is remote setup in the Commit Graph header, welcome and Repository Health, which left main 9,226 bytes above that pin and about 3 KiB under the ceiling. Core's growth is its commit graph v0.5.1 to v0.5.6 work: second lines on commit graph tooltips for tracking counts, task card actions and modifier hints drawn as keycaps coloured from VS Code's keybinding label colours, plus fixes for a ResizeObserver loop, ASCII-only minified templates, no-op refresh recomputes and the graph's own scroll hold. Not a new dependency or a module moving between chunks: the lockfile and the entrypoint's three assets are unchanged. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js (loaded by every webview), and graph.css's accounted allowance.",
 	"baselineBytes": {
-		"entrypoint": 3195069,
-		"graph.js": 2233996,
-		"graph.css": 161320,
-		"shared.js": 799753
+		"entrypoint": 3201646,
+		"graph.js": 2235402,
+		"graph.css": 162046,
+		"shared.js": 804198
 	},
 	"maximumBytes": {
-		"entrypoint": 3207357,
-		"graph.js": 2233996,
-		"graph.css": 168201,
-		"shared.js": 803849
+		"entrypoint": 3213934,
+		"graph.js": 2235402,
+		"graph.css": 168927,
+		"shared.js": 808294
 	}
 }

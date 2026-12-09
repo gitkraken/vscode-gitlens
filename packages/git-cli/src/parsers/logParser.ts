@@ -71,6 +71,8 @@ const graphMapping = {
 	authorEmail: '%aE',
 	authorDate: '%at',
 	committerDate: '%ct',
+	committerName: '%cN',
+	committerEmail: '%cE',
 	parents: '%P',
 	tips: '%D',
 	message: '%B',

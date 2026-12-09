@@ -426,6 +426,15 @@ export class GlGraphScopePopover extends SignalWatcher(LitElement) {
 				>
 					${l10n.t('Dim Merge Commit Rows')}
 				</gl-checkbox>
+			</div>
+			<div class="mode-popover__checkbox-item">
+				<gl-checkbox
+					value="agentAttribution"
+					@gl-change-value=${this.handleFilterChange}
+					?checked=${config?.showAgentAttribution ?? true}
+				>
+					${l10n.t('Show Agent Attribution')}
+				</gl-checkbox>
 			</div>`;
 	}
 
@@ -1140,6 +1149,10 @@ export class GlGraphScopePopover extends SignalWatcher(LitElement) {
 		switch ($el.value) {
 			case 'mergeCommits':
 				this.changeGraphConfiguration({ dimMergeCommits: checked });
+				break;
+
+			case 'agentAttribution':
+				this.changeGraphConfiguration({ showAgentAttribution: checked });
 				break;
 
 			case 'onlyFollowFirstParent':

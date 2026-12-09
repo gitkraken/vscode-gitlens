@@ -30,6 +30,7 @@ import type { SearchQuery } from '@gitlens/git/models/search.js';
 import type { GitUser } from '@gitlens/git/models/user.js';
 import type { GitGraphSubProvider } from '@gitlens/git/providers/graph.js';
 import { getChangedFilesCount } from '@gitlens/git/utils/commit.utils.js';
+import { getCommitAgents } from '@gitlens/git/utils/commitAgent.utils.js';
 import { appendRowsAtCursor, mergeAvatarsForward } from '@gitlens/git/utils/graph.utils.js';
 import { isUncommitted } from '@gitlens/git/utils/revision.utils.js';
 import { getSearchQueryComparisonKey, parseSearchQueryGitHubCommand } from '@gitlens/git/utils/search.utils.js';
@@ -285,7 +286,7 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 				avatars.set(commit.author.email, commit.author.avatarUrl);
 			}
 
-			rows.push({
+			const row: GitGraphRow = {
 				sha: commit.sha,
 				parents: commit.parents,
 				author: commit.author.name,
@@ -299,7 +300,12 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 				heads: refHeads.length ? refHeads : undefined,
 				remotes: refRemoteHeads.length ? refRemoteHeads : undefined,
 				tags: refTags.length ? refTags : undefined,
-			});
+			};
+			const agents = getCommitAgents(commit.author, commit.committer, commit.message);
+			if (agents.length) {
+				row.agents = agents;
+			}
+			rows.push(row);
 
 			if (commit.stats != null) {
 				rowStats.set(commit.sha, {

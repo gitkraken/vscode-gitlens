@@ -83,7 +83,8 @@ import {
 	isScopeFocalHead,
 	shouldShowPrimaryWipRow,
 } from '../utils/wip.utils.js';
-import { gitLensGraphRuntime } from './graph-profile.js';
+import { createAgentAdornmentProvider } from './agentAdornmentProvider.js';
+import { gitLensGraphRuntime, withRowAdornments } from './graph-profile.js';
 
 registerCommitGraphElements();
 
@@ -524,6 +525,8 @@ export class GlGraphWrapper extends SignalWatcher(LitElement) {
 	// - `_lastSelectedRowsProp`: the object last RETURNED by `getSelectedRowsProp`, kept so a content-equal
 	//   re-projection is handed back with its identity intact.
 	private readonly _hostSelectionRequest = new GraphHostSelectionRequest(navigationTimeoutMs);
+	private readonly _agentAdornments = createAgentAdornmentProvider();
+	private readonly _agentGraphRuntime = withRowAdornments(gitLensGraphRuntime, [this._agentAdornments]);
 	private _lastSelectedRowsProp?: GraphSelectedRows;
 	private _derivedHighlightCache?: {
 		anchorShas: readonly string[] | undefined;
@@ -1333,7 +1336,11 @@ export class GlGraphWrapper extends SignalWatcher(LitElement) {
 		const changesColumnActive = changesColumnVisible && (graphState.config?.changesColumnEnabled ?? true);
 		return html`<gl-commit-graph
 			.rows=${decoratedRows}
-			.profile=${gitLensGraphRuntime}
+			.profile=${
+				graphState.config?.showAgentAttribution !== false && this._agentAdornments.reserveSlot?.() === true
+					? this._agentGraphRuntime
+					: gitLensGraphRuntime
+			}
 			.avatars=${graphState.avatars}
 			.changesColumnEnabled=${graphState.config?.changesColumnEnabled ?? true}
 			.rowsStats=${changesColumnActive ? graphState.rowsStats : undefined}
@@ -1402,6 +1409,11 @@ export class GlGraphWrapper extends SignalWatcher(LitElement) {
 			@gl-graph-jumptocommit=${this.onJumpToCommit}
 			@gl-graph-jumptonearestwip=${this.onJumpToNearestWip}
 		></gl-commit-graph>`;
+	}
+
+	override willUpdate(changedProperties: Map<PropertyKey, unknown>): void {
+		super.willUpdate(changedProperties);
+		this._agentAdornments.setRows(this.graphState.rows);
 	}
 
 	override updated(changedProperties: Map<PropertyKey, unknown>): void {

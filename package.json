@@ -1332,6 +1332,13 @@
 						"scope": "window",
 						"order": 700
 					},
+					"gitlens.graph.showAgentAttribution": {
+						"type": "boolean",
+						"default": true,
+						"markdownDescription": "%config.graph.showAgentAttribution.markdownDescription%",
+						"scope": "window",
+						"order": 701
+					},
 					"gitlens.graph.showUpstreamStatus": {
 						"type": "boolean",
 						"default": true,

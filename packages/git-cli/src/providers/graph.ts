@@ -40,6 +40,7 @@ import type { GitWorktree } from '@gitlens/git/models/worktree.js';
 import type { GitCommitReachability } from '@gitlens/git/providers/commits.js';
 import type { GitGraphSubProvider } from '@gitlens/git/providers/graph.js';
 import { splitRemoteBranchName } from '@gitlens/git/utils/branch.utils.js';
+import { getCommitAgents } from '@gitlens/git/utils/commitAgent.utils.js';
 import { appendRowsAtCursor, mergeAvatarsForward, restampGraphRowIds } from '@gitlens/git/utils/graph.utils.js';
 import type { NormalizedHiddenRefPatterns } from '@gitlens/git/utils/hiddenRefs.utils.js';
 import {
@@ -239,6 +240,8 @@ type GraphCommitRecord = {
 	authorEmail: string;
 	authorDate: string;
 	committerDate: string;
+	committerName: string;
+	committerEmail: string;
 	parents: string;
 	tips: string;
 	message: string;
@@ -1064,6 +1067,14 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 					tags: refTags.length ? refTags : undefined,
 					isCurrentUser: isCurrentUser || undefined,
 				};
+				const agents = getCommitAgents(
+					{ name: commit.author, email: commit.authorEmail },
+					{ name: commit.committerName, email: commit.committerEmail },
+					commit.message,
+				);
+				if (agents.length) {
+					row.agents = agents;
+				}
 				if (commit.stats != null) {
 					rowStats.set(shaOrRemapped, commit.stats);
 				}
