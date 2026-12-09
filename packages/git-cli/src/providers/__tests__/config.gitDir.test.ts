@@ -38,7 +38,8 @@ function holdRead<T>(): { started: Promise<void>; start: () => Promise<T>; settl
 function describe(gitDir: GitDir | undefined): Record<string, string | undefined> | undefined {
 	if (gitDir == null) return undefined;
 
-	return { uri: gitDir.uri.fsPath, commonUri: gitDir.commonUri?.fsPath, parentUri: gitDir.parentUri?.fsPath };
+	// KEEP: `path`, not `fsPath` — on Windows `fsPath` turns the expected `/repos/...` paths into `\repos\...`
+	return { uri: gitDir.uri.path, commonUri: gitDir.commonUri?.path, parentUri: gitDir.parentUri?.path };
 }
 
 /**
@@ -384,7 +385,7 @@ suite('ConfigGitSubProvider.resolveGitDirWithoutGit', () => {
 
 		test("reads a standard repository's git dir", async () => {
 			assert.strictEqual(await provider.resolveGitDirWithoutGit(repoPath), true);
-			assert.strictEqual(cache.gitDir.get(repoPath)?.uri.fsPath, join(repoPath, '.git'));
+			assert.strictEqual(cache.gitDir.get(repoPath)?.uri.toString(), fileUri(join(repoPath, '.git')).toString());
 			assert.strictEqual(getRepositoryInfo.callCount, 0);
 		});
 
