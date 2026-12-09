@@ -4,6 +4,7 @@ import {
 	getAgentCapabilitiesByProviderId,
 	getAgentIcon,
 } from '@gitlens/agents/agentCapabilities.js';
+import type { CommitAgent, CommitAgentRole } from '@gitlens/git/models/commitAgent.js';
 import { getNumericFormat } from '@gitlens/utils/date.js';
 import type {
 	AgentSessionState,
@@ -52,15 +53,20 @@ export function canResolvePermission(
 	return category === 'needs-input' && permission != null && permission.resolvable !== false;
 }
 
-/** Identity glyph for the agent's provider. Rendered PLAIN — never phase-coloured, never carrying a
- *  badge: a logomark is a thin, radial thing (Claude's asterisk, Gemini's spark) and comes apart the
- *  moment something is punched through it or laid over it. Phase belongs on `gl-agent-mark`; this
- *  only says who.
- *
- *  Callers pass either a `providerId` (`claudeCode`) or the CLI's hook-client id (`claude-code`); see
- *  {@link getAgentIcon}. */
+/** KEEP: render plain, never phase-coloured or badged; a logomark comes apart under an overlay. */
 export function agentProviderIcon(providerId: string | undefined): string {
 	return toWebviewIconName(getAgentIcon(providerId));
+}
+
+export function getCommitAgentRoleText(agent: CommitAgent): string {
+	switch (agent.role satisfies CommitAgentRole) {
+		case 'author':
+			return l10n.t('Authored by {0}', agent.name);
+		case 'coauthor':
+			return l10n.t('Co-authored with {0}', agent.name);
+		case 'committer':
+			return l10n.t('Committed by {0}', agent.name);
+	}
 }
 
 /** Converts a host `ThemeIcon` id from `AgentCapabilities.icon` into the `<code-icon>` name for the

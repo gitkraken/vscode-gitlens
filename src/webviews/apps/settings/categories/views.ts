@@ -128,6 +128,11 @@ export const viewsCategories: SettingsCategory[] = [
 			},
 			{
 				kind: 'check',
+				key: 'graph.showAgentAttribution',
+				label: l10n.t('Show which AI agent authored or assisted with each commit'),
+			},
+			{
+				kind: 'check',
 				key: 'graph.showRemoteNames',
 				label: l10n.t('Show remote names on remote branches'),
 			},

@@ -1,6 +1,7 @@
 import type { GitCommitReachability } from '../providers/commits.js';
 import type { GitBranch } from './branch.js';
 import type { GitStashCommit } from './commit.js';
+import type { CommitAgent } from './commitAgent.js';
 import type { GitRemote } from './remote.js';
 import type { GkProviderId } from './repositoryIdentities.js';
 import type { GitWorktree } from './worktree.js';
@@ -171,6 +172,7 @@ export interface GitGraphRow {
 	 */
 	reachability?: GitCommitReachability;
 	isCurrentUser?: boolean;
+	agents?: CommitAgent[];
 }
 
 export interface GitGraph {

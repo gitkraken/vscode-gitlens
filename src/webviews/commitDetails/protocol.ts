@@ -1,4 +1,5 @@
 import type { GitCommitIdentityShape, GitCommitStats } from '@gitlens/git/models/commit.js';
+import type { CommitAgent } from '@gitlens/git/models/commitAgent.js';
 import type { GitFileChangeShape, GitFileChangeStats } from '@gitlens/git/models/fileChange.js';
 import type { GitFileStatus } from '@gitlens/git/models/fileStatus.js';
 import type { IssueOrPullRequest } from '@gitlens/git/models/issueOrPullRequest.js';
@@ -32,6 +33,7 @@ export interface CommitSummary {
 	repoPath: string;
 	stashNumber?: string;
 	stashOnRef?: string;
+	agents?: CommitAgent[];
 }
 
 export type CommitFileChange = GitFileChangeShape & { stats?: GitFileChangeStats; conflictMarkers?: number };
