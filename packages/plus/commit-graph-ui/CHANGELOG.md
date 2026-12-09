@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - `themes/vscode.css` colours the keycaps in tooltips from VS Code's keybinding label colours
 
+### Fixed
+
+- A tooltip that's already open updates in place when its text changes, such as a branch's ahead and behind counts after a fetch, without closing or moving, and closes if its element is replaced ([#6573](https://github.com/gitkraken/vscode-gitlens/issues/6573))
+- The lane fold chevron's tooltip, `aria-label` and accessible description say "1 commit", not "1 commits", for a lane with one commit ([#6572](https://github.com/gitkraken/vscode-gitlens/issues/6572))
+
 ## [0.5.6] - 2026-12-05
 
 ### Added
