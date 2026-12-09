@@ -30,6 +30,7 @@ import {
 	countBranchCleanupRemoteBranches,
 	createBranchCleanupDeleteRequest,
 	filterBranchCleanupItems,
+	getBranchCleanupAnnouncedProgress,
 	getBranchCleanupDeleteProgress,
 	getBranchCleanupItemKey,
 	getBranchCleanupPlanDeleteCount,
@@ -254,6 +255,10 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			border-radius: var(--gl-radius-sm);
 		}
 
+		.notice[hidden] {
+			display: none;
+		}
+
 		.notice > code-icon {
 			flex: none;
 			color: var(--gl-color-feedback-warning-quiet-fg);
@@ -287,16 +292,13 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			border-bottom: var(--gl-border-width) solid var(--gl-color-divider-base);
 		}
 
-		th {
-			font-weight: var(--gl-font-weight-semibold);
-			color: var(--vscode-descriptionForeground);
-			white-space: nowrap;
-		}
-
 		thead th {
 			position: sticky;
 			top: 0;
 			z-index: var(--gl-z-raised);
+			font-weight: var(--gl-font-weight-semibold);
+			color: var(--vscode-descriptionForeground);
+			white-space: nowrap;
 			background-color: var(--gl-color-surface-base);
 			border-bottom: none;
 			box-shadow: inset 0 calc(-1 * var(--gl-border-width)) 0 var(--gl-color-divider-base);
@@ -315,7 +317,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			overflow-wrap: break-word;
 		}
 
-		tr[data-changed] > td:first-child {
+		tr[data-changed] > .row-header {
 			box-shadow: inset 0.2rem 0 0 var(--gl-color-feedback-warning-quiet-fg);
 		}
 
@@ -921,30 +923,23 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 	}
 
 	private renderNotice(scan: BranchCleanupScan | undefined) {
+		let message: unknown = nothing;
+		let action: unknown = nothing;
+
 		if (this._step === 'confirm') {
-			if (!this._repoChangedWhileConfirming) return nothing;
-
-			return html`<div class="notice">
-				<code-icon icon="info"></code-icon>
-				<span class="notice__text"
-					>${l10n.t(
-						"The repository changed since this check. Refresh to see what changed — each item is checked again before it's deleted.",
-					)}</span
-				>
-				<gl-button appearance="secondary" density="compact" @click=${this.onRefresh}
+			if (this._repoChangedWhileConfirming) {
+				message = l10n.t(
+					"The repository changed since this check. Refresh to see what changed — each item is checked again before it's deleted.",
+				);
+				action = html`<gl-button appearance="secondary" density="compact" @click=${this.onRefresh}
 					>${l10n.t('Refresh')}</gl-button
-				>
-			</div>`;
-		}
-
-		const changed = scan?.items.filter(item => this._changed.has(getBranchCleanupItemKey(item))).length ?? 0;
-		const missing = this._missing;
-		if (!changed && !missing && !this._planChanged) return nothing;
-
-		return html`<div class="notice">
-			<code-icon icon="info"></code-icon>
-			<span class="notice__text">
-				${
+				>`;
+			}
+		} else {
+			const changed = scan?.items.filter(item => this._changed.has(getBranchCleanupItemKey(item))).length ?? 0;
+			const missing = this._missing;
+			if (changed || missing || this._planChanged) {
+				message = html`${
 					changed
 						? formatPlural(
 								l10n.t(
@@ -964,17 +959,23 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 							)
 						: nothing
 				}
-				${this._planChanged ? l10n.t('The plan changed while you were confirming it — please review it again.') : nothing}
-			</span>
-			<gl-button
-				appearance="toolbar"
-				density="compact"
-				tooltip=${l10n.t('Dismiss')}
-				aria-label=${l10n.t('Dismiss')}
-				@click=${this.onDismissNotice}
-			>
-				<code-icon icon="close"></code-icon>
-			</gl-button>
+				${this._planChanged ? l10n.t('The plan changed while you were confirming it — please review it again.') : nothing}`;
+				action = html`<gl-button
+					appearance="toolbar"
+					density="compact"
+					tooltip=${l10n.t('Dismiss')}
+					aria-label=${l10n.t('Dismiss')}
+					@click=${this.onDismissNotice}
+				>
+					<code-icon icon="close"></code-icon>
+				</gl-button>`;
+			}
+		}
+
+		return html`<div class="notice" ?hidden=${action === nothing}>
+			<code-icon icon="info"></code-icon>
+			<span class="notice__text" role="status" aria-live="polite">${message}</span>
+			${action}
 		</div>`;
 	}
 
@@ -1012,7 +1013,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 					><span class="sr-only">${l10n.t('Select {0}', item.name)}</span></gl-checkbox
 				>
 			</td>
-			<td>
+			<th scope="row" class="row-header">
 				<span class="name">
 					<code-icon icon=${item.type === 'worktree' ? 'gl-worktree' : 'git-branch'}></code-icon
 					><span class="name-text">${renderRefName(item.name)}</span>
@@ -1038,7 +1039,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 							</span>`
 						: nothing
 				}
-			</td>
+			</th>
 			<td>${this.renderKind(item)}</td>
 			<td>
 				<ul class="reasons">
@@ -1125,7 +1126,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 						{ count: countBranchCleanupRemoteBranches(selectedItems) },
 					)}</gl-checkbox
 				>
-				<span class="footer__count"
+				<span class="footer__count" role="status" aria-live="polite" aria-atomic="true"
 					>${formatPlural(l10n.t('{count, plural, one{{count} selected} other{{count} selected}}'), {
 						count: selectedItems.length,
 					})}</span
@@ -1419,20 +1420,22 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		const cancelling = this._cancelling || activeDelete?.controller.signal.aborted === true;
 		const canCancel = activeDelete?.repoPath === this._repoPath;
 
+		const statusText = (done: number) =>
+			total
+				? formatPlural(
+						l10n.t(
+							'{total, plural, one{Deleting {current} of {total}…} other{Deleting {current} of {total}…}}',
+						),
+						{ current: Math.min(done + 1, total), total: total },
+					)
+				: l10n.t('Preparing to delete…');
+
 		return html`
 			<div class="body scrollable">
 				<h3 class="step-title" tabindex="-1">${l10n.t('Deleting Branches and Worktrees')}</h3>
-				<p class="progress__status" role="status" aria-live="polite">
-					${
-						total
-							? formatPlural(
-									l10n.t(
-										'{total, plural, one{Deleting {current} of {total}…} other{Deleting {current} of {total}…}}',
-									),
-									{ current: Math.min(completed + 1, total), total: total },
-								)
-							: l10n.t('Preparing to delete…')
-					}
+				<p class="progress__status" aria-hidden="true">${statusText(completed)}</p>
+				<p class="sr-only" role="status" aria-live="polite">
+					${statusText(getBranchCleanupAnnouncedProgress(completed, total))}
 				</p>
 				<progress
 					class="progress__bar"
@@ -1478,7 +1481,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 
 		return html`
 			<div class="body scrollable">
-				<h3 class="step-title" tabindex="-1">
+				<h3 class="step-title" tabindex="-1" aria-describedby="result-summary">
 					${
 						incomplete
 							? l10n.t('Cleanup Incomplete')
@@ -1494,7 +1497,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 							</p>`
 						: nothing
 				}
-				<p class="result__summary">
+				<p class="result__summary" id="result-summary">
 					${formatPlural(
 						l10n.t(
 							'{deleted, plural, one{{deleted} deleted} other{{deleted} deleted}}, {skipped, plural, one{{skipped} skipped} other{{skipped} skipped}}, {failed, plural, one{{failed} failed} other{{failed} failed}}',
@@ -1574,7 +1577,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 					<code-icon icon="refresh"></code-icon>
 				</gl-button>
 			</div>
-			<div class="notice-region" role="status" aria-live="polite">${this.renderNotice(scan)}</div>
+			${this.renderNotice(scan)}
 			${
 				scan?.items.length
 					? this._step === 'confirm'

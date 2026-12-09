@@ -337,6 +337,12 @@ export function getBranchCleanupDeleteProgress(result: BranchCleanupDeleteResult
 	return { completed: result.totals.total - result.totals.pending, total: result.totals.total };
 }
 
+export function getBranchCleanupAnnouncedProgress(completed: number, total: number): number {
+	if (total <= 4) return completed;
+
+	return Math.ceil((Math.floor((completed * 4) / total) * total) / 4);
+}
+
 export function hasBranchCleanupDeleteLeftovers(result: BranchCleanupDeleteResult): boolean {
 	return result.totals.failed > 0 || result.totals.skipped > 0;
 }

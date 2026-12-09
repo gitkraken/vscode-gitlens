@@ -13,6 +13,7 @@ import {
 	countBranchCleanupRemoteBranches,
 	createBranchCleanupDeleteRequest,
 	filterBranchCleanupItems,
+	getBranchCleanupAnnouncedProgress,
 	getBranchCleanupDeleteProgress,
 	getBranchCleanupItemKey,
 	getBranchCleanupPlanDeleteCount,
@@ -761,5 +762,24 @@ suite('branch cleanup delete results', () => {
 		);
 		assert.strictEqual(isBranchCleanupDeleteResultRecent(result([deleted]), 2000 + 60 * 1000), true);
 		assert.strictEqual(isBranchCleanupDeleteResultRecent(result([deleted]), 2000 + 60 * 60 * 1000), false);
+	});
+});
+
+suite('getBranchCleanupAnnouncedProgress', () => {
+	test('announces every item for small runs', () => {
+		assert.deepStrictEqual(
+			[0, 1, 2, 3, 4].map(c => getBranchCleanupAnnouncedProgress(c, 4)),
+			[0, 1, 2, 3, 4],
+		);
+	});
+
+	test('announces at most five distinct values for long runs', () => {
+		const values = new Set<number>();
+		for (let c = 0; c <= 50; c++) {
+			values.add(getBranchCleanupAnnouncedProgress(c, 50));
+		}
+		assert.ok(values.size <= 5);
+		assert.strictEqual(getBranchCleanupAnnouncedProgress(50, 50), 50);
+		assert.strictEqual(getBranchCleanupAnnouncedProgress(12, 50), 0);
 	});
 });
