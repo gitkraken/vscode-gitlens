@@ -55,6 +55,12 @@ type BranchCleanupStep = 'review' | 'confirm' | 'progress' | 'result';
 
 const collapsedDeletedLimit = 10;
 
+function renderRefName(name: string, keepTail?: boolean) {
+	const segments = name.split('/');
+	const last = segments.pop()!;
+	return html`${segments.map(segment => html`${segment}/<wbr />`)}${keepTail ? html`<span class="nowrap">${last}</span>` : last}`;
+}
+
 let dismissedDeleteRun: { repoPath: string; startedAt: number } | undefined;
 let activeDelete: { repoPath: string; controller: AbortController; owner: GlGraphBranchCleanup } | undefined;
 
@@ -351,8 +357,21 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			white-space: nowrap;
 		}
 
+		.name-text,
 		.upstream {
-			overflow-wrap: anywhere;
+			overflow-wrap: break-word;
+		}
+
+		.name-text {
+			min-width: 0;
+		}
+
+		.upstream {
+			min-width: 16rem;
+		}
+
+		.nowrap {
+			white-space: nowrap;
 		}
 
 		.step-title {
@@ -976,8 +995,8 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		}
 
 		return upstream.state === 'tracking'
-			? upstream.name
-			: html`<span class="muted">${l10n.t('{0} (gone)', upstream.name)}</span>`;
+			? renderRefName(upstream.name)
+			: html`<span class="muted">${renderRefName(l10n.t('{0} (gone)', upstream.name), true)}</span>`;
 	}
 
 	private renderItem(item: BranchCleanupScanItem) {
@@ -995,7 +1014,8 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			</td>
 			<td>
 				<span class="name">
-					<code-icon icon=${item.type === 'worktree' ? 'gl-worktree' : 'git-branch'}></code-icon>${item.name}
+					<code-icon icon=${item.type === 'worktree' ? 'gl-worktree' : 'git-branch'}></code-icon
+					><span class="name-text">${renderRefName(item.name)}</span>
 				</span>
 				${
 					item.worktree != null
