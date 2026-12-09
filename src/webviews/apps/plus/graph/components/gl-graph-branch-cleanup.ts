@@ -287,6 +287,15 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			white-space: nowrap;
 		}
 
+		thead th {
+			position: sticky;
+			top: 0;
+			z-index: var(--gl-z-raised);
+			background-color: var(--gl-color-surface-base);
+			border-bottom: none;
+			box-shadow: inset 0 calc(-1 * var(--gl-border-width)) 0 var(--gl-color-divider-base);
+		}
+
 		.select {
 			width: 1px;
 			padding-inline-end: 0;
