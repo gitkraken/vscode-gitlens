@@ -61,6 +61,11 @@ const merged = branch('feature/merged');
 const squashed = branch('feature/squashed', { reasons: ['squashMerged'] });
 const stale = branch('feature/stale', { kind: 'review', reasons: ['stale'], ownCommits: 3, mergedInto: undefined });
 const prunable = worktree('old-tree');
+const detachedLost = worktree('lost-tree', {
+	sha: 'lost-sha',
+	kind: 'review',
+	reasons: ['worktreeDetachedUnreachable', 'worktreePrunable'],
+});
 const items = [merged, squashed, prunable, stale];
 
 suite('getBranchCleanupItemKey', () => {
@@ -238,6 +243,11 @@ suite('hasBranchCleanupUnmergedCommits', () => {
 	test('is false for a review branch without own commits', () => {
 		assert.strictEqual(hasBranchCleanupUnmergedCommits({ ...stale, ownCommits: 0 }), false);
 	});
+
+	test('is true only for a worktree record whose commit no ref holds', () => {
+		assert.strictEqual(hasBranchCleanupUnmergedCommits(detachedLost), true);
+		assert.strictEqual(hasBranchCleanupUnmergedCommits({ ...prunable, kind: 'review', ownCommits: 2 }), false);
+	});
 });
 
 suite('buildBranchCleanupPlan', () => {
@@ -278,6 +288,14 @@ suite('buildBranchCleanupPlan', () => {
 
 		assert.deepStrictEqual(plan.unmergedCommits, [stale]);
 		assert.deepStrictEqual(plan.nothingLost, []);
+	});
+
+	test('puts a detached worktree record whose commit no ref holds in the unmerged commits group', () => {
+		const plan = buildBranchCleanupPlan([prunable, detachedLost], { deleteRemotes: true });
+
+		assert.deepStrictEqual(plan.unmergedCommits, [detachedLost]);
+		assert.deepStrictEqual(plan.nothingLost, [prunable]);
+		assert.deepStrictEqual(plan.remoteBranches, []);
 	});
 
 	test('puts a landed branch with worktree changes only in the uncommitted changes group', () => {

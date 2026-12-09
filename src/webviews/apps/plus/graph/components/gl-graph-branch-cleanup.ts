@@ -79,6 +79,8 @@ export function getBranchCleanupReasonLabel(reason: BranchCleanupReason, mergedI
 			return l10n.t("Worktree changes couldn't be checked");
 		case 'worktreeLocked':
 			return l10n.t('Worktree is locked');
+		case 'worktreeDetachedUnreachable':
+			return l10n.t('Detached commit not found on any branch or tag');
 		case 'upstreamGoneWithOwnCommits':
 			return l10n.t('Upstream is gone, but it has unmerged commits');
 		case 'stale':
@@ -989,7 +991,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 				)}
 				${this.renderPlanGroup(
 					'unmerged',
-					l10n.t('Force-deleted — unmerged commits will be lost'),
+					l10n.t('Unmerged commits will be lost'),
 					'warning',
 					'warning',
 					plan.unmergedCommits,
@@ -997,14 +999,16 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 						items.map(item =>
 							this.renderPlanItem(
 								item,
-								item.ownCommits != null
-									? formatPlural(
-											l10n.t(
-												'{count, plural, one{{count} commit only on this branch} other{{count} commits only on this branch}}',
-											),
-											{ count: item.ownCommits },
-										)
-									: l10n.t('Unknown number of commits'),
+								item.type === 'worktree'
+									? getBranchCleanupReasonLabel('worktreeDetachedUnreachable', undefined)
+									: item.ownCommits != null
+										? formatPlural(
+												l10n.t(
+													'{count, plural, one{{count} commit only on this branch} other{{count} commits only on this branch}}',
+												),
+												{ count: item.ownCommits },
+											)
+										: l10n.t('Unknown number of commits'),
 							),
 						),
 				)}

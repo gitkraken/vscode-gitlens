@@ -10,6 +10,7 @@ export type BranchCleanupReviewReason =
 	| 'worktreeHasChanges'
 	| 'worktreeChangesUnknown'
 	| 'worktreeLocked'
+	| 'worktreeDetachedUnreachable'
 	| 'upstreamGoneWithOwnCommits'
 	| 'stale';
 
@@ -56,6 +57,7 @@ export type WorktreeCleanupFacts = {
 	opened: boolean;
 	isDefault: boolean;
 	hasBranch: boolean;
+	reachable: boolean | undefined;
 };
 
 export type BranchCleanupItem = { name: string; lastCommitDate?: number; kind: 'safe' | 'review' };
@@ -196,8 +198,12 @@ export function classifyBranchForCleanup(
 }
 
 export function classifyWorktreeForCleanup(facts: WorktreeCleanupFacts): BranchCleanupResult | undefined {
-	if (facts.prunable && !facts.opened && !facts.isDefault) return { kind: 'safe', reasons: ['worktreePrunable'] };
-	return undefined;
+	if (!facts.prunable || facts.opened || facts.isDefault) return undefined;
+	if (!facts.hasBranch && facts.reachable !== true) {
+		return { kind: 'review', reasons: ['worktreeDetachedUnreachable', 'worktreePrunable'] };
+	}
+
+	return { kind: 'safe', reasons: ['worktreePrunable'] };
 }
 
 export function summarizeBranchCleanup(results: Iterable<BranchCleanupResult | undefined>): BranchCleanupSummary {
@@ -477,6 +483,7 @@ export type BranchCleanupDeleteFacts = {
 				isDefault: boolean;
 				locked: boolean;
 				prunable: boolean;
+				reachable: boolean | undefined;
 				hasWorkingChanges: boolean | undefined;
 				agentActive: boolean;
 		  }
@@ -533,12 +540,21 @@ export function resolveBranchCleanupDeleteRequest(
 	return entries;
 }
 
-function decideWorktreeCleanupDelete(facts: BranchCleanupDeleteFacts): BranchCleanupDeleteDecision {
+function decideWorktreeCleanupDelete(
+	scanned: BranchCleanupScanItem,
+	facts: BranchCleanupDeleteFacts,
+): BranchCleanupDeleteDecision {
 	const { worktree } = facts;
 	if (worktree == null || !worktree.prunable) return { action: 'skip', reason: 'changed' };
 	if (worktree.opened) return { action: 'skip', reason: 'worktreeOpened' };
 	if (worktree.isDefault) return { action: 'skip', reason: 'worktreeDefault' };
 	if (worktree.locked) return { action: 'skip', reason: 'worktreeLocked' };
+	if (worktree.branch == null) {
+		if ((facts.sha ?? '') !== scanned.sha) return { action: 'skip', reason: 'changed' };
+		if (worktree.reachable !== true && !scanned.reasons.includes('worktreeDetachedUnreachable')) {
+			return { action: 'skip', reason: 'changed' };
+		}
+	}
 
 	return { action: 'delete', removeWorktree: true, forceWorktree: false };
 }
@@ -547,7 +563,7 @@ export function decideBranchCleanupDelete(
 	scanned: BranchCleanupScanItem,
 	facts: BranchCleanupDeleteFacts,
 ): BranchCleanupDeleteDecision {
-	if (scanned.type === 'worktree') return decideWorktreeCleanupDelete(facts);
+	if (scanned.type === 'worktree') return decideWorktreeCleanupDelete(scanned, facts);
 
 	if (facts.sha == null || facts.sha !== scanned.sha) return { action: 'skip', reason: 'changed' };
 	if (facts.current) return { action: 'skip', reason: 'current' };

@@ -83,6 +83,25 @@ suite('RefsSubProvider', () => {
 		assert.strictEqual(has, true);
 	});
 
+	test('isReachableFromRefs reports whether a branch, remote branch or tag holds a commit', async () => {
+		const refs = repo.provider.refs;
+		const dangling = execFileSync('git', ['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'dangling'], {
+			cwd: repo.path,
+			encoding: 'utf-8',
+		}).trim();
+
+		assert.strictEqual(await refs.isReachableFromRefs(repo.path, getHeadSha(repo.path)), true);
+		assert.strictEqual(await refs.isReachableFromRefs(repo.path, dangling), false);
+		assert.strictEqual(await refs.isReachableFromRefs(repo.path, unknownSha), undefined);
+
+		execFileSync('git', ['tag', 'reachability-test', dangling], { cwd: repo.path, stdio: 'pipe' });
+		try {
+			assert.strictEqual(await refs.isReachableFromRefs(repo.path, dangling), true);
+		} finally {
+			execFileSync('git', ['tag', '-d', 'reachability-test'], { cwd: repo.path, stdio: 'pipe' });
+		}
+	});
+
 	test('getReference resolves a branch name', async () => {
 		const ref = await repo.provider.refs.getReference(repo.path, 'main');
 		assert.ok(ref, 'Should resolve main');

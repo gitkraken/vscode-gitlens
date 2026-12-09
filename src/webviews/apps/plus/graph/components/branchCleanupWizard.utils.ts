@@ -151,11 +151,10 @@ export function countBranchCleanupRemoteBranches(items: readonly BranchCleanupSc
 }
 
 export function hasBranchCleanupUnmergedCommits(item: BranchCleanupScanItem): boolean {
+	if (item.type === 'worktree') return item.reasons.includes('worktreeDetachedUnreachable');
+
 	return (
-		item.type === 'branch' &&
-		item.kind === 'review' &&
-		item.ownCommits !== 0 &&
-		!item.reasons.some(reason => landedReasons.includes(reason))
+		item.kind === 'review' && item.ownCommits !== 0 && !item.reasons.some(reason => landedReasons.includes(reason))
 	);
 }
 

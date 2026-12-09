@@ -85,6 +85,7 @@ function resolveDefaultBranch(
 function toWorktreeDeleteFacts(
 	worktree: GitWorktree | undefined,
 	hasWorkingChanges: boolean | undefined,
+	reachable: boolean | undefined,
 	agentActivePaths: readonly string[],
 ): BranchCleanupDeleteFacts['worktree'] {
 	if (worktree == null) return undefined;
@@ -95,6 +96,7 @@ function toWorktreeDeleteFacts(
 		isDefault: worktree.isDefault,
 		locked: Boolean(worktree.locked),
 		prunable: Boolean(worktree.prunable),
+		reachable: reachable,
 		hasWorkingChanges: hasWorkingChanges,
 		agentActive: isWorktreeAgentActive(worktree.path, agentActivePaths),
 	};
@@ -255,9 +257,9 @@ export class BranchCleanupService implements Disposable {
 				await this.deleteBranchItem(svc, scanned, request.deleteRemotes, context, signal, updater(i));
 			}
 
-			if (orphans.length) {
+			for (const { scanned, update } of orphans) {
 				signal?.throwIfAborted();
-				await this.pruneWorktreeItems(svc, orphans, signal);
+				await this.removeWorktreeRecord(svc, scanned, signal, update);
 			}
 		} catch (ex) {
 			if (isCancellationError(ex) || signal?.aborted) {
@@ -327,7 +329,7 @@ export class BranchCleanupService implements Disposable {
 			checkedOutPaths: worktrees
 				.filter(w => w.type === 'branch' && (w.branchName ?? w.branch?.name) === scanned.name)
 				.map(w => w.path),
-			worktree: toWorktreeDeleteFacts(worktree, hasWorkingChanges, this.getAgentActivePaths()),
+			worktree: toWorktreeDeleteFacts(worktree, hasWorkingChanges, undefined, this.getAgentActivePaths()),
 		};
 	}
 
@@ -435,72 +437,70 @@ export class BranchCleanupService implements Disposable {
 		}
 	}
 
-	private async pruneWorktreeItems(
+	private async removeWorktreeRecord(
 		svc: GitRepositoryService,
-		orphans: readonly { scanned: BranchCleanupScanItem; update: DeleteItemUpdate }[],
+		scanned: BranchCleanupScanItem,
 		signal: AbortSignal | undefined,
+		update: DeleteItemUpdate,
 	): Promise<void> {
 		const worktreesProvider = svc.worktrees;
-		if (worktreesProvider == null) {
-			for (const { update } of orphans) {
-				update({ status: 'skipped', reason: 'changed' });
-			}
+		const path = scanned.worktree?.path;
+		if (worktreesProvider == null || path == null) {
+			update({ status: 'skipped', reason: 'changed' });
 			return;
 		}
 
-		for (const { update } of orphans) {
-			update({ status: 'running' });
-		}
+		update({ status: 'running' });
 
-		const worktrees = await worktreesProvider.getWorktrees({ force: true }, signal);
-		const agentActivePaths = this.getAgentActivePaths();
-		const findWorktree = (list: readonly GitWorktree[], path: string | undefined) =>
-			path != null ? list.find(w => arePathsEqual(w.path, path)) : undefined;
-
-		const pruning: { scanned: BranchCleanupScanItem; update: DeleteItemUpdate }[] = [];
-		for (const orphan of orphans) {
-			const decision = decideBranchCleanupDelete(orphan.scanned, {
-				sha: undefined,
+		const isScannedWorktree = (w: GitWorktree): boolean => arePathsEqual(w.path, path);
+		let decision;
+		try {
+			const worktree = await worktreesProvider.getWorktree(isScannedWorktree, { force: true }, signal);
+			decision = decideBranchCleanupDelete(scanned, {
+				sha: worktree?.sha,
 				current: false,
 				isDefault: false,
 				protected: false,
 				checkedOutPaths: [],
 				worktree: toWorktreeDeleteFacts(
-					findWorktree(worktrees, orphan.scanned.worktree?.path),
+					worktree,
 					undefined,
-					agentActivePaths,
+					await this.getWorktreeReachable(svc, worktree, signal),
+					this.getAgentActivePaths(),
 				),
 			});
-			if (decision.action === 'skip') {
-				orphan.update({ status: 'skipped', reason: decision.reason });
-			} else {
-				pruning.push(orphan);
-			}
-		}
-		if (!pruning.length) return;
-
-		let remaining: GitWorktree[];
-		try {
-			await worktreesProvider.pruneWorktrees();
-			remaining = await worktreesProvider.getWorktrees({ force: true });
 		} catch (ex) {
-			const message = getPresentableErrorMessage(ex);
-			for (const { update } of pruning) {
-				update({ status: 'failed', reason: 'error', message: message });
-			}
+			if (isCancellationError(ex) || signal?.aborted) throw ex;
+
+			update({ status: 'failed', reason: 'error', message: getPresentableErrorMessage(ex) });
 			return;
 		}
 
-		for (const { scanned, update } of pruning) {
-			if (findWorktree(remaining, scanned.worktree?.path) == null) {
+		if (decision.action === 'skip') {
+			update({ status: 'skipped', reason: decision.reason });
+			return;
+		}
+
+		try {
+			await worktreesProvider.deleteWorktree(path);
+		} catch (ex) {
+			update(toFailureChanges(getBranchCleanupWorktreeDeleteFailure(ex), ex));
+			return;
+		}
+
+		try {
+			if ((await worktreesProvider.getWorktree(isScannedWorktree, { force: true })) == null) {
 				update({ status: 'deleted', worktreeRemoved: true });
-			} else {
-				update({
-					status: 'failed',
-					reason: 'error',
-					message: l10n.t('The worktree record is still present after pruning'),
-				});
+				return;
 			}
+
+			update({
+				status: 'failed',
+				reason: 'error',
+				message: l10n.t('The worktree record is still present after pruning'),
+			});
+		} catch (ex) {
+			update({ status: 'failed', reason: 'error', message: getPresentableErrorMessage(ex) });
 		}
 	}
 
@@ -563,6 +563,7 @@ export class BranchCleanupService implements Disposable {
 		const worktreeStates = await mapBounded(worktrees, workingChangesConcurrency, async wt => ({
 			worktree: wt,
 			hasWorkingChanges: await this.getWorktreeHasWorkingChanges(wt, signal),
+			reachable: await this.getWorktreeReachable(svc, wt, signal),
 			agentActive: isWorktreeAgentActive(wt.path, agentActivePaths),
 		}));
 		const worktreeByBranch = new Map(
@@ -617,7 +618,8 @@ export class BranchCleanupService implements Disposable {
 			prunable: Boolean(s.worktree.prunable),
 			opened: s.worktree.opened,
 			isDefault: s.worktree.isDefault,
-			hasBranch: s.worktree.branch != null,
+			hasBranch: s.worktree.type === 'branch',
+			reachable: s.reachable,
 			name: s.worktree.name,
 			sha: s.worktree.sha,
 			hasWorkingChanges: s.hasWorkingChanges,
@@ -784,6 +786,22 @@ export class BranchCleanupService implements Disposable {
 					{ staged: true, unstaged: true, untracked: true, priority: priority },
 					signal,
 				);
+		} catch (ex) {
+			if (isCancellationError(ex)) throw ex;
+
+			return undefined;
+		}
+	}
+
+	private async getWorktreeReachable(
+		svc: GitRepositoryService,
+		worktree: GitWorktree | undefined,
+		signal: AbortSignal | undefined,
+	): Promise<boolean | undefined> {
+		if (!worktree?.prunable || worktree.type === 'branch' || !worktree.sha) return undefined;
+
+		try {
+			return await svc.refs.isReachableFromRefs?.(worktree.sha, signal);
 		} catch (ex) {
 			if (isCancellationError(ex)) throw ex;
 

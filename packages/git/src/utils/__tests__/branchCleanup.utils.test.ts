@@ -352,10 +352,33 @@ suite('Branch Cleanup Utils Test Suite', () => {
 	});
 
 	suite('classifyWorktreeForCleanup', () => {
-		const base = { path: '/wt', prunable: true, opened: false, isDefault: false, hasBranch: false };
+		const base = {
+			path: '/wt',
+			prunable: true,
+			opened: false,
+			isDefault: false,
+			hasBranch: false,
+			reachable: true,
+		};
 
-		test('prunable orphan is safe', () => {
+		test('prunable orphan whose commit a ref holds is safe', () => {
 			assert.deepStrictEqual(classifyWorktreeForCleanup(base), { kind: 'safe', reasons: ['worktreePrunable'] });
+		});
+
+		test('prunable orphan with a branch is safe without a reachability answer', () => {
+			assert.deepStrictEqual(classifyWorktreeForCleanup({ ...base, hasBranch: true, reachable: undefined }), {
+				kind: 'safe',
+				reasons: ['worktreePrunable'],
+			});
+		});
+
+		test('detached prunable orphan whose commit no ref holds, or that could not be checked, needs review', () => {
+			for (const reachable of [false, undefined]) {
+				assert.deepStrictEqual(classifyWorktreeForCleanup({ ...base, reachable: reachable }), {
+					kind: 'review',
+					reasons: ['worktreeDetachedUnreachable', 'worktreePrunable'],
+				});
+			}
 		});
 
 		test('not prunable, opened, or default is not a candidate', () => {
@@ -614,6 +637,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 				opened: false,
 				isDefault: false,
 				hasBranch: false,
+				reachable: true,
 				name: 'orphan',
 				sha: 'def',
 				hasWorkingChanges: false,
@@ -690,6 +714,24 @@ suite('Branch Cleanup Utils Test Suite', () => {
 				agentActive: false,
 			});
 			assert.deepStrictEqual(scan.summary, { safe: 2, review: 0 });
+		});
+
+		test('offers a detached orphan whose commit no ref holds for review only', () => {
+			const scan = createBranchCleanupScan(
+				'/repo',
+				[],
+				[worktreeEntry({ path: '/lost', name: 'lost', reachable: false }), worktreeEntry()],
+				options,
+			);
+
+			assert.deepStrictEqual(
+				scan.items.map(i => [i.name, i.kind, i.reasons]),
+				[
+					['orphan', 'safe', ['worktreePrunable']],
+					['lost', 'review', ['worktreeDetachedUnreachable', 'worktreePrunable']],
+				],
+			);
+			assert.deepStrictEqual(scan.summary, { safe: 1, review: 1 });
 		});
 	});
 
@@ -828,6 +870,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 					isDefault: false,
 					locked: false,
 					prunable: false,
+					reachable: undefined,
 					hasWorkingChanges: false,
 					agentActive: false,
 					...overrides,
@@ -1002,7 +1045,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 				overrides: Partial<NonNullable<BranchCleanupDeleteFacts['worktree']>> | undefined,
 			): BranchCleanupDeleteFacts {
 				return fresh({
-					sha: undefined,
+					sha: 'def',
 					worktree:
 						overrides != null
 							? {
@@ -1011,6 +1054,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 									isDefault: false,
 									locked: false,
 									prunable: true,
+									reachable: true,
 									hasWorkingChanges: undefined,
 									agentActive: false,
 									...overrides,
@@ -1044,6 +1088,50 @@ suite('Branch Cleanup Utils Test Suite', () => {
 					action: 'skip',
 					reason: 'worktreeOpened',
 				});
+			});
+
+			test('skips a detached record whose commit no ref holds anymore, or that could not be checked', () => {
+				for (const reachable of [false, undefined]) {
+					assert.deepStrictEqual(decideBranchCleanupDelete(orphan, orphanFacts({ reachable: reachable })), {
+						action: 'skip',
+						reason: 'changed',
+					});
+				}
+			});
+
+			test('skips a detached record whose commit changed', () => {
+				assert.deepStrictEqual(decideBranchCleanupDelete(orphan, { ...orphanFacts({}), sha: 'other' }), {
+					action: 'skip',
+					reason: 'changed',
+				});
+			});
+
+			test('prunes a detached record whose lost commit was shown in the check', () => {
+				const unreachable: BranchCleanupScanItem = {
+					...orphan,
+					kind: 'review',
+					reasons: ['worktreeDetachedUnreachable', 'worktreePrunable'],
+				};
+				for (const reachable of [true, false, undefined]) {
+					assert.deepStrictEqual(
+						decideBranchCleanupDelete(unreachable, orphanFacts({ reachable: reachable })),
+						{ action: 'delete', removeWorktree: true, forceWorktree: false },
+					);
+				}
+				assert.deepStrictEqual(decideBranchCleanupDelete(unreachable, { ...orphanFacts({}), sha: 'other' }), {
+					action: 'skip',
+					reason: 'changed',
+				});
+			});
+
+			test('prunes a record with a branch whatever its commit', () => {
+				assert.deepStrictEqual(
+					decideBranchCleanupDelete(orphan, {
+						...orphanFacts({ branch: 'feature', reachable: undefined }),
+						sha: 'moved',
+					}),
+					{ action: 'delete', removeWorktree: true, forceWorktree: false },
+				);
 			});
 		});
 	});
