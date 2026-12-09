@@ -93,7 +93,12 @@ function classify(summary, entry, test) {
 		case 'flaky':
 			if (pinned) {
 				// KEEP: for a pinned test "flaky" means the bug reproduced on some attempts only — not a flaky test
-				summary.known.push({ ...entry, note: 'passed on some attempts' });
+				summary.known.push({
+					...entry,
+					note: (test.results ?? []).some(r => r.status === 'passed')
+						? 'passed on some attempts'
+						: 'timed out or crashed on some attempts',
+				});
 			} else {
 				summary.flaky.push(entry);
 			}
@@ -128,7 +133,8 @@ export function skipReason(annotations) {
 		.split(' — ')[0]
 		.replace(/"[^"]*"/g, '"…"')
 		.replace(/`[^`]*`/g, '`…`')
-		.replace(/(?<=^|[\s"'(])(?:[A-Za-z]:[\\/]|\.{0,2}\/)[^\s,;)]+/g, '<path>')
+		// KEEP: a path may hold spaces (`C:\Users\Jane Doe\…`) — a following word that reaches a separator continues it
+		.replace(/(?<=^|[\s"'(])(?:[A-Za-z]:[\\/]|\.{0,2}\/)[^\s,;)]*(?: [^\s,;)\\/]+[\\/][^\s,;)]*)*/g, '<path>')
 		.replace(/\s+/g, ' ')
 		.trim();
 	return normalized.length > maxReasonLength ? `${normalized.slice(0, maxReasonLength - 1)}…` : normalized;

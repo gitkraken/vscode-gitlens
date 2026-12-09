@@ -142,6 +142,16 @@ test('normalizes skip reasons so machine paths and quoted values neither leak no
 		'see https://github.com/x/y',
 	);
 	assert.equal(skipReason([{ type: 'skip', description: 'no ./out/x.json' }]), 'no <path>');
+	assert.equal(
+		skipReason([
+			{
+				type: 'skip',
+				description:
+					'no IPC discovery file in C:\\Users\\Jane Doe\\AppData\\Local\\Temp\\gitlens (resolves to /private/var/My Folder/gitlens)',
+			},
+		]),
+		'no IPC discovery file in <path> (resolves to <path>)',
+	);
 	assert.equal(skipReason([{ type: 'fixme' }]), 'fixme (no reason given)');
 	assert.equal(skipReason([]), 'no reason given');
 });
@@ -195,6 +205,28 @@ test('a pinned test that passed on some attempts is a known bug, not a flaky tes
 	const result = toJson(summarize(intermittent), 'E2E');
 	assert.deepEqual(result.flaky, []);
 	assert.deepEqual(result.known, ['graph.test.ts > sometimes broken — #6256, passed on some attempts']);
+});
+
+test('a pinned test that timed out once and then failed as expected is not reported as passing', () => {
+	const timedOutThenFailed = {
+		suites: [
+			{
+				title: 'a.test.ts',
+				file: 'a.test.ts',
+				specs: [
+					spec('times out first', {
+						expectedStatus: 'failed',
+						status: 'flaky',
+						annotations: [{ type: 'fail', description: 'Broken — #6256' }],
+						results: [{ status: 'timedOut' }, { status: 'failed' }],
+					}),
+				],
+			},
+		],
+	};
+	assert.deepEqual(toJson(summarize(timedOutThenFailed), 'E2E').known, [
+		'graph.test.ts > times out first — #6256, timed out or crashed on some attempts',
+	]);
 });
 
 test('escapes Markdown and HTML in titles, and shows when the run started', () => {
