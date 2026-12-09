@@ -13753,6 +13753,69 @@
 					"fontPath": "dist/glicons.woff2",
 					"fontCharacter": "\\f15e"
 				}
+			},
+			"gitlens-provider-augment": {
+				"description": "provider-augment icon",
+				"default": {
+					"fontPath": "dist/glicons.woff2",
+					"fontCharacter": "\\f15f"
+				}
+			},
+			"gitlens-provider-antigravity": {
+				"description": "provider-antigravity icon",
+				"default": {
+					"fontPath": "dist/glicons.woff2",
+					"fontCharacter": "\\f160"
+				}
+			},
+			"gitlens-provider-cursor": {
+				"description": "provider-cursor icon",
+				"default": {
+					"fontPath": "dist/glicons.woff2",
+					"fontCharacter": "\\f161"
+				}
+			},
+			"gitlens-provider-grok": {
+				"description": "provider-grok icon",
+				"default": {
+					"fontPath": "dist/glicons.woff2",
+					"fontCharacter": "\\f162"
+				}
+			},
+			"gitlens-provider-pi": {
+				"description": "provider-pi icon",
+				"default": {
+					"fontPath": "dist/glicons.woff2",
+					"fontCharacter": "\\f163"
+				}
+			},
+			"gitlens-provider-trae": {
+				"description": "provider-trae icon",
+				"default": {
+					"fontPath": "dist/glicons.woff2",
+					"fontCharacter": "\\f164"
+				}
+			},
+			"gitlens-provider-windsurf": {
+				"description": "provider-windsurf icon",
+				"default": {
+					"fontPath": "dist/glicons.woff2",
+					"fontCharacter": "\\f165"
+				}
+			},
+			"gitlens-provider-zed": {
+				"description": "provider-zed icon",
+				"default": {
+					"fontPath": "dist/glicons.woff2",
+					"fontCharacter": "\\f166"
+				}
+			},
+			"gitlens-provider-jules": {
+				"description": "provider-jules icon",
+				"default": {
+					"fontPath": "dist/glicons.woff2",
+					"fontCharacter": "\\f167"
+				}
 			}
 		},
 		"menus": {

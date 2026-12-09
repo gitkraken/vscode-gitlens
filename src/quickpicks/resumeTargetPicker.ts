@@ -1,7 +1,7 @@
 import type { QuickInputButton, QuickPickItem } from 'vscode';
 import { l10n, ThemeIcon, window } from 'vscode';
+import { getAgentIcon } from '@gitlens/agents/agentCapabilities.js';
 import type { AgentSessionResumeTarget } from '../agents/provider.js';
-import { getAgentProviderIcon } from '../agents/utils/agentIcon.js';
 
 export interface ResumeTargetPick {
 	readonly target: AgentSessionResumeTarget;
@@ -27,7 +27,7 @@ function itemForTarget(
 ): ResumeTargetQuickPickItem {
 	if (target === 'extension') {
 		return {
-			label: `$(${getAgentProviderIcon(providerId)}) ${l10n.t('{0} Extension', agentLabel)}`,
+			label: `$(${getAgentIcon(providerId)}) ${l10n.t('{0} Extension', agentLabel)}`,
 			description: l10n.t('Opens in this window'),
 			buttons: [pinButton],
 			target: target,
@@ -42,15 +42,6 @@ function itemForTarget(
 	};
 }
 
-/**
- * Asks which of a two-target session's destinations to resume in — shown only when
- * `gitlens.agents.resumeTarget` is unset. Title reads `Resume "<sessionName>" in…`; one row per
- * `targets` entry, in order. Enter resumes there once; the pin item button resumes there AND
- * persists the choice as the new `gitlens.agents.resumeTarget` default.
- *
- * `providerId` is not part of the "in…" wording — it only resolves the extension row's agent
- * codicon via {@link getAgentProviderIcon}.
- */
 export async function showResumeTargetPicker(
 	providerId: string,
 	sessionName: string,

@@ -1,11 +1,10 @@
 import type { QuickInputButton, QuickPickItem } from 'vscode';
 import { l10n, ThemeIcon, window } from 'vscode';
-import { getAgentCapabilitiesByProviderId } from '@gitlens/agents/agentCapabilities.js';
+import { getAgentCapabilitiesByProviderId, getAgentIcon } from '@gitlens/agents/agentCapabilities.js';
 import { fromNow } from '@gitlens/utils/date.js';
 import type { PastAgentSessionState } from '../agents/models/agentSessionState.js';
 import type { AgentSession, AgentSessionResumeTarget } from '../agents/provider.js';
 import { canResumeSession } from '../agents/utils/-webview/agentResume.js';
-import { getAgentProviderIcon } from '../agents/utils/agentIcon.js';
 import { createQuickPickSeparator } from './items/common.js';
 
 export interface ResumeSessionPick {
@@ -45,7 +44,7 @@ function canResumeInTerminal(session: AgentSession): boolean {
 function extensionButton(providerId: string): TargetButton {
 	const label = getAgentCapabilitiesByProviderId(providerId)?.displayName ?? providerId;
 	return {
-		iconPath: new ThemeIcon(getAgentProviderIcon(providerId)),
+		iconPath: new ThemeIcon(getAgentIcon(providerId)),
 		tooltip: l10n.t('Resume in {0} Extension', label),
 		target: 'extension',
 	};
@@ -69,7 +68,7 @@ export function buildResumableSessionItems(
 		items.push(createQuickPickSeparator(l10n.t('Active')));
 		for (const session of live) {
 			items.push({
-				label: `$(${getAgentProviderIcon(session.providerId)}) ${session.name ?? session.id}`,
+				label: `$(${getAgentIcon(session.providerId)}) ${session.name ?? session.id}`,
 				description: session.status,
 				detail: session.lastPrompt,
 				buttons: canResumeInTerminal(session) ? [terminalButton] : undefined,
@@ -88,7 +87,7 @@ export function buildResumableSessionItems(
 			items.push({
 				// Agent mark, not `$(history)` — the "Past" separator and `fromNow(...)` below already
 				// carry the recency signal, so the glyph is free to carry identity instead.
-				label: `$(${getAgentProviderIcon(session.providerId)}) ${session.displayName}`,
+				label: `$(${getAgentIcon(session.providerId)}) ${session.displayName}`,
 				description: fromNow(session.lastActivity),
 				detail: session.lastPrompt,
 				buttons: buttonsForTargets(session.providerId, session.actions.resume?.targets ?? []),

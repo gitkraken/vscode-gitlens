@@ -15,7 +15,21 @@ export type AgentProviderId = 'claudeCode' | 'codex' | 'copilot' | 'opencode';
  *  own font, so it isn't ours to extend) or a GitLens-contributed `gitlens-*` id from the `glicons`
  *  font, built from SVGs in `images/icons/`. An agent with no mark of its own uses `robot` — a name
  *  with no glyph renders as tofu, it does not fall back. */
-export type AgentIconName = 'claude' | 'openai' | 'copilot' | 'gitlens-provider-opencode' | 'robot';
+export type AgentIconName =
+	| 'claude'
+	| 'openai'
+	| 'copilot'
+	| 'gitlens-provider-antigravity'
+	| 'gitlens-provider-augment'
+	| 'gitlens-provider-cursor'
+	| 'gitlens-provider-grok'
+	| 'gitlens-provider-jules'
+	| 'gitlens-provider-opencode'
+	| 'gitlens-provider-pi'
+	| 'gitlens-provider-trae'
+	| 'gitlens-provider-windsurf'
+	| 'gitlens-provider-zed'
+	| 'robot';
 
 /** How to reach an agent from a terminal, and which arguments reattach it to a past session. */
 export interface AgentCliCapabilities {
@@ -277,6 +291,32 @@ export function getAgentCapabilities(hookClientId: string): AgentCapabilities | 
 /** Looks up capabilities by GitLens session provider id. */
 export function getAgentCapabilitiesByProviderId(providerId: string): AgentCapabilities | undefined {
 	return agentCapabilities.find(c => c.providerId === providerId);
+}
+
+const agentIconsWithoutCapabilities: ReadonlyMap<string, AgentIconName> = new Map<string, AgentIconName>([
+	['antigravity', 'gitlens-provider-antigravity'],
+	['antigravity-cli', 'gitlens-provider-antigravity'],
+	['augment', 'gitlens-provider-augment'],
+	['claude', 'claude'],
+	['cursor', 'gitlens-provider-cursor'],
+	['grok', 'gitlens-provider-grok'],
+	['jetbrains-copilot', 'copilot'],
+	['jules', 'gitlens-provider-jules'],
+	['pi', 'gitlens-provider-pi'],
+	['trae', 'gitlens-provider-trae'],
+	['windsurf', 'gitlens-provider-windsurf'],
+	['zed', 'gitlens-provider-zed'],
+]);
+
+/** KEEP: fall back to `robot`, never the raw id — a glyph name in neither font renders as tofu. */
+export function getAgentIcon(id: string | undefined): AgentIconName {
+	if (!id) return 'robot';
+
+	return (
+		(getAgentCapabilitiesByProviderId(id) ?? getAgentCapabilities(id))?.icon ??
+		agentIconsWithoutCapabilities.get(id) ??
+		'robot'
+	);
 }
 
 /**
