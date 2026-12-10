@@ -6,6 +6,7 @@ import { AIError, AIErrorReason } from '@gitlens/ai/errors.js';
 import type { AIReviewFinding } from '@gitlens/ai/models/results.js';
 import { deletedOrMissing, uncommitted, uncommittedStaged } from '@gitlens/git/models/revision.js';
 import { LruMap } from '@gitlens/utils/lruMap.js';
+import { normalizePath } from '@gitlens/utils/path.js';
 // Side-effect only: `context.js` below pulls in `system/-webview/command.js`, whose first load is re-entered
 // through container.ts's dependency chain before its `registrableCommands` array exists — loading container.ts
 // first avoids it (see `graphProducersService.upstreamMetadata.test.ts`)
@@ -2073,7 +2074,7 @@ suite('graphInspectServices — a review diff opens on the commit that last chan
 				// Like the git provider: no revision document for a file the side doesn't have
 				getBestRevisionUri: (uri: Uri, sha: string) =>
 					Promise.resolve(sha === deletedOrMissing ? undefined : Uri.parse(`gitlens://${sha}${uri.path}`)),
-				getRevisionUri: (sha: string, path: string) => Uri.parse(`gitlens://${sha}${path}`),
+				getRevisionUri: (sha: string, path: string) => Uri.parse(`gitlens://${sha}${normalizePath(path)}`),
 			}),
 			getRevisionUriFromGitUri: (uri: { sha?: string; path: string }) =>
 				Uri.parse(`gitlens://${uri.sha}${uri.path}`),
@@ -2214,7 +2215,7 @@ suite('graphInspectServices — a review diff left on rewritten commits reopens 
 				},
 				getBestRevisionUri: (uri: Uri, sha: string) =>
 					Promise.resolve(sha === deletedOrMissing ? undefined : Uri.parse(`gitlens://${sha}${uri.path}`)),
-				getRevisionUri: (sha: string, path: string) => Uri.parse(`gitlens://${sha}${path}`),
+				getRevisionUri: (sha: string, path: string) => Uri.parse(`gitlens://${sha}${normalizePath(path)}`),
 			}),
 			getRevisionUriFromGitUri: (uri: { sha?: string; path: string }) =>
 				Uri.parse(`gitlens://${uri.sha}${uri.path}`),
