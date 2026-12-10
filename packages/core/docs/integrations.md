@@ -1763,6 +1763,10 @@ the canonical repository ID. Pass it as `expectedRepositoryId` to prevent select
 repository at the same address. For an active repository, `canCreate` is `true` when GitHub reports
 a repository role for the viewer, and `undefined` when the role is unavailable. GitHub determines
 whether the viewer may create a pull request between the chosen branches when it receives the write.
+On GitHub.com, `draft` is `true` when the repository's plan allows draft pull requests, and
+`undefined` when GitHub does not report the plan; treat anything but `true` as unavailable, since the
+write refuses it as `unsupported`. It is `false` on GitHub Enterprise Server. Combine it with
+`canCreate` before offering a draft.
 
 For GitHub Enterprise Server, pass `providerId: 'cloud-github-enterprise'`, the connection ID,
 the full HTTP(S) installation origin as `domain`, and the expected GitHub login as `expectedLogin`
@@ -1772,13 +1776,14 @@ Core accepts `/api` and `/api/v3` as aliases for the root installation on the co
 and selected credential. Any other path on either returns `no-connection` before a provider request.
 Core verifies the credential's live login and requires `expectedRepositoryId` on create.
 
-| Action for `writePullRequest` | Required input and result                                                                                                                                          |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `create`                      | `headRef` and `baseRef` are branch names in the selected repository. Pass a `title` and optional `body`. Returns `created`.                                        |
-| `edit`                        | Pass at least one of `title` and `body`. An empty body clears the description. Returns `updated`.                                                                  |
-| `set-state`                   | Pass `state: 'closed'` or `state: 'open'`. Returns `closed` or `reopened`.                                                                                         |
-| `merge`                       | Pass `expectedHeadSha`, `expectedBaseRef` and a `mergeMethod` listed in the direct merge capability. Returns `merged`.                                             |
-| `enqueue`                     | Pass `expectedHeadSha` and `expectedBaseRef` for a target with the queue capability. The base branch’s queue configuration selects the strategy. Returns `queued`. |
+| Action for `writePullRequest` | Required input and result                                                                                                                                                                |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create`                      | `headRef` and `baseRef` are branch names in the selected repository. Pass a `title`, optional `body` and, on GitHub.com, optional `draft: true`. Returns `created`.                      |
+| `edit`                        | Pass at least one of `title` and `body`. An empty body clears the description. Returns `updated`.                                                                                        |
+| `set-state`                   | Pass `state: 'closed'` or `state: 'open'`. Returns `closed` or `reopened`.                                                                                                               |
+| `set-draft`                   | GitHub.com only. Pass `draft: false` to mark a draft ready for review, or `draft: true` to convert an open pull request back to a draft. Returns `marked-ready` or `converted-to-draft`. |
+| `merge`                       | Pass `expectedHeadSha`, `expectedBaseRef` and a `mergeMethod` listed in the direct merge capability. Returns `merged`.                                                                   |
+| `enqueue`                     | Pass `expectedHeadSha` and `expectedBaseRef` for a target with the queue capability. The base branch’s queue configuration selects the strategy. Returns `queued`.                       |
 
 The target read is uncached. Core checks active branch restrictions for direct merge and marks that
 capability unavailable if it cannot read them. Edit, close and reopen use the viewer’s permissions
@@ -1786,6 +1791,16 @@ on the pull request. GitHub still applies its permissions, checks and policy at 
 write. The write preflight checks the observed base branch. GitHub checks the expected head atomically
 for direct merge and enqueue.
 Stacked merge actions can land more than one pull request and are unavailable through this API.
+
+Every target and snapshot carries GitHub's authoritative `draft`. A draft has no merge capability until
+it is marked ready. `markReady` and `convertToDraft` follow the same rule `set-draft` applies before
+dispatching: the repository is writable, the pull request is open and not already in that state, and the
+viewer authored it or has write access. Converting also needs a plan that allows drafts and a pull request
+outside the merge queue. `set-draft` refuses with `blocked` for the state checks, `unsupported` for the plan,
+`forbidden` without authorship or write access, and `unknown` when GitHub does not report the viewer's role.
+A draft `create` refuses with `unsupported` unless the plan allows drafts, and its receipt is confirmed only
+when GitHub reports a draft. GitHub Enterprise Server refuses draft creates and `set-draft` with
+`unsupported` and reports both capabilities as `false`.
 
 On GitHub Enterprise Server, Core checks the installed mutation schema, active branch rules and
 legacy linear-history policy before offering a merge strategy. It offers enqueue when the branch

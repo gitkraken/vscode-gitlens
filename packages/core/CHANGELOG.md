@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Added
 
 - Adds an optional `options.force` to `createTag` on the git tags sub-provider, passing `--force` to `git tag` so an existing tag can be moved (git, git-cli) ([#4256](https://github.com/gitkraken/vscode-gitlens/issues/4256))
+- Adds GitHub.com pull request drafts to the pull request write contract (plus/integrations) ([#6329](https://github.com/gitkraken/vscode-gitlens/issues/6329)):
+  - `writePullRequest` takes `draft?: boolean` on `create`; an omitted or `false` value sends the same create input as before, and a draft is refused as `unsupported` unless the repository's plan allows drafts, and its receipt is confirmed only when GitHub reports it as a draft, otherwise the result is `outcome-unknown`
+  - a new `set-draft` action marks a draft ready for review (`draft: false`, status `'marked-ready'`) or converts an open pull request back to a draft (`draft: true`, status `'converted-to-draft'`) for the selected connection and canonical node; it answers `blocked` when the pull request is not open, already in that state or in the merge queue, `forbidden` without write access or authorship, `unknown` when GitHub does not report the viewer's permission, and `unsupported` on a plan without drafts or one GitHub does not report
+  - `PullRequestWriteSnapshot` carries the authoritative `draft`, `resolvePullRequestWriteTarget` reports `markReady` and `convertToDraft`, and `getPullRequestCreateCapability` reports `draft` from the repository's plan
+  - GitHub Enterprise Server answers `unsupported` for drafts and transitions, and reports them unavailable
 
 ### Fixed
 
