@@ -1,6 +1,6 @@
 import type { IssueSyncedWith } from '@gitlens/git/models/issue.js';
 import type { IssueEtagFields } from '../reads/etag.js';
-import { linearSyncedWithEtagKeys } from '../reads/etag.js';
+import { linearIssueLabelsRule, linearSyncedWithEtagKeys } from '../reads/etag.js';
 import type { ProviderRequestFunction } from './models.js';
 import { isLinearRateLimitedBody } from './providerErrors.js';
 
@@ -193,6 +193,7 @@ export function toLinearIssueEtagFields(issue: LinearIssueEtagNode): IssueEtagFi
 	return {
 		state: closed ? 'closed' : 'opened',
 		updatedDate: updatedDate,
+		labelsRule: linearIssueLabelsRule,
 		syncedWithKeys: linearSyncedWithEtagKeys(
 			issue.syncedWith.flatMap((synced): IssueSyncedWith[] => {
 				if (synced.service !== 'github' || !synced.id) return [];

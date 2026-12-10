@@ -6,9 +6,13 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- Changes `@gitkraken/provider-apis` to 0.73.1, which also brings 0.72.0's Linear issue labels and 0.73.0's case-insensitive Linear `labels` filter. A Linear issue now carries its first ten `labels` (one with more reports only ten), and `getIssueFieldPresence` answers `labels: 'fetched'` for it instead of `not-requested`. A Linear etag now carries a labels rule, so a Linear row a caller holds from before is read in full once (plus/integrations)
+
 ### Fixed
 
-- Fixes Azure DevOps pull requests reading their `codeReviewId` as the pull request `number` instead of the `pullRequestId` Azure shows (plus/integrations) (GKDEV-3694)
+- Fixes Azure DevOps pull requests reading their `codeReviewId` as the pull request `number` instead of the `pullRequestId` Azure shows. A host that stored such a number must re-derive it from the pull request's `id` or URL, since core reads a pull request by the number it is given (plus/integrations) (GKDEV-3694)
 
 ## [0.71.0] - 2026-12-10
 

@@ -32,6 +32,7 @@ import {
 	issueEtag,
 	issueEtagFieldsFromShape,
 	issueEtagIncludes,
+	linearIssueLabelsRule,
 	normalizeIssueEtagIncludes,
 	pullRequestCheckRunsEtag,
 	pullRequestEtag,
@@ -547,16 +548,27 @@ suite('issueEtag', () => {
 				),
 				[],
 			),
-			'is1:["opened",1767225600000,["synced-with","6063246474:acme/web#1","6063246475:"]]',
+			'is1:["opened",1767225600000,1,["synced-with","6063246474:acme/web#1","6063246475:"]]',
 		);
 		assert.equal(
 			issueEtag(issueEtagFieldsFromShape(shapeOf(IssuesCloudHostIntegrationId.Linear)), []),
-			'is1:["opened",1767225600000,"synced-with:unknown"]',
+			'is1:["opened",1767225600000,1,"synced-with:unknown"]',
 		);
 		assert.equal(
 			issueEtag(issueEtagFieldsFromShape(shapeOf(IssuesCloudHostIntegrationId.Jira, [])), []),
 			'is1:["opened",1767225600000]',
 		);
+	});
+
+	test("a Linear row's etag adds the rule its labels are read by, so one held from before labels were read misses", () => {
+		const shapeOf = (providerId: string) =>
+			({ ...issueBase, provider: { id: providerId }, syncedWith: [] }) as unknown as IssueShape;
+		const fields = issueEtagFieldsFromShape(shapeOf(IssuesCloudHostIntegrationId.Linear));
+
+		assert.equal(fields.labelsRule, linearIssueLabelsRule);
+		assert.equal(linearIssueLabelsRule, 1);
+		assert.notEqual(issueEtag(fields, []), issueEtag({ ...fields, labelsRule: undefined }, []));
+		assert.equal(issueEtagFieldsFromShape(shapeOf(IssuesCloudHostIntegrationId.Jira)).labelsRule, undefined);
 	});
 
 	test("an Azure DevOps row's etag adds the rule its body is read by, so one held from before the rule misses; no other provider's changes", () => {
