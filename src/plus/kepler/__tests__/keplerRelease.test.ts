@@ -10,6 +10,7 @@ import {
 	parseKeplerManifest,
 	parseKeplerVersion,
 	resolveKeplerReleaseFromManifest,
+	setKeplerSchemeHandlerInMimeApps,
 	toMegabytes,
 } from '../keplerRelease.js';
 
@@ -111,6 +112,83 @@ suite('createKeplerDesktopEntry', () => {
 	test('escapes the characters the Desktop Entry spec reserves inside quotes', () => {
 		assert.ok(createKeplerDesktopEntry('/home/a"b$c').includes('Exec="/home/a\\"b\\$c" %U'));
 	});
+});
+
+suite('setKeplerSchemeHandlerInMimeApps', () => {
+	const entry = 'x-scheme-handler/kepler=kepler.desktop';
+	const cases: { name: string; input: string; expected: string }[] = [
+		{
+			name: 'empty text gets a new section',
+			input: '',
+			expected: `[Default Applications]\n${entry}\n`,
+		},
+		{
+			name: 'text without the section gets one appended after a blank line',
+			input: '[Added Associations]\ntext/plain=gedit.desktop;\n',
+			expected: `[Added Associations]\ntext/plain=gedit.desktop;\n\n[Default Applications]\n${entry}\n`,
+		},
+		{
+			name: 'text without the section or a trailing newline is completed first',
+			input: '[Added Associations]\ntext/plain=gedit.desktop;',
+			expected: `[Added Associations]\ntext/plain=gedit.desktop;\n\n[Default Applications]\n${entry}\n`,
+		},
+		{
+			name: 'a section without the key gets it right after the header',
+			input: '[Default Applications]\ntext/plain=gedit.desktop\n',
+			expected: `[Default Applications]\n${entry}\ntext/plain=gedit.desktop\n`,
+		},
+		{
+			name: 'a key with another value is replaced in place',
+			input: '[Default Applications]\ntext/plain=gedit.desktop\nx-scheme-handler/kepler=other.desktop\nimage/png=eog.desktop\n',
+			expected: `[Default Applications]\ntext/plain=gedit.desktop\n${entry}\nimage/png=eog.desktop\n`,
+		},
+		{
+			name: 'a key with spaces around the = is replaced',
+			input: '[Default Applications]\nx-scheme-handler/kepler = other.desktop;\n',
+			expected: `[Default Applications]\n${entry}\n`,
+		},
+		{
+			name: 'a key already set is left as it is',
+			input: `[Default Applications]\n${entry}\n`,
+			expected: `[Default Applications]\n${entry}\n`,
+		},
+		{
+			name: 'a key without a trailing newline stays without one',
+			input: '[Default Applications]\nx-scheme-handler/kepler=other.desktop',
+			expected: `[Default Applications]\n${entry}`,
+		},
+		{
+			name: 'a header without a trailing newline is completed before the key',
+			input: '[Default Applications]',
+			expected: `[Default Applications]\n${entry}\n`,
+		},
+		{
+			name: 'only the first of two sections is edited',
+			input: '[Default Applications]\ntext/plain=gedit.desktop\n\n[Default Applications]\nx-scheme-handler/kepler=other.desktop\n',
+			expected: `[Default Applications]\n${entry}\ntext/plain=gedit.desktop\n\n[Default Applications]\nx-scheme-handler/kepler=other.desktop\n`,
+		},
+		{
+			name: 'a key in another section is not replaced',
+			input: '[Added Associations]\nx-scheme-handler/kepler=other.desktop;\n\n[Default Applications]\nimage/png=eog.desktop\n',
+			expected: `[Added Associations]\nx-scheme-handler/kepler=other.desktop;\n\n[Default Applications]\n${entry}\nimage/png=eog.desktop\n`,
+		},
+		{
+			name: 'comments, blank lines and other sections are kept byte for byte',
+			input: '# mine\n[Added Associations]\na=b;\n\n[Default Applications]\n# keep\nx=y.desktop\n\n[Removed Associations]\nc=d;\n',
+			expected: `# mine\n[Added Associations]\na=b;\n\n[Default Applications]\n${entry}\n# keep\nx=y.desktop\n\n[Removed Associations]\nc=d;\n`,
+		},
+		{
+			name: 'CRLF line endings are kept',
+			input: '[Default Applications]\r\nx=y.desktop\r\n',
+			expected: `[Default Applications]\r\n${entry}\r\nx=y.desktop\r\n`,
+		},
+	];
+
+	for (const { name, input, expected } of cases) {
+		test(name, () => {
+			assert.strictEqual(setKeplerSchemeHandlerInMimeApps(input), expected);
+		});
+	}
 });
 
 suite('parseKeplerInstallLocation', () => {

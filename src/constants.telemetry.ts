@@ -2884,10 +2884,12 @@ interface KeplerInstallOutcomeEvent extends KeplerInstallEvent {
 interface KeplerInstallCompletedEvent extends KeplerInstallOutcomeEvent {
 	/** Set when the user cancelled too late to stop the install: Kepler is installed, but what the install was for is not carried out */
 	'cancelled.late'?: true;
+	/** On Linux, what failed when setting Kepler as the `kepler://` handler — the install was kept: a process exit code (`exit:1`), a Node error code (`ENOENT` when `xdg-mime` is missing) or `timeout`. Never message text or a path */
+	'register.code'?: string;
 }
 
 interface KeplerInstallFailedEvent extends KeplerInstallOutcomeEvent {
-	/** Which step failed. `cancelled` = the user cancelled; `manifest` = the update manifest could not be read; `download` = the download failed; `verify` = the file failed its integrity check; `install` = the file could not be installed; `register` = Linux only, the `kepler://` handler could not be set; `unsupported` = nothing installable for this machine */
+	/** Which step failed. `cancelled` = the user cancelled; `manifest` = the update manifest could not be read; `download` = the download failed; `verify` = the file failed its integrity check; `install` = the file could not be installed; `register` = Linux only, the desktop entry could not be written; `unsupported` = nothing installable for this machine */
 	'failure.reason': KeplerInstallFailureReason;
 	/** What failed, when known: an HTTP status (`404`), a process exit code (`exit:2`) or signal, a Node error code (`ENOTFOUND`, `EACCES`), `timeout`, or one of `file-not-listed`, `incomplete`, `stalled`, `range-mismatch`, `sha512-missing`, `sha512-mismatch`, `signature:<status>`, `no-app`, `not-found`. For the Windows signature check, a PowerShell exit code carries the kind of error PowerShell reported (`exit:1:ObjectNotFound`, or `exit:1:other` when unknown), and a Node error code the call that failed, when PowerShell can't be started (`UNKNOWN:spawn`). Never message text or a path */
 	'failure.code'?: string;
@@ -2903,8 +2905,8 @@ interface KeplerInstallSkippedEvent {
 interface KeplerInstallActionEvent {
 	/** The id of the install the notification ended, as in its `kepler/install/started`; absent when no install started (Kepler was already installed) */
 	'install.id'?: string;
-	/** What the user picked. `open` = Open Kepler; `download` = Download Kepler; `output` = Open Output Channel; `dismiss` = closed the notification */
-	action: 'open' | 'download' | 'output' | 'dismiss';
+	/** What the user picked. `open` = Open Kepler; `download` = Download Kepler; `output` = Open Output Channel; `copy-path` = Copy Path, in the warning shown when kepler:// links may not open; `dismiss` = closed the notification */
+	action: 'open' | 'download' | 'output' | 'copy-path' | 'dismiss';
 	/** How Install Kepler ended. `skipped` = Kepler was already installed */
 	after: 'completed' | 'failed' | 'skipped';
 }
