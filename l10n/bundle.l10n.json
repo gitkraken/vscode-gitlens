@@ -5523,6 +5523,7 @@
 	"Unable to read git config (git exited {0})": "Unable to read git config (git exited {0})",
 	"Unable to read registered maintenance repos (git exited {0})": "Unable to read registered maintenance repos (git exited {0})",
 	"Unable to read the '{0}' marker (git exited {1})": "Unable to read the '{0}' marker (git exited {1})",
+	"Unable to read {0}, so nothing was sent to AI. Fix or remove the file and try again.": "Unable to read {0}, so nothing was sent to AI. Fix or remove the file and try again.",
 	"Unable to rebase": "Unable to rebase",
 	"Unable to rebase because a rebase is already in progress": "Unable to rebase because a rebase is already in progress",
 	"Unable to rebase because some local changes would be overwritten": "Unable to rebase because some local changes would be overwritten",

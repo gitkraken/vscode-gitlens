@@ -189,7 +189,7 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 			context?: number;
 			index?: DisposableTemporaryGitIndex;
 			notation?: GitRevisionRangeNotation;
-			renames?: boolean;
+			renames?: boolean | 'copies';
 			similarityThreshold?: number;
 			uris?: (string | Uri)[];
 			paths?: string[];
@@ -205,9 +205,10 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 		// An external diff tool (`diff.external` or a `diff=<driver>` attribute's command) would replace the patch
 		const args = [`-U${options?.context ?? 3}`, '--no-ext-diff'];
 
-		if (options?.renames === true) {
+		if (options?.renames === true || options?.renames === 'copies') {
 			const similarityThreshold = options.similarityThreshold ?? this.context.config?.commits.similarityThreshold;
-			args.push(`-M${similarityThreshold == null ? '' : `${similarityThreshold}%`}`);
+			const threshold = similarityThreshold == null ? '' : `${similarityThreshold}%`;
+			args.push(`${options.renames === 'copies' ? '-C' : '-M'}${threshold}`);
 		} else if (options?.renames === false) {
 			args.push('--no-renames');
 		}
@@ -293,7 +294,7 @@ export class DiffGitSubProvider implements GitDiffSubProvider {
 		options?: {
 			context?: number;
 			notation?: GitRevisionRangeNotation;
-			renames?: boolean;
+			renames?: boolean | 'copies';
 			similarityThreshold?: number;
 			uris?: (string | Uri)[];
 			paths?: string[];

@@ -27,6 +27,16 @@ const newModeRegex = /new mode (\d+)/;
 const similarityRegex = /similarity index (\d+)%/;
 const diffGitSplitRegex = /^diff --git /m;
 const diffGitLookaheadRegex = /^(?=diff --git )/m;
+// Anchored on `\n` alone: a multiline `^` also matches after `\r`, which would let a line of an excluded file open a chunk
+// under its own forged header
+const diffChunkStartRegex = /(?<=\n)(?=diff --(?:git|cc|combined) )/;
+// What may stand ahead of the first chunk: the commit header of `git show`, and the summary of `diff.submodule=log`
+const diffChunkPreambleRegex = /^(?:commit [0-9a-f]+\b|Submodule )/;
+const diffChunkPreamblePatchRegex = /^(?:@@@? |--- |\+\+\+ |Binary files |GIT binary patch)/m;
+const diffQuotedSidesRegex = /^("(?:[^"\\]|\\.)*") ("(?:[^"\\]|\\.)*")$/;
+const diffCombinedHeaderRegex = /^diff --(?:cc|combined) (.+)$/s;
+const diffRenameOrCopyRegex = /^(?:rename|copy) (?:from|to) (.+)$/s;
+const diffFileLineRegex = /^(?:---|\+\+\+) (.+)$/s;
 // Matches summary lines from `git diff --summary` and `git apply --summary`:
 //   ` rename [prefix/]{old => new}[/suffix] (XX%)` or ` rename old => new (XX%)`
 //   ` copy   [prefix/]{old => new}[/suffix] (XX%)` or ` copy   old => new (XX%)`
@@ -354,6 +364,7 @@ export function parseGitDiff(data: string, includeRawContent = false): ParsedGit
 
 /**
  * Filters a diff string, keeping only files whose paths are returned by the predicate.
+ * Selects by new-side path, so it isn't a privacy filter; for that, use {@link filterDiffChunks}.
  * @param diff The raw diff string
  * @param getIncludedPaths Predicate that receives all file paths and returns the paths to include
  * @returns Filtered diff with only included files, or the original diff if no files were excluded
@@ -380,6 +391,148 @@ export async function filterDiffFiles(
 		.filter(f => includedPaths.includes(f.path))
 		.map(f => f.chunk)
 		.join('');
+}
+
+/** Every repository-relative path a chunk of a unified diff names, old side and new side. Empty when none can be read. */
+export function getDiffChunkPaths(chunk: string): string[] {
+	const paths = new Set<string>();
+
+	let end = chunk.indexOf('\n');
+	const header = readDiffChunkLine(chunk, 0, end);
+
+	let combinedPath: string | undefined;
+	if (header.startsWith('diff --git ')) {
+		addDiffGitHeaderPaths(header.substring('diff --git '.length), paths);
+	} else {
+		const combined = diffCombinedHeaderRegex.exec(header);
+		if (combined == null) return [];
+
+		combinedPath = unquoteCString(combined[1]);
+		paths.add(combinedPath);
+	}
+
+	while (end !== -1) {
+		const start = end + 1;
+		end = chunk.indexOf('\n', start);
+
+		const line = readDiffChunkLine(chunk, start, end);
+		if (line.startsWith('@@') || line.startsWith('GIT binary patch') || line.startsWith('Binary files ')) break;
+
+		const renamedOrCopied = diffRenameOrCopyRegex.exec(line);
+		if (renamedOrCopied != null) {
+			paths.add(unquoteCString(renamedOrCopied[1]));
+			continue;
+		}
+
+		if (combinedPath != null) {
+			const fileLine = diffFileLineRegex.exec(line);
+			if (fileLine != null) {
+				addDiffCombinedFilePaths(fileLine[1], combinedPath, paths);
+			}
+		}
+	}
+
+	return [...paths];
+}
+
+/**
+ * Drops each chunk that names an excluded path, or that can't be attributed to any file, which includes anything ahead
+ * of the first chunk other than a commit header or a submodule summary. Sync.
+ */
+export function filterDiffChunks(
+	diff: string,
+	isExcluded: (path: string) => boolean,
+): { diff: string; excluded: number } {
+	if (!diff) return { diff: diff, excluded: 0 };
+
+	const kept: string[] = [];
+	let excluded = 0;
+
+	for (const chunk of diff.split(diffChunkStartRegex)) {
+		if (!chunk) continue;
+
+		let drop: boolean;
+		if (chunk.startsWith('diff --')) {
+			const paths = getDiffChunkPaths(chunk);
+			drop = paths.length === 0 || paths.some(isExcluded);
+		} else {
+			// Only the first chunk can get here, and nothing ties it to a file, so it survives only as a header known to
+			// hold no file content: `git show` of a blob and a `diff.external` tool both print a whole file here. Patch
+			// content under a commit header can't be attributed either. `color.diff=always` survives `color.ui=false` and
+			// puts escape codes before every header, which turns a whole colored diff into this one chunk
+			drop =
+				!diffChunkPreambleRegex.test(chunk) ||
+				chunk.includes('\u001b[') ||
+				diffChunkPreamblePatchRegex.test(chunk);
+		}
+
+		if (drop) {
+			excluded++;
+		} else {
+			kept.push(chunk);
+		}
+	}
+
+	return { diff: excluded ? kept.join('') : diff, excluded: excluded };
+}
+
+function readDiffChunkLine(chunk: string, start: number, end: number): string {
+	const line = end === -1 ? chunk.substring(start) : chunk.substring(start, end);
+	return line.endsWith('\r') ? line.slice(0, -1) : line;
+}
+
+function addDiffGitHeaderPaths(rest: string, paths: Set<string>): void {
+	const quoted = diffQuotedSidesRegex.exec(rest);
+	if (quoted != null) {
+		addDiffSidePaths(unquoteCString(quoted[1]), unquoteCString(quoted[2]), paths);
+		return;
+	}
+
+	// Paths can hold spaces, so every space is a candidate boundary between the sides
+	for (let i = rest.indexOf(' '); i !== -1; i = rest.indexOf(' ', i + 1)) {
+		addDiffSidePaths(rest.substring(0, i), rest.substring(i + 1), paths);
+	}
+}
+
+function addDiffSidePaths(left: string, right: string, paths: Set<string>): void {
+	const stripped = stripDiffPathPrefix(left);
+
+	if (left === right) {
+		// Either `diff.noprefix` or identical prefixes, which the header can't tell apart
+		if (left) {
+			paths.add(left);
+		}
+		if (stripped) {
+			paths.add(stripped);
+		}
+		return;
+	}
+
+	// The prefixed spelling is never judged, or a directory named like a prefix would exclude every chunk
+	if (stripped && stripped === stripDiffPathPrefix(right)) {
+		paths.add(stripped);
+	}
+}
+
+function addDiffCombinedFilePaths(line: string, combinedPath: string, paths: Set<string>): void {
+	const tab = line.indexOf('\t');
+	const name = unquoteCString(tab === -1 ? line : line.substring(0, tab));
+	if (name === '/dev/null' || name === combinedPath) return;
+
+	// The header's own path was already judged, and adding its prefixed spelling here would exclude every merge chunk
+	// under a repository pattern like `a/`
+	const stripped = stripDiffPathPrefix(name);
+	if (stripped === combinedPath) return;
+
+	paths.add(name);
+	if (stripped) {
+		paths.add(stripped);
+	}
+}
+
+function stripDiffPathPrefix(path: string): string | undefined {
+	const index = path.indexOf('/');
+	return index === -1 ? undefined : path.substring(index + 1);
 }
 
 /**

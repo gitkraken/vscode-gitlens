@@ -5333,6 +5333,7 @@
 	"Unable to read git config (git exited {0})": "無法讀取 git 設定（git 退出程式碼 {0}）",
 	"Unable to read registered maintenance repos (git exited {0})": "無法讀取已註冊的維護儲存庫（git 退出程式碼 {0}）",
 	"Unable to read the '{0}' marker (git exited {1})": "無法讀取 '{0}' 標記（git 退出程式碼 {1}）",
+	"Unable to read {0}, so nothing was sent to AI. Fix or remove the file and try again.": "無法讀取 {0}，因此未將任何內容傳送至 AI。請修正或移除該檔案，然後再試一次。",
 	"Unable to rebase": "無法重定基底",
 	"Unable to rebase because a rebase is already in progress": "無法重定基底，因為重定基底正在進行中",
 	"Unable to rebase because some local changes would be overwritten": "無法重定基底，因為部分本地變更將被覆蓋",

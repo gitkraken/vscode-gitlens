@@ -138,6 +138,20 @@ export class AINoRequestDataError extends AIError {
 	}
 }
 
+export class AIIgnoreReadError extends Error {
+	readonly fileName: string;
+	readonly original: unknown;
+
+	constructor(fileName: string, original: unknown) {
+		super(l10n.t('Unable to read {0}, so nothing was sent to AI. Fix or remove the file and try again.', fileName));
+
+		this.name = 'AIIgnoreReadError';
+		this.fileName = fileName;
+		this.original = original;
+		Error.captureStackTrace?.(this, new.target);
+	}
+}
+
 const noNetworkErrorCodes = new Set([
 	'ENOTFOUND',
 	'ECONNREFUSED',

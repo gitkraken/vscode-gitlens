@@ -1147,6 +1147,36 @@ suite('DiffSubProvider.getDiff — renames', () => {
 		assert.ok(diff?.contents.includes('rename from old.txt'));
 	});
 
+	test("renames: 'copies' shows the rename whatever diff.renames says", async () => {
+		const diff = await repo.provider.diff.getDiff?.(repo.path, 'HEAD', 'HEAD~1', { renames: 'copies' });
+		assert.ok(diff != null);
+		assert.ok(diff.contents.includes('rename from old.txt'));
+		assert.ok(!diff.contents.includes('deleted file'));
+	});
+
+	test("renames: 'copies' shows a copy naming its source", async () => {
+		const copyRepo = createTestRepo();
+		try {
+			const body = `${Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n')}\n`;
+			addCommit(copyRepo.path, 'src.txt', body, 'Add src');
+			// -C only finds a copy whose source is modified in the same diff
+			writeFileSync(join(copyRepo.path, 'src.txt'), `${body}extra\n`);
+			writeFileSync(join(copyRepo.path, 'copy.txt'), body);
+			execFileSync('git', ['add', '-A'], { cwd: copyRepo.path, stdio: 'pipe' });
+			execFileSync('git', ['commit', '-m', 'Modify and copy'], { cwd: copyRepo.path, stdio: 'pipe' });
+			execFileSync('git', ['config', 'diff.renames', 'false'], { cwd: copyRepo.path, stdio: 'pipe' });
+
+			const diff = await copyRepo.provider.diff.getDiff?.(copyRepo.path, 'HEAD', 'HEAD~1', {
+				renames: 'copies',
+			});
+			assert.ok(diff != null);
+			assert.ok(diff.contents.includes('copy from src.txt'));
+			assert.ok(diff.contents.includes('copy to copy.txt'));
+		} finally {
+			copyRepo.cleanup();
+		}
+	});
+
 	test('renames: false shows a delete and an add even when diff.renames is on', async () => {
 		execFileSync('git', ['config', 'diff.renames', 'true'], { cwd: repo.path, stdio: 'pipe' });
 		try {

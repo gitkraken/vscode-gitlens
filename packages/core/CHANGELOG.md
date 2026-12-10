@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds the AI ignore rules as `plus/ai/utils/aiIgnore.utils.js`, so every host applies the same privacy filter: `aiIgnoreFileNames` (`.aiignore`, `.cursorignore`, `.aiexclude`; the first found wins), `defaultAIIgnorePatterns`, and `loadAIIgnore({ repoPath, readFile, patterns? })`, which takes a host-supplied file reader and returns `isIgnored`, `excludeIgnored` and `filterDiff`. It fails closed: a reader rejecting with anything but `ENOENT` or `FileNotFound` rejects with the new `AIIgnoreReadError` (`plus/ai/errors.js`), and a path that can't be judged (absolute outside the repository, empty, with an empty, `.` or `..` segment, which git would read as another path, or holding a line break, which the rules' wildcards can't match across) counts as ignored. Matching is case-insensitive on every platform (plus/ai)
+- Adds `filterDiffChunks` and `getDiffChunkPaths` to `git/parsers/diffParser.js`, which judge every path a chunk of a unified diff names (both sides of a rename or copy, quoted paths, `diff.noprefix`, `diff.mnemonicPrefix` and one-segment custom prefixes, `diff --cc` and `diff --combined`) and drop a chunk with no readable path, including all of a diff git colored under `color.diff=always`, which `color.ui=false` doesn't turn off, and any text ahead of the first chunk other than a commit header or a submodule summary, which is how `git show` of a blob and a `diff.external` tool print a whole file. `filterDiffFiles` is unchanged: it selects by new-side path and isn't a privacy filter (git)
+- Adds `renames: 'copies'` to `diff.getDiff` and `diff.getParsedDiff`, which passes `-C` (at `similarityThreshold` or the configured one) so a copy names its source too; `renames: true`'s `-M` turns off a user's `diff.renames=copies` (git, git-cli)
+
+### Changed
+
+- Changes the `ignore` dependency from 7.0.9 to 7.0.12, so a consumer on 7.0.12 shares one copy with core. 7.0.9 misses matches git makes, including `f*o/*/*` against `foo/b/c` and a pattern with a trailing space such as `bar/ ` against `x/bar/y`; `GitIgnoreFilter` now matches them too (git)
+
 ## [0.72.0] - 2026-12-10
 
 ### Changed

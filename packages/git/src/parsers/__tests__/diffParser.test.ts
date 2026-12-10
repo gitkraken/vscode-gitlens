@@ -3,7 +3,9 @@ import { GitFileIndexStatus } from '../../models/fileStatus.js';
 import {
 	countDiffInsertionsAndDeletions,
 	countDiffLines,
+	filterDiffChunks,
 	filterDiffFiles,
+	getDiffChunkPaths,
 	parseGitApplyFiles,
 	parseGitDiff,
 	parseGitDiffNumStatFiles,
@@ -1425,6 +1427,281 @@ suite('Diff Parser Test Suite', () => {
 			const count = countDiffLines(result.files[0]);
 
 			assert.strictEqual(count, 0);
+		});
+	});
+
+	suite('getDiffChunkPaths', () => {
+		const paths = (...lines: string[]) => getDiffChunkPaths(lines.join('\n'));
+
+		test('reads the path of a default-prefixed header, never its prefixed spelling', () => {
+			assert.deepStrictEqual(paths('diff --git a/src/foo.ts b/src/foo.ts'), ['src/foo.ts']);
+		});
+
+		test('reads a path with spaces', () => {
+			assert.deepStrictEqual(paths('diff --git a/my notes/plan a.md b/my notes/plan a.md'), [
+				'my notes/plan a.md',
+			]);
+		});
+
+		test('reads a filename that looks like a header boundary', () => {
+			assert.deepStrictEqual(paths('diff --git a/x b/x b/x b/x'), ['x b/x']);
+		});
+
+		test('reads a quoted path', () => {
+			assert.deepStrictEqual(paths('diff --git "a/\\303\\274.env" "b/\\303\\274.env"'), ['ü.env']);
+		});
+
+		test('reads a quoted path with no prefix', () => {
+			assert.deepStrictEqual(paths('diff --git "\\303\\274.env" "\\303\\274.env"'), ['ü.env']);
+		});
+
+		test('reads both sides of a rename whose header mixes quoting', () => {
+			assert.deepStrictEqual(
+				paths(
+					'diff --git a/plain "b/\\303\\274"',
+					'similarity index 100%',
+					'rename from plain',
+					'rename to "\\303\\274"',
+				),
+				['plain', 'ü'],
+			);
+		});
+
+		test('reads both sides of a rename', () => {
+			assert.deepStrictEqual(
+				paths(
+					'diff --git a/secrets.env b/config copy.txt',
+					'similarity index 80%',
+					'rename from secrets.env',
+					'rename to config copy.txt',
+					'--- a/secrets.env',
+					'+++ b/config copy.txt',
+					'@@ -1 +1 @@',
+				),
+				['secrets.env', 'config copy.txt'],
+			);
+		});
+
+		test('reads both sides of a copy', () => {
+			assert.deepStrictEqual(
+				paths(
+					'diff --git a/secrets.env b/copy.txt',
+					'similarity index 100%',
+					'copy from secrets.env',
+					'copy to copy.txt',
+				),
+				['secrets.env', 'copy.txt'],
+			);
+		});
+
+		test('reads a noprefix header, and without its first segment as it may be an identical prefix', () => {
+			assert.deepStrictEqual(paths('diff --git secrets.env secrets.env'), ['secrets.env']);
+			assert.deepStrictEqual(paths('diff --git src/a.ts src/a.ts'), ['src/a.ts', 'a.ts']);
+			assert.deepStrictEqual(paths('diff --git my notes.md my notes.md'), ['my notes.md']);
+		});
+
+		for (const [left, right] of [
+			['c', 'i'],
+			['i', 'w'],
+			['c', 'w'],
+			['o', 'w'],
+			['1', '2'],
+			['x', 'y'],
+		]) {
+			test(`reads a header with ${left}/ and ${right}/ prefixes`, () => {
+				assert.deepStrictEqual(paths(`diff --git ${left}/src/a b.ts ${right}/src/a b.ts`), ['src/a b.ts']);
+			});
+		}
+
+		test('reads no path from a header it cannot attribute', () => {
+			assert.deepStrictEqual(paths('diff --git garbled'), []);
+			assert.deepStrictEqual(paths('diff --git left.txt right.txt'), []);
+			assert.deepStrictEqual(paths('diff --git a/ b/'), []);
+			assert.deepStrictEqual(paths('not a diff header', 'rename from secrets.env'), []);
+		});
+
+		test('does not read ---/+++ of a `diff --git` chunk', () => {
+			assert.deepStrictEqual(
+				paths('diff --git a/x.ts b/x.ts', 'index 1..2 100644', '--- a/other.ts', '+++ b/other.ts'),
+				['x.ts'],
+			);
+		});
+
+		test('does not count a removed line reading like a file header inside a hunk', () => {
+			assert.deepStrictEqual(
+				paths(
+					'diff --git a/notes.md b/notes.md',
+					'index 1..2 100644',
+					'--- a/notes.md',
+					'+++ b/notes.md',
+					'@@ -1 +1 @@',
+					'--- a/secrets.env',
+					'+++ b/secrets.env',
+				),
+				['notes.md'],
+			);
+		});
+
+		test('stops at a binary marker', () => {
+			assert.deepStrictEqual(
+				paths('diff --git a/x.bin b/x.bin', 'Binary files a/x.bin and b/x.bin differ', 'rename from nope'),
+				['x.bin'],
+			);
+			assert.deepStrictEqual(paths('diff --git a/x.bin b/x.bin', 'GIT binary patch', 'rename from nope'), [
+				'x.bin',
+			]);
+		});
+
+		test('strips a trailing carriage return from header lines', () => {
+			assert.deepStrictEqual(paths('diff --git a/x.ts b/x.ts\r', 'rename from y.ts\r'), ['x.ts', 'y.ts']);
+		});
+
+		test('reads a combined header without its file lines adding a prefixed spelling', () => {
+			assert.deepStrictEqual(
+				paths(
+					'diff --cc secrets.env',
+					'index 1,2..3',
+					'--- a/secrets.env',
+					'+++ b/secrets.env',
+					'@@@ -1,1 -1,1 +1,1 @@@',
+					'--- a/hunk-line',
+				),
+				['secrets.env'],
+			);
+			assert.deepStrictEqual(paths('diff --combined "\\303\\274.env"', '--- "a/\\303\\274.env"'), ['ü.env']);
+		});
+
+		test('reads the other names a combined chunk gives for a rename, with and without a prefix', () => {
+			assert.deepStrictEqual(
+				paths(
+					'diff --cc moved.txt',
+					'index 1,2..3',
+					'--- a/secrets.env\t',
+					'--- a/moved.txt',
+					'+++ b/moved.txt',
+					'@@@ -1,1 -1,1 +1,1 @@@',
+				),
+				['moved.txt', 'a/secrets.env', 'secrets.env'],
+			);
+		});
+
+		test('reads a combined rename line and skips /dev/null', () => {
+			assert.deepStrictEqual(
+				paths('diff --cc new.txt', 'rename from old.txt', 'rename to new.txt', '--- /dev/null'),
+				['new.txt', 'old.txt'],
+			);
+		});
+	});
+
+	suite('filterDiffChunks', () => {
+		const chunk = (path: string, body = '+x') =>
+			`diff --git a/${path} b/${path}\nindex 1..2 100644\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n${body}\n`;
+		const isSecret = (path: string) => path === 'secrets.env';
+
+		test('returns the input untouched when nothing is excluded', () => {
+			const diff = chunk('a.ts') + chunk('b.ts');
+			assert.deepStrictEqual(filterDiffChunks(diff, isSecret), { diff: diff, excluded: 0 });
+		});
+
+		test('returns empty input as-is', () => {
+			assert.deepStrictEqual(filterDiffChunks('', isSecret), { diff: '', excluded: 0 });
+		});
+
+		test('drops an excluded chunk and keeps its neighbours', () => {
+			const result = filterDiffChunks(chunk('a.ts') + chunk('secrets.env', '+SECRET') + chunk('b.ts'), isSecret);
+			assert.deepStrictEqual(result, { diff: chunk('a.ts') + chunk('b.ts'), excluded: 1 });
+		});
+
+		test('drops a chunk it cannot attribute to a file', () => {
+			assert.deepStrictEqual(
+				filterDiffChunks('diff --git garbled\n+SECRET\n', () => false),
+				{
+					diff: '',
+					excluded: 1,
+				},
+			);
+		});
+
+		test('keeps a commit header with no patch content', () => {
+			const preamble = 'commit abc\nAuthor: x\n\n    subject\n\n';
+			assert.deepStrictEqual(filterDiffChunks(preamble + chunk('secrets.env') + chunk('a.ts'), isSecret), {
+				diff: preamble + chunk('a.ts'),
+				excluded: 1,
+			});
+			assert.deepStrictEqual(filterDiffChunks(preamble, isSecret), { diff: preamble, excluded: 0 });
+		});
+
+		test('keeps a submodule summary', () => {
+			const summary = 'Submodule lib 1234567..89abcde:\n  > a subject\n';
+			assert.deepStrictEqual(filterDiffChunks(summary, isSecret), { diff: summary, excluded: 0 });
+		});
+
+		test('drops leading text that is not a known header, since it may be a whole file', () => {
+			assert.deepStrictEqual(filterDiffChunks('API_KEY=SECRET\n', isSecret), { diff: '', excluded: 1 });
+			assert.deepStrictEqual(filterDiffChunks(`API_KEY=SECRET\n${chunk('a.ts')}`, isSecret), {
+				diff: chunk('a.ts'),
+				excluded: 1,
+			});
+		});
+
+		for (const line of [
+			'@@ -1 +1 @@',
+			'@@@ -1,1 -1,1 +1,1 @@@',
+			'--- a/secrets.env',
+			'+++ b/secrets.env',
+			'Binary files x and y differ',
+		]) {
+			test(`drops a leading chunk holding patch content with no file header: ${line}`, () => {
+				assert.deepStrictEqual(
+					filterDiffChunks(`commit abc\n\n${line}\n+SECRET\n${chunk('a.ts')}`, () => false),
+					{
+						diff: chunk('a.ts'),
+						excluded: 1,
+					},
+				);
+			});
+		}
+
+		test('splits a combined chunk out of the preamble', () => {
+			const preamble = 'commit abc\n\n';
+			const secret =
+				'diff --cc secrets.env\nindex 1,2..3\n--- a/secrets.env\n+++ b/secrets.env\n@@@ x @@@\n+SECRET\n';
+			const allowed = 'diff --combined a.ts\nindex 1,2..3\n--- a/a.ts\n+++ b/a.ts\n@@@ x @@@\n+ok\n';
+			assert.deepStrictEqual(filterDiffChunks(preamble + secret + allowed, isSecret), {
+				diff: preamble + allowed,
+				excluded: 1,
+			});
+		});
+
+		test('does not start a chunk after a carriage return inside a line', () => {
+			const diff = chunk('secrets.env', '+x\rdiff --git a/ok.txt b/ok.txt\n+SECRET');
+			assert.deepStrictEqual(filterDiffChunks(diff, isSecret), { diff: '', excluded: 1 });
+		});
+	});
+
+	// Why `filterDiffFiles` isn't the privacy filter: all of these inputs keep the chunk
+	suite('filterDiffFiles', () => {
+		const dropSecrets = (paths: string[]) => paths.filter(p => p !== 'secrets.env');
+
+		for (const [name, diff] of [
+			[
+				'a rename out of the excluded path',
+				'diff --git a/secrets.env b/config copy.txt\nsimilarity index 90%\nrename from secrets.env\nrename to config copy.txt\n@@ -1 +1 @@\n SECRET\n',
+			],
+			['a quoted path', 'diff --git "a/\\303\\274.env" "b/\\303\\274.env"\n@@ -1 +1 @@\n SECRET\n'],
+			['mnemonic prefixes', 'diff --git c/secrets.env i/secrets.env\n@@ -1 +1 @@\n SECRET\n'],
+			['no prefixes', 'diff --git secrets.env secrets.env\n@@ -1 +1 @@\n SECRET\n'],
+			['a combined diff', 'diff --cc secrets.env\n@@@ -1 -1 +1 @@@\n  SECRET\n'],
+		]) {
+			test(`keeps ${name}`, async () => {
+				assert.strictEqual(await filterDiffFiles(diff, dropSecrets), diff);
+			});
+		}
+
+		test('selects by new-side path, which is what its inclusion-list caller relies on', async () => {
+			const rename =
+				'diff --git a/old.ts b/new.ts\nsimilarity index 100%\nrename from old.ts\nrename to new.ts\n';
+			assert.strictEqual(await filterDiffFiles(rename, () => ['new.ts']), rename);
 		});
 	});
 });

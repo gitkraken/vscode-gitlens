@@ -5333,6 +5333,7 @@
 	"Unable to read git config (git exited {0})": "无法读取 git 配置（git 退出代码 {0}）",
 	"Unable to read registered maintenance repos (git exited {0})": "无法读取已注册的维护仓库（git 退出代码 {0}）",
 	"Unable to read the '{0}' marker (git exited {1})": "无法读取 “{0}” 标记（git 退出代码 {1}）",
+	"Unable to read {0}, so nothing was sent to AI. Fix or remove the file and try again.": "无法读取 {0}，因此未向 AI 发送任何内容。请修复或删除该文件，然后重试。",
 	"Unable to rebase": "无法变基",
 	"Unable to rebase because a rebase is already in progress": "无法变基，因为变基正在进行中",
 	"Unable to rebase because some local changes would be overwritten": "无法变基，因为部分本地更改将被覆盖",

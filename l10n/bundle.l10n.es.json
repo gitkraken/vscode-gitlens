@@ -5333,6 +5333,7 @@
 	"Unable to read git config (git exited {0})": "No se pudo leer la configuración de git (git terminó con el código {0})",
 	"Unable to read registered maintenance repos (git exited {0})": "No se pudieron leer los repositorios de mantenimiento registrados (git terminó con el código {0})",
 	"Unable to read the '{0}' marker (git exited {1})": "No se pudo leer el marcador '{0}' (git terminó con el código {1})",
+	"Unable to read {0}, so nothing was sent to AI. Fix or remove the file and try again.": "No se pudo leer {0}, por lo que no se envió nada a la IA. Corrija o elimine el archivo e inténtelo de nuevo.",
 	"Unable to rebase": "No se pudo hacer rebase",
 	"Unable to rebase because a rebase is already in progress": "No se pudo hacer rebase porque ya hay un rebase en curso",
 	"Unable to rebase because some local changes would be overwritten": "No se pudo hacer rebase porque se sobrescribirían algunos cambios locales",
