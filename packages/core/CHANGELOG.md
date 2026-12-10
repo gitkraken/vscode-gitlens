@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes Azure DevOps pull requests reading their `codeReviewId` as the pull request `number` instead of the `pullRequestId` Azure shows (plus/integrations) (GKDEV-3694)
+
 ## [0.71.0] - 2026-12-10
 
 ### Added
