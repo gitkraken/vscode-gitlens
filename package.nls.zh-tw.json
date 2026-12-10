@@ -519,7 +519,6 @@
 	"command.gitlens.openInIntegratedTerminal:views.title": "在整合終端機中開啟",
 	"command.gitlens.openIssueOnRemote.title": "在遠端開啟問題",
 	"command.gitlens.openOnlyChangedFiles.title": "開啟已變更檔案並關閉未變更檔案",
-	"command.gitlens.openPatch.title": "開啟補丁...",
 	"command.gitlens.openPullRequest:graph.title": "開啟提取要求",
 	"command.gitlens.openPullRequest:views.title": "開啟提取要求",
 	"command.gitlens.openPullRequestChanges:graph.title": "開啟提取要求變更",

@@ -526,7 +526,6 @@
 	"command.gitlens.openInIntegratedTerminal:views.title": "Open in Integrated Terminal",
 	"command.gitlens.openIssueOnRemote.title": "Open Issue on Remote",
 	"command.gitlens.openOnlyChangedFiles.title": "Open Changed & Close Unchanged Files",
-	"command.gitlens.openPatch.title": "Open Patch...",
 	"command.gitlens.openPullRequest:graph.title": "Open Pull Request",
 	"command.gitlens.openPullRequest:views.title": "Open Pull Request",
 	"command.gitlens.openPullRequestChanges:graph.title": "Open Pull Request Changes",

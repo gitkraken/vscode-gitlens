@@ -90,6 +90,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes _Install Kepler_ failing on Windows when PowerShell is not on `PATH` &mdash; GitLens now starts PowerShell and `reg.exe` from the Windows system folder
 - Fixes comparisons in the _Search & Compare_ view not following `HEAD` or a branch after a commit or checkout &mdash; comparisons now update on their own, and a revision typed into the comparison pickers (e.g. `HEAD` or `HEAD~1`) is kept as typed instead of being pinned to the commit it pointed to ([#6583](https://github.com/gitkraken/vscode-gitlens/issues/6583), [#1795](https://github.com/gitkraken/vscode-gitlens/issues/1795))
 
+### Removed
+
+- Removes the hidden, unfinished `gitlens.openPatch` command, which only opened an empty _Patch_ view ([#6241](https://github.com/gitkraken/vscode-gitlens/issues/6241))
+
 ## [19.7.0] - 2026-11-24
 
 ### Changed

@@ -519,7 +519,6 @@
 	"command.gitlens.openInIntegratedTerminal:views.title": "Abrir en terminal integrada",
 	"command.gitlens.openIssueOnRemote.title": "Abrir problema en el remoto",
 	"command.gitlens.openOnlyChangedFiles.title": "Abrir los archivos modificados y cerrar los que no cambiaron",
-	"command.gitlens.openPatch.title": "Abrir parche...",
 	"command.gitlens.openPullRequest:graph.title": "Abrir solicitud de incorporación de cambios",
 	"command.gitlens.openPullRequest:views.title": "Abrir solicitud de incorporación de cambios",
 	"command.gitlens.openPullRequestChanges:graph.title": "Abrir cambios de la solicitud de incorporación de cambios",

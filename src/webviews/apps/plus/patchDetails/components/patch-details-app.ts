@@ -131,10 +131,6 @@ export class GlPatchDetailsApp extends GlElement {
 	// 	this.fireEvent('gl-patch-details-graph-show-patch', e.detail);
 	// }
 
-	// private onShareLocalPatch(_e: CustomEvent<undefined>) {
-	// 	this.fireEvent('gl-patch-details-share-local-patch');
-	// }
-
 	// private onCopyCloudLink(_e: CustomEvent<undefined>) {
 	// 	this.fireEvent('gl-patch-details-copy-cloud-link');
 	// }
@@ -151,7 +147,6 @@ declare global {
 
 	// interface GlobalEventHandlersEventMap {
 	// 	'gl-patch-details-graph-show-patch': CustomEvent<ShowPatchInGraphDetail>;
-	// 	'gl-patch-details-share-local-patch': CustomEvent<undefined>;
 	// 	'gl-patch-details-copy-cloud-link': CustomEvent<undefined>;
 	// }
 }

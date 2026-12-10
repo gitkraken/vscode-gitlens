@@ -15,7 +15,6 @@ import type {
 	DraftType,
 	DraftUser,
 	DraftVisibility,
-	LocalDraft,
 } from '../../../plus/drafts/models/drafts.js';
 import type { OrganizationMember } from '../../../plus/gk/models/organization.js';
 import type { Serialized } from '../../../system/serialize.js';
@@ -42,21 +41,7 @@ interface CreateDraftFromRepositories {
 }
 
 export type CreateDraft = CreateDraftFromChanges | CreateDraftFromRepositories;
-export type ViewDraft = LocalDraft | Draft;
-
-interface LocalDraftDetails {
-	draftType: 'local';
-
-	id?: never;
-	author?: never;
-	createdAt?: never;
-	updatedAt?: never;
-
-	title?: string;
-	description?: string;
-
-	patches?: PatchDetails[];
-}
+export type ViewDraft = Draft;
 
 export interface CloudDraftDetails {
 	draftType: 'cloud';
@@ -89,7 +74,7 @@ export interface CloudDraftDetails {
 	userSelections?: DraftUserSelection[];
 }
 
-export type DraftDetails = LocalDraftDetails | CloudDraftDetails;
+export type DraftDetails = CloudDraftDetails;
 
 export interface DraftUserSelection {
 	change: 'add' | 'modify' | 'delete' | undefined;

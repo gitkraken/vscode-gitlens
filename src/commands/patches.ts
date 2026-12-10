@@ -1,4 +1,3 @@
-import type { TextEditor } from 'vscode';
 import { env, l10n, Uri, window, workspace } from 'vscode';
 import { ApplyPatchCommitError } from '@gitlens/git/errors.js';
 import { GitCommit } from '@gitlens/git/models/commit.js';
@@ -21,12 +20,12 @@ import type { GlRepository } from '../git/models/repository.js';
 import { showGitErrorMessage } from '../messages.js';
 import { showPatchesView } from '../plus/drafts/actions.js';
 import type { ProviderAuth } from '../plus/drafts/draftsService.js';
-import type { Draft, LocalDraft } from '../plus/drafts/models/drafts.js';
+import type { Draft } from '../plus/drafts/models/drafts.js';
 import { getRepositoryOrShowPicker } from '../quickpicks/repositoryPicker.js';
 import { command } from '../system/-webview/command.js';
 import { isViewRefFileNode } from '../views/nodes/utils/-webview/node.utils.js';
 import type { Change, CreateDraft } from '../webviews/plus/patchDetails/protocol.js';
-import { ActiveEditorCommand, GlCommandBase } from './commandBase.js';
+import { GlCommandBase } from './commandBase.js';
 import type { CommandContext, CommandScmStatesContext } from './commandContext.js';
 import {
 	isCommandContextViewNodeHasCommit,
@@ -396,45 +395,6 @@ export class CreateCloudPatchCommand extends CreatePatchCommandBase {
 			return showPatchesView({ mode: 'create', create: { repositories: [repo] } });
 		}
 		return showPatchesView({ mode: 'create', create: create });
-	}
-}
-
-@command()
-export class OpenPatchCommand extends ActiveEditorCommand {
-	constructor(private readonly container: Container) {
-		super('gitlens.openPatch');
-	}
-
-	async execute(editor?: TextEditor): Promise<void> {
-		let document;
-		if (editor?.document?.languageId === 'diff') {
-			document = editor.document;
-		} else {
-			const uris = await window.showOpenDialog({
-				canSelectFiles: true,
-				canSelectFolders: false,
-				canSelectMany: false,
-				filters: { [l10n.t('Patches')]: ['diff', 'patch'] },
-				openLabel: l10n.t('Open Patch'),
-				title: l10n.t('Open Patch File'),
-			});
-			const uri = uris?.[0];
-			if (uri == null) return;
-
-			document = await workspace.openTextDocument(uri);
-			await window.showTextDocument(document);
-		}
-
-		const patch: LocalDraft = {
-			draftType: 'local',
-			patch: {
-				type: 'local',
-				uri: document.uri,
-				contents: document.getText(),
-			},
-		};
-
-		void showPatchesView({ mode: 'view', draft: patch });
 	}
 }
 

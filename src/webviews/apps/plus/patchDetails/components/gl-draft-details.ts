@@ -163,13 +163,7 @@ export class GlDraftDetails extends GlTreeBase {
 	}
 
 	private renderEmptyContent() {
-		return html`
-			<div class="section section--empty" id="empty">
-				<button-container>
-					<gl-button full href="command:gitlens.openPatch">${l10n.t('Open Patch...')}</gl-button>
-				</button-container>
-			</div>
-		`;
+		return html` <div class="section section--empty" id="empty"></div> `;
 	}
 
 	private renderPatchMessage() {
@@ -608,24 +602,6 @@ export class GlDraftDetails extends GlTreeBase {
 		const draft = this.state?.draft;
 		if (draft == null) return undefined;
 
-		if (draft.draftType === 'local') {
-			return html`
-				<div class="top-details__actionbar">
-					<div class="top-details__actionbar-group"></div>
-					<div class="top-details__actionbar-group">
-						<a
-							class="commit-action"
-							href="#"
-							aria-label=${l10n.t('Share Patch')}
-							title=${l10n.t('Share Patch')}
-							@click=${this.onShareLocalPatch}
-							>${l10n.t('Share')}</a
-						>
-					</div>
-				</div>
-			`;
-		}
-
 		return html`
 			<div class="top-details__actionbar">
 				<div class="top-details__actionbar-group"></div>
@@ -888,10 +864,6 @@ export class GlDraftDetails extends GlTreeBase {
 		setTimeout(() => (this._copiedLink = false), 1000);
 	}
 
-	private onShareLocalPatch() {
-		this.emit('gl-patch-details-share-local-patch', { draft: this.state.draft! });
-	}
-
 	draftPatchToTreeModel(
 		patch: NonNullable<DraftDetails['patches']>[0],
 		isTree = false,
@@ -984,7 +956,6 @@ declare global {
 		'gl-draft-archive': CustomEvent<DraftReasonEventDetail>;
 		'gl-patch-apply-patch': CustomEvent<ApplyPatchDetail>;
 		'gl-patch-details-graph-show-patch': CustomEvent<{ draft: DraftDetails }>;
-		'gl-patch-details-share-local-patch': CustomEvent<{ draft: DraftDetails }>;
 		'gl-patch-details-copy-cloud-link': CustomEvent<{ draft: DraftDetails }>;
 		'gl-patch-file-compare-previous': CustomEvent<ExecuteFileActionParams>;
 		'gl-patch-file-compare-working': CustomEvent<ExecuteFileActionParams>;

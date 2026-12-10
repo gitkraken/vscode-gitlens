@@ -7,7 +7,7 @@ import type { GitBranchReference, GitRevisionReference } from '@gitlens/git/mode
 import type { GitCommitSearchContext } from '@gitlens/git/models/search.js';
 import type { CustomEditorIds, ViewIds, WebviewIds } from './constants.views.js';
 import type { RepositoryChange } from './git/models/repository.js';
-import type { Draft, LocalDraft } from './plus/drafts/models/drafts.js';
+import type { Draft } from './plus/drafts/models/drafts.js';
 
 export type CommitSelectedEvent = EventBusEvent<'commit:selected'>;
 interface CommitSelectedEventArgs {
@@ -20,7 +20,7 @@ interface CommitSelectedEventArgs {
 
 export type DraftSelectedEvent = EventBusEvent<'draft:selected'>;
 interface DraftSelectedEventArgs {
-	readonly draft: LocalDraft | Draft;
+	readonly draft: Draft;
 	readonly interaction: 'active' | 'passive';
 	readonly preserveFocus?: boolean;
 	readonly preserveVisibility?: boolean;

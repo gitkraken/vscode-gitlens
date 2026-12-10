@@ -40,7 +40,6 @@ import type {
 	DraftPendingUser,
 	DraftUser,
 	DraftVisibility,
-	LocalDraft,
 } from '../../../plus/drafts/models/drafts.js';
 import { confirmDraftStorage } from '../../../plus/drafts/utils/-webview/drafts.utils.js';
 import type { OrganizationMember } from '../../../plus/gk/models/organization.js';
@@ -96,7 +95,7 @@ interface DraftUserState {
 }
 interface Context {
 	mode: Mode;
-	draft: LocalDraft | Draft | undefined;
+	draft: Draft | undefined;
 	draftGkDevUrl: string | undefined;
 	draftVisibiltyState: DraftVisibility | undefined;
 	draftUserState: DraftUserState | undefined;
@@ -166,12 +165,6 @@ export class PatchDetailsWebviewProvider implements WebviewProvider<
 					return (
 						this._context.draft?.draftType === arg.draft.draftType &&
 						this._context.draft.id === arg.draft.id
-					);
-
-				case 'local':
-					return (
-						this._context.draft?.draftType === arg.draft.draftType &&
-						this._context.draft.patch.contents === arg.draft.patch?.contents
 					);
 			}
 		}
@@ -396,7 +389,7 @@ export class PatchDetailsWebviewProvider implements WebviewProvider<
 		// void this.container.git.applyPatchCommit(params.details.repoPath, params.details.commit, {
 		// 	branchName: params.targetRef,
 		// });
-		if (this._context.draft == null || this._context.draft.draftType === 'local' || !params.selected?.length) {
+		if (this._context.draft == null || !params.selected?.length) {
 			return;
 		}
 
@@ -1130,7 +1123,7 @@ export class PatchDetailsWebviewProvider implements WebviewProvider<
 		});
 	}
 
-	private async trackViewDraft(draft: Draft | LocalDraft | undefined, source?: Sources | undefined) {
+	private async trackViewDraft(draft: Draft | undefined, source?: Sources | undefined) {
 		if (draft?.draftType !== 'cloud' || draft.type !== 'suggested_pr_change') return;
 
 		draft = await this.ensureDraftContent(draft);
@@ -1157,7 +1150,7 @@ export class PatchDetailsWebviewProvider implements WebviewProvider<
 		);
 	}
 
-	private async updateViewDraftState(draft: LocalDraft | Draft | undefined) {
+	private async updateViewDraftState(draft: Draft | undefined) {
 		this._context.draft = draft;
 		if (draft?.draftType === 'cloud') {
 			this._context.draftGkDevUrl = await this.container.drafts.generateWebUrl(draft);
@@ -1175,24 +1168,6 @@ export class PatchDetailsWebviewProvider implements WebviewProvider<
 		if (current.draft == null) return undefined;
 
 		const draft = current.draft;
-
-		// if (draft.draftType === 'local') {
-		// 	const { patch } = draft;
-		// 	if (patch.repository == null) {
-		// 		const repo = this.container.git2.getBestRepository;
-		// 		if (repo != null) {
-		// 			patch.repository = repo;
-		// 		}
-		// 	}
-
-		// 	return {
-		// 		draftType: 'local',
-		// 		files: patch.files ?? [],
-		// 		repoPath: patch.repository?.path,
-		// 		repoName: patch.repository?.name,
-		// 		baseRef: patch.baseRef,
-		// 	};
-		// }
 
 		if (draft.draftType === 'cloud') {
 			if (deferredPatchLoading === true && isDraftMissingContent(draft)) {
@@ -1410,8 +1385,6 @@ export class PatchDetailsWebviewProvider implements WebviewProvider<
 
 	async getOrCreateCommitForPatch(gkRepositoryId: GkRepositoryId): Promise<GitCommit | undefined> {
 		const draft = this._context.draft!;
-		if (draft.draftType === 'local') return undefined; // TODO
-
 		const patch = await this.getDraftPatch(draft, gkRepositoryId);
 		if (patch?.repository == null) return undefined;
 

@@ -1,7 +1,7 @@
 import type { Uri } from 'vscode';
 import type { GitCommit } from '@gitlens/git/models/commit.js';
 import type { GitFileChangeShape } from '@gitlens/git/models/fileChange.js';
-import type { GitPatch, PatchRevisionRange } from '@gitlens/git/models/patch.js';
+import type { PatchRevisionRange } from '@gitlens/git/models/patch.js';
 import type {
 	GkRepositoryId,
 	RepositoryIdentity,
@@ -9,12 +9,6 @@ import type {
 } from '@gitlens/git/models/repositoryIdentities.js';
 import type { GitUser } from '@gitlens/git/models/user.js';
 import type { GlRepository } from '../../../git/models/repository.js';
-
-export interface LocalDraft {
-	readonly draftType: 'local';
-
-	patch: GitPatch;
-}
 
 export type DraftRole = 'owner' | 'admin' | 'editor' | 'viewer';
 

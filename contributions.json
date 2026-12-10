@@ -6101,17 +6101,6 @@
 				]
 			}
 		},
-		"gitlens.openPatch": {
-			"label": "Open Patch...",
-			"commandPalette": "false && gitlens:enabled",
-			"menus": {
-				"editor/title": [
-					{
-						"when": "false && editorLangId == diff"
-					}
-				]
-			}
-		},
 		"gitlens.openPullRequest:graph": {
 			"label": "Open Pull Request",
 			"icon": "$(git-pull-request)",
