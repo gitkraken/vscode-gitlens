@@ -1,7 +1,8 @@
 import { trace } from '@gitlens/utils/decorators/log.js';
 import { getScopedLogger } from '@gitlens/utils/logger.scoped.js';
+import { trimTrailingSlashes } from '@gitlens/utils/path.js';
 import { gitKrakenProviderDescriptor as provider } from '../constants.js';
-import { AIError, AIErrorReason, AuthenticationRequiredError } from '../errors.js';
+import { AIError, AIErrorReason, AIRequestError, AuthenticationRequiredError } from '../errors.js';
 import type { AIActionType, AIModel } from '../models/model.js';
 import { getBackendActionType, getReducedMaxInputTokens } from '../utils/ai.utils.js';
 import { OpenAICompatibleProviderBase } from './openAICompatibleProviderBase.js';
@@ -36,8 +37,11 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 		const scope = getScopedLogger();
 
 		try {
-			const rsp = await this.context.fetch('providers/message-prompt', {
-				headers: { Accept: 'application/json' },
+			const apiKey = await this.getApiKey(true);
+			if (!apiKey) return [];
+
+			const rsp = await this.context.fetch(this.getEndpoint('providers/message-prompt'), {
+				headers: { Accept: 'application/json', Authorization: `Bearer ${apiKey}` },
 			});
 			if (!rsp.ok) {
 				throw new Error(`Getting models failed: ${rsp.status} (${rsp.statusText})`);
@@ -91,7 +95,11 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 	}
 
 	protected getUrl(_model: AIModel<typeof provider.id>): string {
-		return 'chat/completions';
+		return this.getEndpoint('chat/completions');
+	}
+
+	private getEndpoint(path: string): string {
+		return `${trimTrailingSlashes(this.context.gkApiBaseUrl)}/v1/ai-tasks/${path}`;
 	}
 
 	protected override isToolsRejection(status: number, message: string | undefined): boolean {
@@ -126,8 +134,11 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 		_url: string,
 		conversationId?: string,
 	): Record<string, string> {
+		// Identity headers (`gk-org-id`, `Client-Name`, `Client-Version`, `User-Agent`) are the host fetch's job:
+		// they describe the host and its signed-in user, and ride on every GitKraken API call it makes
 		return {
 			Accept: 'application/json',
+			'Content-Type': 'application/json',
 			Authorization: `Bearer ${apiKey}`,
 			'GK-Action': getBackendActionType(action),
 			// Scopes the backend's once-per-conversation feature fee — without it every request in a
@@ -146,30 +157,29 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 		sentTools?: boolean,
 	): Promise<{ retry: true; maxInputTokens: number; withoutTools?: boolean }> {
 		type ErrorResponse = {
-			error?: { code: string; message: string; data?: any };
+			error?: { code?: string | number; message: string; data?: any };
 		};
 
-		let json;
+		let json: ErrorResponse | undefined;
 		try {
 			json = (body != null ? JSON.parse(body) : await rsp.json()) as ErrorResponse | undefined;
 		} catch {}
 
 		// The backend's own prose says only "upstream AI provider error (<provider> HTTP <status>)" and
-		// puts the provider's actual complaint in `data`. Dropping it (as every branch but the
-		// entitlement one did) leaves nothing naming a cause, so a request the upstream rejected is
-		// indistinguishable from any other 400 — and the only way to find out is to guess.
+		// puts the provider's actual complaint in `data`. Dropping it leaves nothing naming a cause, so a
+		// request the upstream rejected is indistinguishable from any other 400 — and the only way to find
+		// out is to guess.
 		let message = json?.error?.message || rsp.statusText;
 		const detail = formatErrorData(json?.error?.data);
 		if (detail != null) {
 			message += `; ${detail}`;
 		}
 
-		let status: string | number;
-		let code: string | number;
-		[status, code] = json?.error?.code?.split('.') ?? [];
-
-		status = status ? parseInt(status, 10) : rsp.status;
-		code = code ? parseInt(code, 10) : 0;
+		// Only the backend itself sends `<status>.<code>`; anything in front of it can send a number or a
+		// bare word, which must still classify by the HTTP status
+		const [envelopeStatus, envelopeCode] = String(json?.error?.code ?? '').split('.');
+		const status = parseInt(envelopeStatus, 10) || rsp.status;
+		const code = parseInt(envelopeCode, 10) || 0;
 
 		// Classify a wrapped upstream failure by the status it carries, not by the envelope's own code:
 		// prod reports these as 500.1, but staging has been seen using 400.1, and keying off the outer
@@ -198,10 +208,10 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 			return { retry: true, maxInputTokens: maxInputTokens, withoutTools: true };
 		}
 
+		const refused = (): AIRequestError =>
+			new AIRequestError(`${status}.${code}: ${message}`, rsp.status, json?.error?.code);
+
 		switch (status) {
-			case 400: // Bad Request
-				// CodeValidation         = "400.1"
-				throw new Error(`(${this.name}) ${status}.${code}: ${message}`);
 			case 401:
 				// CodeAuthentication     = "401.1"
 				throw new AuthenticationRequiredError();
@@ -212,22 +222,28 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 
 				// Entitlement Error
 				if (code === 2) {
+					// The backend's `EntitlementErrorData` (go-service-common), sent with every `403.2`
 					type EntitlementErrorData = {
 						entitlementId?: string;
-						entitlementValue?: string | number;
-						currentValue?: string | number;
+						entitlementValue?: number;
+						subscriptionType?: string;
+						currentValue?: number;
 					};
 
-					const data = json?.error?.data as EntitlementErrorData;
+					const data = json?.error?.data as EntitlementErrorData | undefined;
 					const entitlementId = data?.entitlementId;
-					if (entitlementId != null) {
-						message += `; entitlement=${data.entitlementId} ${JSON.stringify(data)}`;
-					}
-
 					throw new AIError(
 						// If there is an `entitlementValue` then we are over the limit, otherwise it is an entitlement error
 						data?.entitlementValue ? AIErrorReason.UserQuotaExceeded : AIErrorReason.NoEntitlement,
 						new Error(`(${this.name}) ${status}.${code}: ${message}`),
+						{
+							entitlement:
+								typeof entitlementId === 'string' &&
+								typeof data?.entitlementValue === 'number' &&
+								typeof data.currentValue === 'number'
+									? { id: entitlementId, limit: data.entitlementValue, used: data.currentValue }
+									: undefined,
+						},
 					);
 				} else if (code === 3) {
 					throw new AIError(
@@ -239,12 +255,6 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 					AIErrorReason.Unauthorized,
 					new Error(`(${this.name}) ${status}.${code}: ${message}`),
 				);
-			case 404:
-				// CodeNotFound           = "404.1"
-				throw new Error(`(${this.name}) ${status}.${code}: ${message}`);
-			case 408:
-				// CodeTimeout            = "408.1"
-				throw new Error(`(${this.name}) ${status}.${code}: ${message}`);
 			case 413:
 				// CodeRequestTooLarge    = "413.1"
 
@@ -258,7 +268,7 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 						new Error(`(${this.name}) ${status}.${code}: ${message}`),
 					);
 				}
-				throw new Error(`(${this.name}) ${status}.${code}: ${message}`);
+				throw refused();
 			case 429:
 				// CodeTooManyRequests    = "429.1"
 
@@ -269,16 +279,7 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 						new Error(`(${this.name}) ${status}.${code}: ${message}`),
 					);
 				}
-				throw new Error(`(${this.name}) ${status}.${code}: ${message}`);
-			case 499:
-				// CodeRequestCanceled    = "499.1"
-				throw new Error(`(${this.name}) ${status}.${code}: ${message}`);
-			case 500: {
-				// CodeServerError        = "500.1"
-				// Wrapped upstream failures are classified above, before this switch — the backend has
-				// used more than one envelope code for them, so that can't key off `status`.
-				throw new Error(`(${this.name}) ${status}.${code}: ${message}`);
-			}
+				throw refused();
 			case 503:
 				// CodeServiceUnavailable = "503.1"
 
@@ -291,9 +292,13 @@ export class GitKrakenProvider extends OpenAICompatibleProviderBase<typeof provi
 						);
 					}
 				}
-				throw new Error(`(${this.name}) ${status}.${code}: ${message}`);
+				throw refused();
 			default:
-				throw new Error(`(${this.name}) ${status}.${code}: ${message}`);
+				// CodeValidation = "400.1", CodeNotFound = "404.1", CodeTimeout = "408.1",
+				// CodeRequestCanceled = "499.1", CodeServerError = "500.1"
+				// Wrapped upstream failures are classified above, before this switch — the backend has
+				// used more than one envelope code for them, so that can't key off `status`.
+				throw refused();
 		}
 	}
 }

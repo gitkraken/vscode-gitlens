@@ -115,7 +115,7 @@ suite('AIProviderService — a quota error notification', () => {
 	}
 
 	test('names the external provider, offers Switch Model, and never reads the GitKraken subscription', async () => {
-		const error = new AIError(AIErrorReason.UserQuotaExceeded, undefined, copilot);
+		const error = new AIError(AIErrorReason.UserQuotaExceeded, undefined, { provider: copilot });
 
 		const { thrown, shown, subscriptionReads } = await run(error, makeModel(copilot));
 
@@ -127,7 +127,7 @@ suite('AIProviderService — a quota error notification', () => {
 	});
 
 	test('a model that is no longer available shows its own message with only Switch Model', async () => {
-		const error = new AIError(AIErrorReason.ModelUnavailable, undefined, copilot);
+		const error = new AIError(AIErrorReason.ModelUnavailable, undefined, { provider: copilot });
 
 		const { thrown, shown, subscriptionReads } = await run(error, makeModel(copilot));
 
@@ -150,7 +150,7 @@ suite('AIProviderService — a quota error notification', () => {
 	});
 
 	test('tells a GitKraken member who cannot buy credits to contact an admin, as before', async () => {
-		const error = new AIError(AIErrorReason.UserQuotaExceeded, undefined, gitkraken);
+		const error = new AIError(AIErrorReason.UserQuotaExceeded, undefined, { provider: gitkraken });
 
 		const { shown, subscriptionReads } = await run(error, makeModel(gitkraken), 'member');
 

@@ -1,6 +1,13 @@
 import type { AIActionType, AIModel } from '../models/model.js';
 import type { AIFinishReason } from '../models/provider.js';
 
+/** A tool call's arguments as the object its consumers read them from; anything else counts as no arguments */
+export function asToolArgs(value: unknown): Record<string, unknown> {
+	return value != null && typeof value === 'object' && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: {};
+}
+
 /** Whether the model declined to fulfill the request (refused or content-filtered) */
 export function didModelDecline(finishReason: AIFinishReason | undefined): boolean {
 	return finishReason === 'refusal' || finishReason === 'content_filter';
@@ -26,10 +33,14 @@ export function getActionName(action: AIActionType): string {
 			return 'Create Pull Request Details';
 		case 'generate-commits':
 			return 'Generate Commits';
+		case 'compose-changes':
+			return 'Compose Changes';
 		case 'conflict-resolution':
 			return 'Resolve Conflicts (Preview)';
 		case 'generate-searchQuery':
 			return 'Generate Search Query';
+		case 'generate-taskName':
+			return 'Generate Task Name';
 	}
 }
 
@@ -50,8 +61,8 @@ export function getValidatedTemperature(
 	// `temperature: null` on the model is a capability statement, not a default: the model rejects the
 	// parameter (reasoning models, Anthropic Opus 4.7+/Sonnet 5, Gemini 3.x) or the catalog can't
 	// promise it accepts one (every GitKraken-proxy and OpenRouter model). It therefore has to win over
-	// a caller-supplied value — callers merge as `modelOptions?.temperature ?? model.temperature`, and
-	// `0 ?? null` is `0`, so an explicit 0 would otherwise defeat the opt-out and be sent anyway.
+	// a caller-supplied value, which callers merge over the model's: a request's explicit 0 would
+	// otherwise defeat the opt-out and be sent anyway.
 	// It also covers upstreams the id check below can't see: a proxy model is `openai:gpt-5.6-…`, not
 	// `gpt-5.6-…`, so `startsWith` misses it while the upstream still 400s on a non-default value.
 	if (model.temperature === null) return undefined;

@@ -3,6 +3,7 @@ import * as l10n from '@vscode/l10n';
 import {
 	AIError,
 	AIErrorReason,
+	AIRequestError,
 	AuthenticationRequiredError,
 	classifyNetworkError,
 	isAIUnavailableError,
@@ -42,7 +43,9 @@ suite('AIError diagnostics', () => {
 
 	test('does not send an exhausted quota on an external provider to GitKraken plans or credits', () => {
 		const original = new Error('synthetic provider quota failure');
-		const error = new AIError(AIErrorReason.UserQuotaExceeded, original, { id: 'vscode', name: 'Copilot' });
+		const error = new AIError(AIErrorReason.UserQuotaExceeded, original, {
+			provider: { id: 'vscode', name: 'Copilot' },
+		});
 
 		assert.strictEqual(
 			error.message,
@@ -55,15 +58,16 @@ suite('AIError diagnostics', () => {
 
 	test('keeps the weekly plan message for an explicit GitKraken provider', () => {
 		const error = new AIError(AIErrorReason.UserQuotaExceeded, undefined, {
-			id: 'gitkraken',
-			name: 'GitKraken AI',
+			provider: { id: 'gitkraken', name: 'GitKraken AI' },
 		});
 
 		assert.strictEqual(error.message, 'You’ve reached the weekly AI usage included in your plan.');
 	});
 
 	test('names the provider in the model-unavailable message when one is given', () => {
-		const withProvider = new AIError(AIErrorReason.ModelUnavailable, undefined, { id: 'vscode', name: 'Copilot' });
+		const withProvider = new AIError(AIErrorReason.ModelUnavailable, undefined, {
+			provider: { id: 'vscode', name: 'Copilot' },
+		});
 		const without = new AIError(AIErrorReason.ModelUnavailable);
 
 		assert.strictEqual(
@@ -78,7 +82,9 @@ suite('AIError diagnostics', () => {
 	});
 
 	test('a provider does not change the message of other reasons', () => {
-		const error = new AIError(AIErrorReason.RateLimitExceeded, undefined, { id: 'vscode', name: 'Copilot' });
+		const error = new AIError(AIErrorReason.RateLimitExceeded, undefined, {
+			provider: { id: 'vscode', name: 'Copilot' },
+		});
 
 		assert.strictEqual(error.message, 'Rate limit exceeded.');
 	});
@@ -174,6 +180,17 @@ suite('classifyNetworkError', () => {
 		const err = new Error('weird') as Error & { code: unknown };
 		(err as { code: unknown }).code = 42;
 		assert.strictEqual(classifyNetworkError(err), undefined);
+	});
+});
+
+suite('AIRequestError', () => {
+	test('is not read as a network failure whatever code the provider sent', () => {
+		assert.strictEqual(classifyNetworkError(new AIRequestError('x', 502, 'ECONNREFUSED')), undefined);
+	});
+
+	test('is not read as a network failure when another error wraps it', () => {
+		const wrapped = new Error('x', { cause: new AIRequestError('y', 502, 'ECONNREFUSED') });
+		assert.strictEqual(classifyNetworkError(wrapped), undefined);
 	});
 });
 

@@ -1,7 +1,14 @@
 import * as assert from 'assert';
 import { gitKrakenProviderDescriptor } from '../../constants.js';
-import { AIError, AIErrorReason } from '../../errors.js';
+import {
+	AIError,
+	AIErrorReason,
+	AIRequestError,
+	AuthenticationRequiredError,
+	isAIUnavailableError,
+} from '../../errors.js';
 import type { AIModel } from '../../models/model.js';
+import type { AIProviderContext } from '../context.js';
 import { GitKrakenProvider } from '../gitkrakenProvider.js';
 import { OpenAICompatibleProviderBase } from '../openAICompatibleProviderBase.js';
 import { createStubProviderContext } from './fixtures.js';
@@ -68,6 +75,7 @@ suite('GitKrakenProvider structured-output support for proxied models', () => {
 		return new GitKrakenProvider({
 			...context,
 			fetch: () => Promise.resolve(new Response(JSON.stringify({ data: data }))),
+			getApiKey: () => Promise.resolve('test-token'),
 		});
 	}
 
@@ -136,6 +144,84 @@ suite('GitKrakenProvider handleFetchFailure', () => {
 	});
 });
 
+suite('GitKrakenProvider authentication failure', () => {
+	test('a 401 reaches the caller as an AuthenticationRequiredError, so a driven loop stops', async () => {
+		const provider = new GitKrakenProvider({
+			...context,
+			fetch: () =>
+				Promise.resolve(new Response(JSON.stringify({ error: 'failed to validate token' }), { status: 401 })),
+		});
+
+		await assert.rejects(
+			provider.sendRequest(
+				'conflict-resolution',
+				model,
+				'test-token',
+				() => Promise.resolve([{ role: 'user', content: 'hi' }]),
+				{ signal: new AbortController().signal },
+			),
+			(ex: unknown) => {
+				assert.ok(ex instanceof AuthenticationRequiredError);
+				assert.ok(isAIUnavailableError(ex));
+				return true;
+			},
+		);
+	});
+});
+
+suite('GitKrakenProvider refused requests', () => {
+	function refuse(status: number, error: unknown): Promise<unknown> {
+		const provider = new GitKrakenProvider({
+			...context,
+			fetch: () => Promise.resolve(new Response(JSON.stringify({ error: error }), { status: status })),
+		});
+		return provider.sendRequest(
+			'conflict-resolution',
+			model,
+			'test-token',
+			() => Promise.resolve([{ role: 'user', content: 'hi' }]),
+			{ signal: new AbortController().signal },
+		);
+	}
+
+	test('a 500 rejects with an AIRequestError carrying its status and code', async () => {
+		await assert.rejects(refuse(500, { code: '500.1', message: 'boom' }), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.ok(!(ex instanceof AIError));
+			assert.strictEqual(ex.status, 500);
+			assert.strictEqual(ex.code, '500.1');
+			assert.strictEqual(ex.message, 'Unable to Resolve Conflicts (Preview): (GitKraken AI) 500.1: boom');
+			return true;
+		});
+	});
+
+	test('a 400 names the provider once', async () => {
+		await assert.rejects(refuse(400, { code: '400.1', message: 'invalid model' }), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.strictEqual(ex.status, 400);
+			assert.strictEqual(ex.code, '400.1');
+			assert.strictEqual(ex.message.split('GitKraken AI').length - 1, 1);
+			return true;
+		});
+	});
+
+	test('a numeric code still rejects with an AIRequestError', async () => {
+		await assert.rejects(refuse(500, { code: 500, message: 'boom' }), (ex: unknown) => {
+			assert.ok(ex instanceof AIRequestError);
+			assert.strictEqual(ex.status, 500);
+			assert.strictEqual(ex.code, '500');
+			return true;
+		});
+	});
+
+	test('a code that is not a status classifies by the HTTP status', async () => {
+		await assert.rejects(refuse(401, { code: 'invalid_token', message: 'nope' }), (ex: unknown) => {
+			assert.ok(ex instanceof AuthenticationRequiredError);
+			return true;
+		});
+	});
+});
+
 /** Exposes the protected failure handler so the backend's error envelope can be asserted directly. */
 class TestFailureProvider extends GitKrakenProvider {
 	fail(
@@ -158,6 +244,43 @@ class TestFailureProvider extends GitKrakenProvider {
 		return this.isResponseFormatRejection(status, body);
 	}
 }
+
+suite('GitKrakenProvider entitlement denial', () => {
+	const provider = () => new TestFailureProvider(context);
+
+	function denial(entitlementValue: number, currentValue: number): unknown {
+		return {
+			error: {
+				code: '403.2',
+				message: 'AI request denied: Reached your weekly allotted amount',
+				data: {
+					entitlementId: 'ai.tokens',
+					entitlementValue: entitlementValue,
+					subscriptionType: 'pro',
+					currentValue: currentValue,
+				},
+			},
+		};
+	}
+
+	test('carries the allowance and usage of an exhausted quota as data', async () => {
+		await assert.rejects(provider().fail(403, denial(1000, 1200)), (ex: unknown) => {
+			assert.ok(ex instanceof AIError);
+			assert.strictEqual(ex.reason, AIErrorReason.UserQuotaExceeded);
+			assert.deepStrictEqual(ex.entitlement, { id: 'ai.tokens', limit: 1000, used: 1200 });
+			return true;
+		});
+	});
+
+	test('carries a missing entitlement as a zero allowance', async () => {
+		await assert.rejects(provider().fail(403, denial(0, 0)), (ex: unknown) => {
+			assert.ok(ex instanceof AIError);
+			assert.strictEqual(ex.reason, AIErrorReason.NoEntitlement);
+			assert.deepStrictEqual(ex.entitlement, { id: 'ai.tokens', limit: 0, used: 0 });
+			return true;
+		});
+	});
+});
 
 suite('GitKrakenProvider upstream-error envelope', () => {
 	const provider = () => new TestFailureProvider(context);
@@ -267,5 +390,55 @@ suite('GitKrakenProvider tools fallback', () => {
 		);
 
 		assert.strictEqual(result.withoutTools, true);
+	});
+});
+
+suite('GitKrakenProvider requests', () => {
+	function capturingContext(responseBody: unknown): {
+		context: AIProviderContext;
+		sent: { url: string; headers: Record<string, string> }[];
+	} {
+		const sent: { url: string; headers: Record<string, string> }[] = [];
+		return {
+			sent: sent,
+			context: {
+				...context,
+				gkApiBaseUrl: 'https://api.example.test/',
+				fetch: (url: string | URL, init?: RequestInit) => {
+					sent.push({ url: String(url), headers: (init?.headers ?? {}) as Record<string, string> });
+					return Promise.resolve(new Response(JSON.stringify(responseBody), { status: 200 }));
+				},
+				getApiKey: () => Promise.resolve('test-token'),
+			},
+		};
+	}
+
+	test('sends chat completions to the absolute ai-tasks URL with its own content headers', async () => {
+		const { context: ctx, sent } = capturingContext({
+			id: 'rsp-1',
+			choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+			usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+		});
+
+		await new GitKrakenProvider(ctx).sendRequest(
+			'generate-commits',
+			model,
+			'test-token',
+			() => Promise.resolve([{ role: 'user', content: 'hi' }]),
+			{ signal: new AbortController().signal },
+		);
+
+		assert.strictEqual(sent[0].url, 'https://api.example.test/v1/ai-tasks/chat/completions');
+		assert.strictEqual(sent[0].headers['Content-Type'], 'application/json');
+		assert.strictEqual(sent[0].headers['GK-Action'], 'generate-commits');
+	});
+
+	test('fetches models from the absolute URL with its own bearer token', async () => {
+		const { context: ctx, sent } = capturingContext({ data: [], error: null });
+
+		await new GitKrakenProvider(ctx).getModels();
+
+		assert.strictEqual(sent[0].url, 'https://api.example.test/v1/ai-tasks/providers/message-prompt');
+		assert.strictEqual(sent[0].headers.Authorization, 'Bearer test-token');
 	});
 });

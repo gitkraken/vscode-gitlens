@@ -4,7 +4,13 @@ import { uuid } from '@gitlens/utils/crypto.js';
 import { getLoggableName, Logger } from '@gitlens/utils/logger.js';
 import { maybeStartScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import type { AIProviders } from '../constants.js';
-import { AIError, AIErrorReason } from '../errors.js';
+import {
+	AIError,
+	AIErrorReason,
+	AIRequestError,
+	AuthenticationRequiredError,
+	classifyNetworkError,
+} from '../errors.js';
 import type { AIActionType, AIModel, AIProviderDescriptor } from '../models/model.js';
 import type {
 	AIChatMessage,
@@ -17,7 +23,7 @@ import type {
 	AIToolDefinition,
 	JSONSchema,
 } from '../models/provider.js';
-import { getActionName, getReducedMaxInputTokens, getValidatedTemperature } from '../utils/ai.utils.js';
+import { asToolArgs, getActionName, getReducedMaxInputTokens, getValidatedTemperature } from '../utils/ai.utils.js';
 import type { AIProviderContext } from './context.js';
 import { isResponseFormatRejected, rememberResponseFormatRejection } from './responseFormatCache.js';
 
@@ -48,11 +54,19 @@ function getRequestErrorMessage(action: AIActionType, providerName: string, mess
 			return l10n.t('Unable to Create Pull Request Details: ({provider}) {message}', args);
 		case 'generate-commits':
 			return l10n.t('Unable to Generate Commits: ({provider}) {message}', args);
+		case 'compose-changes':
+			return l10n.t('Unable to Compose Changes: ({provider}) {message}', args);
 		case 'conflict-resolution':
 			return l10n.t('Unable to Resolve Conflicts (Preview): ({provider}) {message}', args);
 		case 'generate-searchQuery':
 			return l10n.t('Unable to Generate Search Query: ({provider}) {message}', args);
+		case 'generate-taskName':
+			return l10n.t('Unable to Generate Task Name: ({provider}) {message}', args);
 	}
+}
+
+function asNumber(value: unknown): number | undefined {
+	return typeof value === 'number' ? value : undefined;
 }
 
 export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implements AIProvider<T> {
@@ -133,7 +147,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 		getMessages: (maxInputTokens: number, retries: number) => Promise<AIChatMessage<AIChatMessageRole>[]>,
 		options: {
 			signal: AbortSignal;
-			modelOptions?: { outputTokens?: number; temperature?: number };
+			modelOptions?: { outputTokens?: number; temperature?: number | null };
 			conversationId?: string;
 			responseFormat?: AIResponseFormat;
 			tools?: readonly AIToolDefinition[];
@@ -161,10 +175,16 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 			}
 
 			scope?.error(ex, `Unable to ${getActionName(action)}: (${model.provider.name})`);
-			if (ex instanceof AIError) throw ex;
+			if (ex instanceof AIError || ex instanceof AuthenticationRequiredError) throw ex;
+
+			const networkReason = classifyNetworkError(ex);
+			if (networkReason != null) throw new AIError(networkReason, ex);
 
 			debugger;
-			throw new Error(getRequestErrorMessage(action, model.provider.name, ex.message), { cause: ex });
+			const message = getRequestErrorMessage(action, model.provider.name, ex.message);
+			if (ex instanceof AIRequestError) throw new AIRequestError(message, ex.status, ex.code, { cause: ex });
+
+			throw new Error(message, { cause: ex });
 		}
 	}
 
@@ -173,7 +193,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 		model: AIModel<T>,
 		apiKey: string,
 		messages: (maxInputTokens: number, retries: number) => Promise<AIChatMessage<AIChatMessageRole>[]>,
-		modelOptions?: { outputTokens?: number; temperature?: number },
+		modelOptions?: { outputTokens?: number; temperature?: number | null },
 		responseFormat?: AIResponseFormat,
 		signal?: AbortSignal,
 		conversationId?: string,
@@ -199,7 +219,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 					: modelOptions?.outputTokens,
 				temperature: getValidatedTemperature(
 					model,
-					modelOptions?.temperature ?? model.temperature,
+					modelOptions?.temperature !== undefined ? modelOptions.temperature : model.temperature,
 					this.context.defaultTemperature,
 				),
 			};
@@ -270,7 +290,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 				}
 			}
 
-			const data: ChatCompletionResponse = (await rsp.json()) as ChatCompletionResponse;
+			const data = await this.readResponseJson<ChatCompletionResponse>(rsp);
 			const toolCalls = this.parseToolCalls(data);
 			// A tool-call-only turn carries no text, which `extractContent` correctly reports as '' — it
 			// selects the text block by type, so a `tool_use` (or thinking) block is never mistaken for one.
@@ -285,7 +305,13 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 						new Error(`(${this.name}) ${data.error.message || 'Rate limit exceeded'}`),
 					);
 				}
-				throw new Error(`(${this.name}) ${data.error.message || 'Unknown error'}`);
+				throw new AIRequestError(data.error.message || 'Unknown error', rsp.status, data.error.code);
+			}
+
+			// Neither shape: not an answer. An empty `choices[0]` text or an empty Anthropic `content`
+			// array is still legitimate (a refusal or bare stop) — callers read `finishReason` for those.
+			if (!data.choices?.length && !Array.isArray(data.content)) {
+				throw new AIRequestError('Unexpected response: no choices', rsp.status);
 			}
 
 			const result: AIProviderResponse<void> = {
@@ -295,19 +321,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 				model: model,
 				...(toolCalls?.length ? { toolCalls: toolCalls } : undefined),
 				...(toolsRejected ? { toolsRejected: true } : undefined),
-				usage: {
-					promptTokens: data.usage?.prompt_tokens ?? data.usage?.input_tokens,
-					completionTokens: data.usage?.completion_tokens ?? data.usage?.output_tokens,
-					totalTokens: data.usage?.total_tokens,
-					limits:
-						data?.usage?.gk != null
-							? {
-									used: data.usage.gk.used,
-									limit: data.usage.gk.limit,
-									resetsOn: new Date(data.usage.gk.resets_on),
-								}
-							: undefined,
-				},
+				usage: this.extractUsage(data),
 				result: undefined,
 			};
 			return result;
@@ -398,6 +412,66 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 		);
 	}
 
+	/** Reads a successful response's body, which must be a JSON object: anything else is the provider's
+	 *  failure ({@link AIRequestError}), and an abort mid-read is a cancellation */
+	protected async readResponseJson<TResponse extends object>(rsp: Response): Promise<TResponse> {
+		let data: unknown;
+		try {
+			data = await rsp.json();
+		} catch (ex) {
+			if (ex instanceof SyntaxError) {
+				throw new AIRequestError(`Unreadable response: ${ex.message}`, rsp.status, undefined, { cause: ex });
+			}
+			if (ex instanceof Error && ex.name === 'AbortError') throw new CancellationError(ex);
+
+			throw ex;
+		}
+
+		if (data == null || typeof data !== 'object' || Array.isArray(data)) {
+			throw new AIRequestError('Unexpected response: not a JSON object', rsp.status);
+		}
+		return data as TResponse;
+	}
+
+	/** Maps the provider's usage block (OpenAI-style or Anthropic-style) onto {@link AIProviderResponse.usage} */
+	protected extractUsage(data: ChatCompletionResponse): NonNullable<AIProviderResponse<void>['usage']> {
+		// Every count goes through `asNumber`: Anthropic's cache counts can be `null` and a user-configured
+		// OpenAI-compatible server can put anything in these fields, while consumers sum them
+		const usage = data.usage;
+
+		// Anthropic reports cache reads/writes BESIDE `input_tokens`, while OpenAI-style `prompt_tokens`
+		// already includes cached tokens
+		const inputTokens = asNumber(usage?.input_tokens);
+		const promptTokens =
+			asNumber(usage?.prompt_tokens) ??
+			(inputTokens != null
+				? inputTokens +
+					(asNumber(usage?.cache_read_input_tokens) ?? 0) +
+					(asNumber(usage?.cache_creation_input_tokens) ?? 0)
+				: undefined);
+
+		return {
+			promptTokens: promptTokens,
+			completionTokens: asNumber(usage?.completion_tokens ?? usage?.output_tokens),
+			totalTokens: asNumber(usage?.total_tokens),
+			cacheReadTokens: asNumber(usage?.prompt_tokens_details?.cached_tokens ?? usage?.cache_read_input_tokens),
+			cacheWriteTokens: asNumber(
+				usage?.prompt_tokens_details?.cache_write_tokens ?? usage?.cache_creation_input_tokens,
+			),
+			reasoningTokens: asNumber(usage?.completion_tokens_details?.reasoning_tokens),
+			cost: asNumber(usage?.cost),
+			limits:
+				usage?.gk != null
+					? {
+							used: usage.gk.used,
+							sharedUsed: asNumber(usage.gk.shared_used),
+							limit: usage.gk.limit,
+							resetsOn: new Date(usage.gk.resets_on),
+						}
+					: undefined,
+		};
+	}
+
 	/** Normalizes abnormal completion signals (all arrive as HTTP 200) so consumers can
 	 *  distinguish truncated/filtered/refused output from a malformed-but-complete reply */
 	protected extractFinishReason(data: ChatCompletionResponse): AIFinishReason | undefined {
@@ -483,7 +557,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 			let args: Record<string, unknown> = {};
 			try {
 				// Providers can emit '' for a no-argument call
-				args = call.function.arguments ? (JSON.parse(call.function.arguments) as Record<string, unknown>) : {};
+				args = call.function.arguments ? asToolArgs(JSON.parse(call.function.arguments)) : {};
 			} catch {
 				// Leave args empty — the tool dispatcher reports the resulting validation error back to
 				// the model, which is more recoverable than failing the whole request here.
@@ -500,7 +574,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 		for (const block of data.content ?? []) {
 			if (block.type !== 'tool_use' || block.id == null || block.name == null) continue;
 
-			calls.push({ id: block.id, name: block.name, args: block.input ?? {} });
+			calls.push({ id: block.id, name: block.name, args: asToolArgs(block.input) });
 		}
 
 		return calls.length ? calls : undefined;
@@ -569,7 +643,11 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 			return { retry: true, maxInputTokens: maxInputTokens, withoutTools: true };
 		}
 
-		throw new Error(`(${this.name}) ${rsp.status}: ${json?.error?.message || rsp.statusText}`);
+		throw new AIRequestError(
+			`${rsp.status}: ${json?.error?.message || rsp.statusText}`,
+			rsp.status,
+			json?.error?.code,
+		);
 	}
 
 	protected async fetchCore<TAction extends AIActionType>(
@@ -582,7 +660,7 @@ export abstract class OpenAICompatibleProviderBase<T extends AIProviders> implem
 	): Promise<Response> {
 		const url = this.getUrl(model);
 		if (!url) {
-			throw new Error(`(${this.name}) ${getActionName(action)}: No URL configured`);
+			throw new Error(`${getActionName(action)}: No URL configured`);
 		}
 
 		const body = JSON.stringify(request);
@@ -676,14 +754,20 @@ export interface ChatCompletionResponse {
 		prompt_tokens?: number;
 		completion_tokens?: number;
 		total_tokens?: number;
+		prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
+		completion_tokens_details?: { reasoning_tokens?: number };
+		cost?: number;
 
 		/** Anthropic */
 		input_tokens?: number;
 		output_tokens?: number;
+		cache_read_input_tokens?: number | null;
+		cache_creation_input_tokens?: number | null;
 
 		/** GitKraken */
 		gk: {
 			used: number;
+			shared_used?: number;
 			limit: number;
 			resets_on: string;
 		};

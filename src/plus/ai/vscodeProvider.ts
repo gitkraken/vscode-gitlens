@@ -22,7 +22,12 @@ import type {
 	AIToolDefinition,
 } from '@gitlens/ai/models/provider.js';
 import type { AIProviderContext } from '@gitlens/ai/providers/context.js';
-import { getActionName, getReducedMaxInputTokens, getValidatedTemperature } from '@gitlens/ai/utils/ai.utils.js';
+import {
+	asToolArgs,
+	getActionName,
+	getReducedMaxInputTokens,
+	getValidatedTemperature,
+} from '@gitlens/ai/utils/ai.utils.js';
 import { CancellationError, isCancellationError } from '@gitlens/utils/cancellation.js';
 import { uuid } from '@gitlens/utils/crypto.js';
 import type { Event } from '@gitlens/utils/event.js';
@@ -95,7 +100,7 @@ export class VSCodeAIProvider implements AIProvider<typeof provider.id> {
 		getMessages: (maxInputTokens: number, retries: number) => Promise<AIChatMessage<AIChatMessageRole>[]>,
 		options: {
 			signal: AbortSignal;
-			modelOptions?: { outputTokens?: number; temperature?: number };
+			modelOptions?: { outputTokens?: number; temperature?: number | null };
 			tools?: readonly AIToolDefinition[];
 		},
 	): Promise<AIProviderResponse<void> | undefined> {
@@ -193,7 +198,7 @@ export class VSCodeAIProvider implements AIProvider<typeof provider.id> {
 							toolCalls.push({
 								id: part.callId,
 								name: part.name,
-								args: (part.input ?? {}) as Record<string, unknown>,
+								args: asToolArgs(part.input),
 							});
 						}
 					}
@@ -227,7 +232,7 @@ export class VSCodeAIProvider implements AIProvider<typeof provider.id> {
 
 					if (errorNames.includes('ChatQuotaExceeded')) {
 						scope?.error(ex, `Usage limit reached for ${model.provider.name}`);
-						throw new AIError(AIErrorReason.UserQuotaExceeded, ex, model.provider);
+						throw new AIError(AIErrorReason.UserQuotaExceeded, ex, { provider: model.provider });
 					}
 
 					// `Blocked` is Copilot temporarily throttling the extension for making too many requests, not a
@@ -255,7 +260,7 @@ export class VSCodeAIProvider implements AIProvider<typeof provider.id> {
 							(ex.cause instanceof Error && ex.cause.message.startsWith('Endpoint not found for model')))
 					) {
 						scope?.error(ex, `Model no longer available in ${model.provider.name}`);
-						throw new AIError(AIErrorReason.ModelUnavailable, ex, model.provider);
+						throw new AIError(AIErrorReason.ModelUnavailable, ex, { provider: model.provider });
 					}
 
 					if (ex instanceof Error && 'cause' in ex && ex.cause instanceof Error) {
@@ -322,10 +327,14 @@ function getRequestErrorMessage(
 				return l10n.t('Unable to Create Pull Request Details: ({provider}:{code}) {message}', args);
 			case 'generate-commits':
 				return l10n.t('Unable to Generate Commits: ({provider}:{code}) {message}', args);
+			case 'compose-changes':
+				return l10n.t('Unable to Compose Changes: ({provider}:{code}) {message}', args);
 			case 'conflict-resolution':
 				return l10n.t('Unable to Resolve Conflicts (Preview): ({provider}:{code}) {message}', args);
 			case 'generate-searchQuery':
 				return l10n.t('Unable to Generate Search Query: ({provider}:{code}) {message}', args);
+			case 'generate-taskName':
+				return l10n.t('Unable to Generate Task Name: ({provider}:{code}) {message}', args);
 		}
 	}
 
@@ -349,10 +358,14 @@ function getRequestErrorMessage(
 			return l10n.t('Unable to Create Pull Request Details: ({provider}) {message}', args);
 		case 'generate-commits':
 			return l10n.t('Unable to Generate Commits: ({provider}) {message}', args);
+		case 'compose-changes':
+			return l10n.t('Unable to Compose Changes: ({provider}) {message}', args);
 		case 'conflict-resolution':
 			return l10n.t('Unable to Resolve Conflicts (Preview): ({provider}) {message}', args);
 		case 'generate-searchQuery':
 			return l10n.t('Unable to Generate Search Query: ({provider}) {message}', args);
+		case 'generate-taskName':
+			return l10n.t('Unable to Generate Task Name: ({provider}) {message}', args);
 	}
 }
 

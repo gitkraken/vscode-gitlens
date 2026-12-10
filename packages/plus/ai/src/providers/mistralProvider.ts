@@ -1,5 +1,5 @@
 import { mistralProviderDescriptor as provider } from '../constants.js';
-import { AIError, AIErrorReason } from '../errors.js';
+import { AIError, AIErrorReason, AIRequestError } from '../errors.js';
 import type { AIActionType, AIModel } from '../models/model.js';
 import { getReducedMaxInputTokens } from '../utils/ai.utils.js';
 import { OpenAICompatibleProviderBase } from './openAICompatibleProviderBase.js';
@@ -168,9 +168,11 @@ export class MistralProvider extends OpenAICompatibleProviderBase<typeof provide
 
 			debugger;
 
-			const message = `${json?.type}: ${json?.message?.detail
-				?.map(d => `${d.msg} (${d.type} @ ${d.loc.join(',')})`)
-				.join(', ')}`;
+			const text =
+				typeof json?.message === 'string'
+					? json.message
+					: json?.message?.detail?.map(d => `${d.msg} (${d.type} @ ${d.loc.join(',')})`).join(', ');
+			const message = [json?.type, text].filter(Boolean).join(': ');
 
 			if (json?.type === 'invalid_request_error') {
 				if (message?.includes('prompt is too long')) {
@@ -191,7 +193,7 @@ export class MistralProvider extends OpenAICompatibleProviderBase<typeof provide
 				return { retry: true, maxInputTokens: maxInputTokens, withoutTools: true };
 			}
 
-			throw new Error(`(${this.name}) ${rsp.status}: ${message || rsp.statusText}`);
+			throw new AIRequestError(`${rsp.status}: ${message || rsp.statusText}`, rsp.status, json?.type);
 		}
 
 		return super.handleFetchFailure(rsp, action, model, retries, maxInputTokens, body, sentTools);
@@ -201,14 +203,17 @@ export class MistralProvider extends OpenAICompatibleProviderBase<typeof provide
 interface MistralError {
 	object: 'error';
 	type: 'invalid_request_error' | string;
-	message: {
-		detail: {
-			type: string;
-			msg: string;
-			loc: string[];
-			input: number;
-		}[];
-	};
+	/** A plain string, except for a request validation failure */
+	message:
+		| string
+		| {
+				detail: {
+					type: string;
+					msg: string;
+					loc: string[];
+					input: number;
+				}[];
+		  };
 	code: unknown | null;
 	param: unknown | null;
 }

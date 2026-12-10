@@ -38,6 +38,12 @@ provider-neutral facade at `plus/integrations/index.js`. It has its own guide â€
 warning contracts, the filter capability table, and a per-provider capability matrix:
 [`docs/integrations.md`](./docs/integrations.md).
 
+### AI providers
+
+The `plus/ai/*` providers run against an `AIProviderContext` the host supplies: a `fetch`, the GitKraken API
+base URL, and key/config lookups. What the context must do, which GitKraken AI headers are the host's job, and
+how token usage is reported: [`docs/ai.md`](./docs/ai.md).
+
 ### Notifications
 
 Showing GitKraken notifications (the `notifications-service-v2` inbox) in another host goes through

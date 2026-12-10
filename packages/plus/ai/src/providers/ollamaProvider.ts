@@ -2,6 +2,7 @@ import * as l10n from '@vscode/l10n';
 import { uuid } from '@gitlens/utils/crypto.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { ollamaProviderDescriptor as provider } from '../constants.js';
+import { AIRequestError } from '../errors.js';
 import type { AIActionType, AIModel } from '../models/model.js';
 import type {
 	AIChatMessage,
@@ -155,7 +156,7 @@ export class OllamaProvider extends OpenAICompatibleProviderBase<typeof provider
 		model: AIModel<typeof provider.id>,
 		apiKey: string,
 		messages: (maxInputTokens: number, retries: number) => Promise<AIChatMessage<AIChatMessageRole>[]>,
-		modelOptions?: { outputTokens?: number; temperature?: number },
+		modelOptions?: { outputTokens?: number; temperature?: number | null },
 		responseFormat?: AIResponseFormat,
 		signal?: AbortSignal,
 	): Promise<AIProviderResponse<void>> {
@@ -173,7 +174,10 @@ export class OllamaProvider extends OpenAICompatibleProviderBase<typeof provider
 			}));
 
 			// Ensure temperature is within valid range for Ollama (0.0-1.0)
-			const temperature = Math.min(Math.max(modelOptions?.temperature ?? 0.7, 0), 1);
+			const temperature =
+				modelOptions?.temperature === null
+					? undefined
+					: Math.min(Math.max(modelOptions?.temperature ?? 0.7, 0), 1);
 
 			const format =
 				responseFormat != null &&
@@ -189,7 +193,7 @@ export class OllamaProvider extends OpenAICompatibleProviderBase<typeof provider
 				// Ollama takes the bare JSON schema (grammar-constrained sampling, any model)
 				format: format,
 				options: {
-					temperature: temperature,
+					...(temperature != null ? { temperature: temperature } : {}),
 					// Add num_predict if outputTokens is specified
 					...(modelOptions?.outputTokens ? { num_predict: modelOptions.outputTokens } : {}),
 				},
@@ -230,32 +234,23 @@ export class OllamaProvider extends OpenAICompatibleProviderBase<typeof provider
 				}
 			}
 
-			try {
-				// Parse response from Ollama
-				const data = (await rsp.json()) as OllamaChatResponse;
-
-				if (!data.message?.content) {
-					throw new Error(`Empty response from Ollama model: ${model.id}`);
-				}
-
-				return {
-					id: uuid(),
-					content: data.message.content,
-					finishReason: data.done_reason === 'length' ? 'length' : undefined,
-					model: model,
-					usage: {
-						promptTokens: data.prompt_eval_count ?? 0,
-						completionTokens: data.eval_count ?? 0,
-						totalTokens: (data.prompt_eval_count ?? 0) + (data.eval_count ?? 0),
-					},
-					result: undefined,
-				};
-			} catch (err) {
-				throw new Error(
-					`Failed to parse Ollama response: ${err instanceof Error ? err.message : String(err)}`,
-					{ cause: err },
-				);
+			const data = await this.readResponseJson<OllamaChatResponse>(rsp);
+			if (!data.message?.content) {
+				throw new AIRequestError(`Empty response from Ollama model: ${model.id}`, rsp.status);
 			}
+
+			return {
+				id: uuid(),
+				content: data.message.content,
+				finishReason: data.done_reason === 'length' ? 'length' : undefined,
+				model: model,
+				usage: {
+					promptTokens: data.prompt_eval_count ?? 0,
+					completionTokens: data.eval_count ?? 0,
+					totalTokens: (data.prompt_eval_count ?? 0) + (data.eval_count ?? 0),
+				},
+				result: undefined,
+			};
 		}
 	}
 }

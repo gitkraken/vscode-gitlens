@@ -128,7 +128,7 @@ suite('AIProviderService — a terminal failure ends the request without waiting
 		},
 		{
 			name: 'UserQuotaExceeded (external provider)',
-			error: new AIError(AIErrorReason.UserQuotaExceeded, undefined, copilot),
+			error: new AIError(AIErrorReason.UserQuotaExceeded, undefined, { provider: copilot }),
 			model: makeModel(copilot),
 		},
 		{
@@ -157,7 +157,7 @@ suite('AIProviderService — a terminal failure ends the request without waiting
 		{ name: 'DeniedByUser', error: new AIError(AIErrorReason.DeniedByUser), model: makeModel(gitkraken) },
 		{
 			name: 'ModelUnavailable',
-			error: new AIError(AIErrorReason.ModelUnavailable, undefined, copilot),
+			error: new AIError(AIErrorReason.ModelUnavailable, undefined, { provider: copilot }),
 			model: makeModel(copilot),
 		},
 		{

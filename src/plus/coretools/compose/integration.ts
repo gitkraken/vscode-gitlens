@@ -1,16 +1,16 @@
 import { CancellationTokenSource, l10n, window } from 'vscode';
-import type { AIChatMessage, AIProviderResponse, AIResponseFormat } from '@gitlens/ai/models/provider.js';
+import type { AIChatMessage, AIResponseFormat } from '@gitlens/ai/models/provider.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import type { Source } from '../../../constants.telemetry.js';
 import type { Container } from '../../../container.js';
 import type { GitRepositoryService } from '../../../git/gitRepositoryService.js';
 import { configuration } from '../../../system/-webview/configuration.js';
 import { showLargePromptWarning } from '../../ai/utils/-webview/ai.utils.js';
+import { mapUsage } from '../aiUsage.js';
 import type {
 	AiGenerateParams,
 	AiGenerateResult,
 	AiModelPort,
-	AiTokenUsage,
 	ComposeApplyPlan,
 	ComposeGitPort,
 	ComposeHunk,
@@ -272,14 +272,6 @@ export function createAiModelPort(container: Container, source: Source, conversa
 				cancellationSource.dispose();
 			}
 		},
-	};
-}
-
-function mapUsage(response: AIProviderResponse<void>): AiTokenUsage | undefined {
-	if (!response.usage) return undefined;
-	return {
-		inputTokens: response.usage.promptTokens ?? 0,
-		outputTokens: response.usage.completionTokens ?? 0,
 	};
 }
 

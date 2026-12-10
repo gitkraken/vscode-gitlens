@@ -311,7 +311,7 @@ void
   'model.provider.name': string,
   'sentiment': 'helpful' | 'unhelpful',
   // The AI feature that feedback was submitted for
-  'type': 'conflict-resolution' | 'explain-changes' | 'generate-changelog' | 'generate-commitMessage' | 'generate-commits' | 'generate-create-cloudPatch' | 'generate-create-pullRequest' | 'generate-searchQuery' | 'generate-stashMessage' | 'review-changes' | 'review-orient',
+  'type': 'compose-changes' | 'conflict-resolution' | 'explain-changes' | 'generate-changelog' | 'generate-commitMessage' | 'generate-commits' | 'generate-create-cloudPatch' | 'generate-create-pullRequest' | 'generate-searchQuery' | 'generate-stashMessage' | 'generate-taskName' | 'review-changes' | 'review-orient',
   // Custom feedback provided (if any)
   'unhelpful.custom': string,
   // Unhelpful reasons selected (if any) - comma-separated list of AIFeedbackUnhelpfulReasons values

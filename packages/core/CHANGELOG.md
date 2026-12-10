@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds `AIRequestError`, thrown by `sendRequest` when a provider refuses a request, or answers with a body that isn't JSON or holds no reply, and nothing more specific classifies it: `status` is the HTTP status and `code` the provider's own code, such as GitKraken's `500.1`, so a host can tell these from a bug, which stays a plain `Error` (plus/ai)
+- Adds `cacheReadTokens`, `cacheWriteTokens`, `reasoningTokens` and `cost` to `AIProviderResponse.usage`, and `sharedUsed` (credits that overflowed to the organization's shared pool once the user's allowance ran out) to its GitKraken `limits`, filled from each provider's response where it reports them: OpenAI-style `prompt_tokens_details.cached_tokens` and `completion_tokens_details.reasoning_tokens`, OpenRouter's `cache_write_tokens` and `cost`, and Anthropic's cache counts. The GitKraken AI backend reports reasoning tokens only (plus/ai)
+- Adds `entitlement` to `AIError`: on a GitKraken AI entitlement denial (`403.2`) it carries the entitlement's `id`, allowance (`limit`) and usage (`used`) as data, which were only in the error message before (plus/ai)
+- Adds `null` to `sendRequest`'s `modelOptions.temperature`, which sends no temperature for that request. Leaving it out still sends `context.defaultTemperature` or `0.7`, and a model's own `temperature: null` still sends none whatever the request passes (plus/ai)
+
+### Changed
+
+- **Breaking (plus/ai)** — `AIActionType` gains `compose-changes` and `generate-taskName`, the GitKraken AI actions for commit composition from GitKraken Desktop and `gk compose` and for naming a task or branch, so an exhaustive `switch` over it needs two more cases. The backend allow-lists both, and prices `compose-changes` separately from `generate-commits`
+- **Breaking (plus/ai)** — `AIProviderContext` requires `gkApiBaseUrl`, the GitKraken API base URL for the environment, and `GitKrakenProvider` requests absolute `{gkApiBaseUrl}/v1/ai-tasks/…` URLs instead of relative paths the host's `fetch` had to resolve. A host `fetch` that added the GitKraken headers only to relative URLs must now add them to every request this provider makes. The headers the host still owns (`gk-org-id`, `Client-Name`, `Client-Version`, `User-Agent`) and the rest of the host contract are in [`docs/ai.md`](./docs/ai.md)
+- **Breaking (plus/ai)** — `AIError`'s constructor takes `provider` in an options object beside the new `entitlement`, `new AIError(reason, original, { provider, entitlement })`, where `provider` was its third argument
+- Changes Anthropic's `usage.promptTokens` to include cache reads and writes, which Anthropic counts beside `input_tokens`, so `promptTokens` means all input tokens for every provider. GitLens's BYOK usage reports, which send it, now count cached Anthropic input too (plus/ai)
+
+### Fixed
+
+- Fixes an expired GitKraken session not stopping a driven run: `sendRequest` wrapped the `401`'s `AuthenticationRequiredError` in a plain `Error`, so `isAIUnavailableError` missed it. It now throws the `AuthenticationRequiredError` itself (plus/ai)
+- Fixes a GitKraken AI failure whose error code isn't `<status>.<code>` escaping as a `TypeError` (a number) or ignoring the HTTP status (a word), which hid an expired session; it now classifies by the HTTP status (plus/ai)
+- Fixes failed AI requests naming the provider twice, as in `Unable to Compose Changes: (GitKraken AI) (GitKraken AI) 400.1: …` (plus/ai)
+- Fixes a network failure reaching the caller as a plain `Error` that only `classifyNetworkError` could read: `sendRequest` now throws an `AIError` with `reason` `NoNetwork` or `Unreachable`, which `isAIUnavailableError` counts, so a driven run stops once the network is gone (plus/ai)
+- Fixes Mistral failures reading `invalid_model: undefined`: an error whose `message` is a plain string now keeps that text (plus/ai)
+- Fixes non-object tool arguments reaching the caller: `"null"`, arrays, strings and numbers now arrive as `{}`, as unparseable arguments already did, so the tool can report the problem to the model instead of a consumer throwing on `args.reason` (plus/ai)
+- Fixes `GitKrakenProvider` depending on the host's `fetch` for what the provider owns: chat completions state `Content-Type: application/json`, and `getModels` sends the account token the models endpoint requires (plus/ai)
+- Fixes `AIErrorReason` being unusable from a consumer that compiles with `isolatedModules`, which can't read an ambient `const enum`; it is now a regular enum (plus/ai)
+
 ## [0.72.0] - 2026-12-10
 
 ### Changed

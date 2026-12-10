@@ -5,19 +5,15 @@ import { CancellationTokenSource } from 'vscode';
 import type { AIError, AuthenticationRequiredError } from '@gitlens/ai/errors.js';
 import { isAIUnavailableError } from '@gitlens/ai/errors.js';
 import type { AIModel } from '@gitlens/ai/models/model.js';
-import type {
-	AIChatMessage,
-	AIChatMessageRole,
-	AIProviderResponse,
-	AIToolDefinition,
-} from '@gitlens/ai/models/provider.js';
+import type { AIChatMessage, AIChatMessageRole, AIToolDefinition } from '@gitlens/ai/models/provider.js';
 import { filterDiffFiles } from '@gitlens/git/parsers/diffParser.js';
 import type { Source } from '../../../constants.telemetry.js';
 import type { Container } from '../../../container.js';
 import type { GitRepositoryService } from '../../../git/gitRepositoryService.js';
 import { AIIgnoreCache } from '../../ai/aiIgnoreCache.js';
 import type { AIRequestProvider } from '../../ai/aiProviderService.js';
-import type { AiTokenUsage, GitExecOptions } from '../compose/types.js';
+import { mapUsage } from '../aiUsage.js';
+import type { GitExecOptions } from '../compose/types.js';
 import type { DetectedEncoding } from './encoding.js';
 import { decodeBuffer, detectEncoding, encodeContent } from './encoding.js';
 import type {
@@ -877,12 +873,4 @@ function dropOldestToolRoundTrips(messages: readonly ConflictModelMessage[], cou
 	}
 
 	return out;
-}
-
-function mapUsage(response: AIProviderResponse<void>): AiTokenUsage | undefined {
-	if (!response.usage) return undefined;
-	return {
-		inputTokens: response.usage.promptTokens ?? 0,
-		outputTokens: response.usage.completionTokens ?? 0,
-	};
 }
