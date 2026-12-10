@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as sinon from 'sinon';
+import { Uri } from 'vscode';
 import { Container } from '../../../../../container.js';
 import {
 	clearResolvedCLIExecutableCache,
@@ -98,7 +99,7 @@ suite('resolveCLIExecutable', () => {
 		const binary = join(dir, process.platform === 'win32' ? 'gk.exe' : 'gk');
 		await writeFile(binary, 'bin');
 
-		assert.strictEqual((await resolveCLIExecutable(dir))?.fsPath, binary);
+		assert.strictEqual((await resolveCLIExecutable(dir))?.toString(), Uri.file(binary).toString());
 	});
 });
 
