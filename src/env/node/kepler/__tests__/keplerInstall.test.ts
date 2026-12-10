@@ -10,7 +10,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { run } from '@gitlens/utils/env/node/exec.js';
 import type { KeplerInstallProgress, KeplerRelease } from '../../../../plus/kepler/keplerRelease.js';
 import { KeplerInstallError } from '../../../../plus/kepler/keplerRelease.js';
-import { getPowerShellFailureCode, installKepler } from '../keplerInstall.js';
+import { getPowerShellFailureCode, getWindowsSystemToolPath, installKepler } from '../keplerInstall.js';
 
 const appImage = Buffer.from('#!/bin/sh\necho kepler\n'.repeat(4096));
 const appImageSha512 = createHash('sha512').update(appImage).digest('base64');
@@ -343,5 +343,52 @@ suite('getPowerShellFailureCode', () => {
 
 	test('leaves a timeout to the generic code', async () => {
 		assert.strictEqual(await codeOf('sleep', ['5'], 50), undefined);
+	});
+});
+
+suite('getWindowsSystemToolPath', () => {
+	const powerShell = ['WindowsPowerShell', 'v1.0', 'powershell.exe'];
+
+	let dir: string;
+	let saved: string | undefined;
+
+	setup(async () => {
+		saved = process.env.SystemRoot;
+		dir = await mkdtemp(join(tmpdir(), 'gl-powershell-'));
+	});
+
+	teardown(async () => {
+		if (saved === undefined) {
+			delete process.env.SystemRoot;
+		} else {
+			process.env.SystemRoot = saved;
+		}
+		await rm(dir, { recursive: true, force: true });
+	});
+
+	test('returns the full path under SystemRoot when it exists', async () => {
+		const folder = join(dir, 'System32', 'WindowsPowerShell', 'v1.0');
+		await mkdir(folder, { recursive: true });
+		await writeFile(join(folder, 'powershell.exe'), '');
+		process.env.SystemRoot = dir;
+
+		assert.strictEqual(getWindowsSystemToolPath(...powerShell), join(folder, 'powershell.exe'));
+	});
+
+	test('falls back to the bare name when the file is missing or SystemRoot is unset', () => {
+		process.env.SystemRoot = dir;
+		assert.strictEqual(getWindowsSystemToolPath(...powerShell), 'powershell.exe');
+
+		delete process.env.SystemRoot;
+		assert.strictEqual(getWindowsSystemToolPath(...powerShell), 'powershell.exe');
+	});
+
+	test('resolves reg.exe directly under System32 when it exists', async () => {
+		process.env.SystemRoot = dir;
+		assert.strictEqual(getWindowsSystemToolPath('reg.exe'), 'reg.exe');
+
+		await mkdir(join(dir, 'System32'), { recursive: true });
+		await writeFile(join(dir, 'System32', 'reg.exe'), '');
+		assert.strictEqual(getWindowsSystemToolPath('reg.exe'), join(dir, 'System32', 'reg.exe'));
 	});
 });
