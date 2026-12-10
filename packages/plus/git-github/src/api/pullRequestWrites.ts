@@ -22,11 +22,15 @@ export type GitHubPullRequestWrite =
 			headRef: string;
 			baseRef: string;
 			expectedRepositoryId?: string;
+			/** GitHub.com only. Omitted or `false` opens it ready for review. */
+			draft?: boolean;
 	  })
 	| (GitHubPullRequestWriteTarget &
 			(
 				| { action: 'edit'; title?: string; body?: string }
 				| { action: 'set-state'; state: 'open' | 'closed' }
+				/** GitHub.com only. `false` marks a draft ready for review; `true` converts it back to a draft. */
+				| { action: 'set-draft'; draft: boolean }
 				| ({ expectedHeadSha: string; expectedBaseRef: string } & (
 						| { action: 'merge'; mergeMethod: MergeMethod }
 						| { action: 'enqueue' }
@@ -60,6 +64,7 @@ export type PullRequestWriteSnapshot = {
 	title: string;
 	body: string;
 	state: 'open' | 'closed' | 'merged';
+	draft: boolean;
 	closedAt?: string;
 	updatedAt?: string;
 	headSha: string;
@@ -67,7 +72,13 @@ export type PullRequestWriteSnapshot = {
 };
 
 export type PullRequestCreateCapabilityResult =
-	| { ok: true; repositoryId: string; canCreate: boolean | undefined }
+	| {
+			ok: true;
+			repositoryId: string;
+			canCreate: boolean | undefined;
+			/** Whether the repository's plan allows drafts; always `false` on GitHub Enterprise Server. */
+			draft: boolean | undefined;
+	  }
 	| PullRequestWriteFailure;
 
 type MergeCapability =
@@ -79,14 +90,31 @@ export type PullRequestWriteTargetResult =
 	| {
 			ok: true;
 			pullRequest: PullRequestWriteSnapshot;
-			capabilities: { edit: boolean; close: boolean; reopen: boolean; merge: MergeCapability };
+			capabilities: {
+				edit: boolean;
+				close: boolean;
+				reopen: boolean;
+				/** Mark the draft ready for review. Always `false` on GitHub Enterprise Server. */
+				markReady: boolean;
+				/** Convert the open pull request back to a draft. Always `false` on GitHub Enterprise Server. */
+				convertToDraft: boolean;
+				merge: MergeCapability;
+			};
 	  }
 	| PullRequestWriteFailure;
 
 export type PullRequestWriteResult =
 	| {
 			ok: true;
-			status: 'created' | 'updated' | 'closed' | 'reopened' | 'merged' | 'queued';
+			status:
+				| 'created'
+				| 'updated'
+				| 'closed'
+				| 'reopened'
+				| 'marked-ready'
+				| 'converted-to-draft'
+				| 'merged'
+				| 'queued';
 			pullRequest: PullRequestWriteSnapshot;
 			/** The result is confirmed, but its snapshot belongs to a replaced or disconnected credential. */
 			credentialChanged?: true;
@@ -119,6 +147,7 @@ type PullRequestNode = {
 	headRefOid: string;
 	headRefName?: string;
 	baseRefName: string;
+	isDraft: boolean;
 	repository: RepositoryIdentity;
 };
 
@@ -127,28 +156,32 @@ type WriteNode = PullRequestNode & {
 	viewerCanUpdate: boolean;
 	viewerCanClose: boolean;
 	viewerCanReopen: boolean;
-	isDraft: boolean;
+	viewerDidAuthor?: boolean;
 	isInMergeQueue?: boolean;
 	isMergeQueueEnabled?: boolean;
 	stack?: { id: string } | null;
 	baseRef: { id: string } | null;
 };
 
-type MergeRepository = RepositoryNode & {
-	mergeCommitAllowed: boolean;
-	squashMergeAllowed: boolean;
-	rebaseMergeAllowed: boolean;
-	viewerDefaultMergeMethod?: string;
-};
+type DraftPlan = { planFeatures?: { draftPullRequests: boolean } | null };
+
+type MergeRepository = RepositoryNode &
+	DraftPlan & {
+		mergeCommitAllowed: boolean;
+		squashMergeAllowed: boolean;
+		rebaseMergeAllowed: boolean;
+		viewerDefaultMergeMethod?: string;
+	};
 
 type ResolvedPullRequest = { ok: true; node: WriteNode; repository: MergeRepository };
 
 const repositoryIdentity = 'id owner { login } name';
 const repositoryFields = `${repositoryIdentity} isArchived isDisabled isLocked viewerPermission`;
 const pullRequestFields = `
-	id number url title body state closedAt mergedAt updatedAt headRefOid baseRefName
+	id number url title body state closedAt mergedAt updatedAt headRefOid baseRefName isDraft
 	repository { ${repositoryIdentity} }
 `;
+const draftPlanFields = 'planFeatures { draftPullRequests }';
 const mergeMethods: readonly MergeMethod[] = ['merge', 'squash', 'rebase'];
 
 function isValidRepository({ owner, repo }: GitHubPullRequestCreateTarget): boolean {
@@ -193,6 +226,7 @@ function isValidWrite(input: GitHubPullRequestWrite): boolean {
 		return (
 			isValidRepository(input) &&
 			isTitle(input.title) &&
+			(input.draft === undefined || typeof input.draft === 'boolean') &&
 			(input.body === undefined || typeof input.body === 'string') &&
 			(input.expectedRepositoryId === undefined ||
 				(typeof input.expectedRepositoryId === 'string' && input.expectedRepositoryId.trim().length > 0)) &&
@@ -213,6 +247,8 @@ function isValidWrite(input: GitHubPullRequestWrite): boolean {
 			);
 		case 'set-state':
 			return input.state === 'open' || input.state === 'closed';
+		case 'set-draft':
+			return typeof input.draft === 'boolean';
 		case 'merge':
 		case 'enqueue':
 			return (
@@ -226,7 +262,10 @@ function isValidWrite(input: GitHubPullRequestWrite): boolean {
 	}
 }
 
-export function pullRequestWriteFailure(ex: unknown, phase?: 'write' | 'merge' | 'enqueue'): PullRequestWriteFailure {
+export function pullRequestWriteFailure(
+	ex: unknown,
+	phase?: 'write' | 'draft' | 'merge' | 'enqueue',
+): PullRequestWriteFailure {
 	if (ex instanceof RequestNotFoundError) return { ok: false, reason: 'not-found' };
 	if (ex instanceof AuthenticationError) {
 		if (ex.reason === AuthenticationErrorReason.Forbidden) return { ok: false, reason: 'forbidden' };
@@ -235,6 +274,11 @@ export function pullRequestWriteFailure(ex: unknown, phase?: 'write' | 'merge' |
 
 	const failure = issueWriteFailure(ex);
 	if (failure.reason === 'rate-limit') return failure;
+
+	if (phase === 'draft') {
+		const error = ex instanceof GraphqlResponseError ? ex.errors?.[0] : undefined;
+		if (error?.type === 'UNPROCESSABLE') return { ok: false, reason: 'blocked' };
+	}
 
 	if (phase === 'merge' || phase === 'enqueue') {
 		const error = ex instanceof GraphqlResponseError ? ex.errors?.[0] : undefined;
@@ -261,6 +305,43 @@ function isRepositoryWritable(repository: RepositoryNode): boolean {
 	return !repository.isArchived && !repository.isDisabled && !repository.isLocked;
 }
 
+// SEE: https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization
+function canChangeDraft({ node, repository }: Omit<ResolvedPullRequest, 'ok'>): boolean | undefined {
+	if (!node.viewerCanUpdate) return false;
+	if (node.viewerDidAuthor === true) return true;
+
+	return hasWritePermission(repository);
+}
+
+function getDraftChangeRefusal(
+	resolved: Omit<ResolvedPullRequest, 'ok'>,
+	draft: boolean,
+	origin: string | undefined,
+): PullRequestWriteFailure['reason'] | undefined {
+	const { node, repository } = resolved;
+	if (origin != null) return 'unsupported';
+	if (!isRepositoryWritable(repository) || node.state !== 'OPEN' || node.isDraft === draft) return 'blocked';
+	if (draft) {
+		if (repository.planFeatures?.draftPullRequests !== true) return 'unsupported';
+		if (node.isInMergeQueue) return 'blocked';
+	}
+
+	const allowed = canChangeDraft(resolved);
+	if (allowed === true) return undefined;
+
+	return allowed === false ? 'forbidden' : 'unknown';
+}
+
+function getDraftCapabilities(
+	resolved: Omit<ResolvedPullRequest, 'ok'>,
+	origin: string | undefined,
+): { markReady: boolean; convertToDraft: boolean } {
+	return {
+		markReady: getDraftChangeRefusal(resolved, false, origin) == null,
+		convertToDraft: getDraftChangeRefusal(resolved, true, origin) == null,
+	};
+}
+
 function sameRepository(a: GitHubPullRequestCreateTarget, b: RepositoryIdentity): boolean {
 	return a.owner.toLowerCase() === b.owner.login.toLowerCase() && a.repo.toLowerCase() === b.name.toLowerCase();
 }
@@ -277,6 +358,7 @@ function toSnapshot(node: PullRequestNode, origin?: string): PullRequestWriteSna
 		title: node.title,
 		body: node.body,
 		state: node.state === 'OPEN' ? 'open' : node.state === 'CLOSED' ? 'closed' : 'merged',
+		draft: node.isDraft,
 		...(node.state !== 'OPEN' && typeof closedAt === 'string' ? { closedAt: closedAt } : {}),
 		...(typeof node.updatedAt === 'string' ? { updatedAt: node.updatedAt } : {}),
 		headSha: node.headRefOid,
@@ -294,15 +376,16 @@ async function resolveNode(
 		`query PullRequestWriteTarget($owner: String!, $repo: String!, $expectedNodeId: ID!) {
 			repository(owner: $owner, name: $repo, followRenames: false) {
 				${repositoryFields}
-				mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed ${origin == null ? 'viewerDefaultMergeMethod' : ''}
+				mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+				${origin == null ? `viewerDefaultMergeMethod ${draftPlanFields}` : ''}
 			}
 			node(id: $expectedNodeId) {
 				__typename
 				... on PullRequest {
 					${pullRequestFields}
 					viewerCanUpdate viewerCanClose viewerCanReopen
-					isDraft baseRef { id }
-					${origin == null ? 'isInMergeQueue isMergeQueueEnabled stack { id }' : ''}
+					baseRef { id }
+					${origin == null ? 'viewerDidAuthor isInMergeQueue isMergeQueueEnabled stack { id }' : ''}
 				}
 			}
 		}`,
@@ -481,6 +564,7 @@ export async function resolveGitHubPullRequestWriteTarget(
 				edit: writable && node.viewerCanUpdate,
 				close: writable && node.state === 'OPEN' && node.viewerCanClose,
 				reopen: writable && node.state === 'CLOSED' && node.viewerCanReopen,
+				...getDraftCapabilities(resolved, enterprise?.origin),
 				merge: await getMergeCapability(resolved, graphql, enterprise),
 			},
 		};
@@ -492,14 +576,15 @@ export async function resolveGitHubPullRequestWriteTarget(
 export async function getGitHubPullRequestCreateCapability(
 	input: GitHubPullRequestCreateTarget,
 	graphql: GraphqlRequest,
+	origin?: string,
 ): Promise<PullRequestCreateCapabilityResult> {
 	if (!isValidRepository(input)) return { ok: false, reason: 'invalid-input' };
 
 	try {
-		const result = await graphql<{ repository: RepositoryNode | null }>(
+		const result = await graphql<{ repository: (RepositoryNode & DraftPlan) | null }>(
 			`query PullRequestCreateCapability($owner: String!, $repo: String!) {
 				repository(owner: $owner, name: $repo, followRenames: false) {
-					${repositoryFields}
+					${repositoryFields} ${origin == null ? draftPlanFields : ''}
 				}
 			}`,
 			{ owner: input.owner, repo: input.repo },
@@ -511,6 +596,7 @@ export async function getGitHubPullRequestCreateCapability(
 			ok: true,
 			repositoryId: repository.id,
 			canCreate: isRepositoryWritable(repository) && (repository.viewerPermission == null ? undefined : true),
+			draft: origin != null ? false : repository.planFeatures?.draftPullRequests,
 		};
 	} catch (ex) {
 		return pullRequestWriteFailure(ex);
@@ -529,6 +615,8 @@ const mutations = {
 	updated: ['updatePullRequest', 'UpdatePullRequestInput'],
 	closed: ['closePullRequest', 'ClosePullRequestInput'],
 	reopened: ['reopenPullRequest', 'ReopenPullRequestInput'],
+	'marked-ready': ['markPullRequestReadyForReview', 'MarkPullRequestReadyForReviewInput'],
+	'converted-to-draft': ['convertPullRequestToDraft', 'ConvertPullRequestToDraftInput'],
 	merged: ['mergePullRequest', 'MergePullRequestInput'],
 	queued: ['enqueuePullRequest', 'EnqueuePullRequestInput'],
 } as const;
@@ -537,8 +625,9 @@ async function sendMutation(
 	transport: WriteTransport,
 	status: keyof typeof mutations,
 	repository: RepositoryIdentity,
-	values: Record<string, string | undefined>,
+	values: Record<string, string | boolean | undefined>,
 	previous?: PullRequestNode,
+	expectedDraft?: boolean,
 ): Promise<PullRequestWriteResult> {
 	if (!(await transport.isSessionCurrent())) return { ok: false, reason: 'no-connection' };
 
@@ -588,12 +677,22 @@ async function sendMutation(
 
 		return pullRequestWriteFailure(
 			error,
-			status === 'merged' ? 'merge' : status === 'queued' ? 'enqueue' : 'write',
+			status === 'merged'
+				? 'merge'
+				: status === 'queued'
+					? 'enqueue'
+					: status === 'marked-ready' || status === 'converted-to-draft'
+						? 'draft'
+						: 'write',
 		);
 	}
 
 	const expectedState =
-		status === 'created' || status === 'reopened' || status === 'queued'
+		status === 'created' ||
+		status === 'reopened' ||
+		status === 'queued' ||
+		status === 'marked-ready' ||
+		status === 'converted-to-draft'
 			? 'OPEN'
 			: status === 'closed'
 				? 'CLOSED'
@@ -604,6 +703,8 @@ async function sendMutation(
 		node?.repository?.id !== repository.id ||
 		(previous != null && (node.id !== previous.id || node.number !== previous.number)) ||
 		(expectedState != null && node.state !== expectedState) ||
+		(expectedDraft != null && node.isDraft !== expectedDraft) ||
+		typeof node.isDraft !== 'boolean' ||
 		typeof node.repository.owner?.login !== 'string' ||
 		typeof node.repository.name !== 'string' ||
 		typeof node.id !== 'string' ||
@@ -642,11 +743,12 @@ async function createPullRequest(
 	input: Extract<GitHubPullRequestWrite, { action: 'create' }>,
 	transport: WriteTransport,
 ): Promise<PullRequestWriteResult> {
-	type CreateRepository = RepositoryNode & { base: { id: string } | null; head: { id: string } | null };
+	type CreateRepository = RepositoryNode & DraftPlan & { base: { id: string } | null; head: { id: string } | null };
+	const draft = input.draft === true;
 	const result = await transport.graphql<{ repository: CreateRepository | null }>(
 		`query PullRequestCreateTarget($owner: String!, $repo: String!, $base: String!, $head: String!) {
 			repository(owner: $owner, name: $repo, followRenames: false) {
-				${repositoryFields}
+				${repositoryFields} ${draft ? draftPlanFields : ''}
 				base: ref(qualifiedName: $base) { id }
 				head: ref(qualifiedName: $head) { id }
 			}
@@ -669,14 +771,23 @@ async function createPullRequest(
 
 	if (!isRepositoryWritable(repository)) return { ok: false, reason: 'blocked' };
 	if (repository.base == null || repository.head == null) return { ok: false, reason: 'invalid-input' };
+	if (draft && repository.planFeatures?.draftPullRequests !== true) return { ok: false, reason: 'unsupported' };
 
-	return sendMutation(transport, 'created', repository, {
-		repositoryId: repository.id,
-		baseRefName: input.baseRef,
-		headRefName: input.headRef,
-		title: input.title,
-		body: input.body,
-	});
+	return sendMutation(
+		transport,
+		'created',
+		repository,
+		{
+			repositoryId: repository.id,
+			baseRefName: input.baseRef,
+			headRefName: input.headRef,
+			title: input.title,
+			body: input.body,
+			...(draft && { draft: true }),
+		},
+		undefined,
+		draft || undefined,
+	);
 }
 
 async function mergePullRequest(
@@ -764,6 +875,25 @@ async function mergePullRequest(
 	}
 }
 
+async function setDraft(
+	input: Extract<GitHubPullRequestWrite, { action: 'set-draft' }>,
+	resolved: ResolvedPullRequest,
+	transport: WriteTransport,
+): Promise<PullRequestWriteResult> {
+	const refusal = getDraftChangeRefusal(resolved, input.draft, transport.enterprise?.origin);
+	if (refusal != null) return { ok: false, reason: refusal };
+
+	const { node, repository } = resolved;
+	return sendMutation(
+		transport,
+		input.draft ? 'converted-to-draft' : 'marked-ready',
+		repository,
+		{ pullRequestId: node.id },
+		node,
+		input.draft,
+	);
+}
+
 export async function writeGitHubPullRequest(
 	input: GitHubPullRequestWrite,
 	transport: WriteTransport,
@@ -773,6 +903,13 @@ export async function writeGitHubPullRequest(
 		(transport.enterprise?.origin != null && input.action === 'create' && input.expectedRepositoryId == null)
 	) {
 		return { ok: false, reason: 'invalid-input' };
+	}
+
+	if (
+		transport.enterprise?.origin != null &&
+		(input.action === 'set-draft' || (input.action === 'create' && input.draft === true))
+	) {
+		return { ok: false, reason: 'unsupported' };
 	}
 
 	try {
@@ -798,6 +935,8 @@ export async function writeGitHubPullRequest(
 				node,
 			);
 		}
+
+		if (input.action === 'set-draft') return await setDraft(input, resolved, transport);
 
 		const close = input.state === 'closed';
 		if (node.state !== (close ? 'OPEN' : 'CLOSED')) return { ok: false, reason: 'blocked' };

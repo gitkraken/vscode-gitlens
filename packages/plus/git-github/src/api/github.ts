@@ -3912,8 +3912,10 @@ export class GitHubApi {
 		onUnauthorized: () => void,
 		baseUrl?: string,
 	): Promise<PullRequestCreateCapabilityResult> {
-		return getGitHubPullRequestCreateCapability(input, (query, variables) =>
-			this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
+		return getGitHubPullRequestCreateCapability(
+			input,
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
+			baseUrl == null ? undefined : new URL(baseUrl).origin,
 		);
 	}
 
