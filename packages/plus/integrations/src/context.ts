@@ -181,6 +181,8 @@ export interface HttpProvider {
 	readonly userAgent: string;
 	/** Host-supplied fetch implementation. */
 	fetch(input: string | URL, init?: RequestInit): Promise<Response>;
+	/** Optional transport for a single provider mutation. When absent, Core uses `fetch`. */
+	fetchMutation?(input: string | URL, init: RequestInit, intent: HttpWriteIntent): Promise<Response>;
 	/**
 	 * Wrap a fetch in the host's "ignore SSL errors" toggle. On Node, this
 	 * disables TLS verification while the wrapped fetch is in flight; on the
@@ -188,6 +190,8 @@ export interface HttpProvider {
 	 */
 	wrapForForcedInsecureSSL<T>(ignoreSSLErrors: boolean | 'force', fn: () => Promise<T> | PromiseLike<T>): Promise<T>;
 }
+
+export type HttpWriteIntent = 'mutation' | 'detach' | 'attach';
 
 /**
  * Persists integration token/session/configured-integration state.

@@ -81,14 +81,17 @@ export class LinearIssueWriteTransport {
 
 		let response: ProviderRequestResponse<GraphQLBody<T>>;
 		try {
-			response = await this.request<GraphQLBody<T>>({
-				url: linearGraphQLUrl,
-				method: 'POST',
-				redirect: 'error',
-				credentials: 'omit',
-				headers: { Authorization: this.authorization, 'Content-Type': 'application/json' },
-				body: JSON.stringify({ query: query, variables: variables }),
-			});
+			response = await this.request<GraphQLBody<T>>(
+				{
+					url: linearGraphQLUrl,
+					method: 'POST',
+					redirect: 'error',
+					credentials: 'omit',
+					headers: { Authorization: this.authorization, 'Content-Type': 'application/json' },
+					body: JSON.stringify({ query: query, variables: variables }),
+				},
+				mutation ? 'mutation' : undefined,
+			);
 		} catch (ex) {
 			throw responseFailure(
 				mutation,

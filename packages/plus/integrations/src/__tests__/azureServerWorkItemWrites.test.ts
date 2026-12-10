@@ -21,6 +21,7 @@ import type { IntegrationService } from '../integrationService.js';
 import { azureRestDiscoveryResponse } from '../providers/azure/__tests__/fixtures.js';
 import { isWorkItemWriteScope } from '../providers/azureWorkItemWriteErrors.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { assertRestWriteIntents, recordHttpRequests } from './recordingHttp.js';
 
 const providerId = GitSelfManagedHostIntegrationId.AzureDevOpsServer;
 const baseUrl = 'https://server.test/tfs';
@@ -214,6 +215,7 @@ function createServer(
 	};
 
 	return {
+		requests: recordHttpRequests(runtime.http),
 		runtime: runtime,
 		calls: calls,
 		mutations: () => calls.filter(c => c.method !== 'GET' && c.method !== 'OPTIONS'),
@@ -306,6 +308,7 @@ suite('IntegrationManager Azure DevOps Server work item writes', () => {
 			assert.deepEqual(transitioned.issue.state, { name: 'Doing', category: 'InProgress' });
 
 			const [posted, patched] = server.mutations();
+			assertRestWriteIntents(server.requests, ['POST', 'PATCH']);
 			assert.equal(
 				posted.url.pathname,
 				`${installation}/${collection.name}/${project.id}/_apis/wit/workitems/$Task`,
@@ -328,6 +331,7 @@ suite('IntegrationManager Azure DevOps Server work item writes', () => {
 				expectedAccountId: collection.identity,
 			} satisfies WorkItemDeleteOptions;
 			const result = await manager.deleteWorkItem(deletion);
+			assertRestWriteIntents(server.requests, ['DELETE']);
 			assert.ok(result.ok, JSON.stringify(result));
 			assert.deepEqual(result.deletion, {
 				disposition: 'recycle-bin',

@@ -6,6 +6,7 @@ import { IssuesCloudHostIntegrationId } from '../constants.js';
 import type { IssueTrackerDeleteOptions, IssueTrackerWriteConnection, IssueTrackerWriteOptions } from '../index.js';
 import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { assertRestWriteIntents, recordHttpRequests } from './recordingHttp.js';
 
 const siteA = { id: 'site-a', url: 'https://a.atlassian.net', scopes: ['delete:issue:jira'] };
 const siteB = { id: 'site-b', url: 'https://b.atlassian.net', scopes: ['write:issue:jira'] };
@@ -178,6 +179,7 @@ async function setup(respond?: (call: Call) => object | undefined | Promise<obje
 		hooks: { ...runtime.hooks, ui: { onError: error => errors.push(error) } },
 	});
 	return {
+		requests: recordHttpRequests(runtime.http),
 		manager: manager,
 		runtime: runtime,
 		calls: calls,
@@ -300,7 +302,7 @@ suite('IntegrationManager Jira Cloud issue writes', () => {
 	] as const;
 	for (const { options, method, path, body, updated } of writes) {
 		test(`returns a canonical receipt after ${options.action}`, async () => {
-			const { manager, calls, mutations } = await setup();
+			const { manager, calls, mutations, requests } = await setup();
 			try {
 				assert.deepEqual(await manager.writeIssueTrackerIssue(options), {
 					ok: true,
@@ -314,6 +316,7 @@ suite('IntegrationManager Jira Cloud issue writes', () => {
 				assert.equal(mutation.resourceId, siteA.id);
 				assert.deepEqual(mutation.body, body);
 				assert.equal(calls.at(-1)?.path, '/issue/123');
+				assertRestWriteIntents(requests, [method]);
 			} finally {
 				manager.dispose();
 			}
@@ -321,7 +324,7 @@ suite('IntegrationManager Jira Cloud issue writes', () => {
 	}
 
 	test('resolves the delete target and confirms only the canonical non-cascading DELETE', async () => {
-		const { manager, mutations } = await setup();
+		const { manager, mutations, requests } = await setup();
 		try {
 			const { expectedAccountId, ...target } = deletion;
 			const resolved = await manager.resolveIssueTrackerIssueWriteTarget({ ...target, intent: 'delete' });
@@ -333,6 +336,7 @@ suite('IntegrationManager Jira Cloud issue writes', () => {
 			assert.equal(mutation.method, 'DELETE');
 			assert.equal(mutation.path, '/issue/123');
 			assert.equal(mutation.url.searchParams.get('deleteSubtasks'), 'false');
+			assertRestWriteIntents(requests, ['DELETE']);
 		} finally {
 			manager.dispose();
 		}

@@ -14,6 +14,7 @@ export interface GitHubApiConfig {
 
 	/** The `fetch` implementation to use for HTTP requests. */
 	readonly fetch: (url: string, init?: any) => Promise<Response>;
+	readonly fetchMutation?: (url: string, init: RequestInit) => Promise<Response>;
 
 	/**
 	 * Wraps an async operation so that TLS certificate validation

@@ -274,15 +274,14 @@ export type {
  */
 export function createIntegrationManager(ctx: IntegrationManagerContext): IntegrationManager {
 	const http = ctx.http;
-	const linearRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent, true);
-	const trelloRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent);
-	const asanaRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent);
+	const linearRequest = createProviderApiRequest(http, http.userAgent, true);
+	const trackerRequest = createProviderApiRequest(http, http.userAgent);
 	const activeTrelloWrites = new Set<string>();
 	const activeAsanaWrites = new Set<string>();
 	return createIntegrationService(toIntegrationServiceContext(ctx), {
 		asanaTask: {
 			create: connection =>
-				new AsanaTaskWriter(new AsanaTaskWriteTransport(asanaRequest, connection), activeAsanaWrites),
+				new AsanaTaskWriter(new AsanaTaskWriteTransport(trackerRequest, connection), activeAsanaWrites),
 			validateScope: isAsanaTaskWriteScope,
 			toFailure: toAsanaTaskWriteFailure,
 		},
@@ -295,7 +294,7 @@ export function createIntegrationManager(ctx: IntegrationManagerContext): Integr
 		},
 		trelloCard: {
 			create: connection =>
-				new TrelloCardWriter(new TrelloCardWriteTransport(trelloRequest, connection), activeTrelloWrites),
+				new TrelloCardWriter(new TrelloCardWriteTransport(trackerRequest, connection), activeTrelloWrites),
 			validateScope: isTrelloCardWriteScope,
 			toFailure: toTrelloCardWriteFailure,
 		},
@@ -310,6 +309,7 @@ export type {
 	ConfigProvider,
 	RepositoriesProvider,
 	HttpProvider,
+	HttpWriteIntent,
 	IntegrationsRemoteConfig,
 	IntegrationServiceHooks,
 	IntegrationStorageProvider,

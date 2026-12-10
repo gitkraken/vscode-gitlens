@@ -41,7 +41,6 @@ import type {
 	NumberedPageInput,
 	Organization,
 	Issue as ProviderApiIssue,
-	RequestFunction,
 	RequestOptions,
 	Response,
 	SetPullRequestInput,
@@ -83,6 +82,7 @@ import {
 	GitSelfManagedHostIntegrationId,
 	IssuesCloudHostIntegrationId,
 } from '../constants.js';
+import type { HttpWriteIntent } from '../context.js';
 import {
 	ActionablePullRequestBuildStatusState,
 	ActionablePullRequestReviewState,
@@ -282,7 +282,10 @@ export type ProviderApiCollectionResult<T> = {
 
 export const ProviderPullRequestReviewState = GitPullRequestReviewState;
 export const ProviderBuildStatusState = GitBuildStatusState;
-export type ProviderRequestFunction = RequestFunction;
+export type ProviderRequestFunction = <T>(
+	options: ProviderRequestOptions,
+	intent?: HttpWriteIntent,
+) => Promise<ProviderRequestResponse<T>>;
 export type ProviderRequestResponse<T> = Response<T>;
 export type ProviderRequestOptions = RequestOptions;
 

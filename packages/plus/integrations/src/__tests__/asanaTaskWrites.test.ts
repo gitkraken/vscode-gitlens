@@ -8,6 +8,7 @@ import type { AsanaTaskDeleteOptions, AsanaTaskWriteFailure } from '../index.js'
 import { createIntegrationManager } from '../index.js';
 import { parseAsanaTaskReference } from '../providers/asanaTaskWrites.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { assertRestWriteIntents, recordHttpRequests } from './recordingHttp.js';
 
 const providerId = IssuesCloudHostIntegrationId.Asana;
 const viewer = { gid: '1200000000000001', name: 'Asana Viewer', email: 'viewer@example.com' };
@@ -207,6 +208,7 @@ async function setup(respond?: Respond, scopes: readonly string[] = []) {
 	};
 
 	return {
+		requests: recordHttpRequests(runtime.http),
 		runtime: runtime,
 		manager: manager,
 		calls: calls,
@@ -498,6 +500,7 @@ suite('Asana task writes', () => {
 		});
 		assert.ok(result.ok && result.action === 'create');
 		assert.equal(result.task.id, createdGid);
+		assertRestWriteIntents(fixture.requests, ['POST']);
 		assert.equal(result.membership.section?.id, doingB.gid);
 		assert.equal(result.project.id, projectB.gid);
 		assert.equal(result.workspace.name, workspace.name);

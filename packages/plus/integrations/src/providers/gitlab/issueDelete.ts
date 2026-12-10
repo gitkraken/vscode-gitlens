@@ -144,5 +144,6 @@ export function deleteSelfManagedIssue(
 
 			return target;
 		},
+		{ intent: 'mutation' },
 	);
 }

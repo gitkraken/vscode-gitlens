@@ -1,4 +1,4 @@
-import type { IntegrationServiceContext } from '../context.js';
+import type { HttpProvider, IntegrationServiceContext } from '../context.js';
 
 /**
  * VS Code-free configuration for the package-owned provider API clients
@@ -17,6 +17,7 @@ import type { IntegrationServiceContext } from '../context.js';
 export interface ProviderApiConfig {
 	/** The `fetch` implementation to use for HTTP requests. */
 	fetch(input: string | URL, init?: RequestInit): Promise<Response>;
+	fetchMutation?: HttpProvider['fetchMutation'];
 
 	/**
 	 * Wraps an async operation so that TLS certificate validation is disabled when the
@@ -58,6 +59,7 @@ export interface ProviderApiConfig {
 export function baseProviderApiConfig(ctx: IntegrationServiceContext): ProviderApiConfig {
 	return {
 		fetch: ctx.http.fetch.bind(ctx.http),
+		fetchMutation: ctx.http.fetchMutation?.bind(ctx.http),
 		wrapForForcedInsecureSSL: ctx.http.wrapForForcedInsecureSSL.bind(ctx.http),
 		onConfigChanged: listener =>
 			ctx.config.onDidChange(e => {

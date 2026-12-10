@@ -411,6 +411,7 @@ export class GitLabIssueWriter {
 			body,
 			method === 'POST' ? 201 : method === 'PUT' ? 200 : 204,
 			receipt,
+			{ intent: 'mutation' },
 		);
 	}
 }

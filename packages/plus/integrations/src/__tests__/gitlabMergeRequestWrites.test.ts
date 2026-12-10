@@ -7,6 +7,7 @@ import { createExtensionIntegrationManager } from '../extensionManager.js';
 import type { GitLabMergeRequestWriteOptions, GitLabMergeRequestWriteScope } from '../index.js';
 import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { assertRestWriteIntents, recordHttpRequests } from './recordingHttp.js';
 
 const scope = {
 	providerId: GitCloudHostIntegrationId.GitLab,
@@ -105,6 +106,7 @@ async function setup(
 	const fixture = {
 		manager: manager,
 		calls: calls,
+		recordRequests: () => recordHttpRequests(runtime.http),
 		mutations: () => calls.filter(c => c.method !== 'GET' && c.path !== '/api/graphql'),
 		scopes: ['api', 'read_user'],
 		accountId: 17,
@@ -343,6 +345,7 @@ suite('GitLab Self-Managed merge request writes', () => {
 
 	test('writes through the selected prefixed installation with canonical project and merge request IDs', async () => {
 		const f = await setup(undefined, selfManaged);
+		const requests = f.recordRequests();
 		try {
 			const created = await f.manager.writeGitLabMergeRequest({
 				...create,
@@ -379,6 +382,7 @@ suite('GitLab Self-Managed merge request writes', () => {
 				],
 			);
 			assert.equal(f.mutations().at(-1)?.ifUnmodifiedSince, '2026-12-03T10:00:00.000999Z');
+			assertRestWriteIntents(requests, []);
 		} finally {
 			f.manager.dispose();
 		}
