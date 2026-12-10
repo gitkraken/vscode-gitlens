@@ -1,14 +1,17 @@
 import type { TreeCheckboxChangeEvent } from 'vscode';
 import { Disposable, l10n, ThemeIcon, TreeItem, TreeItemCheckboxState, TreeItemCollapsibleState, window } from 'vscode';
 import type { GitUser } from '@gitlens/git/models/user.js';
-import { createRevisionRange, shortenRevision } from '@gitlens/git/utils/revision.utils.js';
+import { createRevisionRange, isSha, shortenRevision } from '@gitlens/git/utils/revision.utils.js';
 import { md5 } from '@gitlens/utils/crypto.js';
 import { debug, trace } from '@gitlens/utils/decorators/log.js';
 import { weakEvent } from '@gitlens/utils/event.js';
+import { getLoggableName } from '@gitlens/utils/logger.js';
+import { maybeStartScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import type { StoredNamedRef } from '../../constants.storage.js';
 import type { FilesComparison } from '../../git/actions/commit.js';
 import { GitUri } from '../../git/gitUri.js';
+import type { RepositoryChangeEvent } from '../../git/models/repository.js';
 import type { CommitsQueryResults, FilesQueryResults } from '../../git/queryResults.js';
 import { getAheadBehindFilesQuery, getCommitsQuery, getFilesQuery } from '../../git/queryResults.js';
 import { gate } from '../../system/decorators/gate.js';
@@ -58,8 +61,14 @@ export class CompareResultsNode extends SubscribeableViewNode<
 		return this._uniqueId;
 	}
 
+	private get isFixed(): boolean {
+		return isSha(this._ref.ref) && isSha(this._compareWith.ref);
+	}
+
 	protected override etag(): number {
-		return this._storedAt;
+		if (this.isFixed) return this._storedAt;
+
+		return this.view.container.git.getRepository(this.repoPath)?.etag ?? 0;
 	}
 
 	get order(): number {
@@ -103,9 +112,36 @@ export class CompareResultsNode extends SubscribeableViewNode<
 
 	@trace()
 	protected override subscribe(): Disposable | Promise<Disposable | undefined> | undefined {
-		return Disposable.from(
-			weakEvent(this.view.onDidChangeNodesCheckedState, this.onNodesCheckedStateChanged, this),
-		);
+		const disposables = [weakEvent(this.view.onDidChangeNodesCheckedState, this.onNodesCheckedStateChanged, this)];
+
+		if (!this.isFixed) {
+			const repo = this.view.container.git.getRepository(this.repoPath);
+			if (repo != null) {
+				disposables.push(weakEvent(repo.onDidChange, this.onRepositoryChanged, this));
+			} else {
+				disposables.push(
+					weakEvent(this.view.container.git.onDidChangeRepositories, this.onRepositoriesChanged, this),
+				);
+			}
+		}
+
+		return Disposable.from(...disposables);
+	}
+
+	private onRepositoryChanged(e: RepositoryChangeEvent) {
+		if (!e.changed('head', 'heads', 'remotes', 'tags', 'unknown')) return;
+
+		using scope = maybeStartScopedLogger(`${getLoggableName(this)}.onRepositoryChanged(e=${e.toString()})`);
+		scope?.trace('triggering node refresh');
+
+		void this.triggerChange(true);
+	}
+
+	private onRepositoriesChanged() {
+		if (this.view.container.git.getRepository(this.repoPath) == null) return;
+
+		void this.resetSubscription();
+		void this.triggerChange(true);
 	}
 
 	private onNodesCheckedStateChanged(e: TreeCheckboxChangeEvent<ViewNode>) {
