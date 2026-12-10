@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-10
+
 ### Changed
 
 - Changes `@gitkraken/provider-apis` to 0.73.1, which also brings 0.72.0's Linear issue labels and 0.73.0's case-insensitive Linear `labels` filter. A Linear issue now carries its first ten `labels` (one with more reports only ten), and `getIssueFieldPresence` answers `labels: 'fetched'` for it instead of `not-requested`. A Linear etag now carries a labels rule, so a Linear row a caller holds from before is read in full once (plus/integrations)
@@ -1731,7 +1733,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.71.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.72.0...core
+[0.72.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.71.0..releases/core/v0.72.0
 [0.71.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.8..releases/core/v0.71.0
 [0.70.8]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.7..releases/core/v0.70.8
 [0.70.7]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.6..releases/core/v0.70.7
