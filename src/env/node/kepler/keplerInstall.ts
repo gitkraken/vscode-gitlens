@@ -77,10 +77,15 @@ export async function findKeplerRegistryInstallLocation(channel: KeplerChannel):
 	if (platform !== 'win32' || channel !== 'production') return undefined;
 
 	try {
-		const output = await run('reg.exe', ['query', keplerWindowsRegistryKey, '/v', 'InstallLocation'], 'utf8', {
-			quiet: true,
-			timeout: 10_000,
-		});
+		const output = await run(
+			getWindowsSystemToolPath('reg.exe'),
+			['query', keplerWindowsRegistryKey, '/v', 'InstallLocation'],
+			'utf8',
+			{
+				quiet: true,
+				timeout: 10_000,
+			},
+		);
 		const location = parseKeplerInstallLocation(output);
 		return location != null && existsSync(location) ? location : undefined;
 	} catch {
@@ -425,13 +430,22 @@ function parseContentRange(value: string | null): { start: number; total: number
 	return { start: Number(match[1]), total: match[2] === '*' ? undefined : Number(match[2]) };
 }
 
+export function getWindowsSystemToolPath(...relativePath: string[]): string {
+	const root = env.SystemRoot;
+	if (root) {
+		const path = join(root, 'System32', ...relativePath);
+		if (existsSync(path)) return path;
+	}
+	return relativePath.at(-1)!;
+}
+
 /** Windows publishes no SHA-512, so the setup's Authenticode signature is checked instead. */
 async function verifyAuthenticode(file: string, signal: AbortSignal | undefined): Promise<void> {
 	let status: string;
 	try {
 		// The path goes through the environment, not the command line, so it needs no quoting
 		const output = await run(
-			'powershell.exe',
+			getWindowsSystemToolPath('WindowsPowerShell', 'v1.0', 'powershell.exe'),
 			[
 				'-NoProfile',
 				'-NonInteractive',
@@ -563,7 +577,7 @@ function getWindowsExecutablePath(installFolder: string): string {
 async function getWindowsInstalledVersion(installFolder: string): Promise<string | undefined> {
 	try {
 		const output = await run(
-			'powershell.exe',
+			getWindowsSystemToolPath('WindowsPowerShell', 'v1.0', 'powershell.exe'),
 			[
 				'-NoProfile',
 				'-NonInteractive',
@@ -594,10 +608,11 @@ async function registerWindowsProtocol(installFolder: string): Promise<void> {
 		if (!existsSync(exe)) throw new Error(`${exe} not found`);
 
 		const options = { quiet: true, timeout: 10_000 };
-		await run('reg.exe', ['add', keplerWindowsProtocolKey, '/ve', '/d', 'URL:kepler', '/f'], 'utf8', options);
-		await run('reg.exe', ['add', keplerWindowsProtocolKey, '/v', 'URL Protocol', '/d', '', '/f'], 'utf8', options);
+		const reg = getWindowsSystemToolPath('reg.exe');
+		await run(reg, ['add', keplerWindowsProtocolKey, '/ve', '/d', 'URL:kepler', '/f'], 'utf8', options);
+		await run(reg, ['add', keplerWindowsProtocolKey, '/v', 'URL Protocol', '/d', '', '/f'], 'utf8', options);
 		await run(
-			'reg.exe',
+			reg,
 			[
 				'add',
 				`${keplerWindowsProtocolKey}\\shell\\open\\command`,
