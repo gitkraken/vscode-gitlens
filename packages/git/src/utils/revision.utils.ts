@@ -2,10 +2,10 @@ import type { GitRevisionRange, GitRevisionRangeNotation } from '../models/revis
 import { deletedOrMissing, uncommitted, uncommittedStaged } from '../models/revision.js';
 import type { ResolvedRevision } from '../providers/revision.js';
 
-const rangeRegex = /^([\w\-/]+(?:\.[\w\-/]+)*)?(\.\.\.?)([\w\-/]+(?:\.[\w\-/]+)*)?$/;
-const qualifiedRangeRegex = /^([\w\-/]+(?:\.[\w\-/]+)*)(\.\.\.?)([\w\-/]+(?:\.[\w\-/]+)*)$/;
-const qualifiedDoubleDotRange = /^([\w\-/]+(?:\.[\w\-/]+)*)(\.\.)([\w\-/]+(?:\.[\w\-/]+)*)$/;
-const qualifiedTripleDotRange = /^([\w\-/]+(?:\.[\w\-/]+)*)(\.\.\.)([\w\-/]+(?:\.[\w\-/]+)*)$/;
+const rangeRegex = /^([^\s.]+(?:\.[^\s.]+)*)?(\.\.\.?)([^\s.]+(?:\.[^\s.]+)*)?$/;
+const qualifiedRangeRegex = /^([^\s.]+(?:\.[^\s.]+)*)(\.\.\.?)([^\s.]+(?:\.[^\s.]+)*)$/;
+const qualifiedDoubleDotRange = /^([^\s.]+(?:\.[^\s.]+)*)(\.\.)([^\s.]+(?:\.[^\s.]+)*)$/;
+const qualifiedTripleDotRange = /^([^\s.]+(?:\.[^\s.]+)*)(\.\.\.)([^\s.]+(?:\.[^\s.]+)*)$/;
 const shaWithOptionalRevisionSuffixRegex = /(^[0-9a-f]{40}([\^@~:]\S*)?$)|(^[0]{40}(:|-)$)/;
 const revisionWithSuffixRegex = /^\S+[\^@~:]\S*$/;
 const shaRegex = /(^[0-9a-f]{40}$)|(^[0]{40}(:|-)$)/;

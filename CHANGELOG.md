@@ -88,6 +88,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes _Install Kepler_ reporting an interrupted download and offering to download Kepler in a browser when the disk is full &mdash; it now says there is not enough disk space and how much the download needs
 - Fixes _Install Kepler_ on Linux removing the Kepler it just installed when `xdg-mime` is missing or fails &mdash; GitLens now sets the `kepler://` handler in `mimeapps.list` itself when `xdg-mime` is missing, keeps the install either way, and warns when `kepler://` links may not open
 - Fixes _Install Kepler_ failing on Windows when PowerShell is not on `PATH` &mdash; GitLens now starts PowerShell and `reg.exe` from the Windows system folder
+- Fixes comparisons in the _Search & Compare_ view not following `HEAD` or a branch after a commit or checkout &mdash; comparisons now update on their own, and a revision typed into the comparison pickers (e.g. `HEAD` or `HEAD~1`) is kept as typed instead of being pinned to the commit it pointed to ([#6583](https://github.com/gitkraken/vscode-gitlens/issues/6583), [#1795](https://github.com/gitkraken/vscode-gitlens/issues/1795))
 
 ## [19.7.0] - 2026-11-24
 

@@ -272,6 +272,14 @@ suite('Revision Utils Test Suite', () => {
 			assert.strictEqual(isRevisionRange('main'), false);
 		});
 
+		test('detects ranges with revision suffixes and # in branch names', () => {
+			assert.strictEqual(isRevisionRange('main..HEAD~1'), true);
+			assert.strictEqual(isRevisionRange('HEAD^...main@{u}'), true);
+			assert.strictEqual(isRevisionRange('bug/#123..main', 'qualified-double-dot'), true);
+			assert.strictEqual(isRevisionRange('HEAD~1'), false);
+			assert.strictEqual(isRevisionRange('main .. develop'), false);
+		});
+
 		test('returns false for null/undefined', () => {
 			assert.strictEqual(isRevisionRange(undefined), false);
 			assert.strictEqual(isRevisionRange(null as unknown as string), false);
@@ -295,6 +303,14 @@ suite('Revision Utils Test Suite', () => {
 	});
 
 	suite('getRevisionRangeParts', () => {
+		test('parses a range of suffixed revisions', () => {
+			assert.deepStrictEqual(getRevisionRangeParts('HEAD~1...main@{u}'), {
+				left: 'HEAD~1',
+				right: 'main@{u}',
+				notation: '...',
+			});
+		});
+
 		test('parses double-dot range', () => {
 			const result = getRevisionRangeParts('main..develop');
 			assert.deepStrictEqual(result, { left: 'main', right: 'develop', notation: '..' });

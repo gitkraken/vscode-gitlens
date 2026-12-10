@@ -3,7 +3,13 @@ import { CancellationTokenSource, l10n, QuickInputButtons, window } from 'vscode
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import type { GitReference } from '@gitlens/git/models/reference.js';
 import type { GitTag } from '@gitlens/git/models/tag.js';
-import { isBranchReference, isRevisionReference, isTagReference } from '@gitlens/git/utils/reference.utils.js';
+import {
+	createReference,
+	isBranchReference,
+	isRevisionReference,
+	isTagReference,
+} from '@gitlens/git/utils/reference.utils.js';
+import { isSha } from '@gitlens/git/utils/revision.utils.js';
 import type { BranchSortOptions, TagSortOptions } from '@gitlens/git/utils/sorting.js';
 import { RevealInSideBarQuickInputButton } from '../commands/quick-wizard/quickButtons.js';
 import { getBranchesAndOrTags } from '../commands/quick-wizard/steps/references.js';
@@ -29,6 +35,7 @@ export interface ReferencesQuickPickOptions {
 	allowedAdditionalInput?: { range?: boolean; rev?: boolean };
 	autoPick?: boolean;
 	picked?: string;
+	preserveTypedRevisions?: boolean;
 	exclude?: string[];
 	filter?: { branches?(b: GitBranch): boolean; tags?(t: GitTag): boolean };
 	include?: ReferencesQuickPickIncludes[];
@@ -156,7 +163,7 @@ export async function showReferencePicker2(
 			disposables.push(
 				cancellation.token.onCancellationRequested(() => quickpick.hide()),
 				quickpick.onDidHide(() => resolve({ value: undefined })),
-				quickpick.onDidAccept(() => {
+				quickpick.onDidAccept(async () => {
 					if (!quickpick.activeItems.length) return;
 
 					const [item] = quickpick.activeItems;
@@ -165,7 +172,9 @@ export async function showReferencePicker2(
 
 						resolve({ directive: item.directive });
 					} else {
-						resolve({ value: item?.item });
+						resolve({
+							value: await getTypedRevisionOrItem(repoPath, quickpick.value, item?.item, options),
+						});
 					}
 				}),
 				quickpick.onDidChangeValue(async e => {
@@ -263,4 +272,25 @@ async function getItems(
 	return options?.exclude?.length
 		? items.filter(i => (isDirectiveQuickPickItem(i) ? true : !options.exclude?.includes(i.ref)))
 		: items;
+}
+
+async function getTypedRevisionOrItem(
+	repoPath: string,
+	typed: string,
+	value: GitReference | undefined,
+	options: ReferencesQuickPickOptions2 | undefined,
+): Promise<GitReference | undefined> {
+	if (!options?.preserveTypedRevisions || value?.refType !== 'revision' || !isSha(value.ref)) return value;
+
+	const rev = typed.trim().replace(/^#/, '');
+	if (!rev || isSha(rev, true) || rev === value.ref) return value;
+
+	try {
+		const resolved = await Container.instance.git.getRepositoryService(repoPath).revision.resolveRevision(rev);
+		if (resolved.sha !== value.ref) return value;
+	} catch {
+		return value;
+	}
+
+	return createReference(rev, repoPath, { refType: 'revision' });
 }
