@@ -194,6 +194,12 @@ export interface IssueEtagFields {
 	 */
 	viewerRule?: number;
 	/**
+	 * Linear only: the version of the rule a row's `labels` are read by ({@link linearIssueLabelsRule}). A row read
+	 * before labels were read holds an empty list, which a cheap check can't tell from none, so it must not compare
+	 * unchanged.
+	 */
+	labelsRule?: number;
+	/**
 	 * Linear only: the row's `syncedWith` links as {@link linearSyncedWithEtagKeys} spells them, so a link added, removed
 	 * or moved to other coordinates changes the etag whether or not the issue's update time moves. `null` on a
 	 * full row without `syncedWith` (held from before it existed, or read while Linear failed to resolve it), which
@@ -221,6 +227,13 @@ export const azureWorkItemDescriptionRule = 1;
  * identity in the work item's organization (gitkraken/kepler#4291).
  */
 export const azureWorkItemViewerRule = 1;
+
+/**
+ * {@link IssueEtagFields.labelsRule}: the version of the rule a Linear issue's `labels` are read by, stamped on both
+ * sides of its etag, so every row a caller holds from before they were read is read in full once. 1: the first ten
+ * labels (provider-apis 0.72.0), where it used to fill an empty list.
+ */
+export const linearIssueLabelsRule = 1;
 
 /**
  * A Linear row's sync links in its etag, sorted: each as its GitHub id and, when known, the coordinates a host matches
@@ -302,6 +315,7 @@ export function issueEtagFieldsFromShape(issue: IssueShape): IssueEtagFields {
 		}
 	}
 	if (issue.provider?.id === IssuesCloudHostIntegrationId.Linear) {
+		fields.labelsRule = linearIssueLabelsRule;
 		fields.syncedWithKeys = issue.syncedWith != null ? linearSyncedWithEtagKeys(issue.syncedWith) : null;
 	}
 	return fields;
@@ -400,6 +414,9 @@ export function issueEtag(fields: IssueEtagFields, includes: readonly IssueEtagI
 	}
 	if (fields.viewerRule != null) {
 		state.push(fields.viewerRule);
+	}
+	if (fields.labelsRule != null) {
+		state.push(fields.labelsRule);
 	}
 	// Only where it is set, so every other provider's etag stays exactly what it was. An unknown list is spelled
 	// apart from every known one, so it never compares unchanged.

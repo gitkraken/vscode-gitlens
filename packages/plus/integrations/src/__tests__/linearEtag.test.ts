@@ -40,6 +40,7 @@ type RawIssue = {
 	team: { id: string; name: string; key: string; icon: null };
 	state: { id: string; name: string; color: string; type: string } | null;
 	syncedWith: unknown[] | null;
+	labels: { nodes: unknown[] };
 };
 
 function linearIssue(
@@ -71,6 +72,7 @@ function linearIssue(
 		team: { id: `team-${key}`, name: key, key: key, icon: null },
 		state: type != null ? { id: `state-${type}`, name: type, color: '#000000', type: type } : null,
 		syncedWith: options?.syncedWith === undefined ? [] : options.syncedWith,
+		labels: { nodes: [] },
 	};
 }
 
@@ -547,7 +549,7 @@ suite('Linear cheap etag check', () => {
 			assert.equal(full.syncedWith, undefined);
 			assert.equal(
 				issueEtag(issueEtagFieldsFromShape(full), []),
-				'is1:["opened",1767312000000,"synced-with:unknown"]',
+				'is1:["opened",1767312000000,1,"synced-with:unknown"]',
 			);
 
 			manager.dispose();

@@ -13,8 +13,8 @@ catalogs:
       specifier: 1.8.0
       version: 1.8.0
     '@gitkraken/provider-apis':
-      specifier: 0.71.0
-      version: 0.71.0
+      specifier: 0.73.1
+      version: 0.73.1
     '@lit-labs/virtualizer':
       specifier: 2.1.1
       version: 2.1.1
@@ -492,7 +492,7 @@ importers:
     dependencies:
       '@gitkraken/provider-apis':
         specifier: 'catalog:'
-        version: 0.71.0
+        version: 0.73.1
       '@octokit/graphql':
         specifier: 'catalog:'
         version: 9.0.4
@@ -749,7 +749,7 @@ importers:
     dependencies:
       '@gitkraken/provider-apis':
         specifier: 'catalog:'
-        version: 0.71.0
+        version: 0.73.1
       '@gitlens/git':
         specifier: workspace:*
         version: link:../../git
@@ -789,7 +789,7 @@ importers:
     dependencies:
       '@gitkraken/provider-apis':
         specifier: 'catalog:'
-        version: 0.71.0
+        version: 0.73.1
       '@gitlens/git':
         specifier: workspace:*
         version: link:../../git
@@ -1331,8 +1331,8 @@ packages:
     resolution: {integrity: sha512-Up/vFkYsYPE8uJYpTcoSbrs9Tdv49z44lsb+LVTDjqozoQ5vd5jbcXR6Pi0L1u451RKk4cS/fhrfG9s9ZpRULg==}
     engines: {node: '>= 22'}
 
-  '@gitkraken/provider-apis@0.71.0':
-    resolution: {integrity: sha512-MZA+2U+BqIbI0+68o5867bqLv55ltWyuYclWaPOuyCgwDrjYcRcPpE7zFTdYsBouXKgydyhuM8fBnwE3dOvf8Q==}
+  '@gitkraken/provider-apis@0.73.1':
+    resolution: {integrity: sha512-/CfNsAfgUUsMPY6wTC/+csNZdrkDHdpl5uWx2MFIX08a+UH0rt9D0FSqyqf9bGh54kRcSJLHytsnSIS58Xz7qw==}
     engines: {node: '>= 20'}
 
   '@gitkraken/shared-tools@0.2.0':
@@ -5078,6 +5078,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   global-modules@2.0.0:
     resolution: {integrity: sha512-NGbfmJBp9x8IxyJSd1P+otYK8vonoJactOogrVfFRIAEY1ukil8RSKDz2Yo7wh1oihl51l/r6W4epkeKJHqL8A==}
@@ -8833,7 +8834,7 @@ snapshots:
       '@gitkraken/shared-tools': 0.2.0
       picomatch: 4.0.7
 
-  '@gitkraken/provider-apis@0.71.0':
+  '@gitkraken/provider-apis@0.73.1':
     dependencies:
       diff: 8.0.4
       js-base64: 3.7.5
