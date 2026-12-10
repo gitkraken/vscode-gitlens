@@ -185,10 +185,12 @@ export class TagCreateGitCommand extends QuickCommand<State> {
 
 			if (!steps.isAtStepOrUnset(Steps.Confirm)) continue;
 
-			if (this.confirm(state.confirm)) {
+			const tagExists = (await state.repo.git.tags.getTag(state.name)) != null;
+
+			if (tagExists || this.confirm(state.confirm)) {
 				using step = steps.enterStep(Steps.Confirm);
 
-				const result = yield* this.confirmStep(state, context);
+				const result = yield* this.confirmStep(state, context, tagExists);
 				if (result === StepResultBreak) {
 					state.flags = [];
 					if (step.goBack() == null) break;
@@ -252,34 +254,46 @@ export class TagCreateGitCommand extends QuickCommand<State> {
 		return value;
 	}
 
-	private *confirmStep(state: StepState<State<GlRepository>>, context: TagContext): StepResultGenerator<Flags[]> {
-		const step: QuickPickStep<FlagsQuickPickItem<Flags>> = this.createConfirmStep(
-			appendReposToTitle(l10n.t('Confirm Create Tag'), state, context),
-			[
-				createFlagsQuickPickItem<Flags>(state.flags, state.message.length !== 0 ? ['-m'] : [], {
-					label: context.title,
-					description: state.message.length !== 0 ? '-m' : '',
-					detail: l10n.t(
-						'Will create a new tag named {0} at {1}',
-						state.name,
-						getReferenceLabel(state.reference),
-					),
-				}),
-				createFlagsQuickPickItem<Flags>(
-					state.flags,
-					state.message.length !== 0 ? ['--force', '-m'] : ['--force'],
-					{
-						label: l10n.t('Force Create Tag'),
-						description: `--force${state.message.length !== 0 ? ' -m' : ''}`,
-						detail: l10n.t(
+	private *confirmStep(
+		state: StepState<State<GlRepository>>,
+		context: TagContext,
+		tagExists: boolean,
+	): StepResultGenerator<Flags[]> {
+		const forceItem = createFlagsQuickPickItem<Flags>(
+			state.flags,
+			state.message.length !== 0 ? ['--force', '-m'] : ['--force'],
+			{
+				label: l10n.t('Force Create Tag'),
+				description: `--force${state.message.length !== 0 ? ' -m' : ''}`,
+				detail: tagExists
+					? l10n.t('Will move the existing tag {0} to {1}', state.name, getReferenceLabel(state.reference))
+					: l10n.t(
 							'Will forcibly create a new tag named {0} at {1}',
 							state.name,
 							getReferenceLabel(state.reference),
 						),
-					},
-				),
-			],
+			},
+		);
+
+		const step: QuickPickStep<FlagsQuickPickItem<Flags>> = this.createConfirmStep(
+			appendReposToTitle(l10n.t('Confirm Create Tag'), state, context),
+			tagExists
+				? [forceItem]
+				: [
+						createFlagsQuickPickItem<Flags>(state.flags, state.message.length !== 0 ? ['-m'] : [], {
+							label: context.title,
+							description: state.message.length !== 0 ? '-m' : '',
+							detail: l10n.t(
+								'Will create a new tag named {0} at {1}',
+								state.name,
+								getReferenceLabel(state.reference),
+							),
+						}),
+						forceItem,
+					],
 			l10n.t('Confirm Create Tag'),
+			undefined,
+			tagExists ? { skipConfirmToggle: false } : undefined,
 		);
 		const selection: StepSelection<typeof step> = yield step;
 		return canPickStepContinue(step, state, selection) ? selection[0].item : StepResultBreak;

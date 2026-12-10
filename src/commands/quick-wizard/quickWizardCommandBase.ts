@@ -375,8 +375,16 @@ export abstract class QuickWizardCommandBase extends GlCommandBase {
 
 						if (step.validate == null) return;
 
-						const [, message] = await step.validate(e);
-						input.validationMessage = message;
+						const [valid, message] = await step.validate(e);
+						input.validationMessage =
+							message != null
+								? {
+										severity: valid
+											? InputBoxValidationSeverity.Warning
+											: InputBoxValidationSeverity.Error,
+										message: message,
+									}
+								: undefined;
 					}),
 					input.onDidAccept(async () => {
 						if (accepting) return;
@@ -428,8 +436,11 @@ export abstract class QuickWizardCommandBase extends GlCommandBase {
 
 					if (step.validate != null) {
 						const [valid, message] = await step.validate(step.value);
-						if (!valid && message != null) {
-							input.validationMessage = { severity: InputBoxValidationSeverity.Error, message: message };
+						if (message != null) {
+							input.validationMessage = {
+								severity: valid ? InputBoxValidationSeverity.Warning : InputBoxValidationSeverity.Error,
+								message: message,
+							};
 						}
 					}
 				}

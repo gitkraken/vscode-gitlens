@@ -49,6 +49,8 @@ const test = base.extend({
 				repoDir = await createTmpDir();
 				git = new GitFixture(repoDir);
 				await git.init();
+				// KEEP: a user's global tag.gpgSign makes `git tag` wait on an editor for a message
+				await git.config('tag.gpgSign', 'false');
 
 				// Create branches for testing
 				await git.branch('feature-1');
@@ -655,6 +657,45 @@ test.describe('Quick Wizard — Tag Commands', () => {
 
 			await quickPick.cancel();
 			expect(await quickPick.isVisible()).toBeFalsy();
+		});
+
+		test('Existing name: only Force Create Tag is offered and it moves the tag', async ({
+			vscode,
+			vscode: {
+				gitlens: { quickPick },
+			},
+		}) => {
+			const mainSha = await git.getSha('main');
+			expect(await git.getSha('v1.0.0^{commit}')).not.toBe(mainSha);
+
+			await selectCommandSubcommandAndWaitForStepWithOptionalRepo(vscode, 'tag', 'create', {
+				title: /Create Tag/,
+				placeholder: /Choose a branch or tag/i,
+			});
+
+			await quickPick.selectItem(/main/i);
+
+			await quickPick.waitForStep({ title: /Create Tag/, placeholder: /Tag name/i });
+			await quickPick.enterText('v1.0.0');
+			await expect(quickPick.locator.locator('.quick-input-message')).toContainText(
+				"A tag named 'v1.0.0' already exists",
+			);
+			await expect(quickPick.locator.locator('.monaco-inputbox')).toHaveClass(/\bwarning\b/);
+			await quickPick.submit();
+
+			await quickPick.waitForStep({ title: /Create Tag/, placeholder: /provide an optional message/i });
+			await quickPick.submit();
+
+			await quickPick.waitForStep({ title: /Confirm Create Tag/i });
+			const items = await quickPick.getVisibleItems();
+			expect(items[0]).toMatch(/Force Create Tag.*Will move the existing tag v1\.0\.0/);
+			expect(items.some(i => i.includes('Will create a new tag'))).toBe(false);
+			expect(items.some(i => i.includes("Don't Ask Again"))).toBe(false);
+
+			await quickPick.selectItem(/Force Create Tag/);
+			await quickPick.waitForHidden();
+
+			await expect.poll(() => git.getSha('v1.0.0^{commit}')).toBe(mainSha);
 		});
 	});
 

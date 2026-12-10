@@ -68,7 +68,12 @@ export async function* inputTagNameStep<
 				if (!valid) return [false, l10n.t("'{0}' isn't a valid tag name", value)];
 
 				const alreadyExists = await state.repo.git.tags.getTag(value);
-				if (alreadyExists) return [false, l10n.t("A tag named '{0}' already exists", value)];
+				if (alreadyExists) {
+					return [
+						true,
+						l10n.t("A tag named '{0}' already exists. Continue to move it with Force Create Tag", value),
+					];
+				}
 
 				return [true, undefined];
 			}
@@ -78,7 +83,12 @@ export async function* inputTagNameStep<
 				if (!valid) return [false, l10n.t("'{0}' isn't a valid tag name", value)];
 
 				const alreadyExists = await repo.git.tags.getTag(value);
-				if (alreadyExists) return [false, l10n.t("A tag named '{0}' already exists", value)];
+				if (alreadyExists) {
+					return [
+						true,
+						l10n.t("A tag named '{0}' already exists. Continue to move it with Force Create Tag", value),
+					];
+				}
 			}
 
 			return [true, undefined];

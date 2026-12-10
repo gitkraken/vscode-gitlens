@@ -170,7 +170,7 @@
 	"A sparse-index update is still in progress. Wait for it to finish and try again.": "A sparse-index update is still in progress. Wait for it to finish and try again.",
 	"A stack rebase is already running for this repository.": "A stack rebase is already running for this repository.",
 	"A standard Git cache of the commit history's shape that can also carry per-commit file-change filters. Git consults it instead of unpacking commits for dramatically faster graph loads and history walks; filters additionally accelerate file history. It is safe to delete at any time because Git can rebuild it.": "A standard Git cache of the commit history's shape that can also carry per-commit file-change filters. Git consults it instead of unpacking commits for dramatically faster graph loads and history walks; filters additionally accelerate file history. It is safe to delete at any time because Git can rebuild it.",
-	"A tag named '{0}' already exists": "A tag named '{0}' already exists",
+	"A tag named '{0}' already exists. Continue to move it with Force Create Tag": "A tag named '{0}' already exists. Continue to move it with Force Create Tag",
 	"ADV/Short account badge abbreviation for GitLens Advanced.": {
 		"message": "ADV",
 		"comment": ["Short account badge abbreviation for GitLens Advanced."]
@@ -6116,6 +6116,7 @@
 	"Will merge these changes into {target}": "Will merge these changes into {target}",
 	"Will merge {source}": "Will merge {source}",
 	"Will merge {source} into {target}": "Will merge {source} into {target}",
+	"Will move the existing tag {0} to {1}": "Will move the existing tag {0} to {1}",
 	"Will open the pull request changes for review": "Will open the pull request changes for review",
 	"Will open the pull request in a worktree and start a review with an AI agent": "Will open the pull request in a worktree and start a review with an AI agent",
 	"Will open the working changes in the Commit Graph": "Will open the working changes in the Commit Graph",
