@@ -6,7 +6,7 @@ import type { Server } from 'node:http';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { run } from '@gitlens/utils/env/node/exec.js';
 import type { KeplerInstallProgress, KeplerRelease } from '../../../../plus/kepler/keplerRelease.js';
 import { KeplerInstallError } from '../../../../plus/kepler/keplerRelease.js';
@@ -33,8 +33,6 @@ async function rejectsWith(
 	});
 }
 
-// The whole Linux install end to end: a local server stands in for Kepler's CDN, `HOME` for the user's
-// home and a stub `xdg-mime` on `PATH` for the desktop's handler registration
 suite('installKepler — Linux AppImage', () => {
 	let dir: string;
 	let home: string;
@@ -49,9 +47,11 @@ suite('installKepler — Linux AppImage', () => {
 	let rangeRequests: (string | undefined)[];
 	const originalHome = process.env.HOME;
 	const originalPath = process.env.PATH;
+	const originalXdgConfigHome = process.env.XDG_CONFIG_HOME;
 
 	const appImagePath = () => join(home, '.local/share/kepler/kepler.AppImage');
 	const desktopEntryPath = () => join(home, '.local/share/applications/kepler.desktop');
+	const mimeAppsPath = () => join(dir, 'config', 'mimeapps.list');
 
 	function release(sha512 = appImageSha512): KeplerRelease {
 		return {
@@ -70,6 +70,12 @@ suite('installKepler — Linux AppImage', () => {
 		await writeFile(join(bin, 'xdg-mime'), `#!/bin/sh\nexit ${exitCode}\n`);
 		await chmod(join(bin, 'xdg-mime'), 0o755);
 		process.env.PATH = `${bin}${delimiter}${originalPath}`;
+	}
+
+	async function removeXdgMime(): Promise<void> {
+		const bin = join(dir, 'empty-bin');
+		await mkdir(bin, { recursive: true });
+		process.env.PATH = bin;
 	}
 
 	async function seedExistingInstall(): Promise<void> {
@@ -133,11 +139,17 @@ suite('installKepler — Linux AppImage', () => {
 		dir = await mkdtemp(join(tmpdir(), 'gitlens-kepler-install-'));
 		home = join(dir, 'home');
 		process.env.HOME = home;
+		process.env.XDG_CONFIG_HOME = join(dir, 'config');
 	});
 
 	teardown(async () => {
 		process.env.HOME = originalHome;
 		process.env.PATH = originalPath;
+		if (originalXdgConfigHome == null) {
+			delete process.env.XDG_CONFIG_HOME;
+		} else {
+			process.env.XDG_CONFIG_HOME = originalXdgConfigHome;
+		}
 		await rm(dir, { recursive: true, force: true });
 	});
 
@@ -148,6 +160,8 @@ suite('installKepler — Linux AppImage', () => {
 		const installed = result.location;
 
 		assert.deepStrictEqual(result, { location: appImagePath() });
+		assert.strictEqual(result.linksMayNotOpen, undefined);
+		assert.strictEqual(result.registerCode, undefined);
 		assert.deepStrictEqual(await readFile(installed), appImage);
 		assert.strictEqual((await stat(installed)).mode & 0o777, 0o755);
 		assert.match(await readFile(desktopEntryPath(), 'utf8'), /^MimeType=x-scheme-handler\/kepler;$/m);
@@ -229,15 +243,66 @@ suite('installKepler — Linux AppImage', () => {
 		assert.strictEqual(existsSync(appImagePath()), false);
 	});
 
-	test('rolls back when kepler:// cannot be registered, keeping the existing install and desktop entry', async () => {
+	test('keeps the install, and reports it, when xdg-mime fails', async () => {
 		await stubXdgMime(1);
-		await seedExistingInstall();
 
-		await rejectsWith(installKepler(release()), 'register', 'exit:1');
+		const result = await installKepler(release());
+
+		assert.deepStrictEqual(result, { location: appImagePath(), linksMayNotOpen: true, registerCode: 'exit:1' });
+		assert.deepStrictEqual(await readFile(appImagePath()), appImage);
+		assert.match(await readFile(desktopEntryPath(), 'utf8'), /^MimeType=x-scheme-handler\/kepler;$/m);
+		assert.strictEqual(existsSync(`${appImagePath()}.download`), false);
+		assert.strictEqual(existsSync(mimeAppsPath()), false);
+	});
+
+	test('sets the handler in mimeapps.list when xdg-mime is missing, keeping the rest of the file', async () => {
+		await removeXdgMime();
+		await mkdir(dirname(mimeAppsPath()), { recursive: true });
+		await writeFile(mimeAppsPath(), '[Added Associations]\ntext/plain=gedit.desktop;\n');
+
+		const result = await installKepler(release());
+
+		assert.deepStrictEqual(result, { location: appImagePath(), linksMayNotOpen: true, registerCode: 'ENOENT' });
+		assert.deepStrictEqual(await readFile(appImagePath()), appImage);
+		assert.strictEqual(
+			await readFile(mimeAppsPath(), 'utf8'),
+			'[Added Associations]\ntext/plain=gedit.desktop;\n\n[Default Applications]\nx-scheme-handler/kepler=kepler.desktop\n',
+		);
+	});
+
+	test('creates mimeapps.list when xdg-mime is missing and there is none', async () => {
+		await removeXdgMime();
+
+		const result = await installKepler(release());
+
+		assert.strictEqual(result.linksMayNotOpen, true);
+		assert.strictEqual(
+			await readFile(mimeAppsPath(), 'utf8'),
+			'[Default Applications]\nx-scheme-handler/kepler=kepler.desktop\n',
+		);
+	});
+
+	test('keeps the install when xdg-mime is missing and mimeapps.list cannot be written', async () => {
+		await removeXdgMime();
+		await mkdir(mimeAppsPath(), { recursive: true });
+
+		const result = await installKepler(release());
+
+		assert.deepStrictEqual(result, { location: appImagePath(), linksMayNotOpen: true, registerCode: 'ENOENT' });
+		assert.deepStrictEqual(await readFile(appImagePath()), appImage);
+		assert.strictEqual(existsSync(`${appImagePath()}.download`), false);
+	});
+
+	test('rolls back when the desktop entry cannot be written, keeping the existing install', async () => {
+		await stubXdgMime(0);
+		await mkdir(join(home, '.local/share/kepler'), { recursive: true });
+		await writeFile(appImagePath(), 'old kepler');
+		await writeFile(join(home, '.local/share/applications'), 'not a folder');
+
+		await rejectsWith(installKepler(release()), 'register');
 
 		assert.strictEqual(await readFile(appImagePath(), 'utf8'), 'old kepler');
 		assert.strictEqual(existsSync(`${appImagePath()}.download`), false);
-		assert.strictEqual(existsSync(desktopEntryPath()), true);
 	});
 });
 

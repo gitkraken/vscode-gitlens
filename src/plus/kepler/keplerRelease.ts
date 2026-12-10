@@ -211,6 +211,37 @@ export function getKeplerDesktopEntryPath(home: string): string {
 	return `${home}/.local/share/applications/kepler.desktop`;
 }
 
+export function setKeplerSchemeHandlerInMimeApps(text: string): string {
+	const entry = 'x-scheme-handler/kepler=kepler.desktop';
+	const eol = text.includes('\r\n') ? '\r\n' : '\n';
+	const lines = text.split(/(?<=\n)/);
+	const isHeader = (line: string) => /^\s*\[.*\]\s*$/.test(line);
+
+	const start = lines.findIndex(line => /^\s*\[Default Applications\]\s*$/.test(line));
+	if (start === -1) {
+		const prefix = text === '' ? '' : `${text.endsWith('\n') ? '' : eol}${eol}`;
+		return `${text}${prefix}[Default Applications]${eol}${entry}${eol}`;
+	}
+
+	let end = lines.findIndex((line, i) => i > start && isHeader(line));
+	if (end === -1) {
+		end = lines.length;
+	}
+
+	for (let i = start + 1; i < end; i++) {
+		if (/^\s*x-scheme-handler\/kepler\s*=/.test(lines[i])) {
+			lines[i] = `${entry}${/\r?\n$/.exec(lines[i])?.[0] ?? ''}`;
+			return lines.join('');
+		}
+	}
+
+	if (!lines[start].endsWith('\n')) {
+		lines[start] += eol;
+	}
+	lines.splice(start + 1, 0, `${entry}${eol}`);
+	return lines.join('');
+}
+
 /** The desktop entry for the AppImage at `appImagePath`, registering it as the `kepler://` handler. */
 export function createKeplerDesktopEntry(appImagePath: string): string {
 	// The Desktop Entry spec quotes an argument in double quotes, escaping `"`, `` ` ``, `$` and `\`
@@ -275,7 +306,7 @@ export type KeplerNotInstallableReason = 'unavailable' | 'remote' | 'channel' | 
  * Which step of an install failed. `cancelled` = the user cancelled; `unsupported` = nothing
  * installable for this machine; `manifest` = the update manifest could not be read; `download` = the
  * file could not be downloaded; `verify` = the file failed its integrity check; `install` = the file
- * could not be installed; `register` = Linux only, the `kepler://` handler could not be set.
+ * could not be installed; `register` = Linux only, the desktop entry could not be written.
  */
 export type KeplerInstallFailureReason =
 	| 'cancelled'
@@ -343,6 +374,8 @@ export interface KeplerInstallProgress {
 export interface KeplerInstallResult {
 	/** The installed app's path */
 	readonly location: string;
+	readonly linksMayNotOpen?: true;
+	readonly registerCode?: string;
 	/** `true` when Kepler was already installed, so nothing was downloaded or installed (Windows) */
 	readonly existing?: boolean;
 	/** The installed version, where it is only known once installed (Windows) */

@@ -290,14 +290,26 @@ export class KeplerService implements Disposable {
 		} else {
 			this.container.telemetry.sendEvent(
 				'kepler/install/completed',
-				{ ...data, version: version, ...timings.stop(), 'cancelled.late': cancelledLate || undefined },
+				{
+					...data,
+					version: version,
+					...timings.stop(),
+					'cancelled.late': cancelledLate || undefined,
+					'register.code': result.registerCode,
+				},
 				source,
 			);
 		}
 		// Kepler is installed either way, but the user no longer wants what the install was for
 		if (cancelledLate) return false;
 
-		void this.showInstalled(version, result.existing ? 'skipped' : 'completed', id, source);
+		void this.showInstalled(
+			version,
+			result.existing ? 'skipped' : 'completed',
+			id,
+			source,
+			result.linksMayNotOpen ? result.location : undefined,
+		);
 		return true;
 	}
 
@@ -316,7 +328,28 @@ export class KeplerService implements Disposable {
 		after: 'completed' | 'skipped',
 		installId: string | undefined,
 		source: Source | undefined,
+		linksMayNotOpenFrom?: string,
 	): Promise<void> {
+		if (linksMayNotOpenFrom != null) {
+			const copyPath = { title: l10n.t('Copy Path') };
+			const warning = await window.showWarningMessage(
+				l10n.t(
+					"Kepler is installed, but kepler:// links may not open on this system. If a link doesn't open Kepler, start it from {0}.",
+					linksMayNotOpenFrom,
+				),
+				copyPath,
+			);
+			this.container.telemetry.sendEvent(
+				'kepler/install/action',
+				{ 'install.id': installId, action: warning === copyPath ? 'copy-path' : 'dismiss', after: after },
+				source,
+			);
+			if (warning === copyPath) {
+				await env.clipboard.writeText(linksMayNotOpenFrom);
+			}
+			return;
+		}
+
 		const open = { title: l10n.t('Open Kepler') };
 		const result = await window.showInformationMessage(
 			version != null ? l10n.t('Kepler {0} is installed.', version) : l10n.t('Kepler is installed.'),

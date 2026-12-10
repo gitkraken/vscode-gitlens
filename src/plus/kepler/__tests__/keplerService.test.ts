@@ -466,6 +466,7 @@ suite('KeplerService.install', () => {
 	let release: KeplerRelease;
 	const originalHome = process.env.HOME;
 	const originalPath = process.env.PATH;
+	const originalXdgConfigHome = process.env.XDG_CONFIG_HOME;
 
 	suiteSetup(async function () {
 		if (process.platform === 'win32') {
@@ -495,18 +496,29 @@ suite('KeplerService.install', () => {
 		sandbox = sinon.createSandbox();
 		dir = await mkdtemp(join(tmpdir(), 'gitlens-kepler-service-'));
 		process.env.HOME = join(dir, 'home');
+		process.env.XDG_CONFIG_HOME = join(dir, 'config');
 
 		const bin = join(dir, 'bin');
 		await mkdir(bin, { recursive: true });
-		await writeFile(join(bin, 'xdg-mime'), '#!/bin/sh\nexit 0\n');
-		await chmod(join(bin, 'xdg-mime'), 0o755);
+		await stubXdgMime(0);
 		process.env.PATH = `${bin}${delimiter}${originalPath}`;
 	});
+
+	async function stubXdgMime(exitCode: number): Promise<void> {
+		const xdgMime = join(dir, 'bin', 'xdg-mime');
+		await writeFile(xdgMime, `#!/bin/sh\nexit ${exitCode}\n`);
+		await chmod(xdgMime, 0o755);
+	}
 
 	teardown(async () => {
 		sandbox.restore();
 		process.env.HOME = originalHome;
 		process.env.PATH = originalPath;
+		if (originalXdgConfigHome == null) {
+			delete process.env.XDG_CONFIG_HOME;
+		} else {
+			process.env.XDG_CONFIG_HOME = originalXdgConfigHome;
+		}
 		await rm(dir, { recursive: true, force: true });
 	});
 
@@ -614,11 +626,67 @@ suite('KeplerService.install', () => {
 			'download.resumes': undefined,
 			'download.restarts': undefined,
 			'cancelled.late': undefined,
+			'register.code': undefined,
 		});
 		assert.deepStrictEqual(sendEvent.getCall(2).args.slice(1), [
 			{ 'install.id': id, action: 'dismiss', after: 'completed' },
 			source,
 		]);
+	});
+
+	test('warns with Copy Path instead of Open Kepler when the install is kept but kepler:// links may not open', async () => {
+		await stubXdgMime(1);
+		const sendEvent = sandbox.spy((_event: string, _data?: Record<string, unknown>, _source?: unknown) => {});
+		const showInformationMessage = sandbox.stub(window, 'showInformationMessage').resolves(undefined);
+		const showWarningMessage = sandbox.stub(window, 'showWarningMessage').resolves(undefined);
+		const service = makeInstallService(sendEvent);
+		sandbox.stub(service, 'getRelease').resolves(release);
+
+		assert.strictEqual(await service.install(), true);
+		await flush();
+
+		assert.strictEqual(showInformationMessage.callCount, 0);
+		assert.strictEqual(showWarningMessage.callCount, 1);
+		const location = join(dir, 'home/.local/share/kepler/kepler.AppImage');
+		assert.deepStrictEqual(showWarningMessage.firstCall.args, [
+			`Kepler is installed, but kepler:// links may not open on this system. If a link doesn't open Kepler, start it from ${location}.`,
+			{ title: 'Copy Path' },
+		]);
+		assert.strictEqual(service.installed, true);
+		assert.deepStrictEqual(
+			sendEvent.getCalls().map(c => c.args[0]),
+			['kepler/install/started', 'kepler/install/completed', 'kepler/install/action'],
+		);
+		assert.strictEqual(sendEvent.getCall(1).args[1]!['register.code'], 'exit:1');
+		const id = sendEvent.getCall(0).args[1]!['install.id'];
+		assert.deepStrictEqual(sendEvent.getCall(2).args[1], {
+			'install.id': id,
+			action: 'dismiss',
+			after: 'completed',
+		});
+	});
+
+	test('copies the AppImage location when Copy Path is picked on the kepler:// links warning', async () => {
+		await stubXdgMime(1);
+		const sendEvent = sandbox.spy((_event: string, _data?: Record<string, unknown>, _source?: unknown) => {});
+		sandbox
+			.stub(window, 'showWarningMessage')
+			.callsFake((_message: string, ...items: unknown[]) => Promise.resolve(items[0]) as Thenable<undefined>);
+		await env.clipboard.writeText('');
+		const service = makeInstallService(sendEvent);
+		sandbox.stub(service, 'getRelease').resolves(release);
+
+		assert.strictEqual(await service.install(), true);
+		await flush();
+
+		const location = join(dir, 'home/.local/share/kepler/kepler.AppImage');
+		assert.strictEqual(await env.clipboard.readText(), location);
+		const id = sendEvent.getCall(0).args[1]!['install.id'];
+		assert.deepStrictEqual(sendEvent.getCall(2).args[1], {
+			'install.id': id,
+			action: 'copy-path',
+			after: 'completed',
+		});
 	});
 
 	test('reports a failed install with the step, a code for what failed, and the button picked', async () => {
