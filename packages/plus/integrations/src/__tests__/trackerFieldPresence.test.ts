@@ -483,7 +483,7 @@ suite('Linear field presence', () => {
 	const viewer = { id: 'viewer-1', name: 'Viewer One', email: 'viewer@example.com', displayName: 'viewer' };
 	const member = { id: viewer.id, name: viewer.name, avatarUrl: 'https://avatars.example/viewer' };
 
-	/** Every field of a Linear issue the SDK may select, including the ones it doesn't (labels and comments). */
+	/** Every field of a Linear issue the SDK may select, including the one it doesn't (comments). */
 	function node(): Json {
 		return {
 			id: 'lin-1',
@@ -517,7 +517,7 @@ suite('Linear field presence', () => {
 	 * which a mention inside a filter (`comments: { some: … }`) is not.
 	 */
 	function selects(query: string, field: string): boolean {
-		return new RegExp(`(^|\\n)\\s*${field}\\s*(\\{|\\n)`).test(query);
+		return new RegExp(`(^|\\n)\\s*${field}\\s*(\\([^)]*\\))?\\s*(\\{|\\n)`).test(query);
 	}
 
 	function select(query: string): Json {
@@ -564,11 +564,15 @@ suite('Linear field presence', () => {
 		return { manager: manager, linear: linear, issueQueries: issueQueries };
 	}
 
-	/** Linear's fragment selects neither labels, comments nor reactions; provider-apis fills an empty label list. */
+	/** Linear's fragment selects labels, but neither comments nor reactions. */
 	function assertPlaceholders(row: IssueShape | undefined, presence: Presence, label: string): void {
 		assert.ok(row != null, label);
-		assert.deepEqual(row.labels, [], `${label}: provider-apis fills an empty list`);
-		assert.equal(presence.labels, 'not-requested', `${label}: labels`);
+		assert.deepEqual(
+			row.labels?.map(l => l.name),
+			['bug'],
+			`${label}: the labels`,
+		);
+		assert.equal(presence.labels, 'fetched', `${label}: labels`);
 		assert.equal(row.commentsCount, undefined, `${label}: no comment count`);
 		assert.equal(presence.comments, 'not-requested', `${label}: comments`);
 		assert.equal(row.thumbsUpCount, undefined, `${label}: no upvote count`);
@@ -583,13 +587,10 @@ suite('Linear field presence', () => {
 		);
 	}
 
-	function assertNoLabelsOrCommentsSelected(issueQueries: readonly string[]): void {
+	function assertNoCommentsSelected(issueQueries: readonly string[]): void {
 		assert.ok(issueQueries.length > 0, 'the issue queries were seen');
 		for (const query of issueQueries) {
-			assert.ok(
-				!selects(query, 'labels') && !selects(query, 'comments'),
-				'the query selects no labels or comments',
-			);
+			assert.ok(!selects(query, 'comments'), 'the query selects no comments');
 		}
 	}
 
@@ -607,7 +608,7 @@ suite('Linear field presence', () => {
 			check(linked, linear.id, 'point', 'getLinkedIssueOrPullRequest'),
 			'getLinkedIssueOrPullRequest',
 		);
-		assertNoLabelsOrCommentsSelected(issueQueries);
+		assertNoCommentsSelected(issueQueries);
 
 		manager.dispose();
 	});
@@ -623,7 +624,7 @@ suite('Linear field presence', () => {
 
 		const direct = await linear.getIssuesForProject({ id: 'team-1', key: 'ENG', name: 'Team' }, { user: 'viewer' });
 		checkAll(direct ?? [], linear.id, 'project', 'getIssuesForProject');
-		assertNoLabelsOrCommentsSelected(issueQueries);
+		assertNoCommentsSelected(issueQueries);
 
 		manager.dispose();
 	});
@@ -634,7 +635,7 @@ suite('Linear field presence', () => {
 		const rows = await linear.searchMyIssues();
 		const presence = checkAll(rows ?? [], linear.id, 'account', 'searchMyIssues');
 		assertPlaceholders(rows![0], presence, 'searchMyIssues');
-		assertNoLabelsOrCommentsSelected(issueQueries);
+		assertNoCommentsSelected(issueQueries);
 
 		manager.dispose();
 	});
@@ -650,7 +651,7 @@ suite('Linear field presence', () => {
 
 		const row = result.items[0]?.issue;
 		assertPlaceholders(row, check(row, linear.id, 'batch', 'getIssuesBatch'), 'getIssuesBatch');
-		assertNoLabelsOrCommentsSelected(issueQueries);
+		assertNoCommentsSelected(issueQueries);
 
 		manager.dispose();
 	});

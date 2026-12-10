@@ -333,6 +333,7 @@ The hosts with a cheap check select only the change state:
   added, removed or moved changes the etag even when Linear leaves the update time alone. A row without `syncedWith`
   (held from before the field, or read while Linear failed to resolve its link list) never compares unchanged, so it is
   read in full again.
+  A Linear etag from before labels were read compares unequal once and costs one full read.
 
 Every other host and tracker accepts the `etag`, reads the target in full, and etags the row. On a host with a cheap check, a call is up to three integration calls: the cheap check
 of the targets that sent an `etag`, a full read of the rest started alongside it, and a full read of the targets
@@ -725,7 +726,7 @@ What holds for all of them:
   and so does an Asana like, which is a thumbs-up on the task.
 - **Placeholders.** GitLens' own reads leave a field they didn't fetch `undefined`, but provider-apis' converters,
   which GitLens doesn't own, still fill some: Bitbucket's and Bitbucket Data Center's `mergeableState` is a literal
-  Mergeable, GitLab turns a null count into 0, Linear's `labels` is an empty list, and an Azure DevOps work item's
+  Mergeable, GitLab turns a null count into 0, and an Azure DevOps work item's
   `thumbsUpCount` is 0 (GitLens' own batch read of one leaves it `undefined`). Each is `not-requested` or
   `unavailable` in the tables.
 
@@ -872,7 +873,7 @@ What holds for all of them:
 | ----------- | ------------- | ------------- | ------------- | ------------- |
 | description | fetched       | fetched       | fetched       | fetched       |
 | assignees   | fetched       | fetched       | fetched       | fetched       |
-| labels      | not-requested | not-requested | not-requested | not-requested |
+| labels      | fetched       | fetched       | fetched       | fetched       |
 | comments    | not-requested | not-requested | not-requested | not-requested |
 | reactions   | not-requested | not-requested | not-requested | not-requested |
 | access      | unavailable   | unavailable   | unavailable   | unavailable   |
@@ -906,7 +907,8 @@ What holds for all of them:
 - provider-apis' Jira converter counts the comments embedded in the issue rather than reading their total, so only
   Jira Cloud's batch read, which is GitLens' own by-key read, has a comment count. Jira Data Center's batch read goes
   through provider-apis.
-- provider-apis' Linear fragment selects no labels (it fills an empty list), comments or reactions.
+- provider-apis' Linear fragment selects the first ten labels, and no comments or reactions: `labels` is `fetched`, but
+  an issue with more than ten reports only ten.
 - A Trello card's description is never read. Trello has no batch or account-wide read.
 - An Asana task's tags are its labels and its likes, a thumbs-up on the task, its reactions. Its comments are stories, which a task doesn't
   count, so reading them would cost a request per task. Asana has no batch read.
