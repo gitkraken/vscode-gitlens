@@ -1538,6 +1538,45 @@ strategies, including legacy `useSquashMerge` settings. A policy read failure ma
 it never enables all strategies. An unsupported version or unavailable PR resource prevents mutation.
 Provider validation, permission and policy failures remain typed failures, with no fallback write.
 
+Server draft actions use the Services action shapes: `create` with `draft`, and `publish` and
+`convert-to-draft` with `expectedVoteEffect` and `expectedReviewerVotes`. Core offers each one only for a
+released PR REST version on which a real installation confirmed that action, and only when the selected
+collection's own `OPTIONS {collection}/_apis/git` discovery reports the `pullRequests` resource
+(`9946fd70-0d40-406e-b686-b4744cbbcc37`) with its repository route, that same released version and the
+resource revision the confirming installation reported.
+Version negotiation alone does not enable a draft action.
+
+| Negotiated PR REST API | Draft create | Publish                        | Convert to draft                 |
+| ---------------------- | ------------ | ------------------------------ | -------------------------------- |
+| 5.0 (Server 2019)      | Unavailable  | Unavailable                    | Unavailable                      |
+| 6.0 (Server 2020)      | Verified     | Verified, draft without a vote | Verified, resets every vote to 0 |
+| 7.0 (Server 2022+)     | Unavailable  | Unavailable                    | Unavailable                      |
+
+On Server 2020 a vote on a draft is refused, converting an active PR keeps its reviewers and resets their
+votes, and a draft transition on an abandoned PR is refused. Core therefore reports `convert-to-draft` with
+`voteEffect: 'clear'` and offers `publish` only while the draft reports no nonzero vote. The Microsoft
+[6.0 update contract](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/update?view=azure-devops-rest-6.0)
+carries `isDraft` in the request body without listing it as updatable, so these rows record observed
+behavior. 5.0 and 7.0 stay unavailable until an installation confirms them.
+
+Where a draft action is available, snapshots and receipts add `isDraft` and `reviewerVotes`. Elsewhere
+they are absent, and a missing `isDraft` is never treated as published. The PR author is compared with the
+collection's authenticated user, the `accountId` these methods return. Core reads the effective
+`PullRequestContribute` permission from the collection before offering a draft action and again before
+writing. A denied or unreadable permission never becomes a write.
+
+When Core cannot offer draft creation, the create capability carries `draftUnavailableReason` instead of
+`supportsDraft`. When an active PR has no draft transition, `capabilities.draftUnavailableReason` replaces
+`draftTransition`. Both fields are Server-only and use the write failure reasons: `unsupported` for an
+unverified version, resource or prestate, `forbidden` for a denied permission or another author,
+`insufficient-scope` for an explicit missing scope, and `unknown` when discovery or the permission could
+not be read. The other capabilities stay available. A `draft` flag of either value, `publish` or `convert-to-draft` sent
+without the capability returns that reason before any mutation. A `create` without `draft` keeps its
+existing behavior on every supported version.
+
+Each draft write is one request followed by a read of the canonical PR. Core returns `created` or `updated`
+only when that read confirms the draft state and votes, and `outcome-unknown` otherwise.
+
 The Services completion invariants described above also apply to Server: approved source/target refs and
 SHAs are rechecked (`expectedTargetSha` is the live target ref tip, even when the Server merge preview
 reports an older `lastMergeTargetCommit`), policies are never bypassed, queued completion remains `pending`, and uncertain

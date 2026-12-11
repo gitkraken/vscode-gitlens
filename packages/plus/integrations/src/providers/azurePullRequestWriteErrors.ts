@@ -77,7 +77,11 @@ export function toAzurePullRequestWriteFailure(
 			return { ok: false, reason: 'source-changed' };
 		}
 
-		if (type === 'GitPullRequestExistsException' || /\bTF401179\b/.test(message)) {
+		if (
+			type === 'GitPullRequestExistsException' ||
+			type === 'GitPullRequestNotEditableException' ||
+			/\bTF401179\b/.test(message)
+		) {
 			return { ok: false, reason: 'conflict' };
 		}
 	}
