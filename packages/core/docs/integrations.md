@@ -1542,7 +1542,8 @@ Server draft actions use the Services action shapes: `create` with `draft`, and 
 `convert-to-draft` with `expectedVoteEffect` and `expectedReviewerVotes`. Core offers each one only for a
 released PR REST version on which a real installation confirmed that action, and only when the selected
 collection's own `OPTIONS {collection}/_apis/git` discovery reports the `pullRequests` resource
-(`9946fd70-0d40-406e-b686-b4744cbbcc37`) with its repository route and that same released version.
+(`9946fd70-0d40-406e-b686-b4744cbbcc37`) with its repository route, that same released version and the
+resource revision the confirming installation reported.
 Version negotiation alone does not enable a draft action.
 
 | Negotiated PR REST API | Draft create | Publish                        | Convert to draft                 |
@@ -1569,7 +1570,7 @@ When Core cannot offer draft creation, the create capability carries `draftUnava
 `draftTransition`. Both fields are Server-only and use the write failure reasons: `unsupported` for an
 unverified version, resource or prestate, `forbidden` for a denied permission or another author,
 `insufficient-scope` for an explicit missing scope, and `unknown` when discovery or the permission could
-not be read. The other capabilities stay available. A `draft` flag, `publish` or `convert-to-draft` sent
+not be read. The other capabilities stay available. A `draft` flag of either value, `publish` or `convert-to-draft` sent
 without the capability returns that reason before any mutation. A `create` without `draft` keeps its
 existing behavior on every supported version.
 

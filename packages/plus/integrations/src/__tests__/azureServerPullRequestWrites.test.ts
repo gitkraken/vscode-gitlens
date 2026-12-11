@@ -90,8 +90,11 @@ function setup(version = '6.0', baseUrl = 'https://server.test/tfs', configuredU
 
 		if (call.method === 'OPTIONS') {
 			return (
-				azureRestDiscoveryResponse(url, { maxVersion: version, releasedVersion: version }) ??
-				Response.json({}, { status: 404 })
+				azureRestDiscoveryResponse(url, {
+					maxVersion: version,
+					releasedVersion: version,
+					resourceVersion: 1,
+				}) ?? Response.json({}, { status: 404 })
 			);
 		}
 		if (call.route === '_apis/connectionData') {
@@ -274,6 +277,16 @@ suite('IntegrationManager Azure DevOps Server pull request writes', () => {
 			assert.equal(server.mutations().length, 1);
 			assert.equal(server.mutations()[0].method, 'POST');
 			assert.equal(server.mutations()[0].body.isDraft, true);
+
+			server.fixture.current.isDraft = false;
+			const permissionReads = (): number => server.calls.filter(c => c.route === permissionRoute).length;
+			const before = permissionReads();
+			const ordinary = await manager.writeAzurePullRequest({ ...draftCreate(server.scope), draft: false });
+			assert.ok(ordinary.ok, JSON.stringify(ordinary));
+			assert.equal(ordinary.pullRequest.isDraft, false);
+			assert.equal(server.mutations().length, 2);
+			assert.equal(server.mutations()[1].body.isDraft, false);
+			assert.equal(permissionReads(), before + 1);
 			const dispatched = server.calls.indexOf(server.mutations()[0]);
 			assert.ok(
 				server.calls
@@ -385,14 +398,19 @@ suite('IntegrationManager Azure DevOps Server pull request writes', () => {
 				assert.equal(target.capabilities.complete.kind, 'available');
 
 				const refused = { ok: false, reason: reason };
-				assert.deepEqual(
-					await manager.writeAzurePullRequest({ ...draftCreate(server.scope), draft: true }),
-					refused,
-				);
+				for (const draft of [true, false]) {
+					assert.deepEqual(
+						await manager.writeAzurePullRequest({ ...draftCreate(server.scope), draft: draft }),
+						refused,
+					);
+				}
 				assert.deepEqual(
 					await manager.writeAzurePullRequest(transition(server.scope, 'convert-to-draft', [])),
 					refused,
 				);
+				server.fixture.current.isDraft = true;
+				assert.deepEqual(await manager.writeAzurePullRequest(transition(server.scope, 'publish', [])), refused);
+				server.fixture.current.isDraft = false;
 				assert.equal(server.mutations().length, 0);
 
 				const created = await manager.writeAzurePullRequest(draftCreate(server.scope));
@@ -498,6 +516,7 @@ suite('IntegrationManager Azure DevOps Server pull request writes', () => {
 		],
 		['a different resource name', { resourceName: 'pullRequestsLegacy' }, 'unsupported'],
 		['a preview-only 6.0 contract', { releasedVersion: '5.1', maxVersion: '6.0' }, 'unsupported'],
+		['a different resource revision', { resourceVersion: 2 }, 'unsupported'],
 	] as const) {
 		test(`withholds Server drafts when discovery reports ${name}`, async () => {
 			await withServer(async (server, manager) => {
@@ -509,6 +528,7 @@ suite('IntegrationManager Azure DevOps Server pull request writes', () => {
 					const response = azureRestDiscoveryResponse(call.url, {
 						maxVersion: '6.1',
 						releasedVersion: '6.0',
+						resourceVersion: 1,
 					});
 					if (response == null || discoveries === 1) return response;
 
@@ -1167,10 +1187,15 @@ suite('IntegrationManager Azure DevOps Server pull request writes', () => {
 		await withServer(async (server, manager) => {
 			server.fixture.respond = call =>
 				call.method === 'OPTIONS'
-					? azureRestDiscoveryResponse(call.url, { maxVersion: '6.1', releasedVersion: '6.0' })
+					? azureRestDiscoveryResponse(call.url, {
+							maxVersion: '6.1',
+							releasedVersion: '6.0',
+							resourceVersion: 1,
+						})
 					: undefined;
 			const target = await manager.resolveAzurePullRequestWriteTarget({ ...server.scope, number: 42 });
 			assert.ok(target.ok);
+			assert.deepEqual(target.capabilities.draftTransition, { action: 'convert-to-draft', voteEffect: 'clear' });
 			assert.deepEqual(target.capabilities.complete, {
 				kind: 'available',
 				strategies: ['noFastForward', 'squash', 'rebase', 'rebaseMerge'],

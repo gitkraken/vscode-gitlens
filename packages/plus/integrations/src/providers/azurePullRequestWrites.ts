@@ -49,9 +49,9 @@ const pullRequestResource = {
 	resourceName: 'pullRequests',
 	routeTemplate: '{project}/_apis/{area}/repositories/{repositoryId}/{resource}/{pullRequestId}',
 };
-// KEEP: list a Server draft action only after a real installation of that released REST version confirmed it.
-const serverDraftActions: Record<string, readonly DraftAction[] | undefined> = {
-	'6.0': ['create', 'publish', 'convert-to-draft'],
+// KEEP: list a Server draft profile only after a real installation reporting it confirmed each action.
+const serverDraftProfiles: Record<string, { resourceVersion: number; actions: readonly DraftAction[] } | undefined> = {
+	'6.0': { resourceVersion: 1, actions: ['create', 'publish', 'convert-to-draft'] },
 };
 
 type MergePolicy = {
@@ -213,8 +213,8 @@ async function getServerDraftSupport(
 	collectionUrl: string,
 	apiVersion: string,
 ): Promise<ServerDraftSupport> {
-	const verified = serverDraftActions[apiVersion];
-	if (verified == null) return { actions: [], unavailable: 'unsupported' };
+	const profile = serverDraftProfiles[apiVersion];
+	if (profile == null) return { actions: [], unavailable: 'unsupported' };
 
 	try {
 		const { body } = await request<{ value?: Record<string, unknown>[] }>({
@@ -231,8 +231,9 @@ async function getServerDraftSupport(
 			location?.area === pullRequestResource.area &&
 			location.resourceName === pullRequestResource.resourceName &&
 			location.routeTemplate === pullRequestResource.routeTemplate &&
-			location.releasedVersion === apiVersion;
-		return { actions: matches ? verified : [], unavailable: 'unsupported' };
+			location.releasedVersion === apiVersion &&
+			location.resourceVersion === profile.resourceVersion;
+		return { actions: matches ? profile.actions : [], unavailable: 'unsupported' };
 	} catch (ex) {
 		return { actions: [], unavailable: toAzurePullRequestWriteFailure(ex).reason };
 	}
@@ -579,11 +580,9 @@ export class AzurePullRequestWriter {
 	async write(options: WriteOptions): Promise<AzurePullRequestWriteResult> {
 		if (options.action === 'create') {
 			const failure =
-				options.draft === true
+				options.draft === true || (options.draft === false && this.repository.server != null)
 					? await this.getDraftPermissionFailure('create')
-					: options.draft === false
-						? this.getDraftSupportFailure('create')
-						: undefined;
+					: undefined;
 			if (failure != null) return failure;
 
 			return this.save(options, {
