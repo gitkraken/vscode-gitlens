@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-11
+
 ### Added
 
 - Adds GitHub Enterprise Server pull request drafts to the pull request write contract (plus/integrations, plus/git-github) ([#6586](https://github.com/gitkraken/vscode-gitlens/issues/6586)):
@@ -1755,7 +1757,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.73.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.0...core
+[0.74.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.73.0..releases/core/v0.74.0
 [0.73.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.72.0..releases/core/v0.73.0
 [0.72.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.71.0..releases/core/v0.72.0
 [0.71.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.8..releases/core/v0.71.0
