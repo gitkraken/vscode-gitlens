@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Keeps GitHub Enterprise Server pull requests editable and normal pull request creation available when an advertised draft field fails to resolve. Merging remains available when Core can verify the merge policy and queue state (plus/git-github) ([#6599](https://github.com/gitkraken/vscode-gitlens/issues/6599)).
+
 ## [0.74.1] - 2026-12-11
 
 ### Fixed

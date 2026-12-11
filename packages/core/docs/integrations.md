@@ -1833,6 +1833,11 @@ reads and writes answer `rate-limit` or `no-connection` for those causes. A writ
 refusal and `unknown` otherwise; the capability reads still succeed, with `markReady` and
 `convertToDraft` `false` and the create capability's `draft` `undefined`.
 
+If GHES advertises a draft field but its resolver errors, Core reads the target again without draft
+fields and reports both draft transitions as unavailable. A failed plan lookup leaves the create
+capability's `draft` unknown. Draft writes that encounter these resolver errors return `unknown`
+before dispatch. Normal creation and actions with verified permissions remain available.
+
 On GitHub Enterprise Server, Core checks the installed mutation schema, active branch rules and
 legacy linear-history policy before offering a merge strategy. It offers enqueue when the branch
 requires a queue and the installation supports the expected-head check. If Core cannot establish the
