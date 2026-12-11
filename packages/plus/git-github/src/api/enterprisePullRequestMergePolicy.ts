@@ -1,5 +1,6 @@
 import { RequestError } from '@octokit/request-error';
 import type { RequestParameters } from '@octokit/types';
+import { handleEnterpriseDraftFieldError } from '../enterpriseDraftFieldError.js';
 import type { PullRequestDraftSchema } from './enterprisePullRequestDraftSchema.js';
 import type { GitHubPullRequestCreateTarget, PullRequestWriteFailure } from './pullRequestWrites.js';
 
@@ -52,7 +53,12 @@ export async function readEnterprisePullRequestMergePolicy(
 				}
 			}`,
 			{ id: id },
-		);
+		).catch((ex: unknown) => {
+			if (!schema.queueFields) throw ex;
+
+			handleEnterpriseDraftFieldError(ex, ['node.isInMergeQueue']);
+			return undefined;
+		});
 		const current = result?.node;
 		if (
 			current?.id !== id ||
