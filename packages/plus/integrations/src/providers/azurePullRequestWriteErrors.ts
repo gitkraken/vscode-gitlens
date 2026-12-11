@@ -65,6 +65,9 @@ export function toAzurePullRequestWriteFailure(
 			(/(?:branch policies|policy requirements|required reviewers?|required approvals?) (?:have not been|are not|are still not) (?:met|satisfied|approved)|TF402455\b/i.test(
 				message,
 			) ||
+				/needs to be approved by all required reviewers|needs a minimum number of approvals|requires an explicit override to bypass policies/i.test(
+					message,
+				) ||
 				(typeof type === 'string' && /^(?:Git)?PullRequest.*Policy.*Exception$/.test(type)))
 		) {
 			return toAzurePullRequestPolicyFailure(body, sensitiveValues);
@@ -119,7 +122,9 @@ export function toAzurePullRequestPolicyFailure(
 		ok: false,
 		reason: 'policy-blocked',
 		...(messages?.length && { messages: messages }),
-		...(/required reviewers? (?:have not been|are not|are still not) (?:met|satisfied|approved)/i.test(message) && {
+		...(/required reviewers? (?:have not been|are not|are still not) (?:met|satisfied|approved)|needs to be approved by all required reviewers/i.test(
+			message,
+		) && {
 			policy: 'required-reviewers' as const,
 		}),
 	};
