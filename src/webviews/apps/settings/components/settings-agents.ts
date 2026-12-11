@@ -2,11 +2,12 @@ import { SignalWatcher } from '@lit-labs/signals';
 import { consume } from '@lit/context';
 import * as l10n from '@vscode/l10n';
 import { css, html, LitElement, nothing } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
+import { customElement, property, query, state } from 'lit/decorators.js';
 import { srOnly } from '@gitlens/components/components/styles/lit/a11y.css.js';
 import { boxSizingBase, inlineCode, linkBase } from '@gitlens/components/components/styles/lit/base.css.js';
 import { createCommandLink } from '../../../../system/commands.js';
 import type { AgentInfo, AIState } from '../../../rpc/services/types.js';
+import type { GlButton } from '../../shared/components/button.js';
 import { shouldShowKeplerBanner } from '../../shared/components/keplerBanner.utils.js';
 import type { SettingsActions } from '../actions.js';
 import type { SettingsState } from '../state.js';
@@ -68,6 +69,16 @@ function hintPlainText(hint: string): string {
  * Mirrors `gl-settings-scm-views`' rows-grid + radio pattern; MCP/Hooks state
  * comes from the shared `agents` RPC signal rather than config settings.
  */
+const pathMarker = '\u0000';
+
+function renderWithPath(message: string, path: string): unknown {
+	const [before, after = ''] = message.split(pathMarker);
+	const segments = path.split('/');
+	return html`${before}<code class="inline-code listing__path"
+			>${segments.map((segment, i) => (i < segments.length - 1 ? html`${segment}/<wbr />` : segment))}</code
+		>${after}`;
+}
+
 @customElement('gl-settings-agents')
 export class GlSettingsAgents extends SignalWatcher(LitElement) {
 	static override styles = [
@@ -214,6 +225,34 @@ export class GlSettingsAgents extends SignalWatcher(LitElement) {
 			.error span {
 				flex: 1;
 			}
+
+			.listing--paused {
+				display: flex;
+				flex-wrap: wrap;
+				gap: var(--gl-space-8);
+				align-items: center;
+				padding: var(--gl-space-10) var(--gl-space-12);
+				margin-block-end: var(--gl-space-12);
+				font-size: 1.2rem;
+				line-height: 1.5;
+				color: var(--gl-color-feedback-warning-fg);
+				background-color: var(--gl-color-feedback-warning-bg);
+				border: var(--gl-border-width) solid var(--gl-color-feedback-warning-border);
+				border-radius: var(--gl-radius-md);
+			}
+
+			.listing--paused > code-icon {
+				flex: none;
+			}
+
+			.listing__message {
+				flex: 1;
+				min-width: 20rem;
+			}
+
+			.listing__path {
+				overflow-wrap: anywhere;
+			}
 		`,
 	];
 
@@ -222,6 +261,12 @@ export class GlSettingsAgents extends SignalWatcher(LitElement) {
 
 	@property({ attribute: false })
 	actions?: SettingsActions;
+
+	@state()
+	private _listingRetry: 'idle' | 'busy' | 'failed' = 'idle';
+
+	@query('.listing__retry')
+	private _listingRetryButton?: GlButton;
 
 	private get ai(): AIState | undefined {
 		return this._state.aiState.get();
@@ -253,7 +298,7 @@ export class GlSettingsAgents extends SignalWatcher(LitElement) {
 						?installing=${walkthrough?.kepler.installing === true}
 					></gl-kepler-banner>`
 				: nothing
-		}${this.renderAgents()}`;
+		}${this.ai?.enabled && this.ai.orgEnabled ? this.renderClaudeLiveListing() : nothing}${this.renderAgents()}`;
 	}
 
 	private renderAgents(): unknown {
@@ -322,6 +367,60 @@ export class GlSettingsAgents extends SignalWatcher(LitElement) {
 				),
 			)}
 		</div>`;
+	}
+
+	private renderClaudeLiveListing() {
+		const listing = this._state.claudeLiveListing.get();
+		const paused = listing?.paused === true ? listing : undefined;
+		const busy = this._listingRetry === 'busy';
+
+		return html`<div class=${paused != null ? 'listing--paused' : ''}>
+			${paused != null ? html`<code-icon icon="warning" aria-hidden="true"></code-icon>` : nothing}
+			<span class="listing__message" role="status"
+				>${
+					paused != null
+						? html`${renderWithPath(l10n.t("Live Claude Code session status is paused because {0} didn't respond.", pathMarker), paused.path)}${
+								this._listingRetry === 'failed'
+									? html` ${renderWithPath(l10n.t("{0} still didn't respond.", pathMarker), paused.path)}`
+									: nothing
+							}`
+						: nothing
+				}</span
+			>
+			${
+				paused != null
+					? html`<gl-button
+								class="listing__retry"
+								appearance="secondary"
+								?disabled=${busy}
+								@click=${() => void this.retryClaudeLiveListing()}
+								>${busy ? html`<code-icon icon="loading" modifier="spin" aria-hidden="true"></code-icon> ` : nothing}${l10n.t('Try Again')}</gl-button
+							>${
+								paused.canOpenPrivacySettings
+									? html`<gl-button
+											appearance="secondary"
+											@click=${() => void this.actions?.openPrivacySecuritySettings()}
+											>${l10n.t('Open Privacy & Security')}</gl-button
+										>`
+									: nothing
+							}`
+					: nothing
+			}
+		</div>`;
+	}
+
+	private async retryClaudeLiveListing(): Promise<void> {
+		if (this.actions == null || this._listingRetry === 'busy') return;
+
+		const hadFocus = this.shadowRoot?.activeElement === this._listingRetryButton;
+		this._listingRetry = 'busy';
+		const recovered = await this.actions.retryClaudeLiveListing();
+		this._listingRetry = recovered ? 'idle' : 'failed';
+		if (recovered || !hadFocus) return;
+
+		await this.updateComplete;
+		await this._listingRetryButton?.updateComplete;
+		this._listingRetryButton?.focus();
 	}
 
 	private renderSection(kind: AgentInfo['kind'], list: AgentInfo[]) {

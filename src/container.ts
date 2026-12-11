@@ -1,9 +1,10 @@
 import type { ConfigurationChangeEvent, Disposable, Event, ExtensionContext } from 'vscode';
 import { EventEmitter, ExtensionMode } from 'vscode';
 import { IpcService } from '@env/ipc/ipcService.js';
-import type { GkCliService, GkMcpService } from '@env/providers.js';
+import type { ClaudeLiveListingGuard, GkCliService, GkMcpService } from '@env/providers.js';
 import {
 	getAgentSessionProviders,
+	getClaudeLiveListingGuard,
 	getGkCliService,
 	getGkMcpService,
 	getSharedGKStorageLocationProvider,
@@ -228,6 +229,12 @@ export class Container {
 		return this._gkMcpService;
 	}
 
+	private readonly _claudeLiveListingGuard: ClaudeLiveListingGuard | undefined;
+
+	get claudeLiveListing(): ClaudeLiveListingGuard | undefined {
+		return this._claudeLiveListingGuard;
+	}
+
 	private _agentStatusService: AgentStatusService | undefined;
 
 	get agentStatus(): AgentStatusService | undefined {
@@ -354,6 +361,7 @@ export class Container {
 			}),
 		);
 
+		this._claudeLiveListingGuard = getClaudeLiveListingGuard(this);
 		this._disposables.push(this._onDidChangeAgentStatus, {
 			dispose: () => this._agentStatusService?.dispose(),
 		});

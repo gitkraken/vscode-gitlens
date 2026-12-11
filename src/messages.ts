@@ -40,6 +40,10 @@ export function showBlameInvalidIgnoreRevsFileWarningMessage(
 	);
 }
 
+export function openMacPrivacySecuritySettings(): Promise<boolean> {
+	return openUrl('x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security');
+}
+
 export async function showClaudeLiveListingBlockedWarningMessage(path: string, retry: () => void): Promise<void> {
 	const tryAgain = { title: l10n.t('Try Again') };
 	const openSettings = { title: l10n.t('Open Privacy & Security') };
@@ -58,7 +62,7 @@ export async function showClaudeLiveListingBlockedWarningMessage(path: string, r
 	if (result === tryAgain) {
 		retry();
 	} else if (result === openSettings) {
-		void openUrl('x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security');
+		void openMacPrivacySecuritySettings();
 		return showClaudeLiveListingBlockedWarningMessage(path, retry);
 	}
 }

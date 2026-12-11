@@ -1,4 +1,5 @@
-import { Disposable, env } from 'vscode';
+import { Disposable, env, window } from 'vscode';
+import { isMac } from '@env/platform.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import type { GkAgent } from '../../../agents/agentService.js';
 import { isCliAgent } from '../../../agents/agentService.js';
@@ -9,6 +10,7 @@ import type {
 } from '../../../agents/models/agentSessionState.js';
 import { areHooksOfferedForAgent, getManualActivationHint } from '../../../agents/utils/agentHooks.js';
 import type { Container } from '../../../container.js';
+import { openMacPrivacySecuritySettings } from '../../../messages.js';
 import type { AgentDescriptor } from '../../../plus/agents/agentDescriptor.js';
 import { getNonCliAgents } from '../../../plus/agents/agentRegistry.js';
 import { configuration } from '../../../system/-webview/configuration.js';
@@ -16,7 +18,7 @@ import { getContext, onDidChangeContext } from '../../../system/-webview/context
 import { getHostAppName, toMcpInstallProvider } from '../../../system/-webview/vscode.js';
 import type { EventVisibilityBuffer, SubscriptionTracker } from '../eventVisibilityBuffer.js';
 import { createRpcEventSubscription } from '../eventVisibilityBuffer.js';
-import type { AgentInfo, RpcEventSubscription } from './types.js';
+import type { AgentInfo, ClaudeLiveListingState, RpcEventSubscription } from './types.js';
 
 export function toAgentInfo(d: AgentDescriptor): AgentInfo {
 	return {
@@ -66,6 +68,8 @@ export class AgentsService {
 
 	/** Fired when live agent sessions change, including a full resync when `agentStatus` itself swaps. */
 	readonly onSessionsChanged: RpcEventSubscription<AgentSessionState[]>;
+
+	readonly onClaudeLiveListingChanged: RpcEventSubscription<ClaudeLiveListingState>;
 
 	constructor(
 		private readonly container: Container,
@@ -117,6 +121,40 @@ export class AgentsService {
 			undefined,
 			tracker,
 		);
+
+		this.onClaudeLiveListingChanged = createRpcEventSubscription<ClaudeLiveListingState>(
+			buffer,
+			'claudeLiveListingChanged',
+			'save-last',
+			buffered => {
+				let last = this.getClaudeLiveListingStateCore();
+				const update = () => {
+					const state = this.getClaudeLiveListingStateCore();
+					if (state.paused === last.paused && (!state.paused || (last.paused && state.path === last.path))) {
+						return;
+					}
+
+					last = state;
+					buffered(state);
+				};
+
+				return Disposable.from(
+					this.container.storage.onDidChange(e => {
+						if (e.type === 'global' && e.keys.includes('agents:claude:liveListing')) {
+							update();
+						}
+					}),
+					// KEEP: another window's write to global storage raises no change event here
+					window.onDidChangeWindowState(e => {
+						if (e.focused) {
+							update();
+						}
+					}),
+				);
+			},
+			undefined,
+			tracker,
+		);
 	}
 
 	/** Subscribes to a `container.agentStatus`-owned emitter, resubscribing whenever the container
@@ -145,6 +183,23 @@ export class AgentsService {
 				subscription?.dispose();
 			},
 		});
+	}
+
+	getClaudeLiveListingState(): Promise<ClaudeLiveListingState> {
+		return Promise.resolve(this.getClaudeLiveListingStateCore());
+	}
+
+	retryClaudeLiveListing(): Promise<boolean> {
+		return this.container.claudeLiveListing?.retry() ?? Promise.resolve(false);
+	}
+
+	async openPrivacySecuritySettings(): Promise<void> {
+		await openMacPrivacySecuritySettings();
+	}
+
+	private getClaudeLiveListingStateCore(): ClaudeLiveListingState {
+		const path = this.container.claudeLiveListing?.pausedPath;
+		return path != null ? { paused: true, path: path, canOpenPrivacySettings: isMac } : { paused: false };
 	}
 
 	/** Gets current live agent sessions. */
