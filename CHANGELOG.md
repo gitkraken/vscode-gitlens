@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
   - Adds a _Hidden Refs_ section to GitLens settings to turn the built-in patterns on or off and add your own, with validation
   - Adds a `gitlens.hiddenRefPatterns` setting &mdash; set a pattern to `false` to show its refs again
 - Adds _Start Work on an Issue_ to _Launchpad_ and to the _Launchpad_ view's title bar &mdash; choose one of your issues and create a branch or worktree for it; in _Launchpad_ it's selected by default when you have no pull requests, and _Back_ returns to your pull requests
+- Adds _Files Touched_ under each contributor in branch comparisons &mdash; lists each file once and opens its final comparison diff, including changes by other contributors to the same file; excludes merge commits &mdash; refs [#762](https://github.com/gitkraken/vscode-gitlens/issues/762) by Arleigh ([@737](https://github.com/737))
 
 ### Changed
 
