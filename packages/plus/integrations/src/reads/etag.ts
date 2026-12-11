@@ -200,6 +200,11 @@ export interface IssueEtagFields {
 	 */
 	labelsRule?: number;
 	/**
+	 * Linear only: the row's `labels` as {@link linearLabelEtagKeys} spells them, so a label renamed or recolored
+	 * changes the etag whether or not the issue's update time moves (a rename doesn't move it).
+	 */
+	labelKeys?: readonly string[];
+	/**
 	 * Linear only: the row's `syncedWith` links as {@link linearSyncedWithEtagKeys} spells them, so a link added, removed
 	 * or moved to other coordinates changes the etag whether or not the issue's update time moves. `null` on a
 	 * full row without `syncedWith` (held from before it existed, or read while Linear failed to resolve it), which
@@ -231,9 +236,18 @@ export const azureWorkItemViewerRule = 1;
 /**
  * {@link IssueEtagFields.labelsRule}: the version of the rule a Linear issue's `labels` are read by, stamped on both
  * sides of its etag, so every row a caller holds from before they were read is read in full once. 1: the first ten
- * labels (provider-apis 0.72.0), where it used to fill an empty list.
+ * labels (provider-apis 0.72.0), where it used to fill an empty list. 2: their names and colors in the etag
+ * ({@link IssueEtagFields.labelKeys}).
  */
-export const linearIssueLabelsRule = 1;
+export const linearIssueLabelsRule = 2;
+
+/**
+ * SEE: live check on 2026-12-11 (#6593): renaming a label left an issue's `updatedAt` as it was; adding, removing
+ * or deleting one moved it.
+ */
+export function linearLabelEtagKeys(labels: readonly { name: string; color?: string | null }[]): string[] {
+	return labels.map(label => JSON.stringify([label.name, label.color ?? null])).sort();
+}
 
 /**
  * A Linear row's sync links in its etag, sorted: each as its GitHub id and, when known, the coordinates a host matches
@@ -316,6 +330,7 @@ export function issueEtagFieldsFromShape(issue: IssueShape): IssueEtagFields {
 	}
 	if (issue.provider?.id === IssuesCloudHostIntegrationId.Linear) {
 		fields.labelsRule = linearIssueLabelsRule;
+		fields.labelKeys = linearLabelEtagKeys(issue.labels ?? []);
 		fields.syncedWithKeys = issue.syncedWith != null ? linearSyncedWithEtagKeys(issue.syncedWith) : null;
 	}
 	return fields;
@@ -417,6 +432,9 @@ export function issueEtag(fields: IssueEtagFields, includes: readonly IssueEtagI
 	}
 	if (fields.labelsRule != null) {
 		state.push(fields.labelsRule);
+	}
+	if (fields.labelKeys != null) {
+		state.push(['labels', ...fields.labelKeys]);
 	}
 	// Only where it is set, so every other provider's etag stays exactly what it was. An unknown list is spelled
 	// apart from every known one, so it never compares unchanged.
