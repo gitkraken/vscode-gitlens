@@ -43,6 +43,16 @@ const strategySettings = {
 	rebaseMerge: 'allowRebaseMerge',
 } as const;
 const mergeStrategies: AzurePullRequestMergeStrategy[] = ['noFastForward', 'squash', 'rebase', 'rebaseMerge'];
+const pullRequestResource = {
+	id: '9946fd70-0d40-406e-b686-b4744cbbcc37',
+	area: 'git',
+	resourceName: 'pullRequests',
+	routeTemplate: '{project}/_apis/{area}/repositories/{repositoryId}/{resource}/{pullRequestId}',
+};
+// KEEP: list a Server draft action only after a real installation of that released REST version confirmed it.
+const serverDraftActions: Record<string, readonly DraftAction[] | undefined> = {
+	'6.0': ['create', 'publish', 'convert-to-draft'],
+};
 
 type MergePolicy = {
 	isEnabled?: boolean;
@@ -59,6 +69,8 @@ type PullRequestSnapshot = Omit<AzureWrittenPullRequest, 'state'> & {
 	state: AzureWrittenPullRequest['state'] | undefined;
 };
 type WriteStatus = Extract<AzurePullRequestWriteResult, { ok: true }>['status'];
+type DraftAction = 'create' | AzurePullRequestDraftTransition['action'];
+type ServerDraftSupport = { actions: readonly DraftAction[]; unavailable: FailureReason };
 
 function isPathSegment(value: unknown): value is string {
 	return isWriteIdentifier(value) && value !== '.' && value !== '..' && !value.includes('/') && !value.includes('\\');
@@ -151,10 +163,9 @@ export function isAzurePullRequestWrite(options: WriteOptions): boolean {
 		return false;
 	}
 
-	const server = options.providerId === 'azure-devops-server';
 	if (options.action === 'create') {
 		return (
-			(options.draft === undefined || (!server && typeof options.draft === 'boolean')) &&
+			(options.draft === undefined || typeof options.draft === 'boolean') &&
 			isBranchRef(options.sourceRef) &&
 			isBranchRef(options.targetRef) &&
 			options.sourceRef !== options.targetRef &&
@@ -169,7 +180,6 @@ export function isAzurePullRequestWrite(options: WriteOptions): boolean {
 		case 'publish':
 		case 'convert-to-draft':
 			return (
-				!server &&
 				options.expectedVoteEffect === (options.action === 'publish' ? 'preserve' : 'clear') &&
 				Array.isArray(options.expectedReviewerVotes) &&
 				options.expectedReviewerVotes.every(isReviewerVote)
@@ -194,6 +204,37 @@ export function isAzurePullRequestWrite(options: WriteOptions): boolean {
 			);
 		default:
 			return false;
+	}
+}
+
+async function getServerDraftSupport(
+	request: ProviderRequestFunction,
+	headers: { Authorization: string },
+	collectionUrl: string,
+	apiVersion: string,
+): Promise<ServerDraftSupport> {
+	const verified = serverDraftActions[apiVersion];
+	if (verified == null) return { actions: [], unavailable: 'unsupported' };
+
+	try {
+		const { body } = await request<{ value?: Record<string, unknown>[] }>({
+			url: `${collectionUrl}/_apis/git`,
+			method: 'OPTIONS',
+			headers: headers,
+			redirect: 'error',
+		});
+		if (!Array.isArray(body?.value)) return { actions: [], unavailable: 'unknown' };
+
+		const locations = body.value.filter(location => sameIdentifier(location?.id, pullRequestResource.id));
+		const location = locations.length === 1 ? locations[0] : undefined;
+		const matches =
+			location?.area === pullRequestResource.area &&
+			location.resourceName === pullRequestResource.resourceName &&
+			location.routeTemplate === pullRequestResource.routeTemplate &&
+			location.releasedVersion === apiVersion;
+		return { actions: matches ? verified : [], unavailable: 'unsupported' };
+	} catch (ex) {
+		return { actions: [], unavailable: toAzurePullRequestWriteFailure(ex).reason };
 	}
 }
 
@@ -336,11 +377,14 @@ export class AzurePullRequestWriter {
 		const apiVersion = await resolveApiVersion();
 		if (apiVersion == null) throw new AzurePullRequestWriteError('unsupported');
 
-		const { body: repo } = await request<AzureRepository>({
-			url: `${route.collectionUrl}/${options.projectId}/_apis/git/repositories/${encodeAzurePathSegment(options.repository)}?api-version=${apiVersion}`,
-			headers: headers,
-			redirect: 'error',
-		});
+		const [{ body: repo }, drafts] = await Promise.all([
+			request<AzureRepository>({
+				url: `${route.collectionUrl}/${options.projectId}/_apis/git/repositories/${encodeAzurePathSegment(options.repository)}?api-version=${apiVersion}`,
+				headers: headers,
+				redirect: 'error',
+			}),
+			getServerDraftSupport(request, headers, route.collectionUrl, apiVersion),
+		]);
 		if (
 			!isAzureGuid(repo?.id) ||
 			!sameIdentifier(repo.project?.id, options.projectId) ||
@@ -373,9 +417,11 @@ export class AzurePullRequestWriter {
 			isSessionCurrent,
 			route.collectionBaseUrl,
 			apiVersion,
+			drafts,
 		);
 	}
 
+	private readonly collectionUrl: string;
 	private readonly gitApiUrl: string;
 	private readonly repoUrl: string;
 	private readonly errorRedactions: readonly string[];
@@ -388,6 +434,7 @@ export class AzurePullRequestWriter {
 		private readonly isSessionCurrent: () => Promise<boolean>,
 		private readonly baseUrl: string = azureBaseUrl,
 		private readonly apiVersion: string = '7.1',
+		private readonly serverDrafts?: ServerDraftSupport,
 	) {
 		const authorization = headers.Authorization;
 		const credential = authorization.startsWith('Basic ')
@@ -399,14 +446,22 @@ export class AzurePullRequestWriter {
 			credential,
 			accountId,
 		];
-		this.gitApiUrl = `${baseUrl}/${encodeAzurePathSegment(repository.organization)}/${repository.projectId}/_apis/git`;
+		this.collectionUrl = `${baseUrl}/${encodeAzurePathSegment(repository.organization)}`;
+		this.gitApiUrl = `${this.collectionUrl}/${repository.projectId}/_apis/git`;
 		this.repoUrl = `${this.gitApiUrl}/repositories/${repository.repositoryId}`;
 	}
 
-	private async getDraftPermissionFailure(): Promise<AzurePullRequestWriteFailure | undefined> {
-		if (this.repository.server != null) return { ok: false, reason: 'unsupported' };
+	private getDraftSupportFailure(action: DraftAction): AzurePullRequestWriteFailure | undefined {
+		return this.serverDrafts == null || this.serverDrafts.actions.includes(action)
+			? undefined
+			: { ok: false, reason: this.serverDrafts.unavailable };
+	}
 
-		const { organization, projectId, repositoryId } = this.repository;
+	private async getDraftPermissionFailure(action: DraftAction): Promise<AzurePullRequestWriteFailure | undefined> {
+		const unavailable = this.getDraftSupportFailure(action);
+		if (unavailable != null) return unavailable;
+
+		const { projectId, repositoryId } = this.repository;
 		const query = new URLSearchParams({
 			tokens: `repoV2/${projectId}/${repositoryId}`,
 			alwaysAllowAdministrators: 'false',
@@ -414,7 +469,7 @@ export class AzurePullRequestWriter {
 		});
 		try {
 			const { body } = await this.request<{ value?: unknown[] }>({
-				url: `${azureBaseUrl}/${encodeAzurePathSegment(organization)}/_apis/permissions/${gitSecurityNamespace}/${pullRequestContribute}?${query.toString()}`,
+				url: `${this.collectionUrl}/_apis/permissions/${gitSecurityNamespace}/${pullRequestContribute}?${query.toString()}`,
 				headers: this.headers,
 				redirect: 'error',
 			});
@@ -428,21 +483,23 @@ export class AzurePullRequestWriter {
 	}
 
 	async getCreateCapability(): Promise<AzurePullRequestCreateCapabilityResult> {
-		const failure = await this.getDraftPermissionFailure();
+		const failure = await this.getDraftPermissionFailure('create');
 		return {
 			ok: true,
 			accountId: this.accountId,
 			repository: this.repository,
-			...(failure == null && { supportsDraft: true }),
+			...(failure == null
+				? { supportsDraft: true }
+				: this.repository.server != null && { draftUnavailableReason: failure.reason }),
 		};
 	}
 
 	private async getOrganizationUserId(): Promise<string | AzurePullRequestWriteFailure> {
-		if (this.repository.server != null) return { ok: false, reason: 'unsupported' };
+		if (this.repository.server != null) return this.accountId;
 
 		try {
 			const { body } = await this.request<{ authenticatedUser?: { id?: unknown } }>({
-				url: `${azureBaseUrl}/${encodeAzurePathSegment(this.repository.organization)}/_apis/connectionData`,
+				url: `${this.collectionUrl}/_apis/connectionData`,
 				headers: this.headers,
 				redirect: 'error',
 			});
@@ -458,16 +515,15 @@ export class AzurePullRequestWriter {
 		raw: AzurePullRequest,
 		pr: AzureWrittenPullRequest,
 	): AzurePullRequestDraftTransition | AzurePullRequestWriteFailure {
-		if (
-			this.repository.server != null ||
-			pr.isDraft == null ||
-			pr.reviewerVotes == null ||
-			!isAzureGuid(raw.createdBy?.id)
-		) {
+		if (pr.isDraft == null || pr.reviewerVotes == null || !isAzureGuid(raw.createdBy?.id)) {
 			return { ok: false, reason: 'unsupported' };
 		}
 		if (raw.status !== 'active') return { ok: false, reason: 'conflict' };
 		if (!sameIdentifier(raw.createdBy.id, viewerId)) return { ok: false, reason: 'forbidden' };
+		// KEEP: Server publish is confirmed only from a draft whose reviewers hold no vote.
+		if (this.repository.server != null && pr.isDraft && pr.reviewerVotes.length > 0) {
+			return { ok: false, reason: 'unsupported' };
+		}
 
 		return pr.isDraft
 			? { action: 'publish', voteEffect: 'preserve' }
@@ -477,21 +533,21 @@ export class AzurePullRequestWriter {
 	private async resolveDraftTransition(
 		raw: AzurePullRequest,
 		pr: AzureWrittenPullRequest,
-	): Promise<AzurePullRequestDraftTransition | undefined> {
-		if (
-			this.repository.server != null ||
-			raw.status !== 'active' ||
-			pr.isDraft == null ||
-			pr.reviewerVotes == null
-		) {
-			return undefined;
+	): Promise<AzurePullRequestDraftTransition | FailureReason | undefined> {
+		if (raw.status !== 'active') return undefined;
+		if (pr.isDraft == null || pr.reviewerVotes == null) {
+			return this.getDraftSupportFailure('publish')?.reason ?? 'unsupported';
 		}
 
-		const [viewerId, failure] = await Promise.all([this.getOrganizationUserId(), this.getDraftPermissionFailure()]);
-		if (failure != null || typeof viewerId !== 'string') return undefined;
+		const [viewerId, failure] = await Promise.all([
+			this.getOrganizationUserId(),
+			this.getDraftPermissionFailure(pr.isDraft ? 'publish' : 'convert-to-draft'),
+		]);
+		if (failure != null) return failure.reason;
+		if (typeof viewerId !== 'string') return viewerId.reason;
 
 		const transition = this.getDraftTransition(viewerId, raw, pr);
-		return 'action' in transition ? transition : undefined;
+		return 'action' in transition ? transition : transition.reason;
 	}
 
 	async resolveTarget(number: number): Promise<AzurePullRequestWriteTargetResult> {
@@ -509,7 +565,9 @@ export class AzurePullRequestWriter {
 			accountId: this.accountId,
 			pullRequest: targetSha === undefined ? pullRequest : { ...pullRequest, targetSha: targetSha },
 			capabilities: {
-				...(transition != null && { draftTransition: transition }),
+				...(typeof transition === 'object'
+					? { draftTransition: transition }
+					: this.repository.server != null && transition != null && { draftUnavailableReason: transition }),
 				edit: state === 'active' || state === 'abandoned',
 				abandon: state === 'active',
 				reactivate: state === 'abandoned',
@@ -520,10 +578,13 @@ export class AzurePullRequestWriter {
 
 	async write(options: WriteOptions): Promise<AzurePullRequestWriteResult> {
 		if (options.action === 'create') {
-			if (options.draft === true) {
-				const failure = await this.getDraftPermissionFailure();
-				if (failure != null) return failure;
-			}
+			const failure =
+				options.draft === true
+					? await this.getDraftPermissionFailure('create')
+					: options.draft === false
+						? this.getDraftSupportFailure('create')
+						: undefined;
+			if (failure != null) return failure;
 
 			return this.save(options, {
 				sourceRefName: options.sourceRef,
@@ -537,7 +598,7 @@ export class AzurePullRequestWriter {
 		if (options.action === 'publish' || options.action === 'convert-to-draft') {
 			const [viewerId, failure] = await Promise.all([
 				this.getOrganizationUserId(),
-				this.getDraftPermissionFailure(),
+				this.getDraftPermissionFailure(options.action),
 			]);
 			if (failure != null) return failure;
 			if (typeof viewerId !== 'string') return viewerId;
@@ -774,7 +835,7 @@ export class AzurePullRequestWriter {
 			title: raw.title,
 			description: raw.description ?? '',
 			state: state,
-			...(this.repository.server == null && {
+			...((this.serverDrafts == null || this.serverDrafts.actions.length > 0) && {
 				isDraft: typeof raw.isDraft === 'boolean' ? raw.isDraft : undefined,
 				reviewerVotes: getReviewerVotes(raw),
 			}),
@@ -839,7 +900,7 @@ export class AzurePullRequestWriter {
 			'api-version': this.repository.server == null ? '7.1-preview.1' : '5.0-preview.1',
 			artifactId: `vstfs:///CodeReview/CodeReviewId/${this.repository.projectId}/${number}`,
 		});
-		const url = `${this.baseUrl}/${encodeAzurePathSegment(this.repository.organization)}/${this.repository.projectId}/_apis/policy/evaluations`;
+		const url = `${this.collectionUrl}/${this.repository.projectId}/_apis/policy/evaluations`;
 		try {
 			for await (const evaluations of this.readPages<{
 				status?: string;
@@ -880,7 +941,12 @@ export class AzurePullRequestWriter {
 		let status: WriteStatus | undefined;
 		switch (options.action) {
 			case 'create':
-				if (this.repository.server == null && snapshot.isDraft !== (options.draft ?? false)) break;
+				if (
+					(this.repository.server == null || options.draft !== undefined) &&
+					snapshot.isDraft !== (options.draft ?? false)
+				) {
+					break;
+				}
 				if (options.draft !== undefined && snapshot.reviewerVotes == null) break;
 
 				if (state === 'active' && sourceRef === options.sourceRef && targetRef === options.targetRef) {

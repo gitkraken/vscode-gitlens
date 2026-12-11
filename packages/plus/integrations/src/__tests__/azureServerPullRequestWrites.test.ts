@@ -16,7 +16,9 @@ const providerId = GitSelfManagedHostIntegrationId.AzureDevOpsServer;
 const collectionId = 'fd62411b-0000-4000-8000-000000000001';
 const project = { id: '12ba3e78-27d9-4ad4-82a2-4142734e75f0', name: 'Shared Project' };
 const repo = { id: '58650c76-e42c-4377-9ddd-8c2fdecabaa5', name: 'Shared Repo', project: project };
-const accountId = 'collection-local-user';
+const accountId = 'fd62411b-5132-44be-875f-1960fcdd88e7';
+const reviewerId = '0b5e3b1c-6f0a-4f0e-9d53-1d0a3a1f6f11';
+const permissionRoute = 'DefaultCollection/_apis/permissions/2e9eb7ed-3c0a-47d4-87c1-0ffdd275fd87/16384';
 const sourceRef = 'refs/heads/feature';
 const targetRef = 'refs/heads/main';
 const sourceSha = 'a'.repeat(40);
@@ -25,6 +27,9 @@ const pr = {
 	pullRequestId: 42,
 	repository: repo,
 	status: 'active',
+	isDraft: false,
+	createdBy: { id: accountId },
+	reviewers: [] as { id: string; vote: number }[],
 	title: 'Original',
 	description: '',
 	sourceRefName: sourceRef,
@@ -115,6 +120,12 @@ function setup(version = '6.0', baseUrl = 'https://server.test/tfs', configuredU
 			assert.equal(url.searchParams.get('api-version'), '5.0-preview.1');
 			return Response.json({ value: [] });
 		}
+		if (call.route === permissionRoute) {
+			assert.equal(url.searchParams.get('api-version'), version);
+			assert.equal(url.searchParams.get('tokens'), `repoV2/${project.id}/${repo.id}`);
+			assert.equal(url.searchParams.get('alwaysAllowAdministrators'), 'false');
+			return Response.json({ count: 1, value: [true] });
+		}
 		if (call.route === `${git}/policy/configurations`) {
 			assert.equal(url.searchParams.get('api-version'), '5.0-preview.1');
 			assert.equal(url.searchParams.get('repositoryId'), repo.id);
@@ -185,42 +196,356 @@ function completion(
 	};
 }
 
+function draftCreate(scope: AzureServerPullRequestWriteScope) {
+	return {
+		...writeScope(scope),
+		action: 'create',
+		title: 'New',
+		sourceRef: sourceRef,
+		targetRef: targetRef,
+	} satisfies AzureServerPullRequestWriteOptions;
+}
+
+function transition(
+	scope: AzureServerPullRequestWriteScope,
+	action: 'publish' | 'convert-to-draft',
+	votes: { reviewerId: string; vote: number }[],
+) {
+	return {
+		...writeScope(scope),
+		action: action,
+		number: 42,
+		expectedVoteEffect: action === 'publish' ? 'preserve' : 'clear',
+		expectedReviewerVotes: votes,
+	} satisfies AzureServerPullRequestWriteOptions;
+}
+
+async function expectNoServerDrafts(
+	server: ReturnType<typeof setup>,
+	manager: IntegrationManager,
+	reason: 'unsupported' | 'unknown',
+): Promise<void> {
+	const capability = await manager.getAzurePullRequestCreateCapability(server.scope);
+	assert.ok(capability.ok);
+	assert.equal(capability.supportsDraft, undefined);
+	assert.equal(capability.draftUnavailableReason, reason);
+	const target = await manager.resolveAzurePullRequestWriteTarget({ ...server.scope, number: 42 });
+	assert.ok(target.ok);
+	assert.equal(target.capabilities.draftTransition, undefined);
+	assert.equal(target.capabilities.draftUnavailableReason, reason);
+	assert.equal('isDraft' in target.pullRequest, false);
+	assert.equal('reviewerVotes' in target.pullRequest, false);
+
+	const refused = { ok: false, reason: reason };
+	for (const draft of [true, false]) {
+		assert.deepEqual(await manager.writeAzurePullRequest({ ...draftCreate(server.scope), draft: draft }), refused);
+	}
+	assert.deepEqual(await manager.writeAzurePullRequest(transition(server.scope, 'convert-to-draft', [])), refused);
+	assert.deepEqual(await manager.writeAzurePullRequest(transition(server.scope, 'publish', [])), refused);
+	assert.equal(server.mutations().length, 0);
+
+	const created = await manager.writeAzurePullRequest(draftCreate(server.scope));
+	assert.ok(created.ok, JSON.stringify(created));
+	assert.equal('isDraft' in created.pullRequest, false);
+	const edited = await manager.writeAzurePullRequest({
+		...writeScope(server.scope),
+		action: 'edit',
+		number: 42,
+		title: 'Edited',
+	});
+	assert.ok(edited.ok, JSON.stringify(edited));
+	assert.equal(server.mutations().length, 2);
+}
+
 suite('IntegrationManager Azure DevOps Server pull request writes', () => {
-	test('omits Services draft capabilities and rejects runtime draft requests', async () => {
+	test('creates a Server 2020 draft with one POST and confirms it from the canonical PR', async () => {
 		await withServer(async (server, manager) => {
 			const capability = await manager.getAzurePullRequestCreateCapability(server.scope);
 			assert.ok(capability.ok);
-			assert.equal(capability.supportsDraft, undefined);
+			assert.equal(capability.supportsDraft, true);
+			assert.equal(capability.draftUnavailableReason, undefined);
+
+			const result = await manager.writeAzurePullRequest({ ...draftCreate(server.scope), draft: true });
+			assert.ok(result.ok, JSON.stringify(result));
+			assert.equal(result.status, 'created');
+			assert.equal(result.pullRequest.isDraft, true);
+			assert.deepEqual(result.pullRequest.reviewerVotes, []);
+			assert.equal(result.pullRequest.repository.server?.organizationId, collectionId);
+			assert.equal(server.mutations().length, 1);
+			assert.equal(server.mutations()[0].method, 'POST');
+			assert.equal(server.mutations()[0].body.isDraft, true);
+			const dispatched = server.calls.indexOf(server.mutations()[0]);
+			assert.ok(
+				server.calls
+					.slice(dispatched + 1)
+					.some(c => c.method === 'GET' && c.route.endsWith('/pullrequests/42')),
+			);
+		});
+	});
+
+	test('converts an active Server 2020 PR to draft, clears its vote and publishes it again', async () => {
+		await withServer(async (server, manager) => {
+			server.fixture.current.reviewers = [{ id: reviewerId, vote: 10 }];
+			const target = await manager.resolveAzurePullRequestWriteTarget({ ...server.scope, number: 42 });
+			assert.ok(target.ok);
+			assert.equal(target.accountId, accountId);
+			assert.equal(target.pullRequest.isDraft, false);
+			assert.deepEqual(target.capabilities.draftTransition, { action: 'convert-to-draft', voteEffect: 'clear' });
+			assert.equal(target.capabilities.draftUnavailableReason, undefined);
+			const votes = [{ reviewerId: reviewerId, vote: 10 }];
+			assert.deepEqual(target.pullRequest.reviewerVotes, votes);
+
+			server.fixture.current.reviewers = [{ id: reviewerId, vote: -10 }];
+			assert.deepEqual(await manager.writeAzurePullRequest(transition(server.scope, 'convert-to-draft', votes)), {
+				ok: false,
+				reason: 'conflict',
+			});
+			assert.equal(server.mutations().length, 0);
+
+			server.fixture.current.reviewers = [{ id: reviewerId, vote: 10 }];
+			server.fixture.respond = ({ method, body }) => {
+				if (method === 'PATCH' && body.isDraft === true) {
+					server.fixture.current.reviewers = [{ id: reviewerId, vote: 0 }];
+				}
+				return undefined;
+			};
+			const draft = await manager.writeAzurePullRequest(transition(server.scope, 'convert-to-draft', votes));
+			assert.ok(draft.ok, JSON.stringify(draft));
+			assert.equal(draft.status, 'updated');
+			assert.equal(draft.pullRequest.isDraft, true);
+			assert.deepEqual(draft.pullRequest.reviewerVotes, []);
+
+			const publishTarget = await manager.resolveAzurePullRequestWriteTarget({ ...server.scope, number: 42 });
+			assert.ok(publishTarget.ok);
+			assert.deepEqual(publishTarget.capabilities.draftTransition, { action: 'publish', voteEffect: 'preserve' });
+			assert.deepEqual(publishTarget.capabilities.complete, { kind: 'unavailable', reason: 'policy-blocked' });
+			const published = await manager.writeAzurePullRequest(transition(server.scope, 'publish', []));
+			assert.ok(published.ok, JSON.stringify(published));
+			assert.equal(published.pullRequest.isDraft, false);
+			assert.deepEqual(published.pullRequest.reviewerVotes, []);
+			assert.deepEqual(
+				server.mutations().map(c => [c.method, c.body]),
+				[
+					['PATCH', { isDraft: true }],
+					['PATCH', { isDraft: false }],
+				],
+			);
+		});
+	});
+
+	test('withholds Server publish for a draft that reports a vote', async () => {
+		await withServer(async (server, manager) => {
+			server.fixture.current = {
+				...server.fixture.current,
+				isDraft: true,
+				reviewers: [{ id: reviewerId, vote: 10 }],
+			};
 			const target = await manager.resolveAzurePullRequestWriteTarget({ ...server.scope, number: 42 });
 			assert.ok(target.ok);
 			assert.equal(target.capabilities.draftTransition, undefined);
-			assert.equal(target.pullRequest.isDraft, undefined);
-			const create = {
-				...writeScope(server.scope),
-				action: 'create',
-				draft: true,
-				title: 'Draft',
-				sourceRef: sourceRef,
-				targetRef: targetRef,
-			} as const;
+			assert.equal(target.capabilities.draftUnavailableReason, 'unsupported');
+			assert.equal(target.capabilities.edit, true);
 			assert.deepEqual(
-				await manager.writeAzurePullRequest(create as unknown as AzureServerPullRequestWriteOptions),
-				{ ok: false, reason: 'invalid-input' },
+				await manager.writeAzurePullRequest(
+					transition(server.scope, 'publish', [{ reviewerId: reviewerId, vote: 10 }]),
+				),
+				{ ok: false, reason: 'unsupported' },
 			);
-			const convert = {
-				...writeScope(server.scope),
-				action: 'convert-to-draft',
-				number: 42,
-				expectedReviewerVotes: [],
-				expectedVoteEffect: 'clear',
-			};
-			assert.deepEqual(await manager.writeAzurePullRequest(convert as AzureServerPullRequestWriteOptions), {
+			assert.equal(server.mutations().length, 0);
+		});
+	});
+
+	for (const [name, permission, reason] of [
+		['an authoritative denial', () => Response.json({ count: 1, value: [false] }), 'forbidden'],
+		[
+			'a missing scope',
+			() =>
+				Response.json(
+					{ message: 'The token does not have the required scope.' },
+					{ status: 403, headers: { 'WWW-Authenticate': 'Bearer error="insufficient_scope"' } },
+				),
+			'insufficient-scope',
+		],
+		['an unreadable permission', () => Response.json({ value: ['true'] }), 'unknown'],
+		['a failed permission read', () => Response.json({}, { status: 500 }), 'unknown'],
+	] as const) {
+		test(`reports ${name} as the Server draft reason and sends no write`, async () => {
+			await withServer(async (server, manager) => {
+				server.fixture.respond = call => (call.route === permissionRoute ? permission() : undefined);
+				const capability = await manager.getAzurePullRequestCreateCapability(server.scope);
+				assert.ok(capability.ok);
+				assert.equal(capability.supportsDraft, undefined);
+				assert.equal(capability.draftUnavailableReason, reason);
+				const target = await manager.resolveAzurePullRequestWriteTarget({ ...server.scope, number: 42 });
+				assert.ok(target.ok);
+				assert.equal(target.capabilities.draftTransition, undefined);
+				assert.equal(target.capabilities.draftUnavailableReason, reason);
+				assert.equal(target.capabilities.edit, true);
+				assert.equal(target.capabilities.abandon, true);
+				assert.equal(target.capabilities.complete.kind, 'available');
+
+				const refused = { ok: false, reason: reason };
+				assert.deepEqual(
+					await manager.writeAzurePullRequest({ ...draftCreate(server.scope), draft: true }),
+					refused,
+				);
+				assert.deepEqual(
+					await manager.writeAzurePullRequest(transition(server.scope, 'convert-to-draft', [])),
+					refused,
+				);
+				assert.equal(server.mutations().length, 0);
+
+				const created = await manager.writeAzurePullRequest(draftCreate(server.scope));
+				assert.ok(created.ok, JSON.stringify(created));
+				assert.equal(server.mutations().length, 1);
+				assert.equal('isDraft' in server.mutations()[0].body, false);
+			});
+		});
+	}
+
+	test('refuses Server draft transitions by another author, on a stale state and on a closed PR', async () => {
+		await withServer(async (server, manager) => {
+			const convert = transition(server.scope, 'convert-to-draft', []);
+			server.fixture.current.createdBy = { id: reviewerId };
+			const target = await manager.resolveAzurePullRequestWriteTarget({ ...server.scope, number: 42 });
+			assert.ok(target.ok);
+			assert.equal(target.capabilities.draftTransition, undefined);
+			assert.equal(target.capabilities.draftUnavailableReason, 'forbidden');
+			assert.deepEqual(await manager.writeAzurePullRequest(convert), { ok: false, reason: 'forbidden' });
+
+			server.fixture.current.createdBy = { id: accountId };
+			server.fixture.current.isDraft = true;
+			assert.deepEqual(await manager.writeAzurePullRequest(convert), { ok: false, reason: 'conflict' });
+
+			server.fixture.current = { ...server.fixture.current, isDraft: false, status: 'abandoned' };
+			const abandoned = await manager.resolveAzurePullRequestWriteTarget({ ...server.scope, number: 42 });
+			assert.ok(abandoned.ok);
+			assert.equal(abandoned.capabilities.draftTransition, undefined);
+			assert.equal(abandoned.capabilities.draftUnavailableReason, undefined);
+			assert.deepEqual(await manager.writeAzurePullRequest(convert), { ok: false, reason: 'conflict' });
+			assert.equal(server.mutations().length, 0);
+		});
+	});
+
+	test('never reads a missing Server draft flag as published', async () => {
+		await withServer(async (server, manager) => {
+			const { isDraft: _, ...withoutFlag } = pr;
+			server.fixture.respond = call =>
+				call.method === 'GET' && call.route.endsWith('/pullrequests/42')
+					? Response.json(withoutFlag)
+					: undefined;
+			const target = await manager.resolveAzurePullRequestWriteTarget({ ...server.scope, number: 42 });
+			assert.ok(target.ok);
+			assert.equal(target.pullRequest.isDraft, undefined);
+			assert.equal(target.capabilities.draftTransition, undefined);
+			assert.equal(target.capabilities.draftUnavailableReason, 'unsupported');
+			assert.deepEqual(await manager.writeAzurePullRequest(transition(server.scope, 'convert-to-draft', [])), {
 				ok: false,
-				reason: 'invalid-input',
+				reason: 'unsupported',
 			});
 			assert.equal(server.mutations().length, 0);
 		});
 	});
+
+	test('keeps an unconfirmed or refused Server draft write to a single request', async () => {
+		await withServer(async (server, manager) => {
+			const convert = transition(server.scope, 'convert-to-draft', []);
+			server.fixture.respond = ({ method }) =>
+				method === 'PATCH'
+					? Response.json(
+							{
+								typeKey: 'GitPullRequestNotEditableException',
+								message: 'The pull request is not editable.',
+							},
+							{ status: 400 },
+						)
+					: undefined;
+			assert.deepEqual(await manager.writeAzurePullRequest(convert), { ok: false, reason: 'conflict' });
+			assert.equal(server.mutations().length, 1);
+
+			server.fixture.respond = ({ method }) => (method === 'PATCH' ? Response.json(pr) : undefined);
+			assert.deepEqual(await manager.writeAzurePullRequest(convert), { ok: false, reason: 'outcome-unknown' });
+			assert.equal(server.mutations().length, 2);
+
+			let read = 0;
+			server.fixture.respond = ({ method, route }) => {
+				if (method !== 'GET' || !route.endsWith('/pullrequests/42')) return undefined;
+
+				read++;
+				return read > 1 ? Response.json({}, { status: 503 }) : undefined;
+			};
+			assert.deepEqual(await manager.writeAzurePullRequest(convert), { ok: false, reason: 'outcome-unknown' });
+			assert.equal(server.mutations().length, 3);
+
+			server.fixture.respond = ({ method }) => {
+				if (method === 'POST') throw new TypeError('fetch failed');
+
+				return undefined;
+			};
+			assert.deepEqual(await manager.writeAzurePullRequest({ ...draftCreate(server.scope), draft: true }), {
+				ok: false,
+				reason: 'outcome-unknown',
+			});
+			assert.equal(server.mutations().length, 4);
+		});
+	});
+
+	for (const [name, location, reason] of [
+		[
+			'a different route',
+			{ routeTemplate: '{project}/_apis/git/repositories/{repositoryId}/pullRequests' },
+			'unsupported',
+		],
+		['a different resource name', { resourceName: 'pullRequestsLegacy' }, 'unsupported'],
+		['a preview-only 6.0 contract', { releasedVersion: '5.1', maxVersion: '6.0' }, 'unsupported'],
+	] as const) {
+		test(`withholds Server drafts when discovery reports ${name}`, async () => {
+			await withServer(async (server, manager) => {
+				let discoveries = 0;
+				server.fixture.respond = async call => {
+					if (call.method !== 'OPTIONS') return undefined;
+
+					discoveries++;
+					const response = azureRestDiscoveryResponse(call.url, {
+						maxVersion: '6.1',
+						releasedVersion: '6.0',
+					});
+					if (response == null || discoveries === 1) return response;
+
+					const body = (await response.json()) as { value: Record<string, unknown>[] };
+					return Response.json({
+						value: body.value.map(row =>
+							row.id === '9946fd70-0d40-406e-b686-b4744cbbcc37' ? { ...row, ...location } : row,
+						),
+					});
+				};
+				await expectNoServerDrafts(server, manager, reason);
+				assert.ok(discoveries > 1);
+			});
+		});
+	}
+
+	test('withholds Server drafts when the discovery read fails and keeps other writes', async () => {
+		await withServer(async (server, manager) => {
+			let discoveries = 0;
+			server.fixture.respond = call => {
+				if (call.method !== 'OPTIONS') return undefined;
+
+				discoveries++;
+				return discoveries === 1 ? undefined : Response.json({}, { status: 503 });
+			};
+			await expectNoServerDrafts(server, manager, 'unknown');
+		});
+	});
+
+	for (const version of ['5.0', '7.0']) {
+		test(`keeps Server ${version} without draft state, capabilities or draft writes`, async () => {
+			await withServer(async (server, manager) => {
+				await expectNoServerDrafts(server, manager, 'unsupported');
+				assert.equal(server.calls.filter(c => c.route === permissionRoute).length, 0);
+			}, version);
+		});
+	}
 
 	for (const version of ['5.0', '6.0']) {
 		for (const responseStatus of [200, 403]) {
