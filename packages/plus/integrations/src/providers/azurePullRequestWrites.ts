@@ -1,3 +1,4 @@
+import { Logger } from '@gitlens/utils/logger.js';
 import type {
 	AzurePullRequestCreateCapabilityOptions,
 	AzurePullRequestCreateCapabilityResult,
@@ -545,7 +546,8 @@ export class AzurePullRequestWriter {
 		const snapshot = this.toPullRequestSnapshot(raw, number);
 		const { state } = snapshot;
 		if (state === undefined) {
-			const failure = getReportedMergeFailure(raw, this.errorRedactions);
+			const reported = getReportedMergeFailure(raw, this.errorRedactions);
+			const failure = reported == null ? undefined : await this.withPolicyDetails(reported, number);
 			throw new AzurePullRequestWriteError(failure?.reason ?? 'unknown', failure?.messages, failure?.policy);
 		}
 		return { raw: raw, pullRequest: { ...snapshot, state: state } };
@@ -621,11 +623,12 @@ export class AzurePullRequestWriter {
 				redirect: 'error',
 			}));
 		} catch (ex) {
-			return toAzurePullRequestWriteFailure(
+			const failure = toAzurePullRequestWriteFailure(
 				ex,
 				{ complete: options.action === 'complete' },
 				this.errorRedactions,
 			);
+			return options.action === 'complete' ? this.withPolicyDetails(failure, options.number) : failure;
 		}
 
 		let snapshot: PullRequestSnapshot;
@@ -635,7 +638,50 @@ export class AzurePullRequestWriter {
 			return { ok: false, reason: 'outcome-unknown' };
 		}
 
-		return this.getReceipt(options, raw, snapshot);
+		const receipt = this.getReceipt(options, raw, snapshot);
+		return options.action === 'complete' && !receipt.ok ? this.withPolicyDetails(receipt, options.number) : receipt;
+	}
+
+	private async withPolicyDetails(
+		failure: AzurePullRequestWriteFailure,
+		number: number,
+	): Promise<AzurePullRequestWriteFailure> {
+		if (failure.reason !== 'policy-blocked' || failure.policy != null) return failure;
+
+		const query = new URLSearchParams({
+			'api-version': this.repository.server == null ? '7.1-preview.1' : '5.0-preview.1',
+			artifactId: `vstfs:///CodeReview/CodeReviewId/${this.repository.projectId}/${number}`,
+		});
+		const url = `${this.baseUrl}/${encodeAzurePathSegment(this.repository.organization)}/${this.repository.projectId}/_apis/policy/evaluations`;
+		try {
+			for await (const evaluations of this.readPages<{
+				status?: string;
+				configuration?: {
+					isEnabled?: boolean;
+					isDeleted?: boolean;
+					isBlocking?: boolean;
+					type?: { id?: string };
+				};
+			}>(url, query)) {
+				if (
+					evaluations.some(
+						evaluation =>
+							(evaluation?.status === 'rejected' ||
+								evaluation?.status === 'queued' ||
+								evaluation?.status === 'running') &&
+							evaluation.configuration?.isEnabled === true &&
+							evaluation.configuration.isDeleted !== true &&
+							evaluation.configuration.isBlocking === true &&
+							sameIdentifier(evaluation.configuration.type?.id, 'fd2167ab-b0be-447a-8ec8-39368250530e'),
+					)
+				) {
+					return { ...failure, policy: 'required-reviewers' };
+				}
+			}
+		} catch {
+			Logger.debug('Unable to read Azure pull request policy evaluations');
+		}
+		return failure;
 	}
 
 	private getReceipt(

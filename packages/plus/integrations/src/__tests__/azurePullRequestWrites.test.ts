@@ -132,6 +132,8 @@ async function setup(auth: ProviderAuthenticationSession['type'] = 'oauth') {
 				assert.equal(url.searchParams.get('repositoryId'), repo.id);
 				assert.equal(url.searchParams.get('policyType'), 'fa4e907d-c16b-4a4c-9dfa-4916e5d171ab');
 				return Response.json({ value: [] });
+			case `GET /${organization}/${project.id}/_apis/policy/evaluations`:
+				return Response.json({ value: [] });
 			case `GET ${repoPath}/refs`:
 				return Response.json({
 					value:
@@ -572,7 +574,8 @@ suite('IntegrationManager Azure DevOps Services pull request writes', () => {
 		test(`preserves required-reviewer detail in an HTTP 200 ${state} completion refusal and subsequent read`, async () => {
 			const fixture = await setup();
 			try {
-				const message = 'Required reviewers have not been approved';
+				const message =
+					'The pull request needs to be approved by all required reviewers before it can be completed.';
 				const expected = {
 					ok: false,
 					reason: 'policy-blocked',
@@ -608,6 +611,151 @@ suite('IntegrationManager Azure DevOps Services pull request writes', () => {
 			}
 		});
 	}
+
+	for (const responseStatus of [200, 400, 403]) {
+		for (const status of ['rejected', 'queued', 'running', 'approved', 'notApplicable', 'broken']) {
+			test(`identifies required reviewers from policy evaluations (${responseStatus}, ${status})`, async () => {
+				const fixture = await setup();
+				try {
+					const message =
+						"This pull request requires an explicit override to bypass policies that aren't currently passing.";
+					fixture.respond = ({ method, url }) => {
+						if (method === 'PATCH') {
+							return Response.json(
+								responseStatus === 200
+									? { ...pr, mergeStatus: 'rejectedByPolicy', mergeFailureMessage: message }
+									: { message: message },
+								{ status: responseStatus },
+							);
+						}
+						if (url.pathname.endsWith('/policy/evaluations')) {
+							assert.equal(url.searchParams.get('api-version'), '7.1-preview.1');
+							assert.equal(
+								url.searchParams.get('artifactId'),
+								`vstfs:///CodeReview/CodeReviewId/${project.id}/42`,
+							);
+							return Response.json({
+								value: [
+									{
+										status: status,
+										configuration: {
+											isEnabled: true,
+											isBlocking: true,
+											type: { id: 'fd2167ab-b0be-447a-8ec8-39368250530e' },
+										},
+									},
+								],
+							});
+						}
+						return undefined;
+					};
+					assert.deepEqual(await fixture.manager.writeAzurePullRequest(complete), {
+						ok: false,
+						reason: 'policy-blocked',
+						messages: [message],
+						...(['rejected', 'queued', 'running'].includes(status) && { policy: 'required-reviewers' }),
+					});
+					assert.equal(fixture.mutations().length, 1);
+				} finally {
+					fixture.dispose();
+				}
+			});
+		}
+	}
+
+	for (const configuration of [
+		{ isEnabled: false, isBlocking: true, type: { id: 'fd2167ab-b0be-447a-8ec8-39368250530e' } },
+		{ isEnabled: true, isBlocking: false, type: { id: 'fd2167ab-b0be-447a-8ec8-39368250530e' } },
+		{ isEnabled: true, isBlocking: true, isDeleted: true, type: { id: 'fd2167ab-b0be-447a-8ec8-39368250530e' } },
+		{ isEnabled: true, isBlocking: true, type: { id: 'fa4e907d-c16b-4a4c-9dfa-4906e5d171dd' } },
+	]) {
+		test(`does not label other or inactive policies as required reviewers (${JSON.stringify(configuration)})`, async () => {
+			const fixture = await setup();
+			try {
+				fixture.respond = ({ method, url }) => {
+					if (method === 'PATCH') {
+						return Response.json(
+							{ typeKey: 'GitPullRequestUpdateRejectedByPolicyException' },
+							{ status: 403 },
+						);
+					}
+					if (url.pathname.endsWith('/policy/evaluations')) {
+						return Response.json({ value: [{ status: 'rejected', configuration: configuration }] });
+					}
+
+					return undefined;
+				};
+				assert.deepEqual(await fixture.manager.writeAzurePullRequest(complete), {
+					ok: false,
+					reason: 'policy-blocked',
+				});
+			} finally {
+				fixture.dispose();
+			}
+		});
+	}
+
+	for (const failureStatus of [401, 403, 404, 500]) {
+		test(`preserves the write refusal when policy evaluations fail (${failureStatus})`, async () => {
+			const fixture = await setup();
+			try {
+				fixture.respond = ({ method, url }) => {
+					if (method === 'PATCH') {
+						return Response.json(
+							{ typeKey: 'GitPullRequestUpdateRejectedByPolicyException' },
+							{ status: 403 },
+						);
+					}
+					if (url.pathname.endsWith('/policy/evaluations')) {
+						return Response.json({}, { status: failureStatus });
+					}
+
+					return undefined;
+				};
+				assert.deepEqual(await fixture.manager.writeAzurePullRequest(complete), {
+					ok: false,
+					reason: 'policy-blocked',
+				});
+				assert.equal(fixture.mutations().length, 1);
+			} finally {
+				fixture.dispose();
+			}
+		});
+	}
+
+	test('reads subsequent pages of policy evaluations for a rejected merge snapshot', async () => {
+		const fixture = await setup();
+		try {
+			fixture.current = { ...pr, status: 'completed', mergeStatus: 'rejectedByPolicy' };
+			fixture.respond = ({ url }) => {
+				if (!url.pathname.endsWith('/policy/evaluations')) return undefined;
+
+				return url.searchParams.has('continuationToken')
+					? Response.json({
+							value: [
+								{
+									status: 'rejected',
+									configuration: {
+										isEnabled: true,
+										isBlocking: true,
+										type: { id: 'fd2167ab-b0be-447a-8ec8-39368250530e' },
+									},
+								},
+							],
+						})
+					: Response.json({ value: [] }, { headers: { 'x-ms-continuationtoken': 'next' } });
+			};
+			assert.deepEqual(await fixture.manager.resolveAzurePullRequestWriteTarget({ ...scope, number: 42 }), {
+				ok: false,
+				reason: 'policy-blocked',
+				policy: 'required-reviewers',
+			});
+			assert.equal(fixture.calls.filter(call => call.url.pathname.endsWith('/policy/evaluations')).length, 2);
+			assert.equal(fixture.mutations().length, 0);
+		} finally {
+			fixture.dispose();
+		}
+	});
 
 	test('redacts the selected credential and live account from validation errors', async () => {
 		const fixture = await setup();
@@ -699,9 +847,17 @@ suite('IntegrationManager Azure DevOps Services pull request writes', () => {
 				[200, { ...pr, status: 'abandoned', mergeStatus: 'queued' }, 'outcome-unknown'],
 				[
 					400,
-					{ message: 'Required reviewers have not been approved' },
+					{
+						message:
+							'The pull request needs to be approved by all required reviewers before it can be completed.',
+					},
 					'policy-blocked',
-					{ messages: ['Required reviewers have not been approved'], policy: 'required-reviewers' },
+					{
+						messages: [
+							'The pull request needs to be approved by all required reviewers before it can be completed.',
+						],
+						policy: 'required-reviewers',
+					},
 				],
 				[409, { message: 'The source branch has changed' }, 'source-changed'],
 			];
