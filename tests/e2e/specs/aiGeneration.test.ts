@@ -2,10 +2,11 @@ import * as process from 'node:process';
 import type { VSCodeInstance } from '../baseTest.js';
 import { test as base, expect, GitFixture, MaxTimeout } from '../baseTest.js';
 import {
-	clearAIResponses,
 	createRepoWithStagedAndUnstagedChanges,
+	expectAIServedThenCleanUp,
 	getLastAIPrompt,
 	queueAIResponse,
+	resetAICallCount,
 	setAISimulatorModeAndClearResponses,
 	stagedMarker,
 	startAISimulation,
@@ -49,11 +50,16 @@ test.describe('AI generation under the simulator', () => {
 		}
 	});
 
+	test.beforeEach(async ({ vscode }) => {
+		await resetAICallCount(vscode);
+	});
+
 	test.afterEach(async ({ vscode }) => {
-		await vscode.gitlens.executeCommand('workbench.action.closeQuickOpen');
-		await clearAIResponses(vscode);
-		await vscode.gitlens.setScmInputBoxValue(repoPath, '');
-		await vscode.gitlens.resetUI();
+		await expectAIServedThenCleanUp(vscode, async () => {
+			await vscode.gitlens.executeCommand('workbench.action.closeQuickOpen');
+			await vscode.gitlens.setScmInputBoxValue(repoPath, '');
+			await vscode.gitlens.resetUI();
+		});
 	});
 
 	test('generated commit message is appended to the SCM input below the message already there', async ({
