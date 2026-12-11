@@ -111,6 +111,10 @@ function setup(version = '6.0', baseUrl = 'https://server.test/tfs', configuredU
 			assert.equal(url.searchParams.get('api-version'), version);
 			return Response.json(repo);
 		}
+		if (call.route === `DefaultCollection/${project.id}/_apis/policy/evaluations`) {
+			assert.equal(url.searchParams.get('api-version'), '5.0-preview.1');
+			return Response.json({ value: [] });
+		}
 		if (call.route === `${git}/policy/configurations`) {
 			assert.equal(url.searchParams.get('api-version'), '5.0-preview.1');
 			assert.equal(url.searchParams.get('repositoryId'), repo.id);
@@ -183,6 +187,71 @@ function completion(
 
 suite('IntegrationManager Azure DevOps Server pull request writes', () => {
 	for (const version of ['5.0', '6.0']) {
+		for (const responseStatus of [200, 403]) {
+			test(`identifies generic reviewer refusals using Server policy evaluations (${version}, ${responseStatus})`, async () => {
+				await withServer(async (server, manager) => {
+					const message =
+						"This pull request requires an explicit override to bypass policies that aren't currently passing.";
+					server.fixture.respond = ({ method, route, url }) => {
+						if (method === 'PATCH') {
+							return Response.json(
+								responseStatus === 200
+									? {
+											...pr,
+											status: 'completed',
+											mergeStatus: 'rejectedByPolicy',
+											mergeFailureMessage: message,
+										}
+									: { message: message, typeKey: 'GitPullRequestUpdateRejectedByPolicyException' },
+								{ status: responseStatus },
+							);
+						}
+						if (route === `DefaultCollection/${project.id}/_apis/policy/evaluations`) {
+							assert.equal(url.searchParams.get('api-version'), '5.0-preview.1');
+							assert.equal(
+								url.searchParams.get('artifactId'),
+								`vstfs:///CodeReview/CodeReviewId/${project.id}/42`,
+							);
+							return Response.json({
+								value: [
+									{
+										status: 'rejected',
+										configuration: {
+											isEnabled: true,
+											isBlocking: true,
+											type: { id: 'fd2167ab-b0be-447a-8ec8-39368250530e' },
+										},
+									},
+								],
+							});
+						}
+						return undefined;
+					};
+					assert.deepEqual(await manager.writeAzurePullRequest(completion(server.scope)), {
+						ok: false,
+						reason: 'policy-blocked',
+						policy: 'required-reviewers',
+						messages: [message],
+					});
+					assert.equal(server.fixture.mutations().length, 1);
+				}, version);
+			});
+		}
+		test(`does not infer a missing scope from an empty Basic/NTLM refusal (${version})`, async () => {
+			await withServer(async (server, manager) => {
+				server.fixture.respond = ({ method }) =>
+					method === 'PATCH'
+						? new Response(null, {
+								status: 401,
+								headers: { 'WWW-Authenticate': 'Basic realm="Azure DevOps Server", NTLM' },
+							})
+						: undefined;
+				assert.deepEqual(await manager.writeAzurePullRequest(completion(server.scope)), {
+					ok: false,
+					reason: 'forbidden',
+				});
+			}, version);
+		});
 		for (const action of ['create', 'edit', 'complete'] as const) {
 			test(`preserves validation detail for ${action} on Server ${version}`, async () => {
 				await withServer(async (server, manager) => {
@@ -225,7 +294,8 @@ suite('IntegrationManager Azure DevOps Server pull request writes', () => {
 					ok: false,
 					reason: 'insufficient-scope',
 				});
-				const message = 'Required reviewers have not been approved';
+				const message =
+					'The pull request needs to be approved by all required reviewers before it can be completed.';
 				server.fixture.respond = ({ method }) =>
 					method === 'PATCH' ? Response.json({ message: message }, { status: 400 }) : undefined;
 				assert.deepEqual(await manager.writeAzurePullRequest(completion(server.scope)), {
