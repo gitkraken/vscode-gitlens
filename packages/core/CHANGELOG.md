@@ -412,11 +412,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes the integrations' single-commit pull request lookups (`getPullRequestForCommit`) answering a commit without a pull request, which the lookup's per-SHA cache keeps, when the host's API client failed to load, and Azure DevOps' doing so when the pull request its query found reads back empty: both are now failures, which aren't cached and spend no disconnect strike (plus/integrations)
 - Fixes the batch reads (`getPullRequestsBatch`, `getPullRequestsForBranches` and `getIssuesBatch`) reporting a credential that expired partway through a call as a repository refusing access: a `401` for a target of a repository another target of the same call answered from was published as that repository's scoped `auth` warning, the failure budget was reset, and the connection's recovery never ran. Such targets now fail under the connection's `auth` warning, as does every other `401` of that call, the recovery runs once for the call, and the budget isn't reset; a `401` beside answers from other repositories only, in a call without such a `401`, and every `403`, still settle as before (plus/integrations)
 
-## [0.42.0] - 2026-11-21
+## [0.43.0] - 2026-11-21
 
 ### Added
 
 - Adds `IntegrationManager.resolveIssueWriteTarget` for GitHub.com. Validates the selected connection, repository, issue number, and expected node in one read and returns the canonical node ID so callers can serialize writes across aliases.
+- Adds optional `capturedAt` and `captureId` read provenance to issues and pull requests, preserving the capture pair through conversion, enrichment, and cursor replay so consumers can identify the provider read that supplied the facts (git, plus/integrations, plus/git-github) ([#6312](https://github.com/gitkraken/vscode-gitlens/issues/6312))
 
 ### Fixed
 
@@ -1824,7 +1825,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 [0.46.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.45.0...gitkraken:releases/core/v0.46.0
 [0.45.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.44.0...gitkraken:releases/core/v0.45.0
 [0.44.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.43.0...gitkraken:releases/core/v0.44.0
-[0.42.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.41.0...gitkraken:releases/core/v0.42.0
+[0.43.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.41.0...gitkraken:releases/core/v0.43.0
 [0.41.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.40.0...gitkraken:releases/core/v0.41.0
 [0.40.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.39.0...gitkraken:releases/core/v0.40.0
 [0.39.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.38.4...gitkraken:releases/core/v0.39.0
