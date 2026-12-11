@@ -9712,6 +9712,11 @@
 				"enablement": "!operationInProgress"
 			},
 			{
+				"command": "gitlens.editRemote:views",
+				"title": "%command.gitlens.editRemote:views.title%",
+				"enablement": "!operationInProgress"
+			},
+			{
 				"command": "gitlens.removeRemote:views",
 				"title": "%command.gitlens.removeRemote:views.title%",
 				"enablement": "!operationInProgress"
@@ -14628,6 +14633,10 @@
 				},
 				{
 					"command": "gitlens.disconnectRemoteProvider:views",
+					"when": "false"
+				},
+				{
+					"command": "gitlens.editRemote:views",
 					"when": "false"
 				},
 				{
@@ -23360,6 +23369,11 @@
 					"command": "gitlens.openBranchesOnRemote:views",
 					"when": "viewItem =~ /gitlens:remote\\b/ && !listMultiSelection",
 					"group": "5_gitlens_open@2"
+				},
+				{
+					"command": "gitlens.editRemote:views",
+					"when": "viewItem =~ /gitlens:remote\\b/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+					"group": "6_gitlens_terminal@0"
 				},
 				{
 					"command": "gitlens.removeRemote:views",

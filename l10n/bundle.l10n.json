@@ -1855,6 +1855,7 @@
 		"comment": ["Short account badge abbreviation for GitLens Enterprise."]
 	},
 	"Each pill is a worktree — its changes, its agents, its branch — one click from anywhere.": "Each pill is a worktree — its changes, its agents, its branch — one click from anywhere.",
+	"Edit Remote '{0}'": "Edit Remote '{0}'",
 	"Edit Rule": "Edit Rule",
 	"Edit {0} Filter": "Edit {0} Filter",
 	"Edited": "Edited",
@@ -1894,6 +1895,7 @@
 	"Enter a name for the new branch": "Enter a name for the new branch",
 	"Enter a name for the remote": "Enter a name for the remote",
 	"Enter a reference or commit SHA": "Enter a reference or commit SHA",
+	"Enter a remote URL": "Enter a remote URL",
 	"Enter a remote file url to open": "Enter a remote file url to open",
 	"Enter a search value": "Enter a search value",
 	"Enter a term to search for a pull request to act on": "Enter a term to search for a pull request to act on",
@@ -5737,6 +5739,7 @@
 	"Unable to update reference '{0}' because it does not exist": "Unable to update reference '{0}' because it does not exist",
 	"Unable to update reference '{0}' because the name is not a valid reference": "Unable to update reference '{0}' because the name is not a valid reference",
 	"Unable to update reference '{0}' because the target object does not exist": "Unable to update reference '{0}' because the target object does not exist",
+	"Unable to update remote": "Unable to update remote",
 	"Unable to update user {0} for draft '{1}'": "Unable to update user {0} for draft '{1}'",
 	"Unassigned Reviewers": "Unassigned Reviewers",
 	"Unassigned Reviewers • {date} by @unknown": "Unassigned Reviewers • {date} by @unknown",

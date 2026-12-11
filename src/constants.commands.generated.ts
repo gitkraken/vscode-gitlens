@@ -157,6 +157,7 @@ export type ContributedCommands =
 	| 'gitlens.discardChanges:graphDetails'
 	| 'gitlens.disconnectRemoteProvider:graph'
 	| 'gitlens.disconnectRemoteProvider:views'
+	| 'gitlens.editRemote:views'
 	| 'gitlens.externalDiff'
 	| 'gitlens.externalDiff:commitDetails'
 	| 'gitlens.externalDiff:graphDetails'
