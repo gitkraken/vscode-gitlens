@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.74.2] - 2026-12-11
+
 ### Fixed
 
 - Keeps GitHub Enterprise Server pull requests editable and normal pull request creation available when an advertised draft field fails to resolve. Merging remains available when Core can verify the merge policy and queue state (plus/git-github) ([#6599](https://github.com/gitkraken/vscode-gitlens/issues/6599)).
@@ -1767,7 +1769,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.1...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.2...core
+[0.74.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.1...releases/core/v0.74.2
 [0.74.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.0...releases/core/v0.74.1
 [0.74.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.73.0..releases/core/v0.74.0
 [0.73.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.72.0..releases/core/v0.73.0
