@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { classifyClaudeSessionHost, getLiveClaudeSessions } from '../claudeSessionFile.js';
@@ -80,25 +80,38 @@ suite('getLiveClaudeSessions', () => {
 
 	test('returns an empty map when the binary is missing', async () => {
 		const result = await getLiveClaudeSessions(join(dir, 'does-not-exist'));
-		assert.strictEqual(result.size, 0);
+		assert.strictEqual(result.sessions.size, 0);
+		assert.strictEqual(result.unanswered, false);
+		assert.strictEqual(result.path, undefined);
 	});
 
 	test('returns an empty map when the command exits non-zero', async () => {
 		const cmd = await writeFixture('nonzero.js', `process.exit(1);`);
 		const result = await getLiveClaudeSessions(cmd);
-		assert.strictEqual(result.size, 0);
+		assert.strictEqual(result.sessions.size, 0);
+		assert.strictEqual(result.unanswered, false);
 	});
 
 	test('returns an empty map for unparseable output', async () => {
 		const cmd = await writeFixture('badjson.js', `process.stdout.write('not json');`);
 		const result = await getLiveClaudeSessions(cmd);
-		assert.strictEqual(result.size, 0);
+		assert.strictEqual(result.sessions.size, 0);
+		assert.strictEqual(result.unanswered, false);
 	});
 
 	test('returns an empty map when the spawn times out', async () => {
 		const cmd = await writeFixture('hang.js', `setTimeout(() => {}, 60000);`);
 		const result = await getLiveClaudeSessions(cmd, 200);
-		assert.strictEqual(result.size, 0);
+		assert.strictEqual(result.sessions.size, 0);
+		assert.strictEqual(result.unanswered, true);
+		assert.strictEqual(result.path, cmd);
+	});
+
+	test('reports a spawn killed by a signal as unanswered', async () => {
+		const cmd = await writeFixture('killed.js', `process.kill(process.pid, 'SIGKILL');`);
+		const result = await getLiveClaudeSessions(cmd);
+		assert.strictEqual(result.sessions.size, 0);
+		assert.strictEqual(result.unanswered, true);
 	});
 
 	test('maps an interactive entry by sessionId, keeping pid and status', async () => {
@@ -109,7 +122,7 @@ suite('getLiveClaudeSessions', () => {
 			]));`,
 		);
 		const result = await getLiveClaudeSessions(cmd);
-		assert.deepStrictEqual(result.get('s1'), {
+		assert.deepStrictEqual(result.sessions.get('s1'), {
 			sessionId: 's1',
 			pid: 111,
 			cwd: '/repo',
@@ -128,7 +141,7 @@ suite('getLiveClaudeSessions', () => {
 			]));`,
 		);
 		const result = await getLiveClaudeSessions(cmd);
-		assert.deepStrictEqual(result.get('s2'), {
+		assert.deepStrictEqual(result.sessions.get('s2'), {
 			sessionId: 's2',
 			pid: undefined,
 			cwd: '/repo',
@@ -145,7 +158,8 @@ suite('getLiveClaudeSessions', () => {
 			`process.stdout.write(JSON.stringify([{ pid: 1, kind: 'interactive', status: 'busy' }]));`,
 		);
 		const result = await getLiveClaudeSessions(cmd);
-		assert.strictEqual(result.size, 0);
+		assert.strictEqual(result.sessions.size, 0);
+		assert.strictEqual(result.unanswered, false);
 	});
 
 	test('caches results so a second call within the TTL does not re-spawn the process', async () => {
@@ -164,7 +178,29 @@ suite('getLiveClaudeSessions', () => {
 		const first = await getLiveClaudeSessions(cmd);
 		const second = await getLiveClaudeSessions(cmd);
 
-		assert.strictEqual(first.get('c')?.cwd, 'call-1', 'first call spawns the process');
-		assert.strictEqual(second.get('c')?.cwd, 'call-1', 'second call within the TTL reuses the cached result');
+		assert.strictEqual(first.sessions.get('c')?.cwd, 'call-1', 'first call spawns the process');
+		assert.strictEqual(
+			second.sessions.get('c')?.cwd,
+			'call-1',
+			'second call within the TTL reuses the cached result',
+		);
+	});
+
+	test('does not cache an unanswered result, so the next call spawns again', async () => {
+		const counterFile = join(dir, 'killed-counter.txt');
+		const cmd = await writeFixture(
+			'killed-counter.js',
+			`const fs = require('fs');
+			const file = ${JSON.stringify(counterFile)};
+			let n = 0;
+			try { n = parseInt(fs.readFileSync(file, 'utf8'), 10) || 0; } catch {}
+			fs.writeFileSync(file, String(n + 1));
+			process.kill(process.pid, 'SIGKILL');`,
+		);
+
+		await getLiveClaudeSessions(cmd);
+		await getLiveClaudeSessions(cmd);
+
+		assert.strictEqual(await readFile(counterFile, 'utf8'), '2');
 	});
 });

@@ -15,6 +15,12 @@ export interface LiveClaudeSession {
 	state?: string;
 }
 
-export function getLiveClaudeSessions(_command?: string): Promise<ReadonlyMap<string, LiveClaudeSession>> {
-	return Promise.resolve(new Map());
+export interface LiveClaudeSessionsResult {
+	sessions: ReadonlyMap<string, LiveClaudeSession>;
+	unanswered: boolean;
+	path: string | undefined;
+}
+
+export function getLiveClaudeSessions(_command?: string, _timeoutMs?: number): Promise<LiveClaudeSessionsResult> {
+	return Promise.resolve({ sessions: new Map(), unanswered: false, path: undefined });
 }
