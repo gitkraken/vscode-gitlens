@@ -1240,6 +1240,44 @@ function enterpriseMergeSchema(query: string, options?: { queue?: boolean; expec
 	return { data: Object.fromEntries(Object.entries(schema).filter(([alias]) => aliases.includes(alias))) };
 }
 
+type DraftSchemaMember =
+	| 'draft'
+	| 'markPullRequestReadyForReview'
+	| 'convertPullRequestToDraft'
+	| 'planFeatures'
+	| 'viewerDidAuthor'
+	| 'isInMergeQueue'
+	| 'isMergeQueueEnabled'
+	| 'enqueuePullRequest';
+
+function enterpriseDraftSchema(query: string, missing: readonly DraftSchemaMember[] = []) {
+	const present = (name: DraftSchemaMember) => !missing.includes(name);
+	const members = (...names: string[]) =>
+		names.filter(name => present(name as DraftSchemaMember)).map(name => ({ name: name }));
+	const schema: Record<string, object | null> = {
+		mutation: {
+			fields: members(
+				'createPullRequest',
+				'markPullRequestReadyForReview',
+				'convertPullRequestToDraft',
+				'enqueuePullRequest',
+			),
+		},
+		pr: { fields: members('isDraft', 'viewerDidAuthor', 'isInMergeQueue', 'isMergeQueueEnabled') },
+		create: { inputFields: members('repositoryId', 'draft') },
+		ready: present('markPullRequestReadyForReview') ? { inputFields: [{ name: 'pullRequestId' }] } : null,
+		repository: { fields: members('id', 'planFeatures') },
+		plan: present('planFeatures') ? { fields: [{ name: 'draftPullRequests' }] } : null,
+		convert: present('convertPullRequestToDraft') ? { inputFields: [{ name: 'pullRequestId' }] } : null,
+	};
+	const aliases = Array.from(query.matchAll(/\b(\w+):\s*__type\b/g), match => match[1]);
+	const inputTypes = aliases.filter(alias => alias === 'create' || alias === 'ready' || alias === 'convert');
+	assert.ok(inputTypes.length <= 2, 'Enterprise Server limits __Type.inputFields to two selections');
+	assert.ok(aliases.length - inputTypes.length <= 2, 'Enterprise Server limits __Type.fields to two selections');
+
+	return { data: Object.fromEntries(Object.entries(schema).filter(([alias]) => aliases.includes(alias))) };
+}
+
 suite('IntegrationManager GitHub Enterprise Server pull request writes', () => {
 	const viewer = { data: { viewer: { login: 'enterpriseuser' } } };
 	const targetResponse = { data: { repository: repository, node: enterpriseNode } };
@@ -1356,17 +1394,22 @@ suite('IntegrationManager GitHub Enterprise Server pull request writes', () => {
 	for (const path of ['/api', '/api/v3']) {
 		test(`accepts the ${path} alias on the configured Enterprise connection and credential`, async () => {
 			await withManager(
-				call => (call.query.startsWith('query WriteViewer') ? viewer : { data: { repository: repository } }),
+				call => {
+					if (call.query.startsWith('query WriteViewer')) return viewer;
+					if (call.query.startsWith('query PullRequestDraftSchema')) return enterpriseDraftSchema(call.query);
+
+					return { data: { repository: repository } };
+				},
 				async ({ manager, calls }) => {
 					assert.deepEqual(await manager.getPullRequestCreateCapability(enterprise), {
 						ok: true,
 						repositoryId: repository.id,
 						canCreate: true,
-						draft: false,
+						draft: true,
 					});
 					assert.deepEqual(
 						calls.map(call => call.url.href),
-						[`${enterpriseDomain}/api/graphql`, `${enterpriseDomain}/api/graphql`],
+						Array.from<string>({ length: 4 }).fill(`${enterpriseDomain}/api/graphql`),
 					);
 				},
 				{ enterpriseEnabled: true, enterpriseBaseUrl: `${enterpriseDomain}${path}` },
@@ -1378,6 +1421,11 @@ suite('IntegrationManager GitHub Enterprise Server pull request writes', () => {
 		await withManager(
 			call => {
 				if (call.query.startsWith('query WriteViewer')) return viewer;
+				if (call.query.startsWith('query PullRequestDraftSchema')) return enterpriseDraftSchema(call.query);
+				if (call.query.startsWith('query PullRequestCreateTarget')) {
+					assert.doesNotMatch(call.query, /planFeatures/);
+					return { data: { repository: repository } };
+				}
 				if (call.query.startsWith('query PullRequestCreate')) return { data: { repository: repository } };
 
 				const { input } = call.variables ?? {};
@@ -1396,8 +1444,9 @@ suite('IntegrationManager GitHub Enterprise Server pull request writes', () => {
 					ok: true,
 					repositoryId: repository.id,
 					canCreate: true,
-					draft: false,
+					draft: true,
 				});
+				const schemaReads = calls.length;
 				assert.deepEqual(await manager.writePullRequest({ ...create, expectedRepositoryId: undefined }), {
 					ok: false,
 					reason: 'invalid-input',
@@ -1415,6 +1464,12 @@ suite('IntegrationManager GitHub Enterprise Server pull request writes', () => {
 					pullRequest: enterpriseSnapshot,
 				});
 				assert.equal(calls.filter(call => call.query.startsWith('mutation')).length, 1);
+				assert.equal(
+					calls.slice(schemaReads).filter(call => call.query.startsWith('query PullRequestDraftSchema'))
+						.length,
+					0,
+					'a create that is not a draft reads no draft schema',
+				);
 				assert.deepEqual(invalidated, [{ id: enterprise.providerId, domain: enterpriseDomain }]);
 			},
 			{ enterpriseEnabled: true, enterpriseBaseUrl: `${enterpriseDomain}/api/v3` },
@@ -2215,51 +2270,6 @@ suite('IntegrationManager GitHub pull request drafts', () => {
 		);
 	});
 
-	test('refuses drafts and transitions on GitHub Enterprise Server without contacting it', async () => {
-		await withManager(
-			call =>
-				call.query.startsWith('query WriteViewer')
-					? { data: { viewer: { login: 'enterpriseuser' } } }
-					: assert.fail(call.query),
-			async ({ manager }) => {
-				assert.deepEqual(await manager.writePullRequest({ ...createDraft, ...enterprise }), {
-					ok: false,
-					reason: 'unsupported',
-				});
-				assert.deepEqual(
-					await manager.writePullRequest({ ...enterpriseTarget, action: 'set-draft', draft: false }),
-					{ ok: false, reason: 'unsupported' },
-				);
-			},
-			{ enterpriseEnabled: true },
-		);
-	});
-
-	test('reports no draft transitions for a GitHub Enterprise Server draft the viewer can update', async () => {
-		const enterpriseDraft = { ...enterpriseNode, isDraft: true, viewerDidAuthor: true };
-		const viewer = { data: { viewer: { login: 'enterpriseuser' } } };
-		await withManager(
-			call => {
-				if (call.query.startsWith('query WriteViewer')) return viewer;
-				if (call.query.startsWith('query PullRequestMergeSchema')) {
-					return call.query.startsWith('query PullRequestMergeSchemaBranch')
-						? deniedBranchProtection
-						: enterpriseMergeSchema(call.query);
-				}
-
-				return { data: { repository: repository, node: enterpriseDraft } };
-			},
-			async ({ manager }) => {
-				const result = await manager.resolvePullRequestWriteTarget(enterpriseTarget);
-				assert.ok(result.ok);
-				assert.equal(result.pullRequest.draft, true);
-				assert.equal(result.capabilities.markReady, false);
-				assert.equal(result.capabilities.convertToDraft, false);
-			},
-			{ enterpriseEnabled: true },
-		);
-	});
-
 	test('treats a write receipt without a draft state as uncertain', async () => {
 		const { isDraft: _, ...withoutDraft } = node;
 		await withManager(
@@ -2273,6 +2283,772 @@ suite('IntegrationManager GitHub pull request drafts', () => {
 					reason: 'outcome-unknown',
 				});
 			},
+		);
+	});
+});
+
+suite('IntegrationManager GitHub Enterprise Server pull request drafts', () => {
+	const viewer = { data: { viewer: { login: 'enterpriseuser' } } };
+	const createDraft = {
+		...enterprise,
+		action: 'create',
+		headRef: 'feature/change',
+		baseRef: baseRef,
+		title: node.title,
+		expectedRepositoryId: repository.id,
+		draft: true,
+	} as const;
+	const markReady = { ...enterpriseTarget, action: 'set-draft', draft: false } as const;
+	const convert = { ...enterpriseTarget, action: 'set-draft', draft: true } as const;
+	const draftNode = { ...enterpriseNode, isDraft: true };
+	const mutations = (calls: Call[]) => calls.filter(call => call.query.startsWith('mutation'));
+
+	function respondTo(
+		call: Call,
+		options: {
+			missing?: readonly DraftSchemaMember[];
+			repository?: Record<string, unknown>;
+			node?: Record<string, unknown>;
+			change?: () => object;
+		},
+	): object {
+		if (call.query.startsWith('query WriteViewer')) return viewer;
+		if (call.query.startsWith('query PullRequestDraftSchema')) {
+			return enterpriseDraftSchema(call.query, options.missing);
+		}
+		if (call.query.startsWith('query PullRequestMergeSchema')) {
+			return call.query.startsWith('query PullRequestMergeSchemaBranch')
+				? deniedBranchProtection
+				: enterpriseMergeSchema(call.query);
+		}
+
+		const changedRepository = { ...repository, ...options.repository };
+		if (call.query.startsWith('query PullRequestWriteTarget')) {
+			return {
+				data: {
+					repository: changedRepository,
+					node: { ...enterpriseNode, ...options.node, repository: changedRepository },
+				},
+			};
+		}
+		if (call.query.startsWith('query PullRequestCreate')) return { data: { repository: changedRepository } };
+		if (call.query.startsWith('mutation') && options.change != null) return options.change();
+
+		return assert.fail(call.query);
+	}
+
+	test('creates a draft on the installation and confirms it reports a draft on the requested branches', async () => {
+		await withManager(
+			call => {
+				if (call.query.startsWith('query PullRequestCreateTarget')) {
+					assert.match(call.query, /planFeatures \{ draftPullRequests \}/);
+				}
+				if (call.query.startsWith('mutation')) {
+					assert.match(call.query, /change: createPullRequest\b/);
+					assert.deepEqual(call.variables, {
+						input: {
+							repositoryId: repository.id,
+							baseRefName: baseRef,
+							headRefName: createDraft.headRef,
+							title: createDraft.title,
+							draft: true,
+						},
+					});
+				}
+
+				return respondTo(call, {
+					change: () => ({
+						data: { change: { pullRequest: { ...draftNode, headRefName: createDraft.headRef } } },
+					}),
+				});
+			},
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest(createDraft), {
+					ok: true,
+					status: 'created',
+					pullRequest: { ...enterpriseSnapshot, draft: true },
+				});
+				assert.equal(mutations(calls).length, 1);
+				assert.ok(calls.every(call => call.url.origin === enterpriseDomain));
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	test('treats a draft create whose receipt is not a draft or names another head as uncertain', async () => {
+		const receipts = [
+			{ ...enterpriseNode, headRefName: createDraft.headRef },
+			{ ...draftNode, headRefName: 'other' },
+		];
+		await withManager(
+			call => respondTo(call, { change: () => ({ data: { change: { pullRequest: receipts.shift() } } }) }),
+			async ({ manager, calls }) => {
+				for (let i = 0; i < 2; i++) {
+					assert.deepEqual(await manager.writePullRequest(createDraft), {
+						ok: false,
+						reason: 'outcome-unknown',
+					});
+				}
+				assert.equal(mutations(calls).length, 2);
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	const missingCreate: { name: string; missing: DraftSchemaMember[] }[] = [
+		{ name: 'CreatePullRequestInput.draft', missing: ['draft'] },
+		{ name: 'Repository.planFeatures', missing: ['planFeatures'] },
+	];
+	for (const { name, missing } of missingCreate) {
+		test(`refuses a draft create as unsupported on an installation without ${name}`, async () => {
+			await withManager(
+				call => {
+					assert.ok(!call.query.startsWith('mutation'), 'must not create anything');
+					assert.doesNotMatch(call.query, /planFeatures \{/);
+					return respondTo(call, { missing: missing });
+				},
+				async ({ manager, calls }) => {
+					assert.deepEqual(await manager.getPullRequestCreateCapability(enterprise), {
+						ok: true,
+						repositoryId: repository.id,
+						canCreate: true,
+						draft: false,
+					});
+					assert.deepEqual(await manager.writePullRequest(createDraft), { ok: false, reason: 'unsupported' });
+					assert.equal(mutations(calls).length, 0);
+				},
+				{ enterpriseEnabled: true },
+			);
+		});
+	}
+
+	test('refuses a draft create in an archived repository as blocked, even without draft support', async () => {
+		await withManager(
+			call => {
+				assert.ok(!call.query.startsWith('mutation'), 'must not create anything');
+				return respondTo(call, { missing: ['draft'], repository: { isArchived: true } });
+			},
+			async ({ manager }) => {
+				assert.deepEqual(await manager.writePullRequest(createDraft), { ok: false, reason: 'blocked' });
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	test('reads the installation schema again for every read and write, never keeping one', async () => {
+		let isDraft = true;
+		await withManager(
+			call => {
+				if (call.query.startsWith('mutation')) {
+					isDraft = false;
+				}
+
+				return respondTo(call, {
+					node: { isDraft: isDraft },
+					change: () => ({ data: { change: { pullRequest: enterpriseNode } } }),
+				});
+			},
+			async ({ manager, calls }) => {
+				const schemaReads = () =>
+					calls.filter(call => call.query.startsWith('query PullRequestDraftSchema')).length;
+				const before = await manager.resolvePullRequestWriteTarget(enterpriseTarget);
+				assert.ok(before.ok && before.capabilities.markReady);
+				assert.ok((await manager.getPullRequestCreateCapability(enterprise)).ok);
+				assert.equal(schemaReads(), 4);
+
+				assert.deepEqual(await manager.writePullRequest(markReady), {
+					ok: true,
+					status: 'marked-ready',
+					pullRequest: enterpriseSnapshot,
+				});
+				assert.equal(schemaReads(), 6);
+
+				const after = await manager.resolvePullRequestWriteTarget(enterpriseTarget);
+				assert.ok(after.ok);
+				assert.equal(after.pullRequest.draft, false);
+				assert.equal(after.capabilities.markReady, false);
+				assert.equal(after.capabilities.convertToDraft, true);
+				assert.equal(schemaReads(), 8);
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	test('reads the schema with the credential of each connection on the same installation', async () => {
+		await withManager(
+			call =>
+				call.query.startsWith('query PullRequestDraftSchema') && call.authorization === 'token token-primary'
+					? { errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible' }] }
+					: respondTo(call, { node: { isDraft: true } }),
+			async ({ manager, calls }) => {
+				const [primary, selected] = await Promise.all([
+					manager.resolvePullRequestWriteTarget({ ...enterpriseTarget, connectionId: 'enterprise-primary' }),
+					manager.resolvePullRequestWriteTarget(enterpriseTarget),
+				]);
+				assert.ok(primary.ok && !primary.capabilities.markReady);
+				assert.ok(selected.ok && selected.capabilities.markReady);
+				assert.deepEqual(
+					calls
+						.filter(call => call.query.startsWith('query PullRequestDraftSchema'))
+						.map(call => call.authorization)
+						.sort(),
+					['token token-primary', 'token token-primary', 'token token-selected', 'token token-selected'],
+				);
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	for (const failing of ['Operations', 'Repository']) {
+		test(`refuses drafts without writing when only the ${failing} schema query fails`, async () => {
+			await withManager(
+				call => {
+					assert.ok(!call.query.startsWith('mutation'), 'must not write');
+					if (call.query.startsWith(`query PullRequestDraftSchema${failing}`)) {
+						return { data: null };
+					}
+
+					return respondTo(call, { node: { isDraft: true } });
+				},
+				async ({ manager }) => {
+					assert.deepEqual(await manager.writePullRequest(createDraft), { ok: false, reason: 'unknown' });
+					assert.deepEqual(await manager.writePullRequest(markReady), { ok: false, reason: 'unknown' });
+				},
+				{ enterpriseEnabled: true },
+			);
+		});
+	}
+
+	test('refuses a draft create the repository plan does not allow', async () => {
+		await withManager(
+			call => {
+				assert.ok(!call.query.startsWith('mutation'), 'must not create anything');
+				return respondTo(call, { repository: { planFeatures: { draftPullRequests: false } } });
+			},
+			async ({ manager }) => {
+				assert.deepEqual(await manager.getPullRequestCreateCapability(enterprise), {
+					ok: true,
+					repositoryId: repository.id,
+					canCreate: true,
+					draft: false,
+				});
+				assert.deepEqual(await manager.writePullRequest(createDraft), { ok: false, reason: 'unsupported' });
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	const schemaFailures: { name: string; reply: () => object; reason: string }[] = [
+		{
+			name: 'an unreadable schema',
+			reply: () => ({ data: { mutation: null, pr: null, repository: null } }),
+			reason: 'unknown',
+		},
+		{
+			name: 'a refused schema read',
+			reply: () => ({ errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible' }] }),
+			reason: 'forbidden',
+		},
+		{
+			name: 'a schema query the installation rejects',
+			reply: () => ({ errors: [{ type: 'BAD_USER_INPUT', message: 'Unknown type' }] }),
+			reason: 'unknown',
+		},
+		{
+			name: 'an introspection limit',
+			reply: () => ({ errors: [{ type: 'INTROSPECTION_LIMIT_EXCEEDED', message: 'limit' }] }),
+			reason: 'unknown',
+		},
+		{
+			name: 'a schema read that fails in transit',
+			reply: () => {
+				throw new TypeError('fetch failed');
+			},
+			reason: 'unknown',
+		},
+		{
+			name: 'a rate-limited schema read',
+			reply: () => new Response('limit', { status: 429 }),
+			reason: 'rate-limit',
+		},
+	];
+	for (const { name, reply, reason } of schemaFailures) {
+		test(`reports ${reason} for drafts and transitions after ${name}, without writing`, async () => {
+			await withManager(
+				call => {
+					assert.ok(!call.query.startsWith('mutation'), 'must not write');
+					if (call.query.startsWith('query PullRequestDraftSchema')) return reply();
+
+					return respondTo(call, { node: { isDraft: true } });
+				},
+				async ({ manager, calls }) => {
+					assert.deepEqual(await manager.writePullRequest(createDraft), { ok: false, reason: reason });
+					assert.deepEqual(await manager.writePullRequest(markReady), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 0);
+					assert.equal(
+						calls.filter(call => call.query.startsWith('query PullRequestCreateTarget')).length,
+						0,
+					);
+				},
+				{ enterpriseEnabled: true },
+			);
+		});
+	}
+
+	for (const [name, reply, reason] of [
+		['rate-limited', () => new Response('limit', { status: 429 }), 'rate-limit'],
+		['unauthorized', () => new Response('denied', { status: 401 }), 'no-connection'],
+	] as const) {
+		test(`reports a ${name} schema read from the capability and the target instead of hiding it`, async () => {
+			await withManager(
+				call => (call.query.startsWith('query PullRequestDraftSchema') ? reply() : respondTo(call, {})),
+				async ({ manager }) => {
+					assert.deepEqual(await manager.getPullRequestCreateCapability(enterprise), {
+						ok: false,
+						reason: reason,
+					});
+					assert.deepEqual(await manager.resolvePullRequestWriteTarget(enterpriseTarget), {
+						ok: false,
+						reason: reason,
+					});
+				},
+				{ enterpriseEnabled: true },
+			);
+		});
+	}
+
+	test('keeps the create capability and the target when the draft schema cannot be read', async () => {
+		await withManager(
+			call =>
+				call.query.startsWith('query PullRequestDraftSchema')
+					? { errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible' }] }
+					: respondTo(call, { node: { isDraft: true } }),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.getPullRequestCreateCapability(enterprise), {
+					ok: true,
+					repositoryId: repository.id,
+					canCreate: true,
+					draft: undefined,
+				});
+				const result = await manager.resolvePullRequestWriteTarget(enterpriseTarget);
+				assert.ok(result.ok);
+				assert.equal(result.pullRequest.draft, true);
+				assert.equal(result.capabilities.markReady, false);
+				assert.equal(result.capabilities.convertToDraft, false);
+				assert.ok(
+					calls
+						.filter(call => /^query PullRequest(?:CreateCapability|WriteTarget)/.test(call.query))
+						.every(call => !/planFeatures|viewerDidAuthor|isInMergeQueue/.test(call.query)),
+				);
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	const capabilityCases: {
+		name: string;
+		missing?: DraftSchemaMember[];
+		node: Record<string, unknown>;
+		repository?: Record<string, unknown>;
+		markReady: boolean;
+		convertToDraft: boolean;
+	}[] = [
+		{ name: 'a ready pull request', node: {}, markReady: false, convertToDraft: true },
+		{ name: 'a draft', node: { isDraft: true }, markReady: true, convertToDraft: false },
+		{
+			name: 'a draft a triage viewer authored',
+			node: { isDraft: true, viewerDidAuthor: true },
+			repository: { viewerPermission: 'TRIAGE' },
+			markReady: true,
+			convertToDraft: false,
+		},
+		{
+			name: 'a draft on an installation without viewerDidAuthor, for a triage viewer',
+			missing: ['viewerDidAuthor'],
+			node: { isDraft: true, viewerDidAuthor: undefined },
+			repository: { viewerPermission: 'TRIAGE' },
+			markReady: false,
+			convertToDraft: false,
+		},
+		{
+			name: 'a draft on an installation without viewerDidAuthor, for a writer',
+			missing: ['viewerDidAuthor'],
+			node: { isDraft: true, viewerDidAuthor: undefined },
+			markReady: true,
+			convertToDraft: false,
+		},
+		{
+			name: 'a ready pull request on an installation without markPullRequestReadyForReview',
+			missing: ['markPullRequestReadyForReview'],
+			node: {},
+			markReady: false,
+			convertToDraft: true,
+		},
+		{
+			name: 'a draft on an installation without markPullRequestReadyForReview',
+			missing: ['markPullRequestReadyForReview'],
+			node: { isDraft: true },
+			markReady: false,
+			convertToDraft: false,
+		},
+		{
+			name: 'a ready pull request on an installation without convertPullRequestToDraft',
+			missing: ['convertPullRequestToDraft'],
+			node: {},
+			markReady: false,
+			convertToDraft: false,
+		},
+		{
+			name: 'a ready pull request on an installation without planFeatures',
+			missing: ['planFeatures'],
+			node: {},
+			markReady: false,
+			convertToDraft: false,
+		},
+		{
+			name: 'a ready pull request on an installation with a queue but without isInMergeQueue',
+			missing: ['isInMergeQueue'],
+			node: { isInMergeQueue: undefined },
+			markReady: false,
+			convertToDraft: false,
+		},
+		{
+			name: 'a ready pull request on an installation that only reports whether a queue is enabled',
+			missing: ['isInMergeQueue', 'enqueuePullRequest'],
+			node: { isInMergeQueue: undefined },
+			markReady: false,
+			convertToDraft: false,
+		},
+		{
+			name: 'a ready pull request on an installation without merge queues',
+			missing: ['isInMergeQueue', 'isMergeQueueEnabled', 'enqueuePullRequest'],
+			node: { isInMergeQueue: undefined },
+			markReady: false,
+			convertToDraft: true,
+		},
+		{
+			name: 'a pull request in the merge queue',
+			node: { isInMergeQueue: true },
+			markReady: false,
+			convertToDraft: false,
+		},
+		{
+			name: 'a plan without drafts',
+			node: {},
+			repository: { planFeatures: { draftPullRequests: false } },
+			markReady: false,
+			convertToDraft: false,
+		},
+		{ name: 'a closed draft', node: { isDraft: true, state: 'CLOSED' }, markReady: false, convertToDraft: false },
+	];
+	for (const {
+		name,
+		missing = [],
+		node: nodeChanges,
+		repository: repositoryChanges,
+		...expected
+	} of capabilityCases) {
+		test(`reports Enterprise draft transitions for ${name} and only asks for exposed fields`, async () => {
+			await withManager(
+				call => {
+					if (call.query.startsWith('query PullRequestWriteTarget')) {
+						for (const [field, pattern] of [
+							['viewerDidAuthor', /viewerDidAuthor/],
+							['isInMergeQueue', /isInMergeQueue/],
+							['planFeatures', /planFeatures/],
+						] as const) {
+							if (missing.includes(field)) {
+								assert.doesNotMatch(call.query, pattern);
+							} else {
+								assert.match(call.query, pattern);
+							}
+						}
+						assert.doesNotMatch(call.query, /stack|viewerDefaultMergeMethod/);
+					}
+
+					return respondTo(call, { missing: missing, node: nodeChanges, repository: repositoryChanges });
+				},
+				async ({ manager }) => {
+					const result = await manager.resolvePullRequestWriteTarget(enterpriseTarget);
+					assert.ok(result.ok);
+					assert.equal(result.pullRequest.draft, nodeChanges.isDraft === true);
+					assert.equal(result.capabilities.markReady, expected.markReady);
+					assert.equal(result.capabilities.convertToDraft, expected.convertToDraft);
+				},
+				{ enterpriseEnabled: true },
+			);
+		});
+	}
+
+	test('marks a draft ready and converts it back on the installation, then refuses a repeat', async () => {
+		let isDraft = true;
+		await withManager(
+			call => {
+				if (call.query.startsWith('mutation')) {
+					assert.deepEqual(call.variables, { input: { pullRequestId: enterpriseNode.id } });
+					const ready = call.query.includes('change: markPullRequestReadyForReview(input: $input)');
+					assert.ok(ready || call.query.includes('change: convertPullRequestToDraft(input: $input)'));
+					isDraft = !ready;
+				}
+
+				return respondTo(call, {
+					node: { isDraft: isDraft },
+					change: () => ({ data: { change: { pullRequest: { ...enterpriseNode, isDraft: isDraft } } } }),
+				});
+			},
+			async ({ manager, calls, runtime }) => {
+				const invalidated: unknown[] = [];
+				runtime.cache.deletePullRequests = scope => invalidated.push(scope);
+				assert.deepEqual(await manager.writePullRequest(markReady), {
+					ok: true,
+					status: 'marked-ready',
+					pullRequest: enterpriseSnapshot,
+				});
+				assert.deepEqual(await manager.writePullRequest(convert), {
+					ok: true,
+					status: 'converted-to-draft',
+					pullRequest: { ...enterpriseSnapshot, draft: true },
+				});
+				assert.deepEqual(await manager.writePullRequest(convert), { ok: false, reason: 'blocked' });
+				assert.equal(mutations(calls).length, 2);
+				assert.deepEqual(invalidated, [
+					{ id: enterprise.providerId, domain: enterpriseDomain },
+					{ id: enterprise.providerId, domain: enterpriseDomain },
+				]);
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	const refusals: {
+		name: string;
+		request: typeof markReady | typeof convert;
+		missing?: DraftSchemaMember[];
+		node: Record<string, unknown>;
+		repository?: Record<string, unknown>;
+		reason: string;
+	}[] = [
+		{
+			name: 'marking ready without markPullRequestReadyForReview',
+			request: markReady,
+			missing: ['markPullRequestReadyForReview'],
+			node: { isDraft: true },
+			reason: 'unsupported',
+		},
+		{
+			name: 'converting without convertPullRequestToDraft',
+			request: convert,
+			missing: ['convertPullRequestToDraft'],
+			node: {},
+			reason: 'unsupported',
+		},
+		{
+			name: 'converting without planFeatures',
+			request: convert,
+			missing: ['planFeatures'],
+			node: {},
+			reason: 'unsupported',
+		},
+		{
+			name: 'converting on a plan without drafts',
+			request: convert,
+			node: {},
+			repository: { planFeatures: { draftPullRequests: false } },
+			reason: 'unsupported',
+		},
+		{
+			name: 'converting when the installation cannot report the merge queue',
+			request: convert,
+			missing: ['isInMergeQueue'],
+			node: { isInMergeQueue: undefined },
+			reason: 'unknown',
+		},
+		{
+			name: 'converting, for a viewer who cannot update it, when the installation cannot report the merge queue',
+			request: convert,
+			missing: ['isInMergeQueue'],
+			node: { isInMergeQueue: undefined, viewerCanUpdate: false },
+			reason: 'forbidden',
+		},
+		{
+			name: 'converting a queued pull request',
+			request: convert,
+			node: { isInMergeQueue: true },
+			reason: 'blocked',
+		},
+		{ name: 'marking a ready pull request ready', request: markReady, node: {}, reason: 'blocked' },
+		{
+			name: 'marking a ready pull request ready, even without markPullRequestReadyForReview',
+			request: markReady,
+			missing: ['markPullRequestReadyForReview'],
+			node: {},
+			reason: 'blocked',
+		},
+		{
+			name: 'converting in an archived repository, even without convertPullRequestToDraft',
+			request: convert,
+			missing: ['convertPullRequestToDraft'],
+			node: {},
+			repository: { isArchived: true },
+			reason: 'blocked',
+		},
+		{
+			name: 'marking ready as a reader who did not author it',
+			request: markReady,
+			node: { isDraft: true },
+			repository: { viewerPermission: 'READ' },
+			reason: 'forbidden',
+		},
+		{
+			name: 'marking ready as a triage viewer when the installation cannot report authorship',
+			request: markReady,
+			missing: ['viewerDidAuthor'],
+			node: { isDraft: true, viewerDidAuthor: undefined },
+			repository: { viewerPermission: 'TRIAGE' },
+			reason: 'unknown',
+		},
+		{
+			name: 'marking ready when the viewer cannot update it',
+			request: markReady,
+			node: { isDraft: true, viewerCanUpdate: false },
+			reason: 'forbidden',
+		},
+	];
+	for (const { name, request, missing, node: nodeChanges, repository: repositoryChanges, reason } of refusals) {
+		test(`refuses ${name} on the installation without writing`, async () => {
+			await withManager(
+				call => {
+					assert.ok(!call.query.startsWith('mutation'), 'must not write');
+					return respondTo(call, { missing: missing, node: nodeChanges, repository: repositoryChanges });
+				},
+				async ({ manager }) => {
+					assert.deepEqual(await manager.writePullRequest(request), { ok: false, reason: reason });
+				},
+				{ enterpriseEnabled: true },
+			);
+		});
+	}
+
+	for (const { missing, reason } of [
+		{ missing: [], reason: 'blocked' },
+		{ missing: ['isInMergeQueue'], reason: 'forbidden' },
+	] as { missing: DraftSchemaMember[]; reason: string }[]) {
+		test(`reports a queued pull request's merge as ${reason} for a reader when the installation ${missing.length ? 'lacks' : 'exposes'} isInMergeQueue`, async () => {
+			await withManager(
+				call => {
+					if (call.query.startsWith('query PullRequestWriteTarget')) {
+						if (missing.length) {
+							assert.doesNotMatch(call.query, /isInMergeQueue/);
+						} else {
+							assert.match(call.query, /isInMergeQueue/);
+						}
+					}
+
+					return respondTo(call, {
+						missing: missing,
+						node: { isInMergeQueue: missing.length ? undefined : true },
+						repository: { viewerPermission: 'READ' },
+					});
+				},
+				async ({ manager }) => {
+					const result = await manager.resolvePullRequestWriteTarget(enterpriseTarget);
+					assert.ok(result.ok);
+					assert.deepEqual(result.capabilities.merge, { kind: 'unavailable', reason: reason });
+				},
+				{ enterpriseEnabled: true },
+			);
+		});
+	}
+
+	test('lets a triage viewer mark their own draft ready on the installation', async () => {
+		await withManager(
+			call =>
+				respondTo(call, {
+					node: { isDraft: true, viewerDidAuthor: true },
+					repository: { viewerPermission: 'TRIAGE' },
+					change: () => ({ data: { change: { pullRequest: enterpriseNode } } }),
+				}),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest(markReady), {
+					ok: true,
+					status: 'marked-ready',
+					pullRequest: enterpriseSnapshot,
+				});
+				assert.equal(mutations(calls).length, 1);
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	test('maps an installation refusal to blocked or forbidden and never repeats an uncertain transition', async () => {
+		const replies: (() => object)[] = [
+			() => ({
+				data: { change: null },
+				errors: [{ type: 'UNPROCESSABLE', message: 'Not ready', path: ['change'] }],
+			}),
+			() => ({ data: { change: null }, errors: [{ type: 'FORBIDDEN', message: 'Denied', path: ['change'] }] }),
+			() => {
+				throw new TypeError('fetch failed');
+			},
+			() => new Response('unavailable', { status: 503 }),
+			() => ({
+				data: { change: { pullRequest: { ...enterpriseNode, url: 'https://github.com/Org/Repo/pull/42' } } },
+			}),
+			() => ({ data: { change: { pullRequest: draftNode } } }),
+		];
+		await withManager(
+			call => respondTo(call, { node: { isDraft: true }, change: () => replies.shift()!() }),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest(markReady), { ok: false, reason: 'blocked' });
+				assert.deepEqual(await manager.writePullRequest(markReady), { ok: false, reason: 'forbidden' });
+				for (let i = 0; i < 4; i++) {
+					assert.deepEqual(await manager.writePullRequest(markReady), {
+						ok: false,
+						reason: 'outcome-unknown',
+					});
+				}
+				assert.equal(mutations(calls).length, 6);
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	test('does not send a transition after the selected credential changes during preflight', async () => {
+		await withManager(
+			async (call, storeSelected) => {
+				assert.ok(!call.query.startsWith('mutation'), 'must not write');
+				if (call.query.startsWith('query PullRequestWriteTarget')) {
+					await storeSelected('replacement-token');
+				}
+
+				return respondTo(call, { node: { isDraft: true } });
+			},
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest(markReady), { ok: false, reason: 'no-connection' });
+				assert.equal(mutations(calls).length, 0);
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	test('refuses drafts for another login or installation before reading the schema', async () => {
+		await withManager(
+			call => respondTo(call, {}),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest({ ...markReady, expectedLogin: 'someone-else' }), {
+					ok: false,
+					reason: 'no-connection',
+				});
+				assert.deepEqual(
+					await manager.writePullRequest({ ...createDraft, domain: 'https://other.example.test' }),
+					{
+						ok: false,
+						reason: 'no-connection',
+					},
+				);
+				assert.ok(calls.every(call => call.query.startsWith('query WriteViewer')));
+			},
+			{ enterpriseEnabled: true },
 		);
 	});
 });

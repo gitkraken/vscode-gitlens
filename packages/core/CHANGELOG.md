@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub Enterprise Server pull request drafts to the pull request write contract (plus/integrations, plus/git-github) ([#6586](https://github.com/gitkraken/vscode-gitlens/issues/6586)):
+  - `writePullRequest` accepts `draft: true` on `create` and the `set-draft` action on an Enterprise Server installation, with the same refusals and receipt checks as GitHub.com plus the installation origin, expected login and requested branches
+  - Core reads the installation's schema for each draft read and write and asks the installation only for the fields it exposes; it answers `unsupported`, without a write, when a draft create lacks `CreatePullRequestInput.draft` or `Repository.planFeatures`, marking ready lacks `markPullRequestReadyForReview`, or converting lacks `convertPullRequestToDraft` or `Repository.planFeatures`
+  - `resolvePullRequestWriteTarget` reports `markReady` and `convertToDraft`, and `getPullRequestCreateCapability` reports `draft`, for an Enterprise Server installation; they are `false` when the installation lacks the fields, and the capability's `draft` is `undefined` when its schema cannot be read; a rate-limited or rejected credential on that read answers `rate-limit` or `no-connection`
+  - Without `PullRequest.viewerDidAuthor`, a viewer who can update the pull request but has no write access gets `unknown` instead of `forbidden`; without `PullRequest.isInMergeQueue` on an installation with merge queues, converting to a draft answers `unknown`; with it, `resolvePullRequestWriteTarget` reports a queued pull request's merge as `blocked` before checking the viewer's permission, as on GitHub.com
+
 ### Fixed
 
 - Fixes the Linear issue etag cheap check reporting an issue unchanged after one of its labels was renamed, which doesn't move the issue's `updatedAt` in Linear. The cheap check now reads each issue's first ten labels, and both sides of the etag list their names and colors; the labels rule moves to 2, so a Linear row a caller holds from before is read in full once (plus/integrations) ([#6593](https://github.com/gitkraken/vscode-gitlens/issues/6593))
