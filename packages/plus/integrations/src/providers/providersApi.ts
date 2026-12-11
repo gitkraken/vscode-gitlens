@@ -400,9 +400,16 @@ export class ProvidersApi implements Disposable {
 		private readonly azureWorkItemDescriptions = new AzureWorkItemDescriptionsCache(),
 	) {
 		const http = authenticationService.ctx.http;
-		this.request = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent);
+		this.request = createProviderApiRequest(http, http.userAgent);
 		const providerApis = makeProviderAPIs({ request: this.request });
-		this.githubRelationships = providerApis.github;
+		this.githubRelationships = {
+			getIssueRelationships: (input, options) => providerApis.github.getIssueRelationships(input, options),
+			writeIssueRelationship: (input, options) =>
+				providerApis.github.writeIssueRelationship(
+					input,
+					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
+				),
+		};
 		this.azureRestApi = providerApis.azureDevOps;
 		this.azureServerDiscoveryApi = this.createAzureServerDiscoveryApi();
 		this.providers = {
@@ -1463,12 +1470,12 @@ export class ProvidersApi implements Disposable {
 	} {
 		const http = this.authenticationService.ctx.http;
 		return {
-			request: o =>
+			request: (o, intent) =>
 				http.wrapForForcedInsecureSSL(connection.ignoreSSLErrors, () =>
 					// KEEP: no await between this check and the fetch, so a retirement cannot land in between.
 					o.method != null && o.method !== 'GET' && connection.isSessionCurrent.isRetired()
 						? Promise.reject(notDispatched())
-						: this.request(o),
+						: this.request(o, intent),
 				),
 			negotiate: async (resource, version) =>
 				(
@@ -1498,14 +1505,14 @@ export class ProvidersApi implements Disposable {
 			throw new JiraIssueWriteError('no-connection');
 		}
 
-		const request: ProviderRequestFunction = o => {
+		const request: ProviderRequestFunction = (o, intent) => {
 			const ignoreSSLErrors = getIgnoreSSLErrors();
 			return this.authenticationService.ctx.http.wrapForForcedInsecureSSL(ignoreSSLErrors, () => {
 				if (!isCurrent() || ignoreSSLErrors !== getIgnoreSSLErrors()) {
 					return Promise.reject(new JiraIssueWriteError('no-connection'));
 				}
 
-				return this.request(o);
+				return this.request(o, intent);
 			});
 		};
 		return JiraIssueWriter.connectServer(request, session, options, verify);

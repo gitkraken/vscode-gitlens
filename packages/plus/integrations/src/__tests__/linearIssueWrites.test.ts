@@ -6,6 +6,7 @@ import { createExtensionIntegrationManager } from '../extensionManager.js';
 import type { LinearIssueDeleteOptions, LinearIssueWriteOptions } from '../index.js';
 import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { graphqlOperation, recordHttpRequests } from './recordingHttp.js';
 
 const providerId = IssuesCloudHostIntegrationId.Linear;
 const organization = { id: '00000000-0000-4000-8000-000000000001', urlKey: 'example', name: 'Example' };
@@ -139,6 +140,7 @@ async function setup(
 	};
 
 	return {
+		requests: recordHttpRequests(runtime.http),
 		manager: manager,
 		calls: calls,
 		mutations: () => calls.filter(call => call.query.trimStart().startsWith('mutation ')),
@@ -276,6 +278,12 @@ suite('Linear issue writes', () => {
 					{ id: issue.id, input: { stateId: completed.id } },
 					{ id: issue.id },
 				],
+			);
+			assert.deepEqual(
+				fixture.requests
+					.filter(request => request.intent != null)
+					.map(request => [graphqlOperation(request), request.intent]),
+				fixture.mutations().map(call => [call.query.trimStart(), 'mutation']),
 			);
 			assert.doesNotMatch(fixture.mutations().at(-1)?.query ?? '', /permanentlyDelete/);
 		} finally {

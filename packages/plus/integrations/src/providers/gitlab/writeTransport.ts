@@ -109,7 +109,7 @@ export function isGitLabProjectRef(value: unknown): value is string {
 
 export class GitLabWriteTransport {
 	constructor(
-		private readonly config: Pick<ProviderApiConfig, 'fetch'>,
+		private readonly config: Pick<ProviderApiConfig, 'fetch' | 'fetchMutation'>,
 		private readonly scope: GitLabIssueWriteScope,
 		private readonly session: ProviderAuthenticationSession,
 		private readonly isCurrent: () => Promise<boolean>,
@@ -244,20 +244,27 @@ export class GitLabWriteTransport {
 		body: Record<string, unknown> | undefined,
 		status: number,
 		receipt: (response: Response) => T | Promise<T>,
-		refusal?: (response: Response) => T | undefined | Promise<T | undefined>,
-		headers?: Record<string, string>,
+		options?: {
+			intent?: 'mutation';
+			refusal?: (response: Response) => T | undefined | Promise<T | undefined>;
+			headers?: Record<string, string>;
+		},
 	): Promise<T | GitLabIssueWriteFailure> {
 		if (!(await this.isCurrent()) || !this.canUseSession()) return gitLabWriteFailure('no-connection');
 
 		try {
-			const response = await this.request(path, {
-				method: method,
-				body: body == null ? undefined : JSON.stringify(body),
-				headers: headers,
-			});
+			const response = await this.request(
+				path,
+				{
+					method: method,
+					body: body == null ? undefined : JSON.stringify(body),
+					headers: options?.headers,
+				},
+				options?.intent,
+			);
 			if (!response.ok) {
 				return (
-					(await refusal?.(response)) ??
+					(await options?.refusal?.(response)) ??
 					(await toGitLabHttpFailure(response, true, [this.session.accessToken]))
 				);
 			}
@@ -273,7 +280,7 @@ export class GitLabWriteTransport {
 		return !this.isRetired() && sessionExpiry(this.session.expiresAt) > Date.now();
 	}
 
-	private request(path: string, init?: WriteRequest): Promise<Response> {
+	private request(path: string, init?: WriteRequest, intent?: 'mutation'): Promise<Response> {
 		const request: RequestInit & { cache: 'no-store' } = {
 			...init,
 			headers: {
@@ -285,7 +292,10 @@ export class GitLabWriteTransport {
 			credentials: 'omit',
 			cache: 'no-store',
 		};
-		return this.config.fetch(`${this.scope.baseUrl}${path}`, request);
+		const url = `${this.scope.baseUrl}${path}`;
+		return intent != null && this.config.fetchMutation != null
+			? this.config.fetchMutation(url, request, intent)
+			: this.config.fetch(url, request);
 	}
 }
 

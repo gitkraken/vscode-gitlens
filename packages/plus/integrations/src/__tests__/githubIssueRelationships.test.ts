@@ -15,6 +15,7 @@ import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../c
 import type { IssueRelationshipWriteOptions } from '../index.js';
 import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { graphqlOperation, recordHttpRequests } from './recordingHttp.js';
 
 const selected = { providerId: GitCloudHostIntegrationId.GitHub, connectionId: 'selected' };
 const parent = { owner: 'Org', repo: 'First', number: 4, expectedNodeId: 'I_parent' };
@@ -1133,6 +1134,104 @@ suite('IntegrationManager GitHub issue relationships', () => {
 		}
 		assert.equal(isCurrent?.(), false);
 	});
+
+	for (const rejected of [false, true]) {
+		test(`marks detach and attach separately with an ${rejected ? 'unsuccessful' : 'acknowledged'} attach`, async () => {
+			const ctx = await setup();
+			try {
+				const node = (pin: typeof parent) => ({
+					id: pin.expectedNodeId,
+					number: pin.number,
+					url: `https://github.com/${pin.owner}/${pin.repo}/issues/${pin.number}`,
+					title: 'Fixture',
+					state: 'OPEN',
+					repository: {
+						owner: { login: pin.owner },
+						name: pin.repo,
+						isArchived: false,
+						viewerPermission: 'WRITE',
+					},
+					parent: pin === child ? { id: previous.expectedNodeId } : null,
+					subIssues: { totalCount: 0 },
+				});
+				ctx.runtime.http.fetch = async (input, init) => {
+					const query = graphqlOperation({ url: String(input), init: init });
+					switch (query.split(/[\s(]+/)[1]) {
+						case 'GetIssueRelationships':
+							return Response.json({
+								data: {
+									repository: {
+										issue: {
+											...node(child),
+											parent: node(previous),
+											subIssues: { totalCount: 0, nodes: [], pageInfo: empty.pageInfo },
+											subIssuesSummary: empty.progress,
+										},
+									},
+								},
+							});
+						case 'PreflightIssueRelationship':
+							return Response.json({
+								data: {
+									target: { issue: node(parent) },
+									child: { issue: node(child) },
+									other: { issue: node(previous) },
+								},
+							});
+						case 'WriteIssueRelationship':
+							if (query.includes('removeSubIssue')) {
+								return Response.json({
+									data: {
+										updated: { issue: node(previous), subIssue: { ...node(child), parent: null } },
+									},
+								});
+							}
+
+							assert.match(query, /addSubIssue/);
+							return rejected
+								? Response.json({ message: 'Rate limited' }, { status: 429 })
+								: Response.json({
+										data: {
+											updated: {
+												issue: node(parent),
+												subIssue: { ...node(child), parent: { id: parent.expectedNodeId } },
+											},
+										},
+									});
+						default:
+							assert.fail(`Unexpected GraphQL operation: ${query}`);
+					}
+				};
+				const requests = recordHttpRequests(ctx.runtime.http);
+				const read = await ctx.manager.getIssueRelationships({ ...selected, issue: child });
+				assert.ok(read.ok);
+				const result = await ctx.manager.writeIssueRelationship({
+					...selected,
+					action: 'add',
+					parent: parent,
+					child: child,
+					replaceParent: previous,
+					expectedConnectionProof: read.connectionProof,
+				});
+				assert.equal(result.ok, !rejected);
+				if (!result.ok) {
+					assert.deepEqual(result, {
+						ok: false,
+						reason: 'rate-limit',
+						outcome: 'rejected',
+						phase: 'attach',
+						detached: true,
+					});
+				}
+				assert.deepEqual(
+					requests.map(request => request.intent),
+					[undefined, undefined, 'detach', 'attach'],
+				);
+			} finally {
+				ctx.dispose();
+			}
+		});
+	}
 
 	test('preserves a rejected attach after detach and schedules token recovery for the next operation', async () => {
 		const host = customHost();

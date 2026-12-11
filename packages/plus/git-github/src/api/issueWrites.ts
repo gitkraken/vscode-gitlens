@@ -49,7 +49,7 @@ export type GitHubIssueMutation =
 	| GitHubIssueWrite
 	| (GitHubIssueDelete & { action: 'delete' })
 	| (GitHubIssueDelete & { action: 'resolve'; intent?: 'delete' });
-type GraphqlRequest = <T>(query: string, variables: RequestParameters) => Promise<T | undefined>;
+type GraphqlRequest = <T>(query: string, variables: RequestParameters, intent?: 'mutation') => Promise<T | undefined>;
 
 const issueFields = `
 	id number url title body state
@@ -181,7 +181,7 @@ export async function mutateGitHubIssue(
 	let dispatched = false;
 	const mutate: GraphqlRequest = (query, variables) => {
 		dispatched = true;
-		return graphql(query, variables);
+		return graphql(query, variables, 'mutation');
 	};
 	try {
 		const { owner, repo } = input;
