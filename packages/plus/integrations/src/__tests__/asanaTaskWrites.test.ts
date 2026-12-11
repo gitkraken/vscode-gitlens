@@ -7,6 +7,7 @@ import { createExtensionIntegrationManager } from '../extensionManager.js';
 import type { AsanaTaskDeleteOptions, AsanaTaskWriteFailure } from '../index.js';
 import { createIntegrationManager } from '../index.js';
 import { parseAsanaTaskReference } from '../providers/asanaTaskWrites.js';
+import { AsanaTaskWriteError, AsanaTaskWriteTransport } from '../providers/asanaTaskWriteTransport.js';
 import { createFakeRuntime } from './fakeRuntime.js';
 import { assertRestWriteIntents, recordHttpRequests } from './recordingHttp.js';
 
@@ -298,6 +299,61 @@ suite('Asana task writes', () => {
 			{ id: doingB.gid, name: doingB.name },
 		]);
 		assert.deepEqual(fixture.mutations(), []);
+	});
+
+	test('refuses a malformed expected account on reads before any request', async () => {
+		fixture = await setup();
+		const invalidScope = { ...scope, expectedAccountId: 'not-a-gid' };
+		assert.deepEqual(await fixture.manager.getAsanaTaskWriteAccount(invalidScope), refused('invalid-input'));
+		assert.deepEqual(await fixture.manager.getAsanaTaskCreateOptions(invalidScope), refused('invalid-input'));
+		assert.deepEqual(
+			await fixture.manager.resolveAsanaTaskWriteTarget({ ...invalidScope, task: taskGid }),
+			refused('invalid-input'),
+		);
+		assert.deepEqual(fixture.requests, []);
+	});
+
+	test('refuses a task outside the pinned workspace without a project pin', async () => {
+		fixture = await setup();
+		fixture.tasks.get(taskGid)!.workspace = otherWorkspace;
+		assert.deepEqual(
+			await fixture.manager.resolveAsanaTaskWriteTarget({ ...scope, workspaceId: workspace.gid, task: taskGid }),
+			refused('conflict'),
+		);
+		assert.ok(fixture.calls.some(call => call.path === `/tasks/${taskGid}`));
+		assert.ok(!fixture.calls.some(call => call.path.startsWith('/projects')));
+		assert.deepEqual(fixture.mutations(), []);
+	});
+
+	test('refuses a task whose workspace disagrees with its project without a workspace pin', async () => {
+		fixture = await setup();
+		fixture.tasks.get(taskGid)!.workspace = otherWorkspace;
+		assert.deepEqual(
+			await fixture.manager.resolveAsanaTaskWriteTarget({ ...scope, projectId: projectB.gid, task: taskGid }),
+			refused('conflict'),
+		);
+		assert.ok(fixture.calls.some(call => call.path === `/projects/${projectB.gid}`));
+		assert.ok(fixture.calls.some(call => call.path === `/tasks/${taskGid}`));
+		assert.deepEqual(fixture.mutations(), []);
+	});
+
+	test('refuses transport paths escaping the Asana API before dispatch', async () => {
+		let dispatched = 0;
+		const transport = new AsanaTaskWriteTransport(
+			async () => {
+				dispatched++;
+				throw new Error('Unexpected request');
+			},
+			{ accessToken: 'selected-token', scopes: [], isCurrent: async () => true, isRetired: () => false },
+		);
+		for (const path of ['../users/me', '../../users/me', '%2e%2e/users/me']) {
+			await assert.rejects(transport.read(path), ex => {
+				assert.ok(AsanaTaskWriteError.is(ex));
+				assert.deepEqual(ex.failure, refused('invalid-input'));
+				return true;
+			});
+		}
+		assert.equal(dispatched, 0);
 	});
 
 	test('attributes project failures without losing sibling projects', async () => {
@@ -597,6 +653,16 @@ suite('Asana task writes', () => {
 		);
 	});
 
+	test('refuses moving a task into its current section before dispatch', async () => {
+		fixture = await setup();
+		assert.deepEqual(
+			await fixture.manager.writeAsanaTask({ ...pinB, action: 'move', destinationSectionId: todoB.gid }),
+			refused('invalid-input'),
+		);
+		assert.deepEqual(fixture.requests, []);
+		assert.deepEqual(fixture.mutations(), []);
+	});
+
 	test('moves a task out of the project root when its membership has no section', async () => {
 		fixture = await setup();
 		fixture.tasks.get(taskGid)!.memberships[1].section = null as never;
@@ -762,6 +828,19 @@ suite('Asana task writes', () => {
 			assert.deepEqual(await fixture.manager.deleteAsanaTask(deletion), expected);
 			assert.equal(fixture.mutations().length, 1);
 		});
+	});
+
+	test('classifies a header-only insufficient_scope challenge without retrying', async () => {
+		fixture = await setup(call =>
+			call.method === 'DELETE'
+				? Response.json(
+						{ errors: [{ message: 'Forbidden' }] },
+						{ status: 403, headers: { 'WWW-Authenticate': 'Bearer error="insufficient_scope"' } },
+					)
+				: undefined,
+		);
+		assert.deepEqual(await fixture.manager.deleteAsanaTask(deletion), { ok: false, reason: 'insufficient-scope' });
+		assert.equal(fixture.mutations().length, 1);
 	});
 
 	test('classifies a 403 naming a missing scope as insufficient-scope', async () => {
