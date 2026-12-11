@@ -111,6 +111,7 @@ import {
 } from './checkRuns.js';
 import type { GitHubApiConfig } from './config.js';
 import { githubSearchResultLimit } from './config.js';
+import { readEnterpriseDraftSchema } from './enterprisePullRequestDraftSchema.js';
 import type { EnterprisePullRequestWriteOptions } from './enterprisePullRequestMergePolicy.js';
 import {
 	gitHubIssueSearchRelationships,
@@ -3916,7 +3917,7 @@ export class GitHubApi {
 		return getGitHubPullRequestCreateCapability(
 			input,
 			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
-			baseUrl == null ? undefined : new URL(baseUrl).origin,
+			this.enterprisePullRequestWriteOptions(provider, token, baseUrl, onUnauthorized),
 		);
 	}
 
@@ -3946,8 +3947,13 @@ export class GitHubApi {
 	): EnterprisePullRequestWriteOptions | undefined {
 		if (baseUrl == null) return undefined;
 
+		const origin = new URL(baseUrl).origin;
 		return {
-			origin: new URL(baseUrl).origin,
+			origin: origin,
+			readDraftSchema: () =>
+				readEnterpriseDraftSchema((query, variables) =>
+					this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
+				),
 			readBranchRules: async ({ owner, repo }, branch) => {
 				const rules: unknown[] = [];
 				for (let page = 1; page <= 100; page++) {

@@ -1,5 +1,6 @@
 import { RequestError } from '@octokit/request-error';
 import type { RequestParameters } from '@octokit/types';
+import type { PullRequestDraftSchema } from './enterprisePullRequestDraftSchema.js';
 import type { GitHubPullRequestCreateTarget, PullRequestWriteFailure } from './pullRequestWrites.js';
 
 export type GraphqlRequest = <T>(query: string, variables: RequestParameters) => Promise<T | undefined>;
@@ -12,6 +13,7 @@ export type BranchPolicy = { rules: BranchRule[]; requiresLinearHistory: boolean
 export type EnterprisePullRequestWriteOptions = {
 	origin: string;
 	readBranchRules: (target: GitHubPullRequestCreateTarget, branch: string) => Promise<unknown[] | undefined>;
+	readDraftSchema: () => Promise<PullRequestDraftSchema | undefined>;
 };
 
 type MergePolicy =
