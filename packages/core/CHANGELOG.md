@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-11
+
+### Added
+
+- Adds Azure DevOps Services pull request draft creation, publication and conversion to the selected account's write capabilities. Callers can inspect the reviewer votes that returning an active pull request to draft will clear. Core rechecks those votes before writing and verifies the resulting draft state (plus/integrations) ([#6604](https://github.com/gitkraken/vscode-gitlens/issues/6604)).
+
 ## [0.74.2] - 2026-12-11
 
 ### Fixed
@@ -1769,7 +1775,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.2...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.75.0...core
+[0.75.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.2...releases/core/v0.75.0
 [0.74.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.1...releases/core/v0.74.2
 [0.74.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.0...releases/core/v0.74.1
 [0.74.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.73.0..releases/core/v0.74.0
