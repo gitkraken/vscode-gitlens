@@ -2617,6 +2617,188 @@ suite('IntegrationManager GitHub Enterprise Server pull request drafts', () => {
 		});
 	}
 
+	for (const [field, path, type] of [
+		['planFeatures', ['repository', 'planFeatures'], 'FORBIDDEN'],
+		['viewerDidAuthor', ['node', 'viewerDidAuthor'], 'NOT_FOUND'],
+		['isInMergeQueue', ['node', 'isInMergeQueue'], 'FORBIDDEN'],
+	] as const) {
+		test(`keeps independent capabilities when the Enterprise ${field} resolver fails`, async () => {
+			let state = 'OPEN';
+			let isDraft = false;
+			const errors = [{ type: type, path: path, message: 'Feature unavailable' }];
+			await withManager(
+				call => {
+					if (call.query.startsWith('query PullRequestWriteTarget') && call.query.includes(field)) {
+						return {
+							data:
+								field === 'planFeatures'
+									? { node: enterpriseNode, repository: null }
+									: { node: null, repository: repository },
+							errors: errors,
+						};
+					}
+					if (call.query.startsWith('query PullRequestMergeSchema')) return enterpriseMergeSchema(call.query);
+					if (call.query.startsWith('query PullRequestMergeFeatures')) {
+						return field === 'isInMergeQueue'
+							? { data: { node: null }, errors: errors }
+							: { data: { node: enterpriseNode } };
+					}
+					if (call.query.startsWith('GET ')) return [];
+					if (call.query.startsWith('query PullRequestLegacyBranchRule')) {
+						return { data: { node: { id: baseRefId, refUpdateRule: null } } };
+					}
+					if (call.query.includes('change: mergePullRequest')) {
+						return { data: { change: { pullRequest: { ...enterpriseNode, state: 'MERGED' } } } };
+					}
+
+					return respondTo(call, {
+						node: { state: state, isDraft: isDraft },
+						repository: { viewerDefaultMergeMethod: undefined },
+					});
+				},
+				async ({ manager, calls }) => {
+					const result = await manager.resolvePullRequestWriteTarget(enterpriseTarget);
+					assert.ok(result.ok);
+					assert.deepEqual(result.pullRequest, enterpriseSnapshot);
+					assert.deepEqual(result.capabilities, {
+						edit: true,
+						close: true,
+						reopen: false,
+						markReady: false,
+						convertToDraft: false,
+						merge:
+							field === 'isInMergeQueue'
+								? { kind: 'unavailable', reason: 'unknown' }
+								: { kind: 'direct', methods: ['merge', 'squash', 'rebase'], defaultMethod: undefined },
+					});
+					assert.deepEqual(await manager.writePullRequest(convert), { ok: false, reason: 'unknown' });
+					isDraft = true;
+					assert.deepEqual(await manager.writePullRequest(markReady), { ok: false, reason: 'unknown' });
+					isDraft = false;
+					state = 'CLOSED';
+					const closed = await manager.resolvePullRequestWriteTarget(enterpriseTarget);
+					assert.ok(closed.ok && closed.capabilities.reopen);
+					assert.equal(mutations(calls).length, 0);
+					state = 'OPEN';
+					const merged = await manager.writePullRequest(enterpriseMerge);
+					if (field === 'isInMergeQueue') {
+						assert.deepEqual(merged, { ok: false, reason: 'unknown' });
+						assert.equal(mutations(calls).length, 0);
+					} else {
+						assert.ok(merged.ok && merged.status === 'merged');
+						assert.equal(mutations(calls).length, 1);
+					}
+				},
+				{ enterpriseEnabled: true },
+			);
+		});
+	}
+
+	test('creates a normal pull request when the advertised Enterprise draft plan errors', async () => {
+		await withManager(
+			call => {
+				if (call.query.startsWith('query PullRequestCreate') && call.query.includes('planFeatures')) {
+					return {
+						data: { repository: null },
+						errors: [
+							{
+								type: 'NOT_FOUND',
+								path: ['repository', 'planFeatures', 'draftPullRequests'],
+								message: 'Plan unavailable',
+							},
+						],
+					};
+				}
+				return respondTo(call, {
+					change: () => ({
+						data: { change: { pullRequest: { ...enterpriseNode, headRefName: createDraft.headRef } } },
+					}),
+				});
+			},
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.getPullRequestCreateCapability(enterprise), {
+					ok: true,
+					repositoryId: repository.id,
+					canCreate: true,
+					draft: undefined,
+				});
+				assert.deepEqual(await manager.writePullRequest(createDraft), { ok: false, reason: 'unknown' });
+				assert.equal(mutations(calls).length, 0);
+				assert.deepEqual(await manager.writePullRequest({ ...createDraft, draft: false }), {
+					ok: true,
+					status: 'created',
+					pullRequest: enterpriseSnapshot,
+				});
+				assert.equal(mutations(calls).length, 1);
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	for (const [type, path, reason] of [
+		['NOT_FOUND', ['node'], 'not-found'],
+		['FORBIDDEN', ['repository'], 'forbidden'],
+		['RATE_LIMITED', ['node', 'isInMergeQueue'], 'rate-limit'],
+	] as const) {
+		test(`preserves ${reason} alongside an optional Enterprise field error`, async () => {
+			await withManager(
+				call =>
+					call.query.startsWith('query PullRequestWriteTarget')
+						? {
+								data: { repository: null, node: null },
+								errors: [
+									{
+										type: 'FORBIDDEN',
+										path: ['node', 'viewerDidAuthor'],
+										message: 'Feature unavailable',
+									},
+									{ type: type, path: path, message: 'Request failed' },
+								],
+							}
+						: respondTo(call, {}),
+				async ({ manager, calls }) => {
+					assert.deepEqual(await manager.resolvePullRequestWriteTarget(enterpriseTarget), {
+						ok: false,
+						reason: reason,
+					});
+					assert.equal(calls.filter(call => call.query.startsWith('query PullRequestWriteTarget')).length, 1);
+				},
+				{ enterpriseEnabled: true },
+			);
+		});
+	}
+
+	for (const [name, reply, reason] of [
+		['a rejected credential', () => new Response('denied', { status: 401 }), 'no-connection'],
+		[
+			'a transport failure',
+			() => {
+				throw new TypeError('fetch failed');
+			},
+			'unknown',
+		],
+	] as const) {
+		test(`preserves ${name} during Enterprise draft field reads`, async () => {
+			await withManager(
+				call =>
+					/^query PullRequest(?:WriteTarget|CreateCapability)/.test(call.query)
+						? reply()
+						: respondTo(call, {}),
+				async ({ manager }) => {
+					assert.deepEqual(await manager.getPullRequestCreateCapability(enterprise), {
+						ok: false,
+						reason: reason,
+					});
+					assert.deepEqual(await manager.resolvePullRequestWriteTarget(enterpriseTarget), {
+						ok: false,
+						reason: reason,
+					});
+				},
+				{ enterpriseEnabled: true },
+			);
+		});
+	}
+
 	test('keeps the create capability and the target when the draft schema cannot be read', async () => {
 		await withManager(
 			call =>

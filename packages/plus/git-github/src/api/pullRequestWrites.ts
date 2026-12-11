@@ -1,6 +1,7 @@
 import { GraphqlResponseError } from '@octokit/graphql';
 import { AuthenticationError, AuthenticationErrorReason, RequestNotFoundError } from '@gitlens/git/errors.js';
 import type { PullRequestMergeMethod, PullRequestMergeQueueActionResult } from '@gitlens/git/models/pullRequest.js';
+import { handleEnterpriseDraftFieldError } from '../enterpriseDraftFieldError.js';
 import type { PullRequestDraftSchema } from './enterprisePullRequestDraftSchema.js';
 import { gitHubDraftSchema } from './enterprisePullRequestDraftSchema.js';
 import type {
@@ -184,6 +185,8 @@ const pullRequestFields = `
 	repository { ${repositoryIdentity} }
 `;
 const draftPlanFields = 'planFeatures { draftPullRequests }';
+const planPaths = ['repository.planFeatures', 'repository.planFeatures.draftPullRequests'];
+const draftPaths = [...planPaths, 'node.viewerDidAuthor', 'node.isInMergeQueue'];
 const mergeMethods: readonly MergeMethod[] = ['merge', 'squash', 'rebase'];
 
 function isValidRepository({ owner, repo }: GitHubPullRequestCreateTarget): boolean {
@@ -584,8 +587,17 @@ export async function resolveGitHubPullRequestWriteTarget(
 		const schema = await readDraftSchema(enterprise);
 		if (!schema.ok && isConnectionFailure(schema)) return schema;
 
-		const draftSchema = schema.ok ? schema.schema : undefined;
-		const resolved = await resolveNode(input, graphql, enterprise?.origin, draftSchema);
+		let draftSchema = schema.ok ? schema.schema : undefined;
+		let resolved: ResolvedPullRequest | PullRequestWriteFailure;
+		try {
+			resolved = await resolveNode(input, graphql, enterprise?.origin, draftSchema);
+		} catch (ex) {
+			if (enterprise == null || draftSchema == null) throw ex;
+
+			handleEnterpriseDraftFieldError(ex, draftPaths);
+			draftSchema = undefined;
+			resolved = await resolveNode(input, graphql, enterprise.origin);
+		}
 		if (!resolved.ok) return resolved;
 
 		const { node, repository } = resolved;
@@ -619,14 +631,23 @@ export async function getGitHubPullRequestCreateCapability(
 
 		const draftSchema = schema.ok ? schema.schema : undefined;
 		const drafts = draftSchema?.create === true && draftSchema.planFeatures;
-		const result = await graphql<{ repository: (RepositoryNode & DraftPlan) | null }>(
-			`query PullRequestCreateCapability($owner: String!, $repo: String!) {
+		const readRepository = (includePlan: boolean) =>
+			graphql<{ repository: (RepositoryNode & DraftPlan) | null }>(
+				`query PullRequestCreateCapability($owner: String!, $repo: String!) {
 				repository(owner: $owner, name: $repo, followRenames: false) {
-					${repositoryFields} ${drafts ? draftPlanFields : ''}
+					${repositoryFields} ${includePlan ? draftPlanFields : ''}
 				}
 			}`,
-			{ owner: input.owner, repo: input.repo },
-		);
+				{ owner: input.owner, repo: input.repo },
+			);
+		let planUnavailable = false;
+		const result = await readRepository(drafts).catch((ex: unknown) => {
+			if (!drafts || enterprise == null) throw ex;
+
+			handleEnterpriseDraftFieldError(ex, planPaths);
+			planUnavailable = true;
+			return readRepository(false);
+		});
 		const repository = result?.repository;
 		if (repository == null || !sameRepository(input, repository)) return { ok: false, reason: 'not-found' };
 
@@ -634,7 +655,12 @@ export async function getGitHubPullRequestCreateCapability(
 			ok: true,
 			repositoryId: repository.id,
 			canCreate: isRepositoryWritable(repository) && (repository.viewerPermission == null ? undefined : true),
-			draft: draftSchema == null ? undefined : drafts ? repository.planFeatures?.draftPullRequests : false,
+			draft:
+				planUnavailable || draftSchema == null
+					? undefined
+					: drafts
+						? repository.planFeatures?.draftPullRequests
+						: false,
 		};
 	} catch (ex) {
 		return pullRequestWriteFailure(ex);
@@ -791,21 +817,30 @@ async function createPullRequest(
 		drafts = schema.schema.create && schema.schema.planFeatures;
 	}
 
-	const result = await transport.graphql<{ repository: CreateRepository | null }>(
-		`query PullRequestCreateTarget($owner: String!, $repo: String!, $base: String!, $head: String!) {
+	const result = await transport
+		.graphql<{ repository: CreateRepository | null }>(
+			`query PullRequestCreateTarget($owner: String!, $repo: String!, $base: String!, $head: String!) {
 			repository(owner: $owner, name: $repo, followRenames: false) {
 				${repositoryFields} ${drafts ? draftPlanFields : ''}
 				base: ref(qualifiedName: $base) { id }
 				head: ref(qualifiedName: $head) { id }
 			}
 		}`,
-		{
-			owner: input.owner,
-			repo: input.repo,
-			base: `refs/heads/${input.baseRef}`,
-			head: `refs/heads/${input.headRef}`,
-		},
-	);
+			{
+				owner: input.owner,
+				repo: input.repo,
+				base: `refs/heads/${input.baseRef}`,
+				head: `refs/heads/${input.headRef}`,
+			},
+		)
+		.catch((ex: unknown) => {
+			if (!drafts || transport.enterprise == null) throw ex;
+
+			handleEnterpriseDraftFieldError(ex, planPaths);
+			return 'unknown' as const;
+		});
+	if (result === 'unknown') return { ok: false, reason: 'unknown' };
+
 	const repository = result?.repository;
 	if (
 		repository == null ||
@@ -930,7 +965,14 @@ async function setDraft(
 	const result = await readDraftSchema(transport.enterprise);
 	if (!result.ok) return result;
 
-	const resolved = await resolveNode(input, transport.graphql, transport.enterprise?.origin, result.schema);
+	const resolved = await resolveNode(input, transport.graphql, transport.enterprise?.origin, result.schema).catch(
+		(ex: unknown) => {
+			if (transport.enterprise == null) throw ex;
+
+			handleEnterpriseDraftFieldError(ex, draftPaths);
+			return { ok: false, reason: 'unknown' } as const;
+		},
+	);
 	if (!resolved.ok) return resolved;
 
 	const refusal = getDraftChangeRefusal(resolved, input.draft, result.schema);
