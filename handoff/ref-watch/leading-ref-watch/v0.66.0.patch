@@ -1,0 +1,1026 @@
+diff --git a/packages/git-cli/src/exec/__tests__/exec.test.ts b/packages/git-cli/src/exec/__tests__/exec.test.ts
+index 2f23dcc88..fb1cba602 100644
+--- a/packages/git-cli/src/exec/__tests__/exec.test.ts
++++ b/packages/git-cli/src/exec/__tests__/exec.test.ts
+@@ -3,12 +3,15 @@ import { spawn } from 'child_process';
+ import { mkdtemp, rm, writeFile } from 'fs/promises';
+ import type { Socket } from 'net';
+ import { createServer } from 'net';
++import { EventEmitter } from 'node:events';
++import { PassThrough } from 'node:stream';
+ import { tmpdir } from 'os';
+ import { join, resolve } from 'path';
+ import { execPath } from 'process';
+ import * as sinon from 'sinon';
+ import { isCancellationError } from '@gitlens/utils/cancellation.js';
+ import { normalizePath } from '@gitlens/utils/path.js';
++import { defer } from '@gitlens/utils/promise.js';
+ import { CacheController, RepoPromiseCacheMap } from '@gitlens/utils/promiseCache.js';
+ import type { CommandChanges } from '../commandClassifier.js';
+ import { CancelledRunError, RunError } from '../exec.errors.js';
+@@ -887,6 +890,52 @@ suite('Git base environment', () => {
+ 	});
+ });
+ 
++suite('Ref write tracking', () => {
++	for (const command of ['log', 'update-ref'] as const) {
++		for (const mode of ['run', 'notifying run', 'stream'] as const) {
++			test(`tracks ${command} for the lifetime of ${mode}`, async () => {
++				const clock = sinon.useFakeTimers({ toFake: ['performance'] });
++				const spawned = defer<void>();
++				const child = Object.assign(new EventEmitter(), {
++					stdin: null,
++					stdout: new PassThrough(),
++					stderr: new PassThrough(),
++					killed: false,
++					exitCode: 0,
++					spawnargs: [command],
++				});
++				const git = new Git(async () => ({ path: '/test/git', version: '2.40.0' }), {
++					trackRefWrites: true,
++					spawn: () => {
++						spawned.fulfill();
++						return child;
++					},
++				});
++				git.bindChangeNotifier(() => {});
++				const isWrite = command === 'update-ref';
++				const opts = { cwd: '/repo', notify: mode === 'notifying run' ? ('infer' as const) : undefined };
++				try {
++					const running = mode === 'stream' ? git.stream(opts, command).next() : git.run(opts, command);
++					await spawned.promise;
++					assert.strictEqual(git.hasRecentRefWrites, isWrite);
++					clock.tick(1_000);
++					assert.strictEqual(git.hasRecentRefWrites, isWrite);
++					child.stdout.end();
++					child.stderr.end();
++					child.emit('close', 0, null);
++					await running;
++					clock.tick(249);
++					assert.strictEqual(git.hasRecentRefWrites, isWrite);
++					clock.tick(1);
++					assert.strictEqual(git.hasRecentRefWrites, false);
++				} finally {
++					clock.restore();
++				}
++			});
++		}
++	}
++});
++
+ suite('Git.run notify', () => {
+ 	type Notified = {
+ 		repoPaths: readonly string[];
+diff --git a/packages/git-cli/src/exec/commandClassifier.ts b/packages/git-cli/src/exec/commandClassifier.ts
+index 549b9a9f4..324feeaf5 100644
+--- a/packages/git-cli/src/exec/commandClassifier.ts
++++ b/packages/git-cli/src/exec/commandClassifier.ts
+@@ -1074,8 +1074,10 @@ function getNamedChanges(command: LeadingCommand): NamedChanges | null | undefin
+  * ref nothing cached reads — otherwise the {@link RepositoryChange} kinds it announces, the refs it names when argv
+  * proves them, the `-C` re-scope target (if any), and which of those kinds every worktree sees.
+  */
+-export function getChangesForCommand(args: readonly string[]): CommandChanges | undefined {
+-	const command = leadingCommand(args);
++export function getChangesForCommand(
++	args: readonly string[],
++	command = leadingCommand(args),
++): CommandChanges | undefined {
+ 	if (command.readOnly || objectOnlyVerbs.has(command.verb)) return undefined;
+ 
+ 	const named = getNamedChanges(command);
+diff --git a/packages/git-cli/src/exec/git.ts b/packages/git-cli/src/exec/git.ts
+index 341179a79..10dacfead 100644
+--- a/packages/git-cli/src/exec/git.ts
++++ b/packages/git-cli/src/exec/git.ts
+@@ -44,7 +44,7 @@ import { arePathsEqual, dirname, isAbsolute, isDescendant, joinPaths, normalizeP
+ import { defer } from '@gitlens/utils/promise.js';
+ import type { Mutable } from '@gitlens/utils/types.js';
+ import { compare, fromString } from '@gitlens/utils/version.js';
+-import type { CommandChanges } from './commandClassifier.js';
++import type { CommandChanges, LeadingCommand } from './commandClassifier.js';
+ import { getChangesForCommand, leadingCommand, scanLeadingOptions } from './commandClassifier.js';
+ import { EventLoopMonitor } from './eventLoopMonitor.js';
+ import { CancelledRunError, RunError } from './exec.errors.js';
+@@ -733,6 +733,8 @@ function isFullyQualified(path: string): boolean {
+ }
+ 
+ export interface GitOptions {
++	/** Tracks the lifetime of potentially mutating commands for a watcher that delivers idle ref changes early. */
++	trackRefWrites?: boolean;
+ 	/** Custom environment variables to add to every git command */
+ 	env?: Record<string, string | undefined>;
+ 	/** Dynamic environment provider called for each command (e.g., host-discovered SCM credentials) */
+@@ -893,6 +895,8 @@ type PendingNotify =
+ /** The refs a `notify`-flagged run proved it moved, as {@link Git.bindChangeNotifier} passes them on */
+ export type NamedRefs = { readonly refs: readonly string[]; readonly configConfinedToRefs?: boolean };
+ 
++const refWriteEchoWindowMs = 250;
++
+ export class Git {
+ 	/** Map of running git commands — avoids running duplicate overlapping commands */
+ 	private readonly pendingCommands = new Map<string, PendingCommand>();
+@@ -936,6 +940,13 @@ export class Git {
+ 	/** The classifier behind `notify: 'infer'` — a field only so tests can substitute it */
+ 	private readonly _classify: typeof getChangesForCommand = getChangesForCommand;
+ 
++	private refWrites = 0;
++	private lastRefWriteAt = -Infinity;
++
++	get hasRecentRefWrites(): boolean {
++		return this.refWrites > 0 || performance.now() - this.lastRefWriteAt < refWriteEchoWindowMs;
++	}
++
+ 	constructor(
+ 		private readonly _locator: () => Promise<GitLocation>,
+ 		readonly options: GitOptions = {},
+@@ -1270,22 +1281,38 @@ export class Git {
+ 	): Promise<GitResult<T | unknown>> {
+ 		this.assertTrusted(options.cwd, options.configs, args, options.env);
+ 
+-		return this.runTrusted<T>(options, args);
++		const runArgs = args.filter(a => a != null);
++		if (!this.options.trackRefWrites) return this.runTrusted<T>(options, runArgs);
++
++		const parsed =
++			options.notify == null || options.notify === 'infer'
++				? leadingCommand(options.configs?.length ? [...options.configs, ...runArgs] : runArgs)
++				: undefined;
++		if (parsed?.readOnly) return this.runTrusted<T>(options, runArgs, parsed);
++
++		this.refWrites++;
++		try {
++			return await this.runTrusted<T>(options, runArgs, parsed);
++		} finally {
++			this.endRefWrite();
++		}
++	}
++
++	private endRefWrite(): void {
++		this.lastRefWriteAt = performance.now();
++		this.refWrites--;
+ 	}
+ 
+ 	/** The body of {@link run} once the trust gate has passed, so a re-entry (`notify`) doesn't ask the host again */
+ 	private async runTrusted<T extends string | Buffer = string>(
+ 		options: GitRunOptions,
+-		args: readonly (string | undefined)[],
++		runArgs: string[],
++		parsed?: LeadingCommand,
+ 	): Promise<GitResult<T | unknown>> {
+-		const runArgs = args.filter(a => a != null);
+-
+-		// `notify` announces once the run settles (success, failure or cancellation), which the bare
+-		// `return <promise>` paths below don't wait for; callers without it never take this branch.
+ 		if (options.notify != null) {
+-			const pending = await this.prepareNotify(options, runArgs);
++			const pending = await this.prepareNotify(options, runArgs, parsed);
+ 			try {
+-				return await this.runTrusted<T>({ ...options, notify: undefined }, args);
++				return await this.runTrusted<T>({ ...options, notify: undefined }, runArgs);
+ 			} finally {
+ 				if (pending != null) {
+ 					await this.applyNotify(pending);
+@@ -1358,7 +1385,11 @@ export class Git {
+ 	 * both `notify` and a {@link bindChangeNotifier bound} notifier are present, so an unflagged caller pays nothing.
+ 	 * A verb that moves only HEAD's branch reads HEAD here, since the run may move it.
+ 	 */
+-	private async prepareNotify(options: GitRunOptions, args: readonly string[]): Promise<PendingNotify | undefined> {
++	private async prepareNotify(
++		options: GitRunOptions,
++		args: readonly string[],
++		parsed?: LeadingCommand,
++	): Promise<PendingNotify | undefined> {
+ 		const notify = options.notify;
+ 		if (notify == null || this._changeNotifier == null || options.cwd == null) return undefined;
+ 
+@@ -1370,7 +1401,7 @@ export class Git {
+ 			return { cwd: options.cwd, pathOverride: leadingCommand(argv).pathOverride, changes: notify };
+ 		}
+ 
+-		let command = this._classify(argv);
++		let command = this._classify(argv, parsed);
+ 		if (command == null) return undefined; // read-only or object-store-only — nothing to announce
+ 
+ 		if (command.worktreePaths != null && command.changes.includes('worktrees')) {
+@@ -1880,7 +1911,12 @@ export class Git {
+ 		}
+ 
+ 		const command = await this.path();
++		const potentialWrite = this.options.trackRefWrites === true && !leadingCommand(runArgs).readOnly;
+ 		const proc = (this.options.spawn ?? spawnProcess)(command, runArgs, spawnOpts);
++		if (potentialWrite) {
++			this.refWrites++;
++			proc.once('close', () => this.endRefWrite());
++		}
+ 
+ 		if (stdin) {
+ 			endStdin(proc.stdin, stdin, stdinEncoding);
+diff --git a/packages/git-cli/src/service.ts b/packages/git-cli/src/service.ts
+index a4624bb80..a3c638c98 100644
+--- a/packages/git-cli/src/service.ts
++++ b/packages/git-cli/src/service.ts
+@@ -56,6 +56,9 @@ export interface CliGitServiceOptions {
+ 	 */
+ 	watchingProvider?: FileWatchingProvider;
+ 
++	/** Enables earlier delivery for quiet native named-ref batches, including index changes observed with local refs. */
++	leadingRefChanges?: boolean;
++
+ 	/**
+ 	 * Polls in place of (or beside) the watchers {@link watchingProvider} reports it can't trust. When omitted, no
+ 	 * watcher is asked.
+@@ -125,8 +128,10 @@ export interface CliGitServiceOptions {
+ export function createCliGitService(options: CliGitServiceOptions): GitService {
+ 	const maxFsThreads = getThreadPoolSize() - 2;
+ 	const statWorkers = options.validateUnwatchedCaches ? new StatWorkerPool({ maxWorkers: maxFsThreads }) : undefined;
++	let git: CliGitProvider['git'] | undefined;
+ 	const service = GitService.createSingleton(options.watchingProvider, {
+ 		watchPolling: options.watchPolling,
++		canLeadRefChanges: options.leadingRefChanges === true ? () => git?.hasRecentRefWrites === false : undefined,
+ 		verifyBaseRemeasure: options.verifyBaseRemeasure,
+ 		// The host's file system reads the shared `.git/config` the watch service compares reports of
+ 		readFile: path => options.context.fs.readFile(fileUri(path)),
+@@ -139,12 +144,14 @@ export function createCliGitService(options: CliGitServiceOptions): GitService {
+ 	const provider = new CliGitProvider({
+ 		context: options.context,
+ 		locator: locator,
+-		gitOptions: options.gitOptions,
++		gitOptions:
++			options.leadingRefChanges === true ? { ...options.gitOptions, trackRefWrites: true } : options.gitOptions,
+ 		cache: options.cache,
+ 		ignoredWorktreeFolders: options.ignoredWorktreeFolders,
+ 		refreshIndexAfterWrites: options.refreshIndexAfterWrites,
+ 	});
+ 
++	git = provider.git;
+ 	service.register(provider, () => true);
+ 
+ 	if (statWorkers != null) {
+diff --git a/packages/git/src/service.ts b/packages/git/src/service.ts
+index b73af855d..45782c7c5 100644
+--- a/packages/git/src/service.ts
++++ b/packages/git/src/service.ts
+@@ -97,6 +97,7 @@ export class GitService implements UnifiedDisposable {
+ 		watchingProvider?: FileWatchingProvider,
+ 		options?: {
+ 			watchPolling?: WatchPollingOptions;
++			canLeadRefChanges?: () => boolean;
+ 			readFile?: (path: string) => Promise<Uint8Array>;
+ 			readDirectory?: (path: string) => Promise<readonly (readonly [string, number])[]>;
+ 			disposables?: readonly Disposable[];
+@@ -114,6 +115,7 @@ export class GitService implements UnifiedDisposable {
+ 			options?.readDirectory,
+ 			options?.verifyBaseRemeasure,
+ 			options?.disposables,
++			options?.canLeadRefChanges,
+ 		);
+ 		GitService._instance = instance;
+ 		return instance;
+@@ -150,10 +152,12 @@ export class GitService implements UnifiedDisposable {
+ 		readDirectory?: (path: string) => Promise<readonly (readonly [string, number])[]>,
+ 		verifyBaseRemeasure?: WorktreeSummaryServiceOptions['verifyBaseRemeasure'],
+ 		private readonly _disposables?: readonly Disposable[],
++		canLeadRefChanges?: () => boolean,
+ 	) {
+ 		if (watchingProvider != null) {
+ 			this._watchService = new RepositoryWatchService({
+ 				watchingProvider: watchingProvider,
++				canLeadRefChanges: canLeadRefChanges,
+ 				polling: watchPolling,
+ 				readFile: readFile,
+ 				readDirectory: readDirectory,
+diff --git a/packages/git/src/watching/__tests__/watchGroup.node.test.ts b/packages/git/src/watching/__tests__/watchGroup.node.test.ts
+index 873a8c4ab..36c1ae5b4 100644
+--- a/packages/git/src/watching/__tests__/watchGroup.node.test.ts
++++ b/packages/git/src/watching/__tests__/watchGroup.node.test.ts
+@@ -3280,6 +3280,36 @@ describe('WatchGroup', () => {
+ 			});
+ 		}
+ 
++		it('distinguishes a probed ref change from the native report of the same ref', async () => {
++			const ref = 'refs/heads/main';
++			const path = `/repo/.git/${ref}`;
++			const fs = createFs(repoFiles.map(f => `/repo/.git/${f}`));
++			const { factory, watchers } = createMockFactory(() => 'unwatchable');
++			using poller = new GitDirPoller({
++				stat: fs.stat,
++				intervalMs: 0,
++				activeCheckMs: 60_000,
++				isActive: () => true,
++			});
++			using group = new WatchGroup('/repo/.git', factory, poller);
++			const source: (boolean | undefined)[] = [];
++			group.addSession('/repo', standardGitDir('/repo/.git'), {
++				getProbeRefs: () => [ref],
++				onRepoChanged: (_path, _changes, name, _overflow, _branches, _worktree, polled) => {
++					if (name === ref) {
++						source.push(polled);
++					}
++				},
++			});
++			await poller.tick();
++			source.length = 0;
++			fs.touch(path);
++			await poller.tick();
++			watchers[0].fire({ path: path, reason: 'change' });
++
++			assert.deepStrictEqual(source, [true, undefined]);
++		});
++
+ 		it('reports a moved logs/HEAD as HEAD, naming it', async () => {
+ 			const { group, poller, fs, log } = createPolledStandardRepo('unwatchable');
+ 			await poller.tick();
+diff --git a/packages/git/src/watching/__tests__/watchService.node.test.ts b/packages/git/src/watching/__tests__/watchService.node.test.ts
+index 010923cd1..8e6beb4aa 100644
+--- a/packages/git/src/watching/__tests__/watchService.node.test.ts
++++ b/packages/git/src/watching/__tests__/watchService.node.test.ts
+@@ -1,4 +1,5 @@
+ import assert from 'node:assert';
++import type { TestContext } from 'node:test';
+ import { describe, it, mock } from 'node:test';
+ import { mixinDisposable } from '@gitlens/utils/disposable.js';
+ import { normalizePath } from '@gitlens/utils/path.js';
+@@ -108,6 +109,194 @@ function assertHandle(
+ }
+ 
+ describe('RepositoryWatchService', () => {
++	describe('leading external named ref changes', () => {
++		function setupLeadingWatch(canLeadRefChanges?: () => boolean) {
++			const { factory, watchers } = createMockFactory();
++			const service = new RepositoryWatchService({
++				watchingProvider: factory,
++				canLeadRefChanges: canLeadRefChanges,
++			});
++			const primary = service.watch('/repo', standardGitDir('/repo/.git'));
++			const linked = service.watch('/linked', worktreeGitDir('/repo/.git/worktrees/linked', '/repo/.git'));
++			assertHandle(primary);
++			assertHandle(linked);
++			const primarySub = primary.session.subscribe();
++			const linkedSub = linked.session.subscribe();
++			const primaryWatch = watchers.find(w => w.basePath === '/repo/.git');
++			const linkedWatch = watchers.find(w => w.basePath === '/repo/.git/worktrees/linked');
++			assert.ok(primaryWatch);
++			assert.ok(linkedWatch);
++			const global: WatcherRepoChangeEvent[] = [];
++			const local: WatcherRepoChangeEvent[] = [];
++			service.onDidChangeRepository(e => global.push(e));
++			primarySub.onDidChange(e => {
++				assert.strictEqual(global.at(-1), e);
++				local.push(e);
++			});
++			linkedSub.onDidChange(e => {
++				assert.strictEqual(global.at(-1), e);
++				local.push(e);
++			});
++			return {
++				service: service,
++				primarySub: primarySub,
++				linkedSub: linkedSub,
++				global: global,
++				local: local,
++				fire: (path: string) => primaryWatch.fire({ path: `/repo/.git/${path}`, reason: 'change' }),
++				fireLinked: (path: string) =>
++					linkedWatch.fire({ path: `/repo/.git/worktrees/linked/${path}`, reason: 'change' }),
++			};
++		}
++
++		function clockFor(t: TestContext): (ms: number) => void {
++			t.mock.timers.enable({ apis: ['setTimeout'] });
++			let now = 0;
++			t.mock.method(performance, 'now', () => now);
++			return ms => {
++				now += ms;
++				t.mock.timers.tick(ms);
++			};
++		}
++
++		it('delivers one cache-fenced event to each worktree after a quiet multi-ref batch', t => {
++			const tick = clockFor(t);
++			const { service, local, fire } = setupLeadingWatch(() => true);
++			using cleanup = service;
++
++			fire('refs/heads/main');
++			fire('refs/tags/v1');
++			tick(119);
++			assert.strictEqual(local.length, 0);
++			tick(1);
++			assert.strictEqual(local.length, 2);
++			assert.deepStrictEqual(new Set(local.map(e => e.repoPath)), new Set(['/repo', '/linked']));
++			for (const event of local) {
++				assert.deepStrictEqual([...event.refs], ['refs/heads/main', 'refs/tags/v1']);
++				assert.strictEqual(event.unnamedRefKinds.size, 0);
++				assert.ok(event.observedAt != null);
++			}
++			tick(250);
++			assert.strictEqual(local.length, 2);
++		});
++
++		for (const interval of [75, 119]) {
++			it(`delivers independent batches ${interval} ms apart only on the trailing path`, async t => {
++				const tick = clockFor(t);
++				const { service, local, fire } = setupLeadingWatch(() => true);
++				using cleanup = service;
++				const expected = ['refs/heads/one', 'refs/heads/two', 'refs/heads/three'];
++				for (const [index, ref] of expected.entries()) {
++					if (index > 0) {
++						tick(interval);
++					}
++					fire(ref);
++					await Promise.resolve();
++				}
++				tick(249);
++				assert.strictEqual(local.length, 0);
++				tick(1);
++				assert.strictEqual(local.length, 2);
++				for (const event of local) {
++					assert.deepStrictEqual([...event.refs], expected);
++				}
++				const previousOrdinal = Math.max(...local.map(e => e.observedAt!));
++				fire('refs/heads/final');
++				tick(120);
++				assert.strictEqual(local.length, 4);
++				for (const event of local.slice(2)) {
++					assert.deepStrictEqual([...event.refs], ['refs/heads/final']);
++					assert.ok(event.observedAt! > previousOrdinal);
++				}
++			});
++		}
++
++		it('delivers the linked index alongside a same-batch branch ref without widening sibling events', t => {
++			const tick = clockFor(t);
++			const { service, local, fire, fireLinked } = setupLeadingWatch(() => true);
++			using cleanup = service;
++
++			fireLinked('index');
++			fire('refs/heads/main');
++			tick(120);
++			assert.strictEqual(local.length, 2);
++			const primary = local.find(e => e.repoPath === '/repo');
++			const linked = local.find(e => e.repoPath === '/linked');
++			assert.deepStrictEqual([...primary!.changes], ['heads']);
++			assert.deepStrictEqual([...linked!.changes], ['index', 'heads']);
++			assert.deepStrictEqual([...linked!.refs], ['refs/heads/main']);
++		});
++
++		for (const mode of [
++			'disabled',
++			'index only',
++			'index with tag',
++			'index with remote',
++			'late index',
++			'late HEAD',
++			'packed',
++			'in-flight',
++			'announcement',
++			'suspended',
++			'disposed',
++		] as const) {
++			it(`keeps ${mode} reports on the ordinary path`, async t => {
++				const tick = clockFor(t);
++				let inFlight = mode === 'in-flight';
++				const { service, primarySub, linkedSub, global, local, fire, fireLinked } = setupLeadingWatch(
++					mode === 'disabled' ? undefined : () => !inFlight,
++				);
++				using cleanup = service;
++
++				if (mode === 'index only' || mode === 'index with tag' || mode === 'index with remote') {
++					fireLinked('index');
++					if (mode !== 'index only') {
++						fire(mode === 'index with tag' ? 'refs/tags/v1' : 'refs/remotes/origin/main');
++					}
++				} else {
++					fire('refs/heads/main');
++				}
++				if (mode === 'late index' || mode === 'late HEAD') {
++					await Promise.resolve();
++					fireLinked(mode === 'late index' ? 'index' : 'HEAD');
++				} else if (mode === 'packed') {
++					fire('packed-refs');
++				} else if (mode === 'announcement') {
++					service.noteSelfWrite('/linked', ['heads'], ['refs/heads/main']);
++					fire('refs/heads/main');
++				} else if (mode === 'suspended') {
++					service.suspendAll();
++				} else if (mode === 'disposed') {
++					primarySub.dispose();
++					linkedSub.dispose();
++				}
++				tick(1);
++				inFlight = false;
++				tick(119);
++				assert.strictEqual(local.length, 0);
++				if (mode === 'suspended') {
++					tick(250);
++					assert.strictEqual(local.length, 0);
++					service.resumeAll();
++					tick(120);
++				}
++				tick(130);
++				assert.strictEqual(local.length, mode === 'disposed' ? 0 : mode === 'index only' ? 1 : 2);
++				assert.strictEqual(global.length, local.length);
++				const linked = local.find(e => e.repoPath === '/linked');
++				if (mode.startsWith('index') || mode === 'late index') {
++					assert.ok(linked?.changes.has('index'));
++				} else if (mode === 'late HEAD') {
++					assert.ok(linked?.changes.has('head'));
++				} else if (mode === 'packed') {
++					assert.ok(linked?.unnamedRefKinds.has('heads'));
++				} else if (mode === 'announcement') {
++					assert.deepStrictEqual([...linked!.announced], ['heads']);
++				}
++			});
++		}
++	});
++
+ 	describe('watch', () => {
+ 		it('returns a handle with a session', () => {
+ 			const { factory } = createMockFactory();
+diff --git a/packages/git/src/watching/watchGroup.ts b/packages/git/src/watching/watchGroup.ts
+index b2a3d88e1..f67a9e04f 100644
+--- a/packages/git/src/watching/watchGroup.ts
++++ b/packages/git/src/watching/watchGroup.ts
+@@ -80,6 +80,7 @@ export interface WatchGroupHooks {
+ 		overflow?: boolean,
+ 		configBranches?: ReadonlySet<string>,
+ 		movedWorktree?: string,
++		polled?: boolean,
+ 	) => void;
+ 	readonly onMetadataCoverageChanged?: (live: boolean) => void;
+ 	readonly onFetchHeadChanged?: (repoPath: string) => void;
+@@ -624,12 +625,12 @@ export class WatchGroup implements UnifiedDisposable {
+ 
+ 					if (this._sessions.get(entry.repoPath) !== entry) {
+ 						if (this.isRetiringTarget(target)) {
+-							this.onCommonEvent(event, true);
++							this.onCommonEvent(event, true, true);
+ 						}
+ 						return;
+ 					}
+ 
+-					this.onRootEvent(event, entry);
++					this.onRootEvent(event, entry, true);
+ 					if (probe.path === 'logs/HEAD' && !entry.coversCommon) {
+ 						this.onLinkedHeadMoved();
+ 					}
+@@ -687,7 +688,7 @@ export class WatchGroup implements UnifiedDisposable {
+ 				gitDirProbesByEmittedPath,
+ 				event => {
+ 					if (this._commonTarget === target || this.isRetiringTarget(target)) {
+-						this.onCommonEvent(event);
++						this.onCommonEvent(event, undefined, true);
+ 					}
+ 				},
+ 			);
+@@ -806,7 +807,7 @@ export class WatchGroup implements UnifiedDisposable {
+ 	 * An event of a watcher on the common dir that delivers to linked sessions only: the common watcher, or a root watcher
+ 	 * whose session went (`sharedOnly`, since it watched that session's own files too)
+ 	 */
+-	private onCommonEvent(event: FileWatchEvent, sharedOnly?: boolean): void {
++	private onCommonEvent(event: FileWatchEvent, sharedOnly?: boolean, polled?: boolean): void {
+ 		if (event.reason === 'overflow') {
+ 			for (const entry of this._sessions.values()) {
+ 				if (entry.coversCommon) continue;
+@@ -817,14 +818,13 @@ export class WatchGroup implements UnifiedDisposable {
+ 			return;
+ 		}
+ 
+-		// Compute relative path from common git dir
+ 		if (!isDescendant(event.path, this.commonGitDir)) return;
+ 
+ 		const relativePath = relative(this.commonGitDir, event.path);
+ 		if (shouldIgnoreRepoPath(relativePath)) return;
+ 		if (sharedOnly && !isGitDirCommonPath(relativePath)) return;
+ 
+-		this.onGitDirChanged(relativePath, event.reason, undefined, true, true);
++		this.onGitDirChanged(relativePath, event.reason, undefined, true, true, polled);
+ 	}
+ 
+ 	private deliverOverflow(entry: SessionEntry): void {
+@@ -834,7 +834,7 @@ export class WatchGroup implements UnifiedDisposable {
+ 		entry.hooks.onIgnoresChanged?.(entry.repoPath, true);
+ 	}
+ 
+-	private onRootEvent(event: FileWatchEvent, entry: SessionEntry): void {
++	private onRootEvent(event: FileWatchEvent, entry: SessionEntry, polled?: boolean): void {
+ 		if (event.reason === 'overflow') {
+ 			this.deliverOverflow(entry);
+ 			if (entry.coversCommon) {
+@@ -853,13 +853,13 @@ export class WatchGroup implements UnifiedDisposable {
+ 		const relativePath = relative(entry.gitDirPath, event.path);
+ 		if (shouldIgnoreRepoPath(relativePath)) return;
+ 
+-		// Linked sessions hear a common file through a root watcher on the common dir, and nothing else it sees
+ 		this.onGitDirChanged(
+ 			relativePath,
+ 			event.reason,
+ 			entry,
+ 			entry.coversCommon && isGitDirCommonPath(relativePath),
+ 			entry.coversCommon,
++			polled,
+ 		);
+ 	}
+ 
+@@ -873,14 +873,13 @@ export class WatchGroup implements UnifiedDisposable {
+ 		entry: SessionEntry | undefined,
+ 		linked: boolean,
+ 		common: boolean,
++		polled?: boolean,
+ 	): void {
+ 		if (relativePath === 'FETCH_HEAD') {
+-			// Each worktree updates its last-fetched state
+ 			this.callHook(entry, linked, 'onFetchHeadChanged');
+ 			return;
+ 		}
+ 
+-		// A linked worktree's git dir isn't the common one, so no file there is the shared config
+ 		if (common && this.readFile != null && isConfigFile(relativePath)) {
+ 			this.onConfigReported();
+ 			return;
+@@ -889,10 +888,7 @@ export class WatchGroup implements UnifiedDisposable {
+ 		const changes = withWorktreeEntryHead(classifyGitDirChange(relativePath), relativePath, reason);
+ 		if (changes != null) {
+ 			const ref = getChangedRef(relativePath);
+-			// A linked worktree's git dir isn't the common one, so no path there is a worktree's admin entry
+ 			const movedWorktree = common ? getReportedWorktreeId(relativePath, changes) : undefined;
+-			// `worktrees/<n>/HEAD`: the owner hears its own HEAD from its root watcher. Its `locked` and `gitdir` aren't in
+-			// the root glob, so the owner hears those only from here
+ 			const ownerId = common ? getMovedWorktreeId(relativePath) : undefined;
+ 
+ 			if (common && this.isWorktreesReport(changes)) {
+@@ -911,18 +907,18 @@ export class WatchGroup implements UnifiedDisposable {
+ 					for (const e of reached) {
+ 						if (this._disposed || this._sessions.get(e.repoPath) !== e) continue;
+ 
+-						deliverRepoChanged(e, changes, ref, movedWorktree);
++						deliverRepoChanged(e, changes, ref, movedWorktree, polled);
+ 					}
+ 				});
+ 			} else {
+ 				if (entry != null && (ownerId == null || entry.worktreeId !== ownerId)) {
+-					deliverRepoChanged(entry, changes, ref, movedWorktree);
++					deliverRepoChanged(entry, changes, ref, movedWorktree, polled);
+ 				}
+ 				if (linked) {
+ 					for (const e of this._sessions.values()) {
+ 						if (e.coversCommon || (ownerId != null && e.worktreeId === ownerId)) continue;
+ 
+-						deliverRepoChanged(e, changes, ref, movedWorktree);
++						deliverRepoChanged(e, changes, ref, movedWorktree, polled);
+ 					}
+ 				}
+ 			}
+@@ -1496,8 +1492,11 @@ function deliverRepoChanged(
+ 	changes: RepositoryChange[],
+ 	ref: string | false | undefined,
+ 	movedWorktree: string | undefined,
++	polled: boolean | undefined,
+ ): void {
+-	if (movedWorktree != null) {
++	if (polled) {
++		entry.hooks.onRepoChanged(entry.repoPath, changes, ref, undefined, undefined, movedWorktree, true);
++	} else if (movedWorktree != null) {
+ 		entry.hooks.onRepoChanged(entry.repoPath, changes, ref, undefined, undefined, movedWorktree);
+ 	} else {
+ 		entry.hooks.onRepoChanged(entry.repoPath, changes, ref);
+diff --git a/packages/git/src/watching/watchService.ts b/packages/git/src/watching/watchService.ts
+index 21fe545e8..8526ab9d9 100644
+--- a/packages/git/src/watching/watchService.ts
++++ b/packages/git/src/watching/watchService.ts
+@@ -7,6 +7,7 @@ import type { ResourceUsage } from '@gitlens/utils/resourceUsage.js';
+ import { getRepositoryKey } from '@gitlens/utils/uri.js';
+ import type { GitDir, RepositoryChange } from '../models/repository.js';
+ import type { WatcherRepoChangeEvent } from './changeEvent.js';
++import { getRefChangeKind } from './changeEvent.js';
+ import type { PollTarget } from './gitDirPoller.js';
+ import { GitDirPoller } from './gitDirPoller.js';
+ import type { GitIgnoreFilter } from './gitIgnoreFilter.js';
+@@ -23,7 +24,7 @@ import type {
+ import { createWorkingTreeNoiseFilter, workingTreeExcludes } from './watcherPatterns.js';
+ import type { WatchGroupHooks } from './watchGroup.js';
+ import { WatchGroup } from './watchGroup.js';
+-import { RepositoryWatchSession } from './watchSession.js';
++import { defaultRepoDelay, RepositoryWatchSession } from './watchSession.js';
+ 
+ /**
+  * Cap on paths held while the gitignore filter loads. Higher than the session's own cap because these are
+@@ -34,6 +35,13 @@ const maxBufferedWorkingTreePaths = 5000;
+ 
+ const maxIgnoreCheckPaths = 1000;
+ const ignoreCheckDelayMs = 100;
++const leadingRefQuietMs = 120;
++
++interface LeadingRefWindow {
++	lastRefAt: number;
++	batch?: symbol;
++	qualification?: { batch: symbol; timer: ReturnType<typeof setTimeout> };
++}
+ 
+ type IgnorePathChecker = (paths: readonly string[], cancellation: AbortSignal) => Promise<ReadonlySet<string>>;
+ 
+@@ -133,6 +141,7 @@ export interface WatchPollingOptions {
+ 
+ export interface WatchServiceOptions {
+ 	readonly watchingProvider: FileWatchingProvider;
++	readonly canLeadRefChanges?: () => boolean;
+ 	/** Default debounce for repo changes when subscriber doesn't specify. Default: 250ms */
+ 	readonly defaultRepoDelayMs?: number;
+ 	/** Default debounce for working tree changes when subscriber doesn't specify. Default: 2500ms */
+@@ -282,6 +291,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
+ 	}
+ 
+ 	private readonly defaultRepoDelayMs?: number;
++	private readonly canLeadRefChanges?: () => boolean;
+ 	private readonly defaultWorkingTreeDelayMs?: number;
+ 	private readonly defaultRepoMaxWaitMs?: number;
+ 	private readonly defaultWorkingTreeMaxWaitMs?: number;
+@@ -299,6 +309,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
+ 
+ 	private readonly sessionMap = new Map<string, SessionRecord>();
+ 	private readonly watchGroups = new Map<string, WatchGroup>();
++	private readonly leadingRefWindows = new Map<WatchGroup, LeadingRefWindow>();
+ 	private readonly wtWatchers = new Map<string, WorkingTreeWatcherEntry>();
+ 	/**
+ 	 * The last git-ignored directory read under each filter's current rules, kept across a working-tree watcher's
+@@ -313,6 +324,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
+ 		this.provider = options.watchingProvider;
+ 		this.trackedPruning = this.provider.supportsTrackedGitIgnorePaths === true;
+ 		this.defaultRepoDelayMs = options.defaultRepoDelayMs;
++		this.canLeadRefChanges = options.canLeadRefChanges;
+ 		this.defaultWorkingTreeDelayMs = options.defaultWorkingTreeDelayMs;
+ 		this.defaultRepoMaxWaitMs = options.defaultRepoMaxWaitMs;
+ 		this.defaultWorkingTreeMaxWaitMs = options.defaultWorkingTreeMaxWaitMs;
+@@ -344,6 +356,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
+ 		this.sessionMap.clear();
+ 
+ 		for (const group of this.watchGroups.values()) {
++			this.clearLeadingRefWindow(group);
+ 			group.dispose();
+ 		}
+ 		this.watchGroups.clear();
+@@ -387,6 +400,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
+ 		} else {
+ 			const session = new RepositoryWatchSession({
+ 				repoPath: repoPath,
++				leadingRefChanges: this.canLeadRefChanges != null,
+ 				defaultRepoDelayMs: this.defaultRepoDelayMs,
+ 				defaultWorkingTreeDelayMs: this.defaultWorkingTreeDelayMs,
+ 				defaultRepoMaxWaitMs: this.defaultRepoMaxWaitMs,
+@@ -573,6 +587,9 @@ export class RepositoryWatchService implements UnifiedDisposable {
+ 	/** Suspend all sessions and mark the service suspended so late-joining sessions start suspended */
+ 	suspendAll(): void {
+ 		this._suspended = true;
++		for (const group of this.leadingRefWindows.keys()) {
++			this.clearLeadingRefWindow(group);
++		}
+ 		for (const record of this.sessionMap.values()) {
+ 			record.session.suspend();
+ 		}
+@@ -627,11 +644,79 @@ export class RepositoryWatchService implements UnifiedDisposable {
+ 		if (group == null) return;
+ 
+ 		if (group.sessions.size === 0) {
++			this.clearLeadingRefWindow(group);
+ 			group.dispose();
+ 			this.watchGroups.delete(commonGitDir);
+ 		}
+ 	}
+ 
++	private leadingObservationBatch(group: WatchGroup): symbol {
++		let window = this.leadingRefWindows.get(group);
++		if (window == null) {
++			window = { lastRefAt: -Infinity };
++			this.leadingRefWindows.set(group, window);
++		}
++		if (window.batch == null) {
++			window.batch = Symbol();
++			const active = window;
++			queueMicrotask(() => {
++				active.batch = undefined;
++			});
++		}
++
++		return window.batch;
++	}
++
++	private considerLeadingRefFlush(group: WatchGroup, batch: symbol): void {
++		const window = this.leadingRefWindows.get(group);
++		if (window == null) return;
++
++		const now = performance.now();
++		const idle = now - window.lastRefAt >= defaultRepoDelay;
++		window.lastRefAt = now;
++		if (window.qualification != null) {
++			if (window.qualification.batch !== batch) {
++				clearTimeout(window.qualification.timer);
++				window.qualification = undefined;
++			}
++			return;
++		}
++
++		if (!idle || this.canLeadRefChanges?.() !== true) return;
++
++		window.qualification = {
++			batch: batch,
++			timer: setTimeout(() => {
++				window.qualification = undefined;
++				if (this.canLeadRefChanges?.()) {
++					this.flushLeadingRefChanges(group);
++				}
++			}, leadingRefQuietMs),
++		};
++	}
++
++	private flushLeadingRefChanges(group: WatchGroup): void {
++		const ready: { session: RepositoryWatchSession; observedAt: number }[] = [];
++		for (const path of group.sessions.keys()) {
++			const session = this.sessionMap.get(path)?.session;
++			if (session == null) return;
++
++			const observedAt = session.leadingRefOrdinal;
++			if (observedAt == null) return;
++
++			ready.push({ session: session, observedAt: observedAt });
++		}
++
++		for (const { session, observedAt } of ready) {
++			session.flushLeadingRefChanges(observedAt);
++		}
++	}
++
++	private clearLeadingRefWindow(group: WatchGroup): void {
++		clearTimeout(this.leadingRefWindows.get(group)?.qualification?.timer);
++		this.leadingRefWindows.delete(group);
++	}
++
+ 	private connectToWatchGroup(record: SessionRecord): void {
+ 		const { session, gitDir, watchHooks } = record;
+ 		const commonGitDir = (gitDir.commonUri ?? gitDir.uri).fsPath;
+@@ -645,6 +730,7 @@ export class RepositoryWatchService implements UnifiedDisposable {
+ 				overflow?: boolean,
+ 				configBranches?: ReadonlySet<string>,
+ 				movedWorktree?: string,
++				polled?: boolean,
+ 			): void => {
+ 				const entry = this.wtWatchers.get(session.repoPath);
+ 				const indexMayHaveChanged = changes.includes('index') || changes.includes('head');
+@@ -662,7 +748,22 @@ export class RepositoryWatchService implements UnifiedDisposable {
+ 				if (overflow) {
+ 					session.pushUnfencedRepoChanges(changes);
+ 				} else {
+-					session.pushRepoChanges(changes, ref, configBranches, movedWorktree);
++					let batch: symbol | undefined;
++					let namedRef = false;
++					if (this.canLeadRefChanges != null && !this._suspended && !polled && changes.length === 1) {
++						const refName = ref || undefined;
++						const refKind = refName?.startsWith('refs/') ? getRefChangeKind(refName) : undefined;
++						namedRef =
++							changes[0] === refKind &&
++							(refKind === 'heads' || refKind === 'remotes' || refKind === 'tags');
++						if (namedRef || changes[0] === 'index') {
++							batch = this.leadingObservationBatch(group);
++						}
++					}
++					session.pushRepoChanges(changes, ref, configBranches, movedWorktree, batch);
++					if (batch != null && namedRef) {
++						this.considerLeadingRefFlush(group, batch);
++					}
+ 				}
+ 
+ 				// A working tree nothing watches is read again whenever the index or HEAD says it may have moved
+diff --git a/packages/git/src/watching/watchSession.ts b/packages/git/src/watching/watchSession.ts
+index b0a8d6ad2..4b68a4692 100644
+--- a/packages/git/src/watching/watchSession.ts
++++ b/packages/git/src/watching/watchSession.ts
+@@ -34,6 +34,7 @@ export interface WatchSessionLifecycle {
+ 
+ export interface WatchSessionOptions {
+ 	readonly repoPath: string;
++	readonly leadingRefChanges?: boolean;
+ 	/** Default debounce for repo changes. Default: 250ms */
+ 	readonly defaultRepoDelayMs?: number;
+ 	/** Default debounce for working tree changes. Default: 2500ms */
+@@ -273,6 +274,9 @@ export class RepositoryWatchSession implements UnifiedDisposable {
+ 	 * the window can't say when its changes were observed
+ 	 */
+ 	private pendingRepoUnstamped = false;
++	private pendingRepoBlocksLeading = false;
++	private pendingRepoLeadingBatch: symbol | undefined;
++	private readonly leadingRefChanges: boolean;
+ 	private readonly repoClock: DebounceClock;
+ 	private effectiveRepoMs: number;
+ 	private effectiveRepoMaxWaitMs: number;
+@@ -300,6 +304,7 @@ export class RepositoryWatchSession implements UnifiedDisposable {
+ 
+ 	constructor(options: WatchSessionOptions) {
+ 		this.repoPath = options.repoPath;
++		this.leadingRefChanges = options.leadingRefChanges === true;
+ 		this.defaultRepoMs = options.defaultRepoDelayMs ?? defaultRepoDelay;
+ 		this.defaultWorkingTreeMs = options.defaultWorkingTreeDelayMs ?? defaultWorkingTreeDelay;
+ 		this.defaultRepoMaxWaitMs = options.defaultRepoMaxWaitMs ?? defaultRepoMaxWait;
+@@ -527,7 +532,9 @@ export class RepositoryWatchSession implements UnifiedDisposable {
+ 
+ 	suspend(): void {
+ 		this._suspended = true;
+-		// Cancel active timers — events continue to coalesce but don't fire
++		if (this.leadingRefChanges && this.pendingRepoChanges.size !== 0) {
++			this.pendingRepoBlocksLeading = true;
++		}
+ 		this.repoClock.suspend();
+ 		this.workingTreeClock.suspend();
+ 	}
+@@ -579,6 +586,7 @@ export class RepositoryWatchSession implements UnifiedDisposable {
+ 		ref?: string | false,
+ 		configBranches?: ReadonlySet<string>,
+ 		movedWorktree?: string,
++		leadingBatch?: symbol,
+ 	): void {
+ 		if (this._disposed) return;
+ 
+@@ -588,6 +596,7 @@ export class RepositoryWatchSession implements UnifiedDisposable {
+ 			'raw',
+ 			configBranches,
+ 			movedWorktree != null ? new Set([movedWorktree]) : undefined,
++			leadingBatch,
+ 		);
+ 	}
+ 
+@@ -798,10 +807,34 @@ export class RepositoryWatchSession implements UnifiedDisposable {
+ 		);
+ 	}
+ 
++	get leadingRefOrdinal(): number | undefined {
++		if (
++			!this.leadingRefChanges ||
++			this._disposed ||
++			this._suspended ||
++			this.repoSubscribers.size === 0 ||
++			this.pendingRepoBlocksLeading ||
++			this.pendingRepoRefs.size === 0 ||
++			this.pendingRepoUnnamedRefKinds.size !== 0 ||
++			(this.pendingRepoChanges.has('index') &&
++				(this.pendingRepoChanges.size !== 2 || !this.pendingRepoChanges.has('heads')))
++		) {
++			return undefined;
++		}
++
++		return this.pendingRepoObservedAt;
++	}
++
++	flushLeadingRefChanges(observedAt: number): void {
++		if (this.leadingRefOrdinal !== observedAt) return;
++
++		this.repoClock.cancel();
++		this.flushRepo();
++	}
++
+ 	private flushRepo(): void {
+ 		if (this.pendingRepoChanges.size === 0) return;
+ 
+-		// The event is built only here — raw events just add to the pending sets (which the event copies)
+ 		const event = new WatcherRepoChangeEvent(
+ 			this.repoPath,
+ 			[...this.pendingRepoChanges],
+@@ -815,8 +848,6 @@ export class RepositoryWatchSession implements UnifiedDisposable {
+ 			this.pendingRepoUnstamped ? undefined : this.pendingRepoObservedAt,
+ 		);
+ 		this.clearPendingRepoChanges();
+-		// Advance any cache clock BEFORE notifying subscribers (same rationale as `flushWorkingTree`): a subscriber
+-		// that synchronously reads status must see the post-change generation, not a joinable pre-change run.
+ 		this.onDidFireRepoChangeCallback?.(event);
+ 		this.repoEmitter.fire(event);
+ 	}
+@@ -835,12 +866,25 @@ export class RepositoryWatchSession implements UnifiedDisposable {
+ 		origin: 'raw' | 'unfenced' | 'announced',
+ 		configBranches?: ReadonlySet<string>,
+ 		movedWorktrees?: ReadonlySet<string>,
++		leadingBatch?: symbol,
+ 	): void {
+ 		if (changes.length === 0) return;
+ 
+ 		this.pendingRepoObservedAt = nextChangeOrdinal();
+ 		const now = performance.now();
+ 		const refKind = typeof ref === 'string' ? getRefChangeKind(ref) : undefined;
++		if (this.leadingRefChanges && !this.pendingRepoBlocksLeading) {
++			if (
++				origin !== 'raw' ||
++				this._suspended ||
++				leadingBatch == null ||
++				(this.pendingRepoLeadingBatch != null && this.pendingRepoLeadingBatch !== leadingBatch)
++			) {
++				this.pendingRepoBlocksLeading = true;
++			} else {
++				this.pendingRepoLeadingBatch = leadingBatch;
++			}
++		}
+ 		for (const change of changes) {
+ 			const pending = this.pendingRepoChanges.has(change);
+ 			// What this report is confined to: the ref it names, or the branches whose config sections it changed
+@@ -981,6 +1025,8 @@ export class RepositoryWatchSession implements UnifiedDisposable {
+ 		this.pendingRepoMovedWorktrees = undefined;
+ 		this.pendingRepoObservedAt = undefined;
+ 		this.pendingRepoUnstamped = false;
++		this.pendingRepoBlocksLeading = false;
++		this.pendingRepoLeadingBatch = undefined;
+ 	}
+ 
+ 	private flushWorkingTree(): void {

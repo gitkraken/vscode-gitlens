@@ -3,12 +3,15 @@ import { spawn } from 'child_process';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
 import type { Socket } from 'net';
 import { createServer } from 'net';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { execPath } from 'process';
 import * as sinon from 'sinon';
 import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import { normalizePath } from '@gitlens/utils/path.js';
+import { defer } from '@gitlens/utils/promise.js';
 import { CacheController, RepoPromiseCacheMap } from '@gitlens/utils/promiseCache.js';
 import type { CommandChanges } from '../commandClassifier.js';
 import { CancelledRunError, RunError } from '../exec.errors.js';
@@ -918,6 +921,52 @@ suite('Git base environment', () => {
 
 		assert.strictEqual(env.GIT_INDEX_FILE, '/tmp/index.tmp');
 	});
+});
+
+suite('Ref write tracking', () => {
+	for (const command of ['log', 'update-ref'] as const) {
+		for (const mode of ['run', 'notifying run', 'stream'] as const) {
+			test(`tracks ${command} for the lifetime of ${mode}`, async () => {
+				const clock = sinon.useFakeTimers({ toFake: ['performance'] });
+				const spawned = defer<void>();
+				const child = Object.assign(new EventEmitter(), {
+					stdin: null,
+					stdout: new PassThrough(),
+					stderr: new PassThrough(),
+					killed: false,
+					exitCode: 0,
+					spawnargs: [command],
+				});
+				const git = new Git(async () => ({ path: '/test/git', version: '2.40.0' }), {
+					trackRefWrites: true,
+					spawn: () => {
+						spawned.fulfill();
+						return child;
+					},
+				});
+				git.bindChangeNotifier(() => {});
+				const isWrite = command === 'update-ref';
+				const opts = { cwd: '/repo', notify: mode === 'notifying run' ? ('infer' as const) : undefined };
+				try {
+					const running = mode === 'stream' ? git.stream(opts, command).next() : git.run(opts, command);
+					await spawned.promise;
+					assert.strictEqual(git.hasRecentRefWrites, isWrite);
+					clock.tick(1_000);
+					assert.strictEqual(git.hasRecentRefWrites, isWrite);
+					child.stdout.end();
+					child.stderr.end();
+					child.emit('close', 0, null);
+					await running;
+					clock.tick(249);
+					assert.strictEqual(git.hasRecentRefWrites, isWrite);
+					clock.tick(1);
+					assert.strictEqual(git.hasRecentRefWrites, false);
+				} finally {
+					clock.restore();
+				}
+			});
+		}
+	}
 });
 
 suite('Git.run notify', () => {

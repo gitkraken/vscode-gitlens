@@ -101,6 +101,18 @@ export function getGraphParser(stats?: boolean): GraphLogParser | GraphWithStats
 	return _graphParser;
 }
 
+const graphBoundaryMapping = { marker: '%m', ...graphMapping };
+let graphBoundaryParser: LogParser<typeof graphBoundaryMapping> | undefined;
+
+export function getGraphBoundaryParser(): LogParser<typeof graphBoundaryMapping> {
+	if (graphBoundaryParser == null) {
+		graphBoundaryParser = createLogParser(graphBoundaryMapping);
+		graphBoundaryParser.arguments.push('--decorate=full', '--boundary');
+	}
+
+	return graphBoundaryParser;
+}
+
 type ShaLogParser = Parser<string>;
 let _shaParser: ShaLogParser | undefined;
 

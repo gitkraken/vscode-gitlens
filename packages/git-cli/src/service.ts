@@ -61,6 +61,9 @@ export interface CliGitServiceOptions {
 	 */
 	watchingProvider?: FileWatchingProvider;
 
+	/** Enables earlier delivery for quiet native named-ref batches, including index changes observed with local refs. */
+	leadingRefChanges?: boolean;
+
 	/**
 	 * Polls in place of (or beside) the watchers {@link watchingProvider} reports it can't trust. When omitted, no
 	 * watcher is asked.
@@ -138,8 +141,10 @@ export interface CliGitServiceOptions {
 export function createCliGitService(options: CliGitServiceOptions): GitService {
 	const maxFsThreads = getThreadPoolSize() - 2;
 	const statWorkers = options.validateUnwatchedCaches ? new StatWorkerPool({ maxWorkers: maxFsThreads }) : undefined;
+	let git: CliGitProvider['git'] | undefined;
 	const service = GitService.createSingleton(options.watchingProvider, {
 		watchPolling: options.watchPolling,
+		canLeadRefChanges: options.leadingRefChanges === true ? () => git?.hasRecentRefWrites === false : undefined,
 		verifyBaseRemeasure: options.verifyBaseRemeasure,
 		summaryDirtyFromStatus: options.summaryDirtyFromStatus,
 		readFile: path => options.context.fs.readFile(fileUri(path)),
@@ -151,12 +156,14 @@ export function createCliGitService(options: CliGitServiceOptions): GitService {
 	const provider = new CliGitProvider({
 		context: options.context,
 		locator: locator,
-		gitOptions: options.gitOptions,
+		gitOptions:
+			options.leadingRefChanges === true ? { ...options.gitOptions, trackRefWrites: true } : options.gitOptions,
 		cache: options.cache,
 		ignoredWorktreeFolders: options.ignoredWorktreeFolders,
 		refreshIndexAfterWrites: options.refreshIndexAfterWrites,
 	});
 
+	git = provider.git;
 	service.register(provider, () => true);
 
 	if (statWorkers != null) {

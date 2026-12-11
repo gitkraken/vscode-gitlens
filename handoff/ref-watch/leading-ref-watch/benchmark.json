@@ -1,0 +1,2540 @@
+{
+  "method": "Matched external Git mutations. Linux Chromium, seven task panels plus the worktree Git graph. Timing ends after the expected commit or ref is visible in the viewport. Durations in milliseconds. Git request counts count application HTTP requests. Single-operation commit timings use git commit return. Burst end uses the last write.",
+  "baseline": "Kepler 18288fe0e1 with core-gitlens 0.66.0.",
+  "immediate": "Prototype which flushes a named external ref as soon as its native batch is available. Rejected for increasing burst load.",
+  "qualified": "120 ms qualification on the first observed external ref batch. Comparative measurements use package patch build 012261a65e2f898c. Final local core commit 0bfa213cb also excludes poll-origin reports from this native-only path.",
+  "variants": {
+    "baseline": {
+      "ref": {
+        "samples": 5,
+        "medians": {
+          "writeToFirstEvent": 338.1,
+          "lastWriteToLastRefEvent": 345.7,
+          "writeToVisible": 472.9,
+          "lastWriteToVisible": 472.9,
+          "writeToFirstRefEvent": 338.1,
+          "writeToFirstNativeRefEvent": 338.1,
+          "graphRequests": 1,
+          "gitHttpRequests": 8,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 0.6
+        },
+        "measurements": [
+          {
+            "case": "ref-1",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-1"
+            },
+            "writeToFirstEvent": 342.699951171875,
+            "lastWriteToLastRefEvent": 348.099853515625,
+            "writeToVisible": 454.39990234375,
+            "lastWriteToVisible": 454.39990234375,
+            "writeToFirstRefEvent": 342.699951171875,
+            "writeToFirstNativeRefEvent": 342.699951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.23220640569395018
+          },
+          {
+            "case": "ref-2",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-2"
+            },
+            "writeToFirstEvent": 335.099853515625,
+            "lastWriteToLastRefEvent": 341.099853515625,
+            "writeToVisible": 487.099853515625,
+            "lastWriteToVisible": 487.099853515625,
+            "writeToFirstRefEvent": 335.099853515625,
+            "writeToFirstNativeRefEvent": 335.099853515625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.5894138232720909
+          },
+          {
+            "case": "ref-3",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-3"
+            },
+            "writeToFirstEvent": 339.2998046875,
+            "lastWriteToLastRefEvent": 345.89990234375,
+            "writeToVisible": 472.89990234375,
+            "lastWriteToVisible": 472.89990234375,
+            "writeToFirstRefEvent": 339.2998046875,
+            "writeToFirstNativeRefEvent": 339.2998046875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.7425663716814159
+          },
+          {
+            "case": "ref-4",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-4"
+            },
+            "writeToFirstEvent": 338.099853515625,
+            "lastWriteToLastRefEvent": 343.2998046875,
+            "writeToVisible": 447.2998046875,
+            "lastWriteToVisible": 447.2998046875,
+            "writeToFirstRefEvent": 338.099853515625,
+            "writeToFirstNativeRefEvent": 338.099853515625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.3316787003610108
+          },
+          {
+            "case": "ref-5",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-5"
+            },
+            "writeToFirstEvent": 336.39990234375,
+            "lastWriteToLastRefEvent": 345.699951171875,
+            "writeToVisible": 482.599853515625,
+            "lastWriteToVisible": 482.599853515625,
+            "writeToFirstRefEvent": 336.39990234375,
+            "writeToFirstNativeRefEvent": 336.39990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.6779039301310044
+          }
+        ]
+      },
+      "bound": {
+        "samples": 5,
+        "medians": {
+          "writeToFirstEvent": 334.5,
+          "lastWriteToLastRefEvent": 342.1,
+          "writeToVisible": 486.9,
+          "lastWriteToVisible": 486.9,
+          "writeToFirstRefEvent": 334.5,
+          "writeToFirstNativeRefEvent": 334.5,
+          "graphRequests": 1,
+          "gitHttpRequests": 12,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 0.4
+        },
+        "measurements": [
+          {
+            "case": "bound-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "9bcafa3c70a854815ac0cb26004004ff7075e8e7"
+            },
+            "writeToFirstEvent": 333.39990234375,
+            "lastWriteToLastRefEvent": 338.89990234375,
+            "writeToVisible": 490.599853515625,
+            "lastWriteToVisible": 490.599853515625,
+            "writeToFirstRefEvent": 333.39990234375,
+            "writeToFirstNativeRefEvent": 333.39990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.34144851657940667
+          },
+          {
+            "case": "bound-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "538749fa37c26114f5f9641bfe63ebc527da8f1d"
+            },
+            "writeToFirstEvent": 333.5,
+            "lastWriteToLastRefEvent": 339.89990234375,
+            "writeToVisible": 471.199951171875,
+            "lastWriteToVisible": 471.199951171875,
+            "writeToFirstRefEvent": 333.5,
+            "writeToFirstNativeRefEvent": 333.5,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.36752440106477374
+          },
+          {
+            "case": "bound-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "e6d9b82fb2644dff6529848381840c05608ebcc7"
+            },
+            "writeToFirstEvent": 335.5,
+            "lastWriteToLastRefEvent": 344.699951171875,
+            "writeToVisible": 486.89990234375,
+            "lastWriteToVisible": 486.89990234375,
+            "writeToFirstRefEvent": 335.5,
+            "writeToFirstNativeRefEvent": 335.5,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.5063811188811188
+          },
+          {
+            "case": "bound-4",
+            "marker": {
+              "kind": "commit",
+              "sha": "bec5d57c27324d333c6c2f7316575a3be1895f85"
+            },
+            "writeToFirstEvent": 334.5,
+            "lastWriteToLastRefEvent": 348.5,
+            "writeToVisible": 518.7998046875,
+            "lastWriteToVisible": 518.7998046875,
+            "writeToFirstRefEvent": 334.5,
+            "writeToFirstNativeRefEvent": 334.5,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.8000849617672048
+          },
+          {
+            "case": "bound-5",
+            "marker": {
+              "kind": "commit",
+              "sha": "fc396d0ee7e87edc5889efc6282a61fe9c2ffab8"
+            },
+            "writeToFirstEvent": 336.7998046875,
+            "lastWriteToLastRefEvent": 342.099853515625,
+            "writeToVisible": 467,
+            "lastWriteToVisible": 467,
+            "writeToFirstRefEvent": 336.7998046875,
+            "writeToFirstNativeRefEvent": 336.7998046875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.42341941228851293
+          }
+        ]
+      },
+      "primary": {
+        "samples": 5,
+        "medians": {
+          "writeToFirstEvent": 334.3,
+          "lastWriteToLastRefEvent": 338.6,
+          "writeToVisible": 487.6,
+          "lastWriteToVisible": 487.6,
+          "writeToFirstRefEvent": 334.3,
+          "writeToFirstNativeRefEvent": 334.3,
+          "graphRequests": 1,
+          "gitHttpRequests": 21,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 0.3
+        },
+        "measurements": [
+          {
+            "case": "primary-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "1e21c8b59ec291e3067160d30ef20efe728b6880"
+            },
+            "writeToFirstEvent": 334.2998046875,
+            "lastWriteToLastRefEvent": 338.699951171875,
+            "writeToVisible": 487.599853515625,
+            "lastWriteToVisible": 487.599853515625,
+            "writeToFirstRefEvent": 334.2998046875,
+            "writeToFirstNativeRefEvent": 334.2998046875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 1,
+            "events": 2,
+            "cpuPressurePct": 0.22283464566929134
+          },
+          {
+            "case": "primary-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "dcc751b125a76aa300f86bee5dd3d3335cc11099"
+            },
+            "writeToFirstEvent": 333.199951171875,
+            "lastWriteToLastRefEvent": 338.2998046875,
+            "writeToVisible": 500.099853515625,
+            "lastWriteToVisible": 500.099853515625,
+            "writeToFirstRefEvent": 333.199951171875,
+            "writeToFirstNativeRefEvent": 333.199951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.47286084701815034
+          },
+          {
+            "case": "primary-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "47317967cd5407a8109bf5035975459967f1f5b5"
+            },
+            "writeToFirstEvent": 334.099853515625,
+            "lastWriteToLastRefEvent": 338.099853515625,
+            "writeToVisible": 468,
+            "lastWriteToVisible": 468,
+            "writeToFirstRefEvent": 334.099853515625,
+            "writeToFirstNativeRefEvent": 334.099853515625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.3025777777777778
+          },
+          {
+            "case": "primary-4",
+            "marker": {
+              "kind": "commit",
+              "sha": "ffe05c7120630859276016d44beada303b1e5eb0"
+            },
+            "writeToFirstEvent": 334.89990234375,
+            "lastWriteToLastRefEvent": 338.7998046875,
+            "writeToVisible": 461.599853515625,
+            "lastWriteToVisible": 461.599853515625,
+            "writeToFirstRefEvent": 334.89990234375,
+            "writeToFirstNativeRefEvent": 334.89990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.20268336314847943
+          },
+          {
+            "case": "primary-5",
+            "marker": {
+              "kind": "commit",
+              "sha": "3d82c9b958d60971f1b4b7e3b5a2274fc26f48cc"
+            },
+            "writeToFirstEvent": 335.0,
+            "lastWriteToLastRefEvent": 338.599853515625,
+            "writeToVisible": 504.39990234375,
+            "lastWriteToVisible": 504.39990234375,
+            "writeToFirstRefEvent": 335.0,
+            "writeToFirstNativeRefEvent": 335.0,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.5473729543496986
+          }
+        ]
+      },
+      "burst-linked10": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 985.0,
+          "lastWriteToLastRefEvent": 316.2,
+          "writeToVisible": 1164.1,
+          "lastWriteToVisible": 490.1,
+          "writeToFirstRefEvent": 985.0,
+          "writeToFirstNativeRefEvent": 985.0,
+          "graphRequests": 1,
+          "gitHttpRequests": 13,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 0.4
+        },
+        "measurements": [
+          {
+            "case": "burst-linked10-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "e2d73fb017fa30fadce83228dd1ddde01bfcdf5d"
+            },
+            "writeToFirstEvent": 985.0,
+            "lastWriteToLastRefEvent": 316.199951171875,
+            "writeToVisible": 1181.5,
+            "lastWriteToVisible": 506.5,
+            "writeToFirstRefEvent": 985.0,
+            "writeToFirstNativeRefEvent": 985.0,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 1,
+            "events": 2,
+            "cpuPressurePct": 0.5844311377245509
+          },
+          {
+            "case": "burst-linked10-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "c33510e4ec05568a6fa7fab98a977c10a2eb403c"
+            },
+            "writeToFirstEvent": 1009.599853515625,
+            "lastWriteToLastRefEvent": 345.199951171875,
+            "writeToVisible": 1164.099853515625,
+            "lastWriteToVisible": 490.099853515625,
+            "writeToFirstRefEvent": 1009.599853515625,
+            "writeToFirstNativeRefEvent": 1009.599853515625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 13,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.43930731170973064
+          },
+          {
+            "case": "burst-linked10-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "e38ba3940e7342f08069c9ac2198f2f96aefe7c0"
+            },
+            "writeToFirstEvent": 966.7998046875,
+            "lastWriteToLastRefEvent": 297.199951171875,
+            "writeToVisible": 1090.39990234375,
+            "lastWriteToVisible": 415.39990234375,
+            "writeToFirstRefEvent": 966.7998046875,
+            "writeToFirstNativeRefEvent": 966.7998046875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 13,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.325028636884307
+          }
+        ]
+      },
+      "burst-primary20": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 1728.7,
+          "lastWriteToLastRefEvent": 310.8,
+          "writeToVisible": 1895.2,
+          "lastWriteToVisible": 470.2,
+          "writeToFirstRefEvent": 1728.7,
+          "writeToFirstNativeRefEvent": 1728.7,
+          "graphRequests": 1,
+          "gitHttpRequests": 11,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 0.3
+        },
+        "measurements": [
+          {
+            "case": "burst-primary20-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "8ce05707e0a7f6deb88d903166c7d03380c40573"
+            },
+            "writeToFirstEvent": 1728.699951171875,
+            "lastWriteToLastRefEvent": 310.7998046875,
+            "writeToVisible": 1922.7998046875,
+            "lastWriteToVisible": 498.7998046875,
+            "writeToFirstRefEvent": 1728.699951171875,
+            "writeToFirstNativeRefEvent": 1728.699951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 17,
+            "longFrames": 1,
+            "events": 2,
+            "cpuPressurePct": 3.8527519379844963
+          },
+          {
+            "case": "burst-primary20-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "8364984357c27d1ce781fc467362a7f35f4cd2a2"
+            },
+            "writeToFirstEvent": 1709.5,
+            "lastWriteToLastRefEvent": 288.5,
+            "writeToVisible": 1854,
+            "lastWriteToVisible": 429,
+            "writeToFirstRefEvent": 1709.5,
+            "writeToFirstNativeRefEvent": 1709.5,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 10,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.33306772908366533
+          },
+          {
+            "case": "burst-primary20-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996"
+            },
+            "writeToFirstEvent": 1757.39990234375,
+            "lastWriteToLastRefEvent": 336.599853515625,
+            "writeToVisible": 1895.199951171875,
+            "lastWriteToVisible": 470.199951171875,
+            "writeToFirstRefEvent": 1757.39990234375,
+            "writeToFirstNativeRefEvent": 1757.39990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 11,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.29286833855799377
+          }
+        ]
+      },
+      "fetch": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 337.9,
+          "lastWriteToLastRefEvent": 342.1,
+          "writeToVisible": 471.1,
+          "lastWriteToVisible": 471.1,
+          "writeToFirstRefEvent": 337.9,
+          "writeToFirstNativeRefEvent": 337.9,
+          "graphRequests": 1,
+          "gitHttpRequests": 8,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 0.3
+        },
+        "measurements": [
+          {
+            "case": "fetch-1",
+            "marker": {
+              "kind": "ref",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996",
+              "ref": "probe-fetch-22"
+            },
+            "writeToFirstEvent": 336.0,
+            "lastWriteToLastRefEvent": 340.5,
+            "writeToVisible": 471.099853515625,
+            "lastWriteToVisible": 471.099853515625,
+            "writeToFirstRefEvent": 336.0,
+            "writeToFirstNativeRefEvent": 336.0,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.18888888888888888
+          },
+          {
+            "case": "fetch-2",
+            "marker": {
+              "kind": "ref",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996",
+              "ref": "probe-fetch-23"
+            },
+            "writeToFirstEvent": 337.89990234375,
+            "lastWriteToLastRefEvent": 342.699951171875,
+            "writeToVisible": 464.099853515625,
+            "lastWriteToVisible": 464.099853515625,
+            "writeToFirstRefEvent": 337.89990234375,
+            "writeToFirstNativeRefEvent": 337.89990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.2690941385435169
+          },
+          {
+            "case": "fetch-3",
+            "marker": {
+              "kind": "ref",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996",
+              "ref": "probe-fetch-24"
+            },
+            "writeToFirstEvent": 338.0,
+            "lastWriteToLastRefEvent": 342.099853515625,
+            "writeToVisible": 488.699951171875,
+            "lastWriteToVisible": 488.699951171875,
+            "writeToFirstRefEvent": 338.0,
+            "writeToFirstNativeRefEvent": 338.0,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.34520069808027926
+          }
+        ]
+      },
+      "tracked-linked": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 344.2,
+          "lastWriteToLastRefEvent": 337.0,
+          "writeToVisible": 545.4,
+          "lastWriteToVisible": 531.4,
+          "writeToFirstRefEvent": 344.2,
+          "writeToFirstNativeRefEvent": 344.2,
+          "commitReturnToFirstEvent": 305.2,
+          "commitReturnToFirstRefEvent": 305.2,
+          "commitReturnToVisible": 493.1,
+          "graphRequests": 1,
+          "gitHttpRequests": 15,
+          "longFrames": 0,
+          "events": 4,
+          "cpuPressurePct": 1.6
+        },
+        "measurements": [
+          {
+            "case": "tracked-linked-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "a36b0bb4e889bbab0d1b0221130e6eb84c29c9d4"
+            },
+            "writeToFirstEvent": 550.199951171875,
+            "lastWriteToLastRefEvent": 447.699951171875,
+            "writeToVisible": 717.099853515625,
+            "lastWriteToVisible": 602.099853515625,
+            "writeToFirstRefEvent": 550.199951171875,
+            "writeToFirstNativeRefEvent": 550.199951171875,
+            "commitReturnToFirstEvent": 326.199951171875,
+            "commitReturnToFirstRefEvent": 326.199951171875,
+            "commitReturnToVisible": 493.099853515625,
+            "graphRequests": 1,
+            "gitHttpRequests": 26,
+            "longFrames": 0,
+            "events": 3,
+            "cpuPressurePct": 1.5882778581765555
+          },
+          {
+            "case": "tracked-linked-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "038f330127f8185b8aaea8323f0c1548305d2910"
+            },
+            "writeToFirstEvent": 338.099853515625,
+            "lastWriteToLastRefEvent": 337.0,
+            "writeToVisible": 545.39990234375,
+            "lastWriteToVisible": 531.39990234375,
+            "writeToFirstRefEvent": 338.099853515625,
+            "writeToFirstNativeRefEvent": 338.099853515625,
+            "commitReturnToFirstEvent": 294.099853515625,
+            "commitReturnToFirstRefEvent": 294.099853515625,
+            "commitReturnToVisible": 501.39990234375,
+            "graphRequests": 1,
+            "gitHttpRequests": 15,
+            "longFrames": 1,
+            "events": 4,
+            "cpuPressurePct": 0.838838174273859
+          },
+          {
+            "case": "tracked-linked-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "268e4389d44298322939d8d02d7a9f406f657877"
+            },
+            "writeToFirstEvent": 344.199951171875,
+            "lastWriteToLastRefEvent": 336.599853515625,
+            "writeToVisible": 479.699951171875,
+            "lastWriteToVisible": 463.699951171875,
+            "writeToFirstRefEvent": 344.199951171875,
+            "writeToFirstNativeRefEvent": 344.199951171875,
+            "commitReturnToFirstEvent": 305.199951171875,
+            "commitReturnToFirstRefEvent": 305.199951171875,
+            "commitReturnToVisible": 440.699951171875,
+            "graphRequests": 1,
+            "gitHttpRequests": 15,
+            "longFrames": 0,
+            "events": 4,
+            "cpuPressurePct": 1.9060156931124672
+          }
+        ]
+      },
+      "tracked-primary": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 338.4,
+          "lastWriteToLastRefEvent": 331.8,
+          "writeToVisible": 478.3,
+          "lastWriteToVisible": 466.3,
+          "writeToFirstRefEvent": 338.4,
+          "writeToFirstNativeRefEvent": 338.4,
+          "commitReturnToFirstEvent": 307.8,
+          "commitReturnToFirstRefEvent": 307.8,
+          "commitReturnToVisible": 445.3,
+          "graphRequests": 1,
+          "gitHttpRequests": 22,
+          "longFrames": 0,
+          "events": 3,
+          "cpuPressurePct": 0.3
+        },
+        "measurements": [
+          {
+            "case": "tracked-primary-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "e9ca9fe7d5984e27209d37ce5b6175eb7dc57c5b"
+            },
+            "writeToFirstEvent": 597.39990234375,
+            "lastWriteToLastRefEvent": 350.199951171875,
+            "writeToVisible": 766.699951171875,
+            "lastWriteToVisible": 513.699951171875,
+            "writeToFirstRefEvent": 597.39990234375,
+            "writeToFirstNativeRefEvent": 597.39990234375,
+            "commitReturnToFirstEvent": 327.39990234375,
+            "commitReturnToFirstRefEvent": 327.39990234375,
+            "commitReturnToVisible": 496.699951171875,
+            "graphRequests": 1,
+            "gitHttpRequests": 22,
+            "longFrames": 0,
+            "events": 3,
+            "cpuPressurePct": 0.2701963534361851
+          },
+          {
+            "case": "tracked-primary-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "59883b0d2e92a0d856ee360101c14e36ec52fe71"
+            },
+            "writeToFirstEvent": 338.39990234375,
+            "lastWriteToLastRefEvent": 331.599853515625,
+            "writeToVisible": 478.300048828125,
+            "lastWriteToVisible": 466.300048828125,
+            "writeToFirstRefEvent": 338.39990234375,
+            "writeToFirstNativeRefEvent": 338.39990234375,
+            "commitReturnToFirstEvent": 305.39990234375,
+            "commitReturnToFirstRefEvent": 305.39990234375,
+            "commitReturnToVisible": 445.300048828125,
+            "graphRequests": 1,
+            "gitHttpRequests": 22,
+            "longFrames": 0,
+            "events": 3,
+            "cpuPressurePct": 0.6088908450704226
+          },
+          {
+            "case": "tracked-primary-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "a3d9f7a1ae54b080fa700c728d7004ace173d002"
+            },
+            "writeToFirstEvent": 336.800048828125,
+            "lastWriteToLastRefEvent": 331.800048828125,
+            "writeToVisible": 460.099853515625,
+            "lastWriteToVisible": 448.099853515625,
+            "writeToFirstRefEvent": 336.800048828125,
+            "writeToFirstNativeRefEvent": 336.800048828125,
+            "commitReturnToFirstEvent": 307.800048828125,
+            "commitReturnToFirstRefEvent": 307.800048828125,
+            "commitReturnToVisible": 431.099853515625,
+            "graphRequests": 1,
+            "gitHttpRequests": 22,
+            "longFrames": 0,
+            "events": 3,
+            "cpuPressurePct": 0.2440071556350626
+          }
+        ]
+      },
+      "burst-linked8-gap165": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 1490.5,
+          "lastWriteToLastRefEvent": 343.0,
+          "writeToVisible": 1612.7,
+          "lastWriteToVisible": 456.7,
+          "writeToFirstRefEvent": 1490.5,
+          "writeToFirstNativeRefEvent": 1492.6,
+          "graphRequests": 1,
+          "gitHttpRequests": 12,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 0.3
+        },
+        "measurements": [
+          {
+            "case": "burst-linked8-gap165-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "e0ebfd32ef208b8b62a7d2c30f908bbf1a6c3e8a"
+            },
+            "writeToFirstEvent": 823.599853515625,
+            "lastWriteToLastRefEvent": 346.199951171875,
+            "writeToVisible": 1612.699951171875,
+            "lastWriteToVisible": 456.699951171875,
+            "writeToFirstRefEvent": 823.599853515625,
+            "writeToFirstNativeRefEvent": 1495.5,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 2,
+            "gitHttpRequests": 35,
+            "longFrames": 0,
+            "events": 3,
+            "cpuPressurePct": 0.30542089026002645
+          },
+          {
+            "case": "burst-linked8-gap165-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "d8158e5feddedf8a5ba5a5313ace9c061b946308"
+            },
+            "writeToFirstEvent": 1490.5,
+            "lastWriteToLastRefEvent": 340.89990234375,
+            "writeToVisible": 1601.89990234375,
+            "lastWriteToVisible": 446.89990234375,
+            "writeToFirstRefEvent": 1490.5,
+            "writeToFirstNativeRefEvent": 1490.5,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.11924944812362032
+          },
+          {
+            "case": "burst-linked8-gap165-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "d516f73b1399b48d15b5f9882fcbc8041ef67173"
+            },
+            "writeToFirstEvent": 1492.599853515625,
+            "lastWriteToLastRefEvent": 343.0,
+            "writeToVisible": 1623.199951171875,
+            "lastWriteToVisible": 468.199951171875,
+            "writeToFirstRefEvent": 1492.599853515625,
+            "writeToFirstNativeRefEvent": 1492.599853515625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.2548924967090829
+          }
+        ]
+      }
+    },
+    "immediate": {
+      "ref": {
+        "samples": 5,
+        "medians": {
+          "writeToFirstEvent": 88.1,
+          "lastWriteToLastRefEvent": 93.2,
+          "writeToVisible": 229,
+          "lastWriteToVisible": 229,
+          "writeToFirstRefEvent": 88.1,
+          "writeToFirstNativeRefEvent": 88.1,
+          "graphRequests": 1,
+          "gitHttpRequests": 8,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 0.9
+        },
+        "measurements": [
+          {
+            "case": "ref-1",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-1"
+            },
+            "writeToFirstEvent": 88.10009765625,
+            "lastWriteToLastRefEvent": 94,
+            "writeToVisible": 255.199951171875,
+            "lastWriteToVisible": 255.199951171875,
+            "writeToFirstRefEvent": 88.10009765625,
+            "writeToFirstNativeRefEvent": 88.10009765625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.1744517543859649
+          },
+          {
+            "case": "ref-2",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-2"
+            },
+            "writeToFirstEvent": 87.39990234375,
+            "lastWriteToLastRefEvent": 91.89990234375,
+            "writeToVisible": 229,
+            "lastWriteToVisible": 229,
+            "writeToFirstRefEvent": 87.39990234375,
+            "writeToFirstNativeRefEvent": 87.39990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.8686230248306998
+          },
+          {
+            "case": "ref-3",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-3"
+            },
+            "writeToFirstEvent": 86.5,
+            "lastWriteToLastRefEvent": 92.199951171875,
+            "writeToVisible": 213.300048828125,
+            "lastWriteToVisible": 213.300048828125,
+            "writeToFirstRefEvent": 86.5,
+            "writeToFirstNativeRefEvent": 86.5,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.34431687715269804
+          },
+          {
+            "case": "ref-4",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-4"
+            },
+            "writeToFirstEvent": 88.39990234375,
+            "lastWriteToLastRefEvent": 93.199951171875,
+            "writeToVisible": 193.60009765625,
+            "lastWriteToVisible": 193.60009765625,
+            "writeToFirstRefEvent": 88.39990234375,
+            "writeToFirstNativeRefEvent": 88.39990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 7.348544819557625
+          },
+          {
+            "case": "ref-5",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-5"
+            },
+            "writeToFirstEvent": 96.199951171875,
+            "lastWriteToLastRefEvent": 101.60009765625,
+            "writeToVisible": 271,
+            "lastWriteToVisible": 271,
+            "writeToFirstRefEvent": 96.199951171875,
+            "writeToFirstNativeRefEvent": 96.199951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 5.361182795698925
+          }
+        ]
+      },
+      "bound": {
+        "samples": 5,
+        "medians": {
+          "writeToFirstEvent": 89.9,
+          "lastWriteToLastRefEvent": 99.4,
+          "writeToVisible": 318.9,
+          "lastWriteToVisible": 318.9,
+          "writeToFirstRefEvent": 89.9,
+          "writeToFirstNativeRefEvent": 89.9,
+          "graphRequests": 1,
+          "gitHttpRequests": 12,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 12.3
+        },
+        "measurements": [
+          {
+            "case": "bound-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "9bcafa3c70a854815ac0cb26004004ff7075e8e7"
+            },
+            "writeToFirstEvent": 91.10009765625,
+            "lastWriteToLastRefEvent": 99.39990234375,
+            "writeToVisible": 349,
+            "lastWriteToVisible": 349,
+            "writeToFirstRefEvent": 91.10009765625,
+            "writeToFirstNativeRefEvent": 91.10009765625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 1,
+            "events": 2,
+            "cpuPressurePct": 13.256483300589391
+          },
+          {
+            "case": "bound-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "538749fa37c26114f5f9641bfe63ebc527da8f1d"
+            },
+            "writeToFirstEvent": 116.199951171875,
+            "lastWriteToLastRefEvent": 126.699951171875,
+            "writeToVisible": 361,
+            "lastWriteToVisible": 361,
+            "writeToFirstRefEvent": 116.199951171875,
+            "writeToFirstNativeRefEvent": 116.199951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 15.140878048780488
+          },
+          {
+            "case": "bound-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "e6d9b82fb2644dff6529848381840c05608ebcc7"
+            },
+            "writeToFirstEvent": 88.10009765625,
+            "lastWriteToLastRefEvent": 96,
+            "writeToVisible": 318.89990234375,
+            "lastWriteToVisible": 318.89990234375,
+            "writeToFirstRefEvent": 88.10009765625,
+            "writeToFirstNativeRefEvent": 88.10009765625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 1,
+            "events": 2,
+            "cpuPressurePct": 5.936949846468782
+          },
+          {
+            "case": "bound-4",
+            "marker": {
+              "kind": "commit",
+              "sha": "bec5d57c27324d333c6c2f7316575a3be1895f85"
+            },
+            "writeToFirstEvent": 89.89990234375,
+            "lastWriteToLastRefEvent": 98.39990234375,
+            "writeToVisible": 279.5,
+            "lastWriteToVisible": 279.5,
+            "writeToFirstRefEvent": 89.89990234375,
+            "writeToFirstNativeRefEvent": 89.89990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 12.258591248665955
+          },
+          {
+            "case": "bound-5",
+            "marker": {
+              "kind": "commit",
+              "sha": "fc396d0ee7e87edc5889efc6282a61fe9c2ffab8"
+            },
+            "writeToFirstEvent": 89.10009765625,
+            "lastWriteToLastRefEvent": 106.39990234375,
+            "writeToVisible": 316.39990234375,
+            "lastWriteToVisible": 316.39990234375,
+            "writeToFirstRefEvent": 89.10009765625,
+            "writeToFirstNativeRefEvent": 89.10009765625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 4.228512820512821
+          }
+        ]
+      },
+      "primary": {
+        "samples": 5,
+        "medians": {
+          "writeToFirstEvent": 87.7,
+          "lastWriteToLastRefEvent": 91.7,
+          "writeToVisible": 241,
+          "lastWriteToVisible": 241,
+          "writeToFirstRefEvent": 87.7,
+          "writeToFirstNativeRefEvent": 87.7,
+          "graphRequests": 1,
+          "gitHttpRequests": 21,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 0.7
+        },
+        "measurements": [
+          {
+            "case": "primary-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "1e21c8b59ec291e3067160d30ef20efe728b6880"
+            },
+            "writeToFirstEvent": 87.699951171875,
+            "lastWriteToLastRefEvent": 94.39990234375,
+            "writeToVisible": 273.10009765625,
+            "lastWriteToVisible": 273.10009765625,
+            "writeToFirstRefEvent": 87.699951171875,
+            "writeToFirstNativeRefEvent": 87.699951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 1,
+            "events": 2,
+            "cpuPressurePct": 0.4073118279569892
+          },
+          {
+            "case": "primary-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "dcc751b125a76aa300f86bee5dd3d3335cc11099"
+            },
+            "writeToFirstEvent": 87.699951171875,
+            "lastWriteToLastRefEvent": 91.699951171875,
+            "writeToVisible": 210.5,
+            "lastWriteToVisible": 210.5,
+            "writeToFirstRefEvent": 87.699951171875,
+            "writeToFirstNativeRefEvent": 87.699951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.35588571428571425
+          },
+          {
+            "case": "primary-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "47317967cd5407a8109bf5035975459967f1f5b5"
+            },
+            "writeToFirstEvent": 89.199951171875,
+            "lastWriteToLastRefEvent": 96.89990234375,
+            "writeToVisible": 264.39990234375,
+            "lastWriteToVisible": 264.39990234375,
+            "writeToFirstRefEvent": 89.199951171875,
+            "writeToFirstNativeRefEvent": 89.199951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 2.170824295010846
+          },
+          {
+            "case": "primary-4",
+            "marker": {
+              "kind": "commit",
+              "sha": "ffe05c7120630859276016d44beada303b1e5eb0"
+            },
+            "writeToFirstEvent": 84.699951171875,
+            "lastWriteToLastRefEvent": 90.199951171875,
+            "writeToVisible": 241,
+            "lastWriteToVisible": 241,
+            "writeToFirstRefEvent": 84.699951171875,
+            "writeToFirstNativeRefEvent": 84.699951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.8195094760312152
+          },
+          {
+            "case": "primary-5",
+            "marker": {
+              "kind": "commit",
+              "sha": "3d82c9b958d60971f1b4b7e3b5a2274fc26f48cc"
+            },
+            "writeToFirstEvent": 86.10009765625,
+            "lastWriteToLastRefEvent": 91.5,
+            "writeToVisible": 236.5,
+            "lastWriteToVisible": 236.5,
+            "writeToFirstRefEvent": 86.10009765625,
+            "writeToFirstNativeRefEvent": 86.10009765625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.7004489337822671
+          }
+        ]
+      },
+      "burst-linked10": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 87.2,
+          "lastWriteToLastRefEvent": 340.4,
+          "writeToVisible": 1143.7,
+          "lastWriteToVisible": 468.7,
+          "writeToFirstRefEvent": 87.2,
+          "writeToFirstNativeRefEvent": 87.2,
+          "graphRequests": 3,
+          "gitHttpRequests": 48,
+          "longFrames": 0,
+          "events": 5,
+          "cpuPressurePct": 0.5
+        },
+        "measurements": [
+          {
+            "case": "burst-linked10-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "e2d73fb017fa30fadce83228dd1ddde01bfcdf5d"
+            },
+            "writeToFirstEvent": 88,
+            "lastWriteToLastRefEvent": 352.199951171875,
+            "writeToVisible": 1204.60009765625,
+            "lastWriteToVisible": 529.60009765625,
+            "writeToFirstRefEvent": 88,
+            "writeToFirstNativeRefEvent": 88,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 3,
+            "gitHttpRequests": 46,
+            "longFrames": 1,
+            "events": 5,
+            "cpuPressurePct": 0.6559249329758713
+          },
+          {
+            "case": "burst-linked10-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "c33510e4ec05568a6fa7fab98a977c10a2eb403c"
+            },
+            "writeToFirstEvent": 85.60009765625,
+            "lastWriteToLastRefEvent": 295.5,
+            "writeToVisible": 1112.60009765625,
+            "lastWriteToVisible": 438.60009765625,
+            "writeToFirstRefEvent": 85.60009765625,
+            "writeToFirstNativeRefEvent": 85.60009765625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 3,
+            "gitHttpRequests": 48,
+            "longFrames": 0,
+            "events": 5,
+            "cpuPressurePct": 0.5455824423185144
+          },
+          {
+            "case": "burst-linked10-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "e38ba3940e7342f08069c9ac2198f2f96aefe7c0"
+            },
+            "writeToFirstEvent": 87.199951171875,
+            "lastWriteToLastRefEvent": 340.39990234375,
+            "writeToVisible": 1143.699951171875,
+            "lastWriteToVisible": 468.699951171875,
+            "writeToFirstRefEvent": 87.199951171875,
+            "writeToFirstNativeRefEvent": 87.199951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 3,
+            "gitHttpRequests": 48,
+            "longFrames": 0,
+            "events": 5,
+            "cpuPressurePct": 0.33087173792337593
+          }
+        ]
+      },
+      "burst-primary20": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 87.2,
+          "lastWriteToLastRefEvent": 337.9,
+          "writeToVisible": 1909.9,
+          "lastWriteToVisible": 484.9,
+          "writeToFirstRefEvent": 87.2,
+          "writeToFirstNativeRefEvent": 87.2,
+          "graphRequests": 3,
+          "gitHttpRequests": 33,
+          "longFrames": 0,
+          "events": 5,
+          "cpuPressurePct": 0.5
+        },
+        "measurements": [
+          {
+            "case": "burst-primary20-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "8ce05707e0a7f6deb88d903166c7d03380c40573"
+            },
+            "writeToFirstEvent": 88,
+            "lastWriteToLastRefEvent": 375.300048828125,
+            "writeToVisible": 2273.10009765625,
+            "lastWriteToVisible": 848.10009765625,
+            "writeToFirstRefEvent": 88,
+            "writeToFirstNativeRefEvent": 88,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 3,
+            "gitHttpRequests": 51,
+            "longFrames": 3,
+            "events": 5,
+            "cpuPressurePct": 27.499559471365636
+          },
+          {
+            "case": "burst-primary20-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "8364984357c27d1ce781fc467362a7f35f4cd2a2"
+            },
+            "writeToFirstEvent": 87.199951171875,
+            "lastWriteToLastRefEvent": 312.60009765625,
+            "writeToVisible": 1898,
+            "lastWriteToVisible": 473,
+            "writeToFirstRefEvent": 87.199951171875,
+            "writeToFirstNativeRefEvent": 87.199951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 3,
+            "gitHttpRequests": 32,
+            "longFrames": 0,
+            "events": 5,
+            "cpuPressurePct": 0.46738449490994516
+          },
+          {
+            "case": "burst-primary20-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996"
+            },
+            "writeToFirstEvent": 86.699951171875,
+            "lastWriteToLastRefEvent": 337.89990234375,
+            "writeToVisible": 1909.89990234375,
+            "lastWriteToVisible": 484.89990234375,
+            "writeToFirstRefEvent": 86.699951171875,
+            "writeToFirstNativeRefEvent": 86.699951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 3,
+            "gitHttpRequests": 33,
+            "longFrames": 0,
+            "events": 5,
+            "cpuPressurePct": 0.31760810284378654
+          }
+        ]
+      },
+      "fetch": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 86.8,
+          "lastWriteToLastRefEvent": 91.1,
+          "writeToVisible": 224.4,
+          "lastWriteToVisible": 224.4,
+          "writeToFirstRefEvent": 86.8,
+          "writeToFirstNativeRefEvent": 86.8,
+          "graphRequests": 1,
+          "gitHttpRequests": 8,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 0.3
+        },
+        "measurements": [
+          {
+            "case": "fetch-1",
+            "marker": {
+              "kind": "ref",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996",
+              "ref": "probe-fetch-22"
+            },
+            "writeToFirstEvent": 87.699951171875,
+            "lastWriteToLastRefEvent": 94.10009765625,
+            "writeToVisible": 245.199951171875,
+            "lastWriteToVisible": 245.199951171875,
+            "writeToFirstRefEvent": 87.699951171875,
+            "writeToFirstNativeRefEvent": 87.699951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.6995565410199556
+          },
+          {
+            "case": "fetch-2",
+            "marker": {
+              "kind": "ref",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996",
+              "ref": "probe-fetch-23"
+            },
+            "writeToFirstEvent": 86.5,
+            "lastWriteToLastRefEvent": 90.39990234375,
+            "writeToVisible": 213.699951171875,
+            "lastWriteToVisible": 213.699951171875,
+            "writeToFirstRefEvent": 86.5,
+            "writeToFirstNativeRefEvent": 86.5,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.3045871559633027
+          },
+          {
+            "case": "fetch-3",
+            "marker": {
+              "kind": "ref",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996",
+              "ref": "probe-fetch-24"
+            },
+            "writeToFirstEvent": 86.800048828125,
+            "lastWriteToLastRefEvent": 91.10009765625,
+            "writeToVisible": 224.39990234375,
+            "lastWriteToVisible": 224.39990234375,
+            "writeToFirstRefEvent": 86.800048828125,
+            "writeToFirstNativeRefEvent": 86.800048828125,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.24386363636363637
+          }
+        ]
+      },
+      "tracked-linked": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 336.3,
+          "lastWriteToLastRefEvent": 327.5,
+          "writeToVisible": 456,
+          "lastWriteToVisible": 443,
+          "writeToFirstRefEvent": 336.3,
+          "writeToFirstNativeRefEvent": 336.3,
+          "commitReturnToFirstEvent": 303.3,
+          "commitReturnToFirstRefEvent": 303.3,
+          "commitReturnToVisible": 420,
+          "graphRequests": 1,
+          "gitHttpRequests": 15,
+          "longFrames": 0,
+          "events": 4,
+          "cpuPressurePct": 0.3
+        },
+        "measurements": [
+          {
+            "case": "tracked-linked-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "a36b0bb4e889bbab0d1b0221130e6eb84c29c9d4"
+            },
+            "writeToFirstEvent": 549.300048828125,
+            "lastWriteToLastRefEvent": 412.800048828125,
+            "writeToVisible": 710.89990234375,
+            "lastWriteToVisible": 571.89990234375,
+            "writeToFirstRefEvent": 549.300048828125,
+            "writeToFirstNativeRefEvent": 549.300048828125,
+            "commitReturnToFirstEvent": 307.300048828125,
+            "commitReturnToFirstRefEvent": 307.300048828125,
+            "commitReturnToVisible": 468.89990234375,
+            "graphRequests": 1,
+            "gitHttpRequests": 26,
+            "longFrames": 1,
+            "events": 3,
+            "cpuPressurePct": 0.34558716265499634
+          },
+          {
+            "case": "tracked-linked-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "038f330127f8185b8aaea8323f0c1548305d2910"
+            },
+            "writeToFirstEvent": 336.300048828125,
+            "lastWriteToLastRefEvent": 327.5,
+            "writeToVisible": 446.89990234375,
+            "lastWriteToVisible": 433.89990234375,
+            "writeToFirstRefEvent": 336.300048828125,
+            "writeToFirstNativeRefEvent": 336.300048828125,
+            "commitReturnToFirstEvent": 303.300048828125,
+            "commitReturnToFirstRefEvent": 303.300048828125,
+            "commitReturnToVisible": 413.89990234375,
+            "graphRequests": 1,
+            "gitHttpRequests": 15,
+            "longFrames": 0,
+            "events": 4,
+            "cpuPressurePct": 0.3948322756119674
+          },
+          {
+            "case": "tracked-linked-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "268e4389d44298322939d8d02d7a9f406f657877"
+            },
+            "writeToFirstEvent": 335.599853515625,
+            "lastWriteToLastRefEvent": 326.800048828125,
+            "writeToVisible": 456,
+            "lastWriteToVisible": 443,
+            "writeToFirstRefEvent": 335.599853515625,
+            "writeToFirstNativeRefEvent": 335.599853515625,
+            "commitReturnToFirstEvent": 299.599853515625,
+            "commitReturnToFirstRefEvent": 299.599853515625,
+            "commitReturnToVisible": 420,
+            "graphRequests": 1,
+            "gitHttpRequests": 15,
+            "longFrames": 0,
+            "events": 4,
+            "cpuPressurePct": 0.3022461814914645
+          }
+        ]
+      },
+      "tracked-primary": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 344.9,
+          "lastWriteToLastRefEvent": 341.7,
+          "writeToVisible": 488.2,
+          "lastWriteToVisible": 476.2,
+          "writeToFirstRefEvent": 344.9,
+          "writeToFirstNativeRefEvent": 344.9,
+          "commitReturnToFirstEvent": 313.9,
+          "commitReturnToFirstRefEvent": 313.9,
+          "commitReturnToVisible": 457.2,
+          "graphRequests": 1,
+          "gitHttpRequests": 22,
+          "longFrames": 0,
+          "events": 3,
+          "cpuPressurePct": 0.4
+        },
+        "measurements": [
+          {
+            "case": "tracked-primary-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "e9ca9fe7d5984e27209d37ce5b6175eb7dc57c5b"
+            },
+            "writeToFirstEvent": 760.39990234375,
+            "lastWriteToLastRefEvent": 344.300048828125,
+            "writeToVisible": 918.099853515625,
+            "lastWriteToVisible": 497.099853515625,
+            "writeToFirstRefEvent": 761.599853515625,
+            "writeToFirstNativeRefEvent": 761.599853515625,
+            "commitReturnToFirstEvent": 318.39990234375,
+            "commitReturnToFirstRefEvent": 319.599853515625,
+            "commitReturnToVisible": 476.099853515625,
+            "graphRequests": 1,
+            "gitHttpRequests": 22,
+            "longFrames": 1,
+            "events": 3,
+            "cpuPressurePct": 0.2073108709472346
+          },
+          {
+            "case": "tracked-primary-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "59883b0d2e92a0d856ee360101c14e36ec52fe71"
+            },
+            "writeToFirstEvent": 340.599853515625,
+            "lastWriteToLastRefEvent": 331.699951171875,
+            "writeToVisible": 467.5,
+            "lastWriteToVisible": 453.5,
+            "writeToFirstRefEvent": 340.599853515625,
+            "writeToFirstNativeRefEvent": 340.599853515625,
+            "commitReturnToFirstEvent": 307.599853515625,
+            "commitReturnToFirstRefEvent": 307.599853515625,
+            "commitReturnToVisible": 434.5,
+            "graphRequests": 1,
+            "gitHttpRequests": 22,
+            "longFrames": 0,
+            "events": 3,
+            "cpuPressurePct": 0.43567615658362985
+          },
+          {
+            "case": "tracked-primary-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "a3d9f7a1ae54b080fa700c728d7004ace173d002"
+            },
+            "writeToFirstEvent": 344.89990234375,
+            "lastWriteToLastRefEvent": 341.699951171875,
+            "writeToVisible": 488.199951171875,
+            "lastWriteToVisible": 476.199951171875,
+            "writeToFirstRefEvent": 344.89990234375,
+            "writeToFirstNativeRefEvent": 344.89990234375,
+            "commitReturnToFirstEvent": 313.89990234375,
+            "commitReturnToFirstRefEvent": 313.89990234375,
+            "commitReturnToVisible": 457.199951171875,
+            "graphRequests": 1,
+            "gitHttpRequests": 22,
+            "longFrames": 0,
+            "events": 3,
+            "cpuPressurePct": 0.42272727272727273
+          }
+        ]
+      }
+    },
+    "qualified": {
+      "ref": {
+        "samples": 5,
+        "medians": {
+          "writeToFirstEvent": 209.4,
+          "lastWriteToLastRefEvent": 218.2,
+          "writeToVisible": 356.1,
+          "lastWriteToVisible": 356.1,
+          "writeToFirstRefEvent": 209.4,
+          "writeToFirstNativeRefEvent": 209.4,
+          "graphRequests": 1,
+          "gitHttpRequests": 8,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 2.0
+        },
+        "measurements": [
+          {
+            "case": "ref-1",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-1"
+            },
+            "writeToFirstEvent": 212.699951171875,
+            "lastWriteToLastRefEvent": 220.5,
+            "writeToVisible": 404.89990234375,
+            "lastWriteToVisible": 404.89990234375,
+            "writeToFirstRefEvent": 212.699951171875,
+            "writeToFirstNativeRefEvent": 212.699951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 4.783006535947712
+          },
+          {
+            "case": "ref-2",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-2"
+            },
+            "writeToFirstEvent": 206.89990234375,
+            "lastWriteToLastRefEvent": 218.199951171875,
+            "writeToVisible": 356.099853515625,
+            "lastWriteToVisible": 356.099853515625,
+            "writeToFirstRefEvent": 206.89990234375,
+            "writeToFirstNativeRefEvent": 206.89990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 1.1858128078817733
+          },
+          {
+            "case": "ref-3",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-3"
+            },
+            "writeToFirstEvent": 209.39990234375,
+            "lastWriteToLastRefEvent": 223.199951171875,
+            "writeToVisible": 373.5,
+            "lastWriteToVisible": 373.5,
+            "writeToFirstRefEvent": 209.39990234375,
+            "writeToFirstNativeRefEvent": 209.39990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 4.2484466019417475
+          },
+          {
+            "case": "ref-4",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-4"
+            },
+            "writeToFirstEvent": 210.699951171875,
+            "lastWriteToLastRefEvent": 215.89990234375,
+            "writeToVisible": 343.699951171875,
+            "lastWriteToVisible": 343.699951171875,
+            "writeToFirstRefEvent": 210.699951171875,
+            "writeToFirstNativeRefEvent": 210.699951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 1.08251953125
+          },
+          {
+            "case": "ref-5",
+            "marker": {
+              "kind": "ref",
+              "sha": "db7d689e36868f27f59c46f185c16daa7e41da95",
+              "ref": "probe-ref-5"
+            },
+            "writeToFirstEvent": 207.0,
+            "lastWriteToLastRefEvent": 211.599853515625,
+            "writeToVisible": 345.699951171875,
+            "lastWriteToVisible": 345.699951171875,
+            "writeToFirstRefEvent": 207.0,
+            "writeToFirstNativeRefEvent": 207.0,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 2.043027888446215
+          }
+        ]
+      },
+      "bound": {
+        "samples": 5,
+        "medians": {
+          "writeToFirstEvent": 208.8,
+          "lastWriteToLastRefEvent": 219.5,
+          "writeToVisible": 378.7,
+          "lastWriteToVisible": 378.7,
+          "writeToFirstRefEvent": 208.8,
+          "writeToFirstNativeRefEvent": 208.8,
+          "graphRequests": 1,
+          "gitHttpRequests": 12,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 1.5
+        },
+        "measurements": [
+          {
+            "case": "bound-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "9bcafa3c70a854815ac0cb26004004ff7075e8e7"
+            },
+            "writeToFirstEvent": 215.199951171875,
+            "lastWriteToLastRefEvent": 224.0,
+            "writeToVisible": 414.39990234375,
+            "lastWriteToVisible": 414.39990234375,
+            "writeToFirstRefEvent": 215.199951171875,
+            "writeToFirstNativeRefEvent": 215.199951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 1,
+            "events": 2,
+            "cpuPressurePct": 1.9426704014939309
+          },
+          {
+            "case": "bound-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "538749fa37c26114f5f9641bfe63ebc527da8f1d"
+            },
+            "writeToFirstEvent": 210.0,
+            "lastWriteToLastRefEvent": 219.5,
+            "writeToVisible": 399.199951171875,
+            "lastWriteToVisible": 399.199951171875,
+            "writeToFirstRefEvent": 210.0,
+            "writeToFirstNativeRefEvent": 210.0,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 2.5889204545454545
+          },
+          {
+            "case": "bound-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "e6d9b82fb2644dff6529848381840c05608ebcc7"
+            },
+            "writeToFirstEvent": 206.0,
+            "lastWriteToLastRefEvent": 214.599853515625,
+            "writeToVisible": 362.699951171875,
+            "lastWriteToVisible": 362.699951171875,
+            "writeToFirstRefEvent": 206.0,
+            "writeToFirstNativeRefEvent": 206.0,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 1.500392927308448
+          },
+          {
+            "case": "bound-4",
+            "marker": {
+              "kind": "commit",
+              "sha": "bec5d57c27324d333c6c2f7316575a3be1895f85"
+            },
+            "writeToFirstEvent": 208.7998046875,
+            "lastWriteToLastRefEvent": 224.2998046875,
+            "writeToVisible": 378.699951171875,
+            "lastWriteToVisible": 378.699951171875,
+            "writeToFirstRefEvent": 208.7998046875,
+            "writeToFirstNativeRefEvent": 208.7998046875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 1.3592664092664093
+          },
+          {
+            "case": "bound-5",
+            "marker": {
+              "kind": "commit",
+              "sha": "fc396d0ee7e87edc5889efc6282a61fe9c2ffab8"
+            },
+            "writeToFirstEvent": 208.199951171875,
+            "lastWriteToLastRefEvent": 217.0,
+            "writeToVisible": 370.89990234375,
+            "lastWriteToVisible": 370.89990234375,
+            "writeToFirstRefEvent": 208.199951171875,
+            "writeToFirstNativeRefEvent": 208.199951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 1.4774538386783285
+          }
+        ]
+      },
+      "primary": {
+        "samples": 5,
+        "medians": {
+          "writeToFirstEvent": 208.0,
+          "lastWriteToLastRefEvent": 215.4,
+          "writeToVisible": 394.6,
+          "lastWriteToVisible": 394.6,
+          "writeToFirstRefEvent": 208.0,
+          "writeToFirstNativeRefEvent": 208.0,
+          "graphRequests": 1,
+          "gitHttpRequests": 21,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 3.2
+        },
+        "measurements": [
+          {
+            "case": "primary-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "1e21c8b59ec291e3067160d30ef20efe728b6880"
+            },
+            "writeToFirstEvent": 210.39990234375,
+            "lastWriteToLastRefEvent": 216.2998046875,
+            "writeToVisible": 418.89990234375,
+            "lastWriteToVisible": 418.89990234375,
+            "writeToFirstRefEvent": 210.39990234375,
+            "writeToFirstNativeRefEvent": 210.39990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 2,
+            "events": 2,
+            "cpuPressurePct": 1.8555555555555554
+          },
+          {
+            "case": "primary-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "dcc751b125a76aa300f86bee5dd3d3335cc11099"
+            },
+            "writeToFirstEvent": 207.599853515625,
+            "lastWriteToLastRefEvent": 214.89990234375,
+            "writeToVisible": 394.599853515625,
+            "lastWriteToVisible": 394.599853515625,
+            "writeToFirstRefEvent": 207.599853515625,
+            "writeToFirstNativeRefEvent": 207.599853515625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 4.4075095057034215
+          },
+          {
+            "case": "primary-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "47317967cd5407a8109bf5035975459967f1f5b5"
+            },
+            "writeToFirstEvent": 206.0,
+            "lastWriteToLastRefEvent": 212.39990234375,
+            "writeToVisible": 367.599853515625,
+            "lastWriteToVisible": 367.599853515625,
+            "writeToFirstRefEvent": 206.0,
+            "writeToFirstNativeRefEvent": 206.0,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 3.2056420233463037
+          },
+          {
+            "case": "primary-4",
+            "marker": {
+              "kind": "commit",
+              "sha": "ffe05c7120630859276016d44beada303b1e5eb0"
+            },
+            "writeToFirstEvent": 208.599853515625,
+            "lastWriteToLastRefEvent": 219.7998046875,
+            "writeToVisible": 410.099853515625,
+            "lastWriteToVisible": 410.099853515625,
+            "writeToFirstRefEvent": 208.599853515625,
+            "writeToFirstNativeRefEvent": 208.599853515625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 1,
+            "events": 2,
+            "cpuPressurePct": 3.7411386593204776
+          },
+          {
+            "case": "primary-5",
+            "marker": {
+              "kind": "commit",
+              "sha": "3d82c9b958d60971f1b4b7e3b5a2274fc26f48cc"
+            },
+            "writeToFirstEvent": 208.0,
+            "lastWriteToLastRefEvent": 215.39990234375,
+            "writeToVisible": 385.2998046875,
+            "lastWriteToVisible": 385.2998046875,
+            "writeToFirstRefEvent": 208.0,
+            "writeToFirstNativeRefEvent": 208.0,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 21,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 2.028256704980843
+          }
+        ]
+      },
+      "burst-linked10": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 989.1,
+          "lastWriteToLastRefEvent": 324.0,
+          "writeToVisible": 1203,
+          "lastWriteToVisible": 528,
+          "writeToFirstRefEvent": 989.1,
+          "writeToFirstNativeRefEvent": 989.1,
+          "graphRequests": 1,
+          "gitHttpRequests": 13,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 0.6
+        },
+        "measurements": [
+          {
+            "case": "burst-linked10-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "e2d73fb017fa30fadce83228dd1ddde01bfcdf5d"
+            },
+            "writeToFirstEvent": 966.89990234375,
+            "lastWriteToLastRefEvent": 304.89990234375,
+            "writeToVisible": 1169.39990234375,
+            "lastWriteToVisible": 494.39990234375,
+            "writeToFirstRefEvent": 966.89990234375,
+            "writeToFirstNativeRefEvent": 966.89990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 12,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.6346994535519126
+          },
+          {
+            "case": "burst-linked10-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "c33510e4ec05568a6fa7fab98a977c10a2eb403c"
+            },
+            "writeToFirstEvent": 1015.39990234375,
+            "lastWriteToLastRefEvent": 350.599853515625,
+            "writeToVisible": 1203,
+            "lastWriteToVisible": 528,
+            "writeToFirstRefEvent": 1015.39990234375,
+            "writeToFirstNativeRefEvent": 1015.39990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 13,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.5931720430107527
+          },
+          {
+            "case": "burst-linked10-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "e38ba3940e7342f08069c9ac2198f2f96aefe7c0"
+            },
+            "writeToFirstEvent": 989.099853515625,
+            "lastWriteToLastRefEvent": 324.0,
+            "writeToVisible": 1236.5,
+            "lastWriteToVisible": 562.5,
+            "writeToFirstRefEvent": 989.099853515625,
+            "writeToFirstNativeRefEvent": 989.099853515625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 13,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 2.349108079748164
+          }
+        ]
+      },
+      "burst-primary20": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 1723.8,
+          "lastWriteToLastRefEvent": 305.2,
+          "writeToVisible": 1920.9,
+          "lastWriteToVisible": 495.9,
+          "writeToFirstRefEvent": 1723.8,
+          "writeToFirstNativeRefEvent": 1723.8,
+          "graphRequests": 1,
+          "gitHttpRequests": 11,
+          "longFrames": 1,
+          "events": 2,
+          "cpuPressurePct": 3.8
+        },
+        "measurements": [
+          {
+            "case": "burst-primary20-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "8ce05707e0a7f6deb88d903166c7d03380c40573"
+            },
+            "writeToFirstEvent": 1713.2998046875,
+            "lastWriteToLastRefEvent": 291.699951171875,
+            "writeToVisible": 1914.39990234375,
+            "lastWriteToVisible": 489.39990234375,
+            "writeToFirstRefEvent": 1713.2998046875,
+            "writeToFirstNativeRefEvent": 1713.2998046875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 17,
+            "longFrames": 1,
+            "events": 2,
+            "cpuPressurePct": 3.8346677030703455
+          },
+          {
+            "case": "burst-primary20-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "8364984357c27d1ce781fc467362a7f35f4cd2a2"
+            },
+            "writeToFirstEvent": 1766.699951171875,
+            "lastWriteToLastRefEvent": 347.5,
+            "writeToVisible": 1974.699951171875,
+            "lastWriteToVisible": 549.699951171875,
+            "writeToFirstRefEvent": 1766.699951171875,
+            "writeToFirstNativeRefEvent": 1766.699951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 10,
+            "longFrames": 1,
+            "events": 2,
+            "cpuPressurePct": 6.067274107820805
+          },
+          {
+            "case": "burst-primary20-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996"
+            },
+            "writeToFirstEvent": 1723.7998046875,
+            "lastWriteToLastRefEvent": 305.199951171875,
+            "writeToVisible": 1920.89990234375,
+            "lastWriteToVisible": 495.89990234375,
+            "writeToFirstRefEvent": 1723.7998046875,
+            "writeToFirstNativeRefEvent": 1723.7998046875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 11,
+            "longFrames": 1,
+            "events": 2,
+            "cpuPressurePct": 3.824506387921022
+          }
+        ]
+      },
+      "fetch": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 209.5,
+          "lastWriteToLastRefEvent": 220.6,
+          "writeToVisible": 397.3,
+          "lastWriteToVisible": 397.3,
+          "writeToFirstRefEvent": 209.5,
+          "writeToFirstNativeRefEvent": 209.5,
+          "graphRequests": 1,
+          "gitHttpRequests": 8,
+          "longFrames": 0,
+          "events": 2,
+          "cpuPressurePct": 1.5
+        },
+        "measurements": [
+          {
+            "case": "fetch-1",
+            "marker": {
+              "kind": "ref",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996",
+              "ref": "probe-fetch-22"
+            },
+            "writeToFirstEvent": 216.199951171875,
+            "lastWriteToLastRefEvent": 226.0,
+            "writeToVisible": 437.89990234375,
+            "lastWriteToVisible": 437.89990234375,
+            "writeToFirstRefEvent": 216.199951171875,
+            "writeToFirstNativeRefEvent": 216.199951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 7.419690063810391
+          },
+          {
+            "case": "fetch-2",
+            "marker": {
+              "kind": "ref",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996",
+              "ref": "probe-fetch-23"
+            },
+            "writeToFirstEvent": 208.39990234375,
+            "lastWriteToLastRefEvent": 220.599853515625,
+            "writeToVisible": 397.2998046875,
+            "lastWriteToVisible": 397.2998046875,
+            "writeToFirstRefEvent": 208.39990234375,
+            "writeToFirstNativeRefEvent": 208.39990234375,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 1.510879848628193
+          },
+          {
+            "case": "fetch-3",
+            "marker": {
+              "kind": "ref",
+              "sha": "32aa9dad33367cdbf53e3119ab3218f3dacd6996",
+              "ref": "probe-fetch-24"
+            },
+            "writeToFirstEvent": 209.5,
+            "lastWriteToLastRefEvent": 214.2998046875,
+            "writeToVisible": 378.89990234375,
+            "lastWriteToVisible": 378.89990234375,
+            "writeToFirstRefEvent": 209.5,
+            "writeToFirstNativeRefEvent": 209.5,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 1,
+            "gitHttpRequests": 8,
+            "longFrames": 0,
+            "events": 2,
+            "cpuPressurePct": 0.9922705314009662
+          }
+        ]
+      },
+      "tracked-linked": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 216.9,
+          "lastWriteToLastRefEvent": 214.4,
+          "writeToVisible": 356.5,
+          "lastWriteToVisible": 339.5,
+          "writeToFirstRefEvent": 216.9,
+          "writeToFirstNativeRefEvent": 216.9,
+          "commitReturnToFirstEvent": 176.2,
+          "commitReturnToFirstRefEvent": 176.2,
+          "commitReturnToVisible": 314.5,
+          "graphRequests": 1,
+          "gitHttpRequests": 15,
+          "longFrames": 0,
+          "events": 4,
+          "cpuPressurePct": 0.6
+        },
+        "measurements": [
+          {
+            "case": "tracked-linked-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "a36b0bb4e889bbab0d1b0221130e6eb84c29c9d4"
+            },
+            "writeToFirstEvent": 448.60009765625,
+            "lastWriteToLastRefEvent": 444.2001953125,
+            "writeToVisible": 605.60009765625,
+            "lastWriteToVisible": 591.60009765625,
+            "writeToFirstRefEvent": 448.60009765625,
+            "writeToFirstNativeRefEvent": 448.60009765625,
+            "commitReturnToFirstEvent": 338.60009765625,
+            "commitReturnToFirstRefEvent": 338.60009765625,
+            "commitReturnToVisible": 495.60009765625,
+            "graphRequests": 1,
+            "gitHttpRequests": 26,
+            "longFrames": 0,
+            "events": 3,
+            "cpuPressurePct": 0.6193370165745856
+          },
+          {
+            "case": "tracked-linked-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "038f330127f8185b8aaea8323f0c1548305d2910"
+            },
+            "writeToFirstEvent": 216.900146484375,
+            "lastWriteToLastRefEvent": 214.400146484375,
+            "writeToVisible": 356.5,
+            "lastWriteToVisible": 339.5,
+            "writeToFirstRefEvent": 216.900146484375,
+            "writeToFirstNativeRefEvent": 216.900146484375,
+            "commitReturnToFirstEvent": 174.900146484375,
+            "commitReturnToFirstRefEvent": 174.900146484375,
+            "commitReturnToVisible": 314.5,
+            "graphRequests": 1,
+            "gitHttpRequests": 15,
+            "longFrames": 0,
+            "events": 4,
+            "cpuPressurePct": 0.5527147087857848
+          },
+          {
+            "case": "tracked-linked-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "268e4389d44298322939d8d02d7a9f406f657877"
+            },
+            "writeToFirstEvent": 214.2001953125,
+            "lastWriteToLastRefEvent": 206.800048828125,
+            "writeToVisible": 338.300048828125,
+            "lastWriteToVisible": 323.300048828125,
+            "writeToFirstRefEvent": 214.2001953125,
+            "writeToFirstNativeRefEvent": 214.2001953125,
+            "commitReturnToFirstEvent": 176.2001953125,
+            "commitReturnToFirstRefEvent": 176.2001953125,
+            "commitReturnToVisible": 300.300048828125,
+            "graphRequests": 1,
+            "gitHttpRequests": 15,
+            "longFrames": 0,
+            "events": 4,
+            "cpuPressurePct": 0.46851106639839035
+          }
+        ]
+      },
+      "tracked-primary": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 212.0,
+          "lastWriteToLastRefEvent": 204.5,
+          "writeToVisible": 379,
+          "lastWriteToVisible": 365,
+          "writeToFirstRefEvent": 212.0,
+          "writeToFirstNativeRefEvent": 212.0,
+          "commitReturnToFirstEvent": 178.0,
+          "commitReturnToFirstRefEvent": 178.0,
+          "commitReturnToVisible": 344,
+          "graphRequests": 1,
+          "gitHttpRequests": 22,
+          "longFrames": 0,
+          "events": 3,
+          "cpuPressurePct": 0.5
+        },
+        "measurements": [
+          {
+            "case": "tracked-primary-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "e9ca9fe7d5984e27209d37ce5b6175eb7dc57c5b"
+            },
+            "writeToFirstEvent": 754.0,
+            "lastWriteToLastRefEvent": 582.60009765625,
+            "writeToVisible": 1245.7001953125,
+            "lastWriteToVisible": 730.7001953125,
+            "writeToFirstRefEvent": 1092.60009765625,
+            "writeToFirstNativeRefEvent": 1092.60009765625,
+            "commitReturnToFirstEvent": 219.0,
+            "commitReturnToFirstRefEvent": 557.60009765625,
+            "commitReturnToVisible": 710.7001953125,
+            "graphRequests": 1,
+            "gitHttpRequests": 22,
+            "longFrames": 1,
+            "events": 3,
+            "cpuPressurePct": 0.362776025236593
+          },
+          {
+            "case": "tracked-primary-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "59883b0d2e92a0d856ee360101c14e36ec52fe71"
+            },
+            "writeToFirstEvent": 212.0,
+            "lastWriteToLastRefEvent": 204.5,
+            "writeToVisible": 350.60009765625,
+            "lastWriteToVisible": 338.60009765625,
+            "writeToFirstRefEvent": 212.0,
+            "writeToFirstNativeRefEvent": 212.0,
+            "commitReturnToFirstEvent": 178.0,
+            "commitReturnToFirstRefEvent": 178.0,
+            "commitReturnToVisible": 316.60009765625,
+            "graphRequests": 1,
+            "gitHttpRequests": 22,
+            "longFrames": 0,
+            "events": 3,
+            "cpuPressurePct": 0.49396039603960396
+          },
+          {
+            "case": "tracked-primary-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "a3d9f7a1ae54b080fa700c728d7004ace173d002"
+            },
+            "writeToFirstEvent": 207.400146484375,
+            "lastWriteToLastRefEvent": 200.2001953125,
+            "writeToVisible": 379,
+            "lastWriteToVisible": 365,
+            "writeToFirstRefEvent": 207.400146484375,
+            "writeToFirstNativeRefEvent": 207.400146484375,
+            "commitReturnToFirstEvent": 172.400146484375,
+            "commitReturnToFirstRefEvent": 172.400146484375,
+            "commitReturnToVisible": 344,
+            "graphRequests": 1,
+            "gitHttpRequests": 22,
+            "longFrames": 0,
+            "events": 3,
+            "cpuPressurePct": 0.7624277456647399
+          }
+        ]
+      },
+      "burst-linked8-gap165": {
+        "samples": 3,
+        "medians": {
+          "writeToFirstEvent": 210.6,
+          "lastWriteToLastRefEvent": 343.3,
+          "writeToVisible": 1640.3,
+          "lastWriteToVisible": 485.3,
+          "writeToFirstRefEvent": 210.6,
+          "writeToFirstNativeRefEvent": 210.6,
+          "graphRequests": 2,
+          "gitHttpRequests": 24,
+          "longFrames": 0,
+          "events": 4,
+          "cpuPressurePct": 0.6
+        },
+        "measurements": [
+          {
+            "case": "burst-linked8-gap165-1",
+            "marker": {
+              "kind": "commit",
+              "sha": "e0ebfd32ef208b8b62a7d2c30f908bbf1a6c3e8a"
+            },
+            "writeToFirstEvent": 210.60009765625,
+            "lastWriteToLastRefEvent": 350.10009765625,
+            "writeToVisible": 1642.10009765625,
+            "lastWriteToVisible": 487.10009765625,
+            "writeToFirstRefEvent": 210.60009765625,
+            "writeToFirstNativeRefEvent": 210.60009765625,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 2,
+            "gitHttpRequests": 24,
+            "longFrames": 0,
+            "events": 4,
+            "cpuPressurePct": 0.5642297650130549
+          },
+          {
+            "case": "burst-linked8-gap165-2",
+            "marker": {
+              "kind": "commit",
+              "sha": "d8158e5feddedf8a5ba5a5313ace9c061b946308"
+            },
+            "writeToFirstEvent": 205.199951171875,
+            "lastWriteToLastRefEvent": 341.10009765625,
+            "writeToVisible": 1609.39990234375,
+            "lastWriteToVisible": 455.39990234375,
+            "writeToFirstRefEvent": 205.199951171875,
+            "writeToFirstNativeRefEvent": 205.199951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 2,
+            "gitHttpRequests": 24,
+            "longFrames": 0,
+            "events": 4,
+            "cpuPressurePct": 0.2947043248014122
+          },
+          {
+            "case": "burst-linked8-gap165-3",
+            "marker": {
+              "kind": "commit",
+              "sha": "d516f73b1399b48d15b5f9882fcbc8041ef67173"
+            },
+            "writeToFirstEvent": 213.199951171875,
+            "lastWriteToLastRefEvent": 343.300048828125,
+            "writeToVisible": 1640.300048828125,
+            "lastWriteToVisible": 485.300048828125,
+            "writeToFirstRefEvent": 213.199951171875,
+            "writeToFirstNativeRefEvent": 213.199951171875,
+            "commitReturnToFirstEvent": null,
+            "commitReturnToFirstRefEvent": null,
+            "commitReturnToVisible": null,
+            "graphRequests": 2,
+            "gitHttpRequests": 24,
+            "longFrames": 0,
+            "events": 4,
+            "cpuPressurePct": 2.9113141862489123
+          }
+        ]
+      }
+    }
+  }
+}
