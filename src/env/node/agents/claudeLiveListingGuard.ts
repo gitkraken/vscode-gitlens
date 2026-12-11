@@ -15,23 +15,35 @@ export interface ClaudeLiveListingGuardDependencies {
 	resolvePath: () => Promise<string | undefined>;
 	stat: (path: string) => Promise<{ ctimeMs: number } | undefined>;
 	notify: (path: string) => void;
+	refresh: () => Promise<void>;
 	now: () => number;
 }
 
 export class ClaudeLiveListingGuard {
 	private inflight: Promise<ReadonlyMap<string, LiveClaudeSession>> | undefined;
+	private retrying: Promise<boolean> | undefined;
 
 	constructor(private readonly deps: ClaudeLiveListingGuardDependencies) {}
+
+	get pausedPath(): string | undefined {
+		return this.deps.getPause()?.path;
+	}
 
 	list(): Promise<ReadonlyMap<string, LiveClaudeSession>> {
 		this.inflight ??= this.listCore().finally(() => (this.inflight = undefined));
 		return this.inflight;
 	}
 
-	async retry(): Promise<boolean> {
+	retry(): Promise<boolean> {
+		this.retrying ??= this.retryCore().finally(() => (this.retrying = undefined));
+		return this.retrying;
+	}
+
+	private async retryCore(): Promise<boolean> {
 		const result = await this.deps.list(manualRetryTimeoutMs);
 		if (!result.unanswered) {
 			await this.recover();
+			await this.deps.refresh();
 			return true;
 		}
 

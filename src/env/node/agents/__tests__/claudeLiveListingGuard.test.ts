@@ -20,6 +20,7 @@ suite('ClaudeLiveListingGuard', () => {
 	let now: number;
 	let listCalls: (number | undefined)[];
 	let notifications: string[];
+	let refreshes: number;
 	let results: LiveClaudeSessionsResult[];
 	let fileStats: { ctimeMs: number };
 	let resolvedPath: string | undefined;
@@ -32,6 +33,7 @@ suite('ClaudeLiveListingGuard', () => {
 		now = 1_000_000;
 		listCalls = [];
 		notifications = [];
+		refreshes = 0;
 		results = [];
 		fileStats = { ctimeMs: 100 };
 		resolvedPath = claudePath;
@@ -54,6 +56,10 @@ suite('ClaudeLiveListingGuard', () => {
 			resolvePath: () => Promise.resolve(resolvedPath),
 			stat: () => Promise.resolve(fileStats),
 			notify: path => notifications.push(path),
+			refresh: () => {
+				refreshes++;
+				return Promise.resolve();
+			},
 			now: () => now,
 		};
 		guard = new ClaudeLiveListingGuard(deps);
@@ -189,6 +195,7 @@ suite('ClaudeLiveListingGuard', () => {
 		assert.strictEqual(recovered, true);
 		assert.deepStrictEqual(listCalls, [60_000]);
 		assert.strictEqual(pause, undefined);
+		assert.strictEqual(refreshes, 1);
 	});
 
 	test('manual retry that times out re-pauses without a second toast', async () => {
@@ -203,6 +210,33 @@ suite('ClaudeLiveListingGuard', () => {
 		assert.strictEqual(pause?.pausedAt, now);
 		assert.strictEqual(pause?.notified, true);
 		assert.strictEqual(notifications.length, 1);
+		assert.strictEqual(refreshes, 0);
+	});
+
+	test('overlapping retries share one attempt', async () => {
+		results.push(timeout, timeout, live);
+		await guard.list();
+		await guard.list();
+		listCalls.length = 0;
+
+		const [first, second] = await Promise.all([guard.retry(), guard.retry()]);
+
+		assert.strictEqual(first, true);
+		assert.strictEqual(second, true);
+		assert.deepStrictEqual(listCalls, [60_000]);
+		assert.strictEqual(refreshes, 1);
+	});
+
+	test('pausedPath reflects the stored pause', async () => {
+		assert.strictEqual(guard.pausedPath, undefined);
+
+		results.push(timeout, timeout, live);
+		await guard.list();
+		await guard.list();
+		assert.strictEqual(guard.pausedPath, claudePath);
+
+		await guard.retry();
+		assert.strictEqual(guard.pausedPath, undefined);
 	});
 
 	test('overlapping calls share one attempt', async () => {

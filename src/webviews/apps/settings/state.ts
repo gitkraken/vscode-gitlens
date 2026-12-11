@@ -8,6 +8,7 @@ import type {
 	AgentInfo,
 	AiModelInfo,
 	AIState,
+	ClaudeLiveListingState,
 	IntegrationStateInfo,
 	NotificationsInboxState,
 	ScopedAiModelInfo,
@@ -58,6 +59,7 @@ export function createSettingsState(storage?: HostStorage) {
 	const aiState = signal<AIState | undefined>(undefined);
 	const aiModel = signal<AiModelInfo | undefined>(undefined);
 	const agents = signal<AgentInfo[] | undefined>(undefined);
+	const claudeLiveListing = signal<ClaudeLiveListingState | undefined>(undefined);
 	/** Progress of the two Get Started walkthroughs; non-critical, so its own failure never gates the app. */
 	const walkthrough = signal<WalkthroughProgressPayload | undefined>(undefined);
 	/** The compose/review/resolve scoped overrides, in display order; `undefined` means not yet loaded. */
@@ -160,6 +162,7 @@ export function createSettingsState(storage?: HostStorage) {
 		aiState: aiState,
 		aiModel: aiModel,
 		agents: agents,
+		claudeLiveListing: claudeLiveListing,
 		walkthrough: walkthrough,
 		scopedAiModels: scopedAiModels,
 		notifications: notifications,

@@ -34,6 +34,7 @@ import { GkCliService } from './gk/cli/gkCliService.js';
 import { runCLICommand } from './gk/cli/utils.js';
 import { GkMcpService } from './gk/mcp/gkMcpService.js';
 
+export type { ClaudeLiveListingGuard } from './agents/claudeLiveListingGuard.js';
 export type { GkCliService } from './gk/cli/gkCliService.js';
 export type { GkMcpService } from './gk/mcp/gkMcpService.js';
 import { LocalRepositoryLocationProvider } from './gk/localRepositoryLocationProvider.js';
@@ -113,7 +114,7 @@ export function getGkMcpService(container: Container, gkCli: GkCliService): GkMc
 	return new GkMcpService(container, gkCli);
 }
 
-export function getAgentSessionProviders(container: Container): AgentSessionProvider[] {
+export function getClaudeLiveListingGuard(container: Container): ClaudeLiveListingGuard {
 	const loadClaudeSessionFile = () => import(/* webpackChunkName: "agents" */ '@env/agents/claudeSessionFile.js');
 
 	const host = hostname();
@@ -126,10 +127,8 @@ export function getAgentSessionProviders(container: Container): AgentSessionProv
 	};
 	const showClaudeBlocked = (guard: ClaudeLiveListingGuard, path: string): void => {
 		void showClaudeLiveListingBlockedWarningMessage(path, () => {
-			void guard.retry().then(async recovered => {
-				if (recovered) {
-					await container.agentStatus?.refresh();
-				} else {
+			void guard.retry().then(recovered => {
+				if (!recovered) {
 					showClaudeBlocked(guard, path);
 				}
 			});
@@ -156,9 +155,15 @@ export function getAgentSessionProviders(container: Container): AgentSessionProv
 
 			showClaudeBlocked(claudeLiveListingGuard, path);
 		},
+		refresh: async () => {
+			await container.agentStatus?.refresh();
+		},
 		now: () => Date.now(),
 	});
+	return claudeLiveListingGuard;
+}
 
+export function getAgentSessionProviders(container: Container): AgentSessionProvider[] {
 	return [
 		new GkAgentProvider({
 			ipc: container.ipc,
@@ -189,7 +194,7 @@ export function getAgentSessionProviders(container: Container): AgentSessionProv
 				}
 			},
 			runCLICommand: (args, opts) => runCLICommand(args, opts),
-			getLiveAgentSessions: () => claudeLiveListingGuard.list(),
+			getLiveAgentSessions: () => container.claudeLiveListing?.list() ?? Promise.resolve(new Map()),
 			revealSession: sessionId => container.agentStatus?.revealSession(sessionId) ?? Promise.resolve(false),
 			getResumeTargets: (providerId, cwd) =>
 				container.agentStatus?.getResumeTargets(providerId, cwd) ?? ['terminal'],

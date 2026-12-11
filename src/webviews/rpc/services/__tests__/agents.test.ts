@@ -1,7 +1,10 @@
 import * as assert from 'node:assert';
+import { EventEmitter } from 'vscode';
+import { isMac } from '@env/platform.js';
 import type { GkAgent } from '../../../../agents/agentService.js';
 import type { Container } from '../../../../container.js';
 import type { AgentDescriptor } from '../../../../plus/agents/agentDescriptor.js';
+import type { StorageChangeEvent } from '../../../../system/-webview/storage.js';
 import { AgentsService, toAgentInfo, toHookOnlyAgentInfo } from '../agents.js';
 
 function cliAgent(overrides?: Partial<GkAgent>): GkAgent {
@@ -79,6 +82,79 @@ suite('AgentsService.archiveSession', () => {
 
 		assert.strictEqual(await service.archiveSession('session-1', 'claudeCode'), true);
 		assert.deepStrictEqual(requested, { sessionId: 'session-1', providerId: 'claudeCode' });
+	});
+});
+
+suite('AgentsService Claude live listing', () => {
+	const claudePath = '/usr/local/bin/claude';
+
+	function createContainer(guard?: { pausedPath?: string; retry?: () => Promise<boolean> }) {
+		const storageChanged = new EventEmitter<StorageChangeEvent>();
+		const container = {
+			claudeLiveListing: guard,
+			storage: { onDidChange: storageChanged.event },
+		} as unknown as Container;
+		return { container: container, storageChanged: storageChanged };
+	}
+
+	test('maps no pause to not paused', async () => {
+		const { container } = createContainer({ pausedPath: undefined });
+		assert.deepStrictEqual(await new AgentsService(container).getClaudeLiveListingState(), { paused: false });
+	});
+
+	test('maps a pause to its path and the host platform', async () => {
+		const { container } = createContainer({ pausedPath: claudePath });
+		assert.deepStrictEqual(await new AgentsService(container).getClaudeLiveListingState(), {
+			paused: true,
+			path: claudePath,
+			canOpenPrivacySettings: isMac,
+		});
+	});
+
+	test('is never paused without a guard', async () => {
+		const { container } = createContainer();
+		const service = new AgentsService(container);
+
+		assert.deepStrictEqual(await service.getClaudeLiveListingState(), { paused: false });
+		assert.strictEqual(await service.retryClaudeLiveListing(), false);
+	});
+
+	test('retry goes through the guard', async () => {
+		let retries = 0;
+		const { container } = createContainer({
+			pausedPath: claudePath,
+			retry: () => {
+				retries++;
+				return Promise.resolve(true);
+			},
+		});
+
+		assert.strictEqual(await new AgentsService(container).retryClaudeLiveListing(), true);
+		assert.strictEqual(retries, 1);
+	});
+
+	test('pushes only when the pause changes', async () => {
+		const guard: { pausedPath?: string } = { pausedPath: undefined };
+		const { container, storageChanged } = createContainer(guard);
+		const received: unknown[] = [];
+		const unsubscribe = await new AgentsService(container).onClaudeLiveListingChanged(state =>
+			received.push(state),
+		);
+
+		storageChanged.fire({ keys: ['agents:claude:liveListing'], type: 'global' });
+		guard.pausedPath = claudePath;
+		storageChanged.fire({ keys: ['avatars'], type: 'global' });
+		storageChanged.fire({ keys: ['agents:claude:liveListing'], type: 'global' });
+		storageChanged.fire({ keys: ['agents:claude:liveListing'], type: 'global' });
+		guard.pausedPath = undefined;
+		storageChanged.fire({ keys: ['agents:claude:liveListing'], type: 'global' });
+		await Promise.resolve();
+		unsubscribe();
+
+		assert.deepStrictEqual(received, [
+			{ paused: true, path: claudePath, canOpenPrivacySettings: isMac },
+			{ paused: false },
+		]);
 	});
 });
 

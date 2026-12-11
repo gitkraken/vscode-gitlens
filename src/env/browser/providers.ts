@@ -65,6 +65,12 @@ export function getSupportedWorkspacesStorageProvider(
 export type GkCliService = never;
 export type { GkMcpRegistrar as GkMcpService } from '../../plus/gk/utils/-webview/mcp.utils.js';
 
+export type { ClaudeLiveListingGuard } from '../node/agents/claudeLiveListingGuard.js';
+
+export function getClaudeLiveListingGuard(_container: Container): undefined {
+	return undefined;
+}
+
 export function getGkCliService(_container: Container): undefined {
 	return undefined;
 }
