@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-11
+
+### Added
+
+- Adds draft creation, publication and conversion for Azure DevOps Server installations that expose the verified REST 6.0 pull request resource. Callers can check which action is available and why an action is unavailable. Before returning a pull request to draft, Core rechecks the reviewer votes that Azure will clear. It reads the pull request after each draft write to confirm the result (plus/integrations) ([#6379](https://github.com/gitkraken/vscode-gitlens/issues/6379)).
+
+### Fixed
+
+- Ignores Git filesystem monitor daemon events in linked worktrees while continuing to observe worktree creation, removal and metadata changes (git) ([#6607](https://github.com/gitkraken/vscode-gitlens/pull/6607)).
+
 ## [0.75.0] - 2026-12-11
 
 ### Added
@@ -1776,7 +1786,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.75.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.76.0...core
+[0.76.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.75.0...releases/core/v0.76.0
 [0.75.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.2...releases/core/v0.75.0
 [0.74.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.1...releases/core/v0.74.2
 [0.74.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.0...releases/core/v0.74.1
