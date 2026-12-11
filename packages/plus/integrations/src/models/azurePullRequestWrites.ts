@@ -72,7 +72,14 @@ export type AzurePullRequestCreateCapabilityOptions = {
 export type AzureServerPullRequestWriteScope = AzureServerWorkItemWriteScope & { repository: string };
 
 export type AzurePullRequestCreateCapabilityResult =
-	| { ok: true; repository: AzurePullRequestRepository; accountId: string; supportsDraft?: true }
+	| {
+			ok: true;
+			repository: AzurePullRequestRepository;
+			accountId: string;
+			supportsDraft?: true;
+			/** Server only: why draft creation is not offered. */
+			draftUnavailableReason?: AzurePullRequestWriteFailure['reason'];
+	  }
 	| AzurePullRequestWriteFailure;
 
 export type AzurePullRequestWriteTargetOptions = AzurePullRequestCreateCapabilityOptions & { number: number };
@@ -86,6 +93,8 @@ export type AzurePullRequestWriteTargetResult =
 			pullRequest: AzureWrittenPullRequest;
 			capabilities: {
 				draftTransition?: AzurePullRequestDraftTransition;
+				/** Server only: why an active pull request offers no draft transition. */
+				draftUnavailableReason?: AzurePullRequestWriteFailure['reason'];
 				edit: boolean;
 				abandon: boolean;
 				reactivate: boolean;
@@ -139,7 +148,7 @@ export type AzurePullRequestWriteOptions = {
 export type AzureServerPullRequestWriteOptions = Omit<AzureServerPullRequestWriteScope, 'repository'> & {
 	repositoryId: string;
 	expectedAccountId: string;
-} & ((AzurePullRequestCreateAction & { draft?: never }) | AzurePullRequestCommonUpdateAction);
+} & AzurePullRequestWriteAction;
 
 export type AzurePullRequestWriteResult =
 	| {
