@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.74.1] - 2026-12-11
+
+### Fixed
+
+- Identifies Azure pull request refusals for required reviewers from observed provider messages and blocking policy evaluations, including generic Server 2022 refusals and HTTP 200 merge rejections (plus/integrations) ([#6385](https://github.com/gitkraken/vscode-gitlens/issues/6385)).
+
 ## [0.74.0] - 2026-12-11
 
 ### Added
@@ -19,7 +25,6 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Fixed
 
 - Fixes the Linear issue etag cheap check reporting an issue unchanged after one of its labels was renamed, which doesn't move the issue's `updatedAt` in Linear. The cheap check now reads each issue's first ten labels, and both sides of the etag list their names and colors; the labels rule moves to 2, so a Linear row a caller holds from before is read in full once (plus/integrations) ([#6593](https://github.com/gitkraken/vscode-gitlens/issues/6593))
-- Identifies Azure pull request refusals for required reviewers from observed provider messages and blocking policy evaluations, including generic Server 2022 refusals and HTTP 200 merge rejections (plus/integrations) ([#6385](https://github.com/gitkraken/vscode-gitlens/issues/6385)).
 
 ## [0.73.0] - 2026-12-11
 
@@ -1758,7 +1763,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.1...core
+[0.74.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.0...releases/core/v0.74.1
 [0.74.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.73.0..releases/core/v0.74.0
 [0.73.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.72.0..releases/core/v0.73.0
 [0.72.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.71.0..releases/core/v0.72.0
