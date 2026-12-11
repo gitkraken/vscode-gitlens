@@ -3860,7 +3860,8 @@ export class GitHubApi {
 		const { baseUrl, isSessionCurrent, onUnauthorized } = options;
 		return mutateGitHubIssue(
 			input,
-			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
+			(query, variables, intent) =>
+				this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl, intent),
 			{ origin: baseUrl == null ? undefined : new URL(baseUrl).origin, isSessionCurrent: isSessionCurrent },
 		);
 	}
@@ -3986,19 +3987,42 @@ export class GitHubApi {
 		variables: RequestParameters,
 		onUnauthorized?: () => void,
 		baseUrl?: string,
+		intent?: 'mutation',
 	): Promise<T> {
+		const fetch =
+			intent === 'mutation' && this.config.fetchMutation != null
+				? this.wrapFetch(this.config.fetchMutation)
+				: undefined;
 		return this.writeRequest(
 			provider,
 			() =>
 				this.getDefaults(token.accessToken, graphql)<T>(query, {
 					...variables,
-					...(baseUrl == null
-						? { headers: { 'x-github-next-global-id': '1' } }
-						: { baseUrl: baseUrl, request: { redirect: 'error' } }),
+					...(baseUrl == null ? { headers: { 'x-github-next-global-id': '1' } } : { baseUrl: baseUrl }),
+					...((baseUrl != null || fetch != null) && {
+						request: {
+							...(baseUrl != null && { redirect: 'error' }),
+							...(fetch != null && { fetch: fetch }),
+						},
+					}),
 				}),
-			graphqlReadQueryRegex.test(query),
+			intent !== 'mutation' && graphqlReadQueryRegex.test(query),
 			onUnauthorized,
 		);
+	}
+
+	private wrapFetch(fetch: typeof this.config.fetch): typeof this.config.fetch {
+		if (!this.config.isWeb) return fetch;
+
+		return (url: string, options: { headers?: Record<string, string> }) => {
+			if (options.headers != null) {
+				const { 'user-agent': userAgent, ...headers } = options.headers;
+				if (userAgent) {
+					options.headers = headers;
+				}
+			}
+			return fetch(url, options);
+		};
 	}
 
 	private async writeRequest<T>(
@@ -4318,25 +4342,12 @@ export class GitHubApi {
 
 		let defaults = map.get(token);
 		if (defaults == null) {
-			const configFetch = this.config.fetch;
-			const configIsWeb = this.config.isWeb;
 			defaults = requestOrGraphQL.defaults({
 				headers: {
 					authorization: `token ${token}`,
 				},
 				request: {
-					fetch: configIsWeb
-						? (url: string, options: { headers?: Record<string, string> }) => {
-								if (options.headers != null) {
-									// Strip out the user-agent (since it causes warnings in a webworker)
-									const { 'user-agent': userAgent, ...headers } = options.headers;
-									if (userAgent) {
-										options.headers = headers;
-									}
-								}
-								return configFetch(url, options);
-							}
-						: configFetch,
+					fetch: this.wrapFetch(this.config.fetch),
 					hook:
 						Logger.enabled('trace') || Logger.isDebugging
 							? async (rqst: typeof request, options: any) => {

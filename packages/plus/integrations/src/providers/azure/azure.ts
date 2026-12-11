@@ -161,7 +161,7 @@ export class AzureDevOpsApi implements Disposable {
 		workItemDescriptions?: AzureWorkItemDescriptionsCache,
 	) {
 		this.restApi = new AzureDevOps({
-			request: createProviderApiRequest((input, init) => config.fetch(input, init)),
+			request: createProviderApiRequest(config),
 		});
 		this._workItemStates = workItemStates ?? new AzureWorkItemStatesCache();
 		this.ownsWorkItemStates = workItemStates == null;

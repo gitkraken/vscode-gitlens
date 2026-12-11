@@ -7,6 +7,7 @@ import type { IssueTrackerDeleteOptions, IssueTrackerWriteConnection, IssueTrack
 import { createIntegrationManager } from '../index.js';
 import type { FakeRuntime } from './fakeRuntime.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { assertRestWriteIntents, recordHttpRequests } from './recordingHttp.js';
 
 const siteA = { id: 'jira.example:8443', url: 'https://jira.example:8443/team/jira' };
 const siteB = { id: siteA.id, url: 'https://jira.example:8443/other/jira' };
@@ -184,6 +185,7 @@ async function setup(
 		hooks: { ...runtime.hooks, ui: { onError: error => errors.push(error) } },
 	});
 	return {
+		requests: recordHttpRequests(runtime.http),
 		manager: manager,
 		runtime: runtime,
 		calls: calls,
@@ -232,7 +234,7 @@ suite('IntegrationManager Jira Data Center issue writes', () => {
 	}
 
 	test('discovers project and type metadata and writes native descriptions, edits, transitions and deletes', async () => {
-		const { manager, mutations } = await setup();
+		const { manager, mutations, requests } = await setup();
 		try {
 			const types = await manager.getIssueTrackerCreateOptions({ ...connection, project: project.key });
 			assert.ok(types.ok && 'issueTypes' in types);
@@ -263,6 +265,7 @@ suite('IntegrationManager Jira Data Center issue writes', () => {
 			assert.ok((await manager.resolveIssueTrackerIssueWriteTarget({ ...address, intent: 'delete' })).ok);
 			assert.ok((await manager.deleteIssueTrackerIssue(deletion)).ok);
 			assert.equal(mutations().length, 4);
+			assertRestWriteIntents(requests, ['POST', 'PUT', 'POST', 'DELETE']);
 		} finally {
 			manager.dispose();
 		}

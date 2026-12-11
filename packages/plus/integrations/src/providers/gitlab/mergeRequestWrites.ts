@@ -434,10 +434,12 @@ export class GitLabMergeRequestWriter {
 				status: 'deleted',
 				mergeRequest: mergeRequest,
 			}),
-			this.transport.selfManaged
-				? response => (response.status === 405 ? { ok: false, reason: 'unsupported' } : undefined)
-				: undefined,
-			{ 'If-Unmodified-Since': unmodifiedSince },
+			{
+				refusal: this.transport.selfManaged
+					? response => (response.status === 405 ? { ok: false, reason: 'unsupported' } : undefined)
+					: undefined,
+				headers: { 'If-Unmodified-Since': unmodifiedSince },
+			},
 		);
 	}
 
@@ -645,7 +647,7 @@ export class GitLabMergeRequestWriter {
 						? { ...context, ok: true, status: 'queued', mergeRequest: mergeRequest }
 						: { ok: false, reason: 'unknown', applied: 'maybe' };
 				},
-				refusal,
+				{ refusal: refusal },
 			);
 		}
 
@@ -665,7 +667,7 @@ export class GitLabMergeRequestWriter {
 					? { ...context, ok: true, status: 'merged', mergeRequest: merged }
 					: { ok: false, reason: 'unknown', applied: 'maybe' };
 			},
-			refusal,
+			{ refusal: refusal },
 		);
 	}
 

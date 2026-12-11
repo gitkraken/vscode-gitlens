@@ -10,6 +10,7 @@ import { createExtensionIntegrationManager } from '../extensionManager.js';
 import type { TrelloCardDeleteOptions, TrelloCardWriteFailure } from '../index.js';
 import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { assertRestWriteIntents, recordHttpRequests } from './recordingHttp.js';
 
 const providerId = IssuesCloudHostIntegrationId.Trello;
 const member = { id: '000000000000000000000001', username: 'viewer', fullName: 'Trello Viewer' };
@@ -166,6 +167,7 @@ async function setup(
 	};
 
 	return {
+		requests: recordHttpRequests(runtime.http),
 		manager: manager,
 		calls: calls,
 		mutations: () => calls.filter(call => call.method !== 'GET'),
@@ -217,6 +219,7 @@ suite('Trello card writes', () => {
 		const result = await fixture.manager.writeTrelloCard(create);
 		assert.ok(result.ok);
 		assert.equal(result.action, 'create');
+		assertRestWriteIntents(fixture.requests, ['POST']);
 		assert.equal(result.card.id, '000000000000000000000008');
 		assert.equal(result.card.desc, '**Markdown**');
 		assert.equal(result.card.dateLastActivity, card.dateLastActivity);
@@ -341,6 +344,7 @@ suite('Trello card writes', () => {
 		const deleted = await manager.deleteTrelloCard(deletion);
 		assert.ok(deleted.ok);
 		assert.deepEqual(deleted.deletion, { permanent: true });
+		assertRestWriteIntents(fixture.requests, ['PUT', 'PUT', 'DELETE']);
 		assert.deepEqual(deleted.card, restored.card);
 		assert.deepEqual(await manager.getTrelloCardWriteOptions(pin), refused('not-found'));
 		assert.deepEqual(

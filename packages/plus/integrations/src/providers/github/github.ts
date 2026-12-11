@@ -7,10 +7,12 @@ import type { IntegrationServiceContext } from '../../context.js';
 
 export function createGitHubApi(ctx: IntegrationServiceContext): GitHubApi {
 	const launchpad = () => ctx.config.getLaunchpadOptions();
+	const fetchMutation = ctx.http.fetchMutation?.bind(ctx.http);
 
 	const config: GitHubApiConfig = {
 		isWeb: ctx.http.isWeb,
 		fetch: ctx.http.fetch.bind(ctx.http),
+		fetchMutation: fetchMutation == null ? undefined : (url, init) => fetchMutation(url, init, 'mutation'),
 		wrapForForcedInsecureSSL: ctx.http.wrapForForcedInsecureSSL.bind(ctx.http),
 
 		onConfigChanged: (listener: () => void) =>

@@ -618,13 +618,16 @@ export class JiraIssueWriter {
 
 		let response;
 		try {
-			response = await this.request<unknown>({
-				url: this.url(path),
-				method: method,
-				headers: { ...this.headers(), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
-				body: body,
-				redirect: 'error',
-			});
+			response = await this.request<unknown>(
+				{
+					url: this.url(path),
+					method: method,
+					headers: { ...this.headers(), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+					body: body,
+					redirect: 'error',
+				},
+				'mutation',
+			);
 		} catch (ex) {
 			return toJiraIssueWriteFailure(ex, true);
 		}

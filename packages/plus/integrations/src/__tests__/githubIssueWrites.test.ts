@@ -9,6 +9,7 @@ import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../c
 import type { IssueWriteOptions } from '../index.js';
 import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { graphqlOperation, recordHttpRequests } from './recordingHttp.js';
 
 const selected = { providerId: GitCloudHostIntegrationId.GitHub, connectionId: 'selected', owner: 'org', repo: 'repo' };
 const existing = { ...selected, number: 42, expectedNodeId: 'I_42' };
@@ -48,6 +49,7 @@ async function setup(
 	primaryToken = 'token-primary',
 	withEnterprise = false,
 	enterpriseUrl = `http://${enterprise.domain}`,
+	withMutationTransport = true,
 ) {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
@@ -107,11 +109,12 @@ async function setup(
 		const response = await respond(query.trimStart(), authorization);
 		return response instanceof Response ? response : Response.json(response);
 	};
+	const requests = recordHttpRequests(runtime.http, withMutationTransport);
 	const manager = createIntegrationManager({
 		...runtime,
 		hooks: { ...runtime.hooks, ui: { onError: message => errors.push(message) } },
 	});
-	return { manager: manager, calls: calls, errors: errors, runtime: runtime };
+	return { manager: manager, calls: calls, errors: errors, runtime: runtime, requests: requests };
 }
 
 suite('IntegrationManager GitHub issue writes', () => {
@@ -159,7 +162,7 @@ suite('IntegrationManager GitHub issue writes', () => {
 				state: state,
 				...(options.action === 'edit' ? { title: options.title, body: options.body } : {}),
 			};
-			const { manager, calls } = await setup(query => ({
+			const { manager, calls, requests } = await setup(query => ({
 				data: query.startsWith('query') ? writeTarget : { change: { issue: updatedIssue } },
 			}));
 			try {
@@ -173,6 +176,10 @@ suite('IntegrationManager GitHub issue writes', () => {
 					},
 				});
 				assert.equal(calls.length, 2);
+				assert.deepEqual(
+					requests.map(call => call.intent),
+					[undefined, 'mutation'],
+				);
 				assert.ok(calls.every(call => call.url === 'https://api.github.com/graphql'));
 				assert.ok(calls.every(call => call.authorization === 'token token-selected'));
 				assert.ok(calls.every(call => call.nextGlobalId === '1'));
@@ -196,7 +203,7 @@ suite('IntegrationManager GitHub issue writes', () => {
 	}
 
 	test('permanently deletes an issue only through the separate operation and returns its last identity', async () => {
-		const { manager, calls } = await setup(query => ({
+		const { manager, calls, requests } = await setup(query => ({
 			data: query.startsWith('query') ? writeTarget : { deleteIssue: { repository: { id: 'R_12' } } },
 		}));
 		try {
@@ -210,6 +217,10 @@ suite('IntegrationManager GitHub issue writes', () => {
 			);
 			assert.deepEqual(await manager.deleteIssue(target), { ok: true, issue: snapshot });
 			assert.equal(calls.length, 2);
+			assert.deepEqual(
+				requests.map(call => call.intent),
+				[undefined, 'mutation'],
+			);
 			assert.deepEqual(calls[0].variables, {
 				owner: 'org',
 				repo: 'repo',
@@ -521,6 +532,51 @@ suite('IntegrationManager GitHub issue writes', () => {
 suite('IntegrationManager GitHub Enterprise issue writes', () => {
 	const enterpriseIssue = { ...issue, url: `http://${enterprise.domain}/Org/Repo/issues/42` };
 	const enterpriseTarget = { repository: repository, node: enterpriseIssue };
+
+	test('marks only the mutation under an Enterprise context path and preserves the legacy request', async () => {
+		const installation = `http://${enterprise.domain}/github`;
+		const updated = { ...enterpriseIssue, url: `${installation}/Org/Repo/issues/42`, title: 'Edited' };
+		const exchanges = [];
+		for (const withMutationTransport of [true, false]) {
+			const { manager, requests } = await setup(
+				query => {
+					if (query.startsWith('query WriteViewer')) return { data: { viewer: { login: 'EnterpriseUser' } } };
+
+					return {
+						data: query.startsWith('query')
+							? { repository: repository, node: updated }
+							: { change: { issue: updated } },
+					};
+				},
+				undefined,
+				true,
+				installation,
+				withMutationTransport,
+			);
+			try {
+				const result = await manager.writeIssue({
+					...enterpriseExisting,
+					action: 'edit',
+					title: 'Edited',
+					expectedLogin: 'EnterpriseUser',
+				});
+				assert.deepEqual(result, { ok: true, issue: { ...snapshot, title: 'Edited', url: updated.url } });
+				assert.deepEqual(
+					requests.map(request => request.intent),
+					[undefined, undefined, withMutationTransport ? 'mutation' : undefined],
+				);
+				assert.deepEqual(
+					requests.map(request => graphqlOperation(request).split(/[\s(]+/)[1]),
+					['WriteViewer', 'IssueWriteTarget', 'WriteIssue'],
+				);
+				assert.ok(requests.every(request => request.url === `${installation}/api/graphql`));
+				exchanges.push(requests.map(({ url, init }) => ({ url: url, init: init })));
+			} finally {
+				manager.dispose();
+			}
+		}
+		assert.deepEqual(exchanges[0], exchanges[1]);
+	});
 
 	test('uses the selected installation and account through target resolution and all five mutations', async () => {
 		const { manager, calls } = await setup(

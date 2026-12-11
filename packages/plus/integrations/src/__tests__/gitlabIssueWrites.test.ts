@@ -6,6 +6,7 @@ import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../c
 import type { GitLabIssueWriteOptions, GitLabIssueWriteScope } from '../index.js';
 import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { assertRestWriteIntents, graphqlOperation, recordHttpRequests } from './recordingHttp.js';
 
 const scope = {
 	providerId: GitCloudHostIntegrationId.GitLab,
@@ -73,6 +74,7 @@ async function setup(
 		configured: configured,
 		session: session,
 		calls: calls,
+		recordRequests: () => recordHttpRequests(runtime.http),
 		mutations: () =>
 			calls.filter(
 				c => c.method !== 'GET' && (c.path !== '/api/graphql' || String(c.body.query).startsWith('mutation ')),
@@ -262,6 +264,7 @@ suite('GitLab Self-Managed issue writes', () => {
 
 	test('keeps canonical project and issue IDs scoped to the selected installation through every operation', async () => {
 		const f = await setup(undefined, selfManaged);
+		const requests = f.recordRequests();
 		try {
 			const first = await f.manager.getGitLabIssueWriteOptions(selectedAddress);
 			const second = await f.manager.getGitLabIssueWriteOptions({ ...address, ...otherInstallation });
@@ -282,6 +285,15 @@ suite('GitLab Self-Managed issue writes', () => {
 			assert.ok((await f.manager.writeGitLabIssue({ ...selectedIssue, action: 'reopen' })).ok);
 			assert.ok((await f.manager.resolveGitLabIssueWriteTarget({ ...selectedAddress, intent: 'delete' })).ok);
 			assert.ok((await f.manager.deleteGitLabIssue(selectedIssue)).ok);
+			assertRestWriteIntents(requests, ['POST', 'PUT', 'PUT', 'PUT', 'POST']);
+			const graphql = requests.filter(request => request.url.endsWith('/api/graphql'));
+			assert.ok(graphql.some(request => graphqlOperation(request).startsWith('query') && request.intent == null));
+			assert.deepEqual(
+				graphql
+					.filter(request => request.intent != null)
+					.map(request => graphqlOperation(request).split('(')[0]),
+				['mutation DeleteIssue'],
+			);
 			assert.deepEqual(
 				f.mutations().map(call => [call.baseUrl, call.method, call.path]),
 				[
@@ -622,6 +634,7 @@ suite('GitLab Self-Managed issue writes', () => {
 suite('GitLab.com issue writes', () => {
 	test('discovers and creates in the project selected by full nested path', async () => {
 		const f = await setup();
+		const requests = f.recordRequests();
 		try {
 			const options = await f.manager.getGitLabIssueCreateOptions({ ...scope, project: nested.path });
 			assert.deepEqual(options, {
@@ -642,6 +655,7 @@ suite('GitLab.com issue writes', () => {
 			const result = await f.manager.writeGitLabIssue(create);
 			assert.ok(result.ok);
 			assert.equal(result.issue.title, create.title);
+			assertRestWriteIntents(requests, ['POST']);
 			assert.deepEqual(f.mutations(), [
 				{ method: 'POST', path: '/api/v4/projects/202/issues', body: { title: create.title } },
 			]);

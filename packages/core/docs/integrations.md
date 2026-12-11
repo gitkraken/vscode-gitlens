@@ -108,6 +108,13 @@ A complete, type-checked, dependency-free example (including the optional-cache 
 It runs against the packed artifact in CI, so it catches missing exports as well as source-level mistakes:
 use that file's `buildRuntime()` as your starting point.
 
+Hosts can implement `http.fetchMutation(input, init, intent)` to route tracker mutations through
+their write transport. `HttpWriteIntent` is `'mutation'` for a single write. A GitHub.com parent
+replacement emits `'detach'` and `'attach'` on its two separate writes. The intent is a host
+argument outside the HTTP request. Preflight, account checks and read-back use `http.fetch`,
+including GraphQL reads sent over POST. If the optional method is absent, mutations also use
+`http.fetch`.
+
 Each cache method gets the lookup's arguments, an `IntegrationCacheDescriptor`, a loader (called on a miss), and
 cache controls (`connectionId`, `etag`, expiry). The optional methods are:
 
