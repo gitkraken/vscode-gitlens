@@ -7,11 +7,56 @@ import {
 	dotGitGlobCommon,
 	dotGitGlobRoot,
 	gitDirCommonProbes,
+	gitDirExcludes,
 	gitDirRootProbes,
 	isGitDirCommonPath,
 	shouldIgnoreRepoPath,
 	shouldIgnoreWorkingTreePath,
 } from '../watcherPatterns.js';
+
+describe('gitDirExcludes', () => {
+	const { matchesGlob } = path as typeof path & { matchesGlob(path: string, pattern: string): boolean };
+	const patterns = gitDirExcludes.flatMap(p => [p, `${p}/**`]);
+	const excluded = (p: string): boolean => patterns.some(pattern => matchesGlob(p, pattern));
+
+	it('prunes daemon directories and descendants in the main checkout and linked worktrees', () => {
+		for (const prefix of ['', 'worktrees/A/', 'worktrees/feature-2/']) {
+			for (const daemon of ['fsmonitor--daemon', 'fsmonitor--daemon.ipc']) {
+				for (const suffix of ['', '/cookies', '/cookies/cookie-1']) {
+					const p = `${prefix}${daemon}${suffix}`;
+					assert.strictEqual(excluded(p), true, p);
+				}
+			}
+		}
+	});
+
+	it('keeps worktree creation, removal and metadata observable, including daemon-like worktree names', () => {
+		assert.strictEqual(excluded('worktrees'), false);
+		for (const name of ['A', 'feature-2', 'fsmonitor--daemon']) {
+			for (const suffix of ['', '/HEAD', '/locked', '/gitdir']) {
+				const p = `worktrees/${name}${suffix}`;
+				assert.strictEqual(excluded(p), false, p);
+			}
+		}
+	});
+
+	it('keeps refs and checkout state observable', () => {
+		for (const p of [
+			'HEAD',
+			'index',
+			'config',
+			'packed-refs',
+			'refs',
+			'refs/heads/fsmonitor--daemon',
+			'refs/remotes/origin/feature',
+			'refs/tags/v1',
+			'rebase-merge/head-name',
+			'sequencer/todo',
+		]) {
+			assert.strictEqual(excluded(p), false, p);
+		}
+	});
+});
 
 describe('shouldIgnoreRepoPath', () => {
 	it('rejects fsmonitor-daemon paths', () => {
