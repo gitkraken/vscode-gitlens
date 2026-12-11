@@ -40,7 +40,7 @@ type RawIssue = {
 	team: { id: string; name: string; key: string; icon: null };
 	state: { id: string; name: string; color: string; type: string } | null;
 	syncedWith: unknown[] | null;
-	labels: { nodes: unknown[] };
+	labels: { nodes: { id: string; name: string; color: string; description: string | null }[] };
 };
 
 function linearIssue(
@@ -50,6 +50,7 @@ function linearIssue(
 		updatedAt?: string | null;
 		archivedAt?: string | null;
 		syncedWith?: unknown[] | null;
+		labels?: { name: string; color: string }[];
 	},
 ): RawIssue {
 	const [key, number] = identifier.split('-');
@@ -72,7 +73,9 @@ function linearIssue(
 		team: { id: `team-${key}`, name: key, key: key, icon: null },
 		state: type != null ? { id: `state-${type}`, name: type, color: '#000000', type: type } : null,
 		syncedWith: options?.syncedWith === undefined ? [] : options.syncedWith,
-		labels: { nodes: [] },
+		labels: {
+			nodes: (options?.labels ?? []).map((label, i) => ({ id: `label-${i}`, description: null, ...label })),
+		},
 	};
 }
 
@@ -174,6 +177,9 @@ function fakeLinear(
 				}
 				if (selects(query, 'syncedWith')) {
 					node.syncedWith = i.syncedWith;
+				}
+				if (/(^|\n)\s*labels\(first: 10\)\s*\{\s*nodes\s*\{\s*name\s+color\s*\}/.test(query)) {
+					node.labels = { nodes: i.labels.nodes.map(l => ({ name: l.name, color: l.color })) };
 				}
 				return node;
 			});
@@ -426,6 +432,63 @@ suite('Linear cheap etag check', () => {
 			manager.dispose();
 		});
 
+		// #6593: Linear keeps an issue's update time when one of its labels is renamed.
+		test('a label renamed or recolored changes the etag at the same update time', async () => {
+			const runtime = createFakeRuntime();
+			const issues = [linearIssue('ENG-1', { labels: [{ name: 'bug', color: '#ff0000' }] })];
+			fakeLinear(runtime, issues);
+			const { manager, linear } = await connectedLinear(runtime);
+			const targets = [{ resourceId: 'workspace-1', identifier: 'ENG-1' }];
+			const etag = async () => {
+				const [fields] = fulfilled(
+					(await linear.getIssuesEtagFieldsByResourceIdBatchResult(targets, {}))?.value,
+				);
+				return issueEtag(fields!, []);
+			};
+
+			const before = await etag();
+			issues[0] = linearIssue('ENG-1', { labels: [{ name: 'defect', color: '#ff0000' }] });
+			const renamed = await etag();
+			issues[0] = linearIssue('ENG-1', { labels: [{ name: 'defect', color: '#00ff00' }] });
+			const recolored = await etag();
+			issues[0] = linearIssue('ENG-1');
+			const removed = await etag();
+
+			assert.notEqual(renamed, before);
+			assert.notEqual(recolored, renamed);
+			assert.notEqual(removed, recolored);
+
+			manager.dispose();
+		});
+
+		test('a labeled issue computes the same etag on both reads, whatever the order of its labels', async () => {
+			const runtime = createFakeRuntime();
+			const requests = fakeLinear(runtime, [
+				linearIssue('ENG-1', {
+					labels: [
+						{ name: 'ui', color: '#0000ff' },
+						{ name: 'bug', color: '#ff0000' },
+					],
+				}),
+			]);
+			const { manager, linear } = await connectedLinear(runtime);
+			const targets = [{ resourceId: 'workspace-1', identifier: 'ENG-1' }];
+
+			const [full] = fulfilled<IssueShape | undefined>(
+				(await linear.getIssuesByResourceIdBatchResult(targets))?.value,
+			);
+			const [cheap] = fulfilled<IssueEtagFields | undefined>(
+				(await linear.getIssuesEtagFieldsByResourceIdBatchResult(targets, {}))?.value,
+			);
+
+			assert.ok(full != null && cheap != null);
+			assert.deepEqual(cheap.labelKeys, ['["bug","#ff0000"]', '["ui","#0000ff"]']);
+			assert.equal(issueEtag(cheap, []), issueEtag(issueEtagFieldsFromShape(full), []));
+			assert.ok(cheapChecks(requests)[0].query.includes('labels(first: 10)'));
+
+			manager.dispose();
+		});
+
 		// gitkraken/kepler#4428: Linear can link an issue to GitHub without moving its update time.
 		test('a sync link added, or its coordinates filled in, changes the etag at the same update time', async () => {
 			const runtime = createFakeRuntime();
@@ -549,7 +612,41 @@ suite('Linear cheap etag check', () => {
 			assert.equal(full.syncedWith, undefined);
 			assert.equal(
 				issueEtag(issueEtagFieldsFromShape(full), []),
-				'is1:["opened",1767312000000,1,"synced-with:unknown"]',
+				'is1:["opened",1767312000000,2,["labels"],"synced-with:unknown"]',
+			);
+
+			manager.dispose();
+		});
+
+		test('an issue the cheap check returns without labels falls through to the full read', async () => {
+			const runtime = createFakeRuntime();
+			fakeLinear(runtime, [linearIssue('ENG-1'), linearIssue('ENG-2')], {
+				respond: r =>
+					r.numbers != null
+						? jsonResponse(200, {
+								data: {
+									issues: {
+										pageInfo: { hasNextPage: false },
+										nodes: [
+											{ ...linearIssue('ENG-1'), labels: null },
+											{ ...linearIssue('ENG-2'), labels: { nodes: null } },
+										],
+									},
+								},
+							})
+						: undefined,
+			});
+			const { manager, linear } = await connectedLinear(runtime);
+			const targets = [
+				{ resourceId: 'workspace-1', identifier: 'ENG-1' },
+				{ resourceId: 'workspace-1', identifier: 'ENG-2' },
+			];
+
+			const slots = (await linear.getIssuesEtagFieldsByResourceIdBatchResult(targets, {}))?.value;
+
+			assert.deepEqual(
+				slots?.map(slot => (slot.status === 'rejected' ? String(slot.reason) : slot.status)),
+				['Error: Linear returned no labels for ENG-1', 'Error: Linear returned no labels for ENG-2'],
 			);
 
 			manager.dispose();

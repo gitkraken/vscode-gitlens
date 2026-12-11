@@ -548,11 +548,11 @@ suite('issueEtag', () => {
 				),
 				[],
 			),
-			'is1:["opened",1767225600000,1,["synced-with","6063246474:acme/web#1","6063246475:"]]',
+			'is1:["opened",1767225600000,2,["labels"],["synced-with","6063246474:acme/web#1","6063246475:"]]',
 		);
 		assert.equal(
 			issueEtag(issueEtagFieldsFromShape(shapeOf(IssuesCloudHostIntegrationId.Linear)), []),
-			'is1:["opened",1767225600000,1,"synced-with:unknown"]',
+			'is1:["opened",1767225600000,2,["labels"],"synced-with:unknown"]',
 		);
 		assert.equal(
 			issueEtag(issueEtagFieldsFromShape(shapeOf(IssuesCloudHostIntegrationId.Jira, [])), []),
@@ -566,9 +566,32 @@ suite('issueEtag', () => {
 		const fields = issueEtagFieldsFromShape(shapeOf(IssuesCloudHostIntegrationId.Linear));
 
 		assert.equal(fields.labelsRule, linearIssueLabelsRule);
-		assert.equal(linearIssueLabelsRule, 1);
-		assert.notEqual(issueEtag(fields, []), issueEtag({ ...fields, labelsRule: undefined }, []));
+		assert.equal(linearIssueLabelsRule, 2);
+		assert.notEqual(issueEtag(fields, []), issueEtag({ ...fields, labelsRule: 1 }, []));
 		assert.equal(issueEtagFieldsFromShape(shapeOf(IssuesCloudHostIntegrationId.Jira)).labelsRule, undefined);
+	});
+
+	// #6593: Linear keeps an issue's update time when one of its labels is renamed.
+	test("a Linear row's etag lists its labels by name and color, sorted; no other provider's changes", () => {
+		const shapeOf = (providerId: string, labels: unknown[]) =>
+			({ ...issueBase, provider: { id: providerId }, syncedWith: [], labels: labels }) as unknown as IssueShape;
+		const etagOf = (providerId: string, labels: unknown[]) =>
+			issueEtag(issueEtagFieldsFromShape(shapeOf(providerId, labels)), []);
+		const labels = [{ name: 'ui', color: '#0000ff' }, { name: 'bug' }];
+
+		assert.equal(
+			etagOf(IssuesCloudHostIntegrationId.Linear, labels),
+			'is1:["opened",1767225600000,2,["labels","[\\"bug\\",null]","[\\"ui\\",\\"#0000ff\\"]"],["synced-with"]]',
+		);
+		assert.equal(
+			etagOf(IssuesCloudHostIntegrationId.Linear, labels.toReversed()),
+			etagOf(IssuesCloudHostIntegrationId.Linear, labels),
+		);
+		assert.notEqual(
+			etagOf(IssuesCloudHostIntegrationId.Linear, [{ name: 'ui', color: '#00ff00' }, { name: 'bug' }]),
+			etagOf(IssuesCloudHostIntegrationId.Linear, labels),
+		);
+		assert.equal(etagOf(IssuesCloudHostIntegrationId.Jira, labels), 'is1:["opened",1767225600000]');
 	});
 
 	test("an Azure DevOps row's etag adds the rule its body is read by, so one held from before the rule misses; no other provider's changes", () => {
