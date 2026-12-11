@@ -458,6 +458,32 @@ suite('Linear issue writes', () => {
 		}
 	});
 
+	for (const [name, returnedIssue] of [
+		['issue UUID', { ...issue, id: otherId }],
+		['team UUID', { ...issue, team: { ...team, id: otherId } }],
+	] as const) {
+		test(`keeps a successful mutation receipt with the wrong ${name} uncertain`, async () => {
+			const fixture = await setup(call =>
+				call.operation === 'UpdateLinearIssue'
+					? Response.json({ data: { issueUpdate: { success: true, issue: returnedIssue } } })
+					: undefined,
+			);
+			try {
+				assert.deepEqual(await fixture.manager.writeLinearIssue(edit), {
+					ok: false,
+					reason: 'unknown',
+					applied: 'maybe',
+				});
+				assert.deepEqual(
+					fixture.mutations().map(call => call.variables),
+					[{ id: issue.id, input: { title: edit.title, description: '' } }],
+				);
+			} finally {
+				fixture.dispose();
+			}
+		});
+	}
+
 	test('rejects an initial state from another live team', async () => {
 		const otherTeam = { id: otherId, key: 'DES', name: 'Design' };
 		const otherState = { ...started, id: '00000000-0000-4000-8000-000000000009' };
@@ -635,6 +661,12 @@ suite('Linear issue writes', () => {
 				reason: 'unknown',
 				mutationDispatched: false,
 			});
+			assert.deepEqual(
+				fixture.calls
+					.filter(call => call.operation === 'GetLinearIssueWriteStates')
+					.map(call => call.variables?.after),
+				[undefined, 'same'],
+			);
 			assert.deepEqual(fixture.mutations(), []);
 		} finally {
 			fixture.dispose();
@@ -670,6 +702,56 @@ suite('Linear issue writes', () => {
 				fixture.dispose();
 			}
 		});
+	}
+
+	test('keeps a mutation HTTP 503 with a recognized GraphQL refusal uncertain', async () => {
+		const fixture = await setup(call =>
+			call.operation === 'UpdateLinearIssue'
+				? Response.json(
+						{ errors: [{ message: 'Not authorized', extensions: { code: 'FORBIDDEN' } }] },
+						{ status: 503 },
+					)
+				: undefined,
+		);
+		try {
+			assert.deepEqual(await fixture.manager.writeLinearIssue(edit), {
+				ok: false,
+				reason: 'forbidden',
+				applied: 'maybe',
+			});
+			assert.equal(fixture.mutations().length, 1);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	for (const operation of ['ResolveLinearIssueWriteTarget', 'UpdateLinearIssue']) {
+		for (const [name, status, headers, reason] of [
+			['a bare 401', 401, {}, 'no-connection'],
+			[
+				'an insufficient_scope challenge',
+				403,
+				{ 'WWW-Authenticate': 'Bearer error="insufficient_scope"' },
+				'insufficient-scope',
+			],
+		] as const) {
+			test(`returns ${reason} for ${name} during ${operation}`, async () => {
+				const fixture = await setup(call =>
+					call.operation === operation ? Response.json({}, { status: status, headers: headers }) : undefined,
+				);
+				try {
+					const dispatched = operation === 'UpdateLinearIssue';
+					assert.deepEqual(await fixture.manager.writeLinearIssue(edit), {
+						ok: false,
+						reason: reason,
+						...(!dispatched && { mutationDispatched: false }),
+					});
+					assert.equal(fixture.mutations().length, dispatched ? 1 : 0);
+				} finally {
+					fixture.dispose();
+				}
+			});
+		}
 	}
 
 	test('reports an issue lookup miss before dispatch', async () => {
