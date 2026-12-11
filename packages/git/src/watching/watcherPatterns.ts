@@ -50,11 +50,7 @@ export function isGitDirCommonPath(relativePath: string): boolean {
 	return dotGitCommonPathRegex.test(relativePath);
 }
 
-/**
- * Paths to leave unwatched under the `.git` directory (relative to it), for a provider that prunes natively.
- * Only paths nothing in the globs above reads: never anything under `refs`, `worktrees/*` itself, `gk`, `info`,
- * or the rebase/sequencer directories.
- */
+/** Paths relative to the watched git directory that may be pruned without hiding watched refs or metadata. */
 export const gitDirExcludes: readonly string[] = [
 	'objects',
 	'logs',
@@ -64,6 +60,7 @@ export const gitDirExcludes: readonly string[] = [
 	'rr-cache',
 	'fsmonitor--daemon*',
 	'worktrees/*/logs',
+	'worktrees/*/fsmonitor--daemon*',
 ];
 
 /**
