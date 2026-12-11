@@ -122,14 +122,8 @@ async function expectAIRoutedToSimulator(vscode: VSCodeInstance): Promise<void> 
 	expectModelsOnSimulator((await getAISimulatorStatus(vscode)).models, true);
 }
 
-async function clearAIResponsesExpectingServed(vscode: VSCodeInstance, expectAIRequest: boolean): Promise<void> {
-	let status: SimulateAIStatus;
-	try {
-		status = await getAISimulatorStatus(vscode);
-	} finally {
-		await clearAIResponses(vscode);
-	}
-
+async function expectAIServed(vscode: VSCodeInstance, expectAIRequest: boolean): Promise<void> {
+	const status = await getAISimulatorStatus(vscode);
 	if (status.queued !== 0) {
 		throw new Error(
 			`${status.queued} queued AI response(s) were never served by the simulator — the request went elsewhere or never ran`,
@@ -153,19 +147,19 @@ export async function expectAIServedThenCleanUp(
 	options?: { expectAIRequest?: boolean },
 ): Promise<void> {
 	let failure: { error: unknown } | undefined;
-	try {
-		await clearAIResponsesExpectingServed(vscode, options?.expectAIRequest ?? true);
-	} catch (ex) {
-		failure = { error: ex };
-	}
-
-	try {
-		await cleanUp();
-	} catch (ex) {
-		if (failure == null) {
-			failure = { error: ex };
-		} else {
-			console.warn('AI test clean-up also failed', ex);
+	for (const step of [
+		() => expectAIServed(vscode, options?.expectAIRequest ?? true),
+		() => clearAIResponses(vscode),
+		cleanUp,
+	]) {
+		try {
+			await step();
+		} catch (ex) {
+			if (failure == null) {
+				failure = { error: ex };
+			} else {
+				console.warn('AI test clean-up also failed', ex);
+			}
 		}
 	}
 
