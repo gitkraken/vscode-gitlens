@@ -1,6 +1,6 @@
 import type { IssueSyncedWith } from '@gitlens/git/models/issue.js';
 import type { IssueEtagFields } from '../reads/etag.js';
-import { linearIssueLabelsRule, linearSyncedWithEtagKeys } from '../reads/etag.js';
+import { linearIssueLabelsRule, linearLabelEtagKeys, linearSyncedWithEtagKeys } from '../reads/etag.js';
 import type { ProviderRequestFunction } from './models.js';
 import { isLinearRateLimitedBody } from './providerErrors.js';
 
@@ -8,6 +8,9 @@ const linearGraphQLUrl = 'https://api.linear.app/graphql';
 
 /** The most issue numbers one cheap check asks of one team. */
 export const linearIssuesEtagMaxNumbers = 50;
+
+/** KEEP: provider-apis' `LABELS_PER_ISSUE`, so both reads key the same labels. */
+const linearIssueEtagMaxLabels = 10;
 
 /**
  * Archived issues are left out of Linear's `issues` connection unless asked for, so `includeArchived` keeps an archived
@@ -32,6 +35,12 @@ const linearIssuesEtagQuery = `
 				state {
 					type
 				}
+				labels(first: ${linearIssueEtagMaxLabels}) {
+					nodes {
+						name
+						color
+					}
+				}
 				syncedWith {
 					id
 					service
@@ -55,6 +64,7 @@ export type LinearIssueEtagNode = {
 	archivedAt?: string | null;
 	trashed?: boolean | null;
 	state?: { type?: string | null } | null;
+	labels?: { nodes?: { name: string; color?: string | null }[] | null } | null;
 	syncedWith?:
 		| {
 				id?: string | null;
@@ -171,8 +181,9 @@ export async function requestLinearIssuesEtagFields(
  *
  * Throws on a missing or unparseable `updatedAt`, so the target falls through to the full read rather than matching an
  * etag the full row would compute from a fallback date (`fromProviderIssue` falls back to `closedDate`, then
- * `createdDate`). Throws on a `syncedWith` Linear failed to resolve too: an unknown list must not match a full row
- * read while Linear could resolve it, nor one read while it couldn't, which would keep that row unknown.
+ * `createdDate`). Throws on missing `labels` too, and on a `syncedWith` Linear failed to resolve: an unknown list must
+ * not match a full row read while Linear could resolve it, nor one read while it couldn't, which would keep that row
+ * unknown.
  */
 export function toLinearIssueEtagFields(issue: LinearIssueEtagNode): IssueEtagFields {
 	if (issue.archivedAt && issue.trashed !== null && issue.trashed !== false) {
@@ -188,12 +199,16 @@ export function toLinearIssueEtagFields(issue: LinearIssueEtagNode): IssueEtagFi
 		throw new Error(`Linear could not resolve the sync links of ${issue.identifier}`);
 	}
 
+	const labels = issue.labels?.nodes;
+	if (labels == null) throw new Error(`Linear returned no labels for ${issue.identifier}`);
+
 	const type = issue.state?.type;
 	const closed = Boolean(issue.archivedAt) || type === 'completed' || type === 'canceled' || type === 'duplicate';
 	return {
 		state: closed ? 'closed' : 'opened',
 		updatedDate: updatedDate,
 		labelsRule: linearIssueLabelsRule,
+		labelKeys: linearLabelEtagKeys(labels),
 		syncedWithKeys: linearSyncedWithEtagKeys(
 			issue.syncedWith.flatMap((synced): IssueSyncedWith[] => {
 				if (synced.service !== 'github' || !synced.id) return [];
