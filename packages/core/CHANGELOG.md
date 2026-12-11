@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-11
+
+### Added
+
+- Adds optional `HttpProvider.fetchMutation` and the public `HttpWriteIntent` type for tracker writes. The host can route those writes separately while reads, including GraphQL queries sent over POST, continue through `fetch`. GitHub.com parent replacement emits distinct `detach` and `attach` intents. Hosts that omit the optional method continue to receive writes through `fetch` (plus/integrations) ([#6577](https://github.com/gitkraken/vscode-gitlens/issues/6577))
+
+### Changed
+
+- Changes `@gitkraken/provider-apis` to 0.74.0 for the GitHub.com issue relationship mutation transport (plus/integrations)
+
 ## [0.72.0] - 2026-12-10
 
 ### Changed
@@ -1733,7 +1743,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.72.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.73.0...core
+[0.73.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.72.0..releases/core/v0.73.0
 [0.72.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.71.0..releases/core/v0.72.0
 [0.71.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.8..releases/core/v0.71.0
 [0.70.8]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.7..releases/core/v0.70.8
