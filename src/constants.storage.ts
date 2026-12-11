@@ -98,6 +98,18 @@ export type DeprecatedGlobalStorage = {
 	[key in `confirm:ai:tos:${AIProviders}`]: boolean;
 };
 
+export interface StoredClaudeLiveListingPause {
+	path: string;
+	ctimeMs: number;
+	pausedAt: number;
+	notified: boolean;
+}
+
+export interface StoredClaudeLiveListingState {
+	timeouts: number;
+	pause?: StoredClaudeLiveListingPause;
+}
+
 interface GlobalStorageCore {
 	avatars: [string, StoredAvatar][];
 	'ai:scope:compose:model': AIProviderAndModel;
@@ -121,6 +133,7 @@ interface GlobalStorageCore {
 	'product:config': Stored<StoredProductConfig>;
 	'confirm:draft:storage': boolean;
 	'home:sections:collapsed': string[];
+	'agents:claude:liveListing': Record<string, StoredClaudeLiveListingState>;
 	'kepler:installs': Record<string, StoredKeplerInstall>;
 	'launchpad:groups:collapsed': StoredLaunchpadGroup[];
 	'launchpad:indicator:hasLoaded': boolean;

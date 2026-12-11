@@ -5893,7 +5893,8 @@
 							"suppressIntegrationRequestFailed500Warning": false,
 							"suppressIntegrationRequestTimedOutWarning": false,
 							"suppressBlameInvalidIgnoreRevsFileWarning": false,
-							"suppressBlameInvalidIgnoreRevsFileBadRevisionWarning": false
+							"suppressBlameInvalidIgnoreRevsFileBadRevisionWarning": false,
+							"suppressClaudeLiveListingBlockedWarning": false
 						},
 						"properties": {
 							"suppressCommitHasNoPreviousCommitWarning": {
@@ -5980,6 +5981,11 @@
 								"type": "boolean",
 								"default": false,
 								"description": "Invalid Revision in Blame IgnoreRevs File Warning"
+							},
+							"suppressClaudeLiveListingBlockedWarning": {
+								"type": "boolean",
+								"default": false,
+								"description": "Claude Code Live Session Status Blocked Warning"
 							}
 						},
 						"additionalProperties": false,
