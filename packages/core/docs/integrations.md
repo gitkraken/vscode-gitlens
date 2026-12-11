@@ -1411,7 +1411,8 @@ The following `IntegrationManager` methods and their types are exported from
   When `supportsDraft` is true on the create capability, pass `draft: true` to create a draft.
 - `publish` and `convert-to-draft` take `number`, `expectedVoteEffect` and `expectedReviewerVotes`.
   Use the action and vote effect from `capabilities.draftTransition` and the sorted nonzero votes from
-  `pullRequest.reviewerVotes`. Core offers these actions for active PRs authored by the selected account.
+  `pullRequest.reviewerVotes`. Core compares the PR creator with the selected account's authenticated user ID in the organization.
+  It offers transitions for active PRs authored by that user.
   Before asking for confirmation, show that converting to draft clears all votes. Publishing resumes
   review, enables voting and triggers reviewer and policy evaluation. [Azure draft PR workflow](https://learn.microsoft.com/en-us/azure/devops/repos/git/pull-requests?view=azure-devops#draft-pull-requests).
 - `edit` takes `number` and at least one of `title` or `description`. Pass an empty description to clear it.

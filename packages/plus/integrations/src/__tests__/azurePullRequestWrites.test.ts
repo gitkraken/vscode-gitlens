@@ -11,6 +11,7 @@ const organization = 'ExampleOrg';
 const project = { id: '12ba3e78-27d9-4ad4-82a2-4142734e75f0', name: 'Example Project' };
 const repo = { id: '58650c76-e42c-4377-9ddd-8c2fdecabaa5', name: 'Example Repo', project: project };
 const accountId = 'c186e2f6-749d-4af6-82ca-67fbed9f205d';
+const organizationUserId = 'c0c128c4-f37b-4ce7-b294-4b1f7119b407';
 const providerId = GitCloudHostIntegrationId.AzureDevOps;
 const canonical = {
 	organization: organization,
@@ -36,7 +37,7 @@ const pr = {
 	repository: repo,
 	status: 'active',
 	isDraft: false,
-	createdBy: { id: accountId },
+	createdBy: { id: organizationUserId },
 	reviewers: [] as { id: string; vote: number }[],
 	title: 'Original',
 	description: 'Description',
@@ -126,6 +127,8 @@ async function setup(auth: ProviderAuthenticationSession['type'] = 'oauth') {
 			case 'GET /_apis/accounts':
 				assert.equal(url.searchParams.get('memberId'), accountId);
 				return Response.json({ value: [{ accountName: organization }] });
+			case `GET /${organization}/_apis/connectionData`:
+				return Response.json({ authenticatedUser: { id: organizationUserId } });
 			case `GET ${permissionPath}`:
 				assert.equal(url.searchParams.get('tokens'), `repoV2/${project.id}/${repo.id}`);
 				assert.equal(url.searchParams.get('alwaysAllowAdministrators'), 'false');
@@ -278,9 +281,9 @@ suite('IntegrationManager Azure DevOps Services pull request writes', () => {
 			expectedReviewerVotes: [],
 		} as const;
 		try {
-			fixture.current.createdBy = { id: repo.id };
-			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'forbidden' });
 			fixture.current.createdBy = { id: accountId };
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'forbidden' });
+			fixture.current.createdBy = { id: organizationUserId };
 			fixture.current.isDraft = true;
 			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'conflict' });
 			fixture.current.isDraft = false;
@@ -387,6 +390,38 @@ suite('IntegrationManager Azure DevOps Services pull request writes', () => {
 			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'forbidden' });
 			fixture.respond = ({ url }) =>
 				url.pathname === permissionPath ? Response.json({ value: ['true'] }) : undefined;
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'unknown' });
+			assert.equal(fixture.mutations().length, 0);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('compares the creator with the current organization user while pinning the global profile', async () => {
+		const fixture = await setup();
+		try {
+			const scopeWithNumber = { ...scope, number: 42, expectedAccountId: accountId };
+			const target = await fixture.manager.resolveAzurePullRequestWriteTarget(scopeWithNumber);
+			assert.ok(target.ok);
+			assert.equal(target.accountId, accountId);
+			assert.equal(target.capabilities.draftTransition?.action, 'convert-to-draft');
+
+			const convert = {
+				...address,
+				number: 42,
+				action: 'convert-to-draft',
+				expectedVoteEffect: 'clear',
+				expectedReviewerVotes: [],
+			} as const;
+			fixture.respond = ({ url }) =>
+				url.pathname.endsWith('/connectionData')
+					? Response.json({ authenticatedUser: { id: accountId } })
+					: undefined;
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'forbidden' });
+			fixture.respond = ({ url }) => (url.pathname.endsWith('/connectionData') ? Response.json({}) : undefined);
+			const unresolved = await fixture.manager.resolveAzurePullRequestWriteTarget(scopeWithNumber);
+			assert.ok(unresolved.ok);
+			assert.equal(unresolved.capabilities.draftTransition, undefined);
 			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'unknown' });
 			assert.equal(fixture.mutations().length, 0);
 		} finally {

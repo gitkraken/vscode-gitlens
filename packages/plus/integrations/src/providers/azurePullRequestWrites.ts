@@ -437,7 +437,24 @@ export class AzurePullRequestWriter {
 		};
 	}
 
+	private async getOrganizationUserId(): Promise<string | AzurePullRequestWriteFailure> {
+		if (this.repository.server != null) return { ok: false, reason: 'unsupported' };
+
+		try {
+			const { body } = await this.request<{ authenticatedUser?: { id?: unknown } }>({
+				url: `${azureBaseUrl}/${encodeAzurePathSegment(this.repository.organization)}/_apis/connectionData`,
+				headers: this.headers,
+				redirect: 'error',
+			});
+			const id = body?.authenticatedUser?.id;
+			return isAzureGuid(id) ? id : { ok: false, reason: 'unknown' };
+		} catch (ex) {
+			return toAzurePullRequestWriteFailure(ex);
+		}
+	}
+
 	private getDraftTransition(
+		viewerId: string,
 		raw: AzurePullRequest,
 		pr: AzureWrittenPullRequest,
 	): AzurePullRequestDraftTransition | AzurePullRequestWriteFailure {
@@ -450,11 +467,31 @@ export class AzurePullRequestWriter {
 			return { ok: false, reason: 'unsupported' };
 		}
 		if (raw.status !== 'active') return { ok: false, reason: 'conflict' };
-		if (!sameIdentifier(raw.createdBy.id, this.accountId)) return { ok: false, reason: 'forbidden' };
+		if (!sameIdentifier(raw.createdBy.id, viewerId)) return { ok: false, reason: 'forbidden' };
 
 		return pr.isDraft
 			? { action: 'publish', voteEffect: 'preserve' }
 			: { action: 'convert-to-draft', voteEffect: 'clear' };
+	}
+
+	private async resolveDraftTransition(
+		raw: AzurePullRequest,
+		pr: AzureWrittenPullRequest,
+	): Promise<AzurePullRequestDraftTransition | undefined> {
+		if (
+			this.repository.server != null ||
+			raw.status !== 'active' ||
+			pr.isDraft == null ||
+			pr.reviewerVotes == null
+		) {
+			return undefined;
+		}
+
+		const [viewerId, failure] = await Promise.all([this.getOrganizationUserId(), this.getDraftPermissionFailure()]);
+		if (failure != null || typeof viewerId !== 'string') return undefined;
+
+		const transition = this.getDraftTransition(viewerId, raw, pr);
+		return 'action' in transition ? transition : undefined;
 	}
 
 	async resolveTarget(number: number): Promise<AzurePullRequestWriteTargetResult> {
@@ -462,10 +499,9 @@ export class AzurePullRequestWriter {
 
 		const { raw, pullRequest } = await this.readPullRequest(number);
 		const state = raw.status;
-		const transition = this.getDraftTransition(raw, pullRequest);
-		const [completion, permissionFailure] = await Promise.all([
+		const [completion, transition] = await Promise.all([
 			this.getCompletionTarget(raw, pullRequest),
-			'action' in transition ? this.getDraftPermissionFailure() : undefined,
+			this.resolveDraftTransition(raw, pullRequest),
 		]);
 		const { capability, targetSha } = completion;
 		return {
@@ -473,7 +509,7 @@ export class AzurePullRequestWriter {
 			accountId: this.accountId,
 			pullRequest: targetSha === undefined ? pullRequest : { ...pullRequest, targetSha: targetSha },
 			capabilities: {
-				...('action' in transition && permissionFailure == null && { draftTransition: transition }),
+				...(transition != null && { draftTransition: transition }),
 				edit: state === 'active' || state === 'abandoned',
 				abandon: state === 'active',
 				reactivate: state === 'abandoned',
@@ -483,16 +519,12 @@ export class AzurePullRequestWriter {
 	}
 
 	async write(options: WriteOptions): Promise<AzurePullRequestWriteResult> {
-		if (
-			options.action === 'publish' ||
-			options.action === 'convert-to-draft' ||
-			(options.action === 'create' && options.draft === true)
-		) {
-			const failure = await this.getDraftPermissionFailure();
-			if (failure != null) return failure;
-		}
-
 		if (options.action === 'create') {
+			if (options.draft === true) {
+				const failure = await this.getDraftPermissionFailure();
+				if (failure != null) return failure;
+			}
+
 			return this.save(options, {
 				sourceRefName: options.sourceRef,
 				targetRefName: options.targetRef,
@@ -502,26 +534,34 @@ export class AzurePullRequestWriter {
 			});
 		}
 
+		if (options.action === 'publish' || options.action === 'convert-to-draft') {
+			const [viewerId, failure] = await Promise.all([
+				this.getOrganizationUserId(),
+				this.getDraftPermissionFailure(),
+			]);
+			if (failure != null) return failure;
+			if (typeof viewerId !== 'string') return viewerId;
+
+			const current = await this.readPullRequest(options.number);
+			const transition = this.getDraftTransition(viewerId, current.raw, current.pullRequest);
+			if ('reason' in transition) return transition;
+
+			const votes = current.pullRequest.reviewerVotes;
+			if (
+				transition.action !== options.action ||
+				transition.voteEffect !== options.expectedVoteEffect ||
+				votes == null ||
+				!sameVotes(votes, options.expectedReviewerVotes)
+			) {
+				return { ok: false, reason: 'conflict' };
+			}
+
+			return this.save(options, { isDraft: options.action === 'convert-to-draft' });
+		}
+
 		const current = await this.readPullRequest(options.number);
 		const state = current.raw.status;
 		switch (options.action) {
-			case 'publish':
-			case 'convert-to-draft': {
-				const transition = this.getDraftTransition(current.raw, current.pullRequest);
-				if ('reason' in transition) return transition;
-
-				const votes = current.pullRequest.reviewerVotes;
-				if (
-					transition.action !== options.action ||
-					transition.voteEffect !== options.expectedVoteEffect ||
-					votes == null ||
-					!sameVotes(votes, options.expectedReviewerVotes)
-				) {
-					return { ok: false, reason: 'conflict' };
-				}
-
-				return this.save(options, { isDraft: options.action === 'convert-to-draft' });
-			}
 			case 'edit':
 				if (state === 'completed') return { ok: false, reason: 'conflict' };
 
