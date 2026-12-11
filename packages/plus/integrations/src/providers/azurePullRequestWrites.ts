@@ -2,8 +2,10 @@ import { Logger } from '@gitlens/utils/logger.js';
 import type {
 	AzurePullRequestCreateCapabilityOptions,
 	AzurePullRequestCreateCapabilityResult,
+	AzurePullRequestDraftTransition,
 	AzurePullRequestMergeStrategy,
 	AzurePullRequestRepository,
+	AzurePullRequestReviewerVote,
 	AzurePullRequestWriteFailure,
 	AzurePullRequestWriteOptions,
 	AzurePullRequestWriteResult,
@@ -30,6 +32,8 @@ import type { ProviderRequestFunction } from './models.js';
 import { isCommitSha, isPositiveInt32, isWriteIdentifier, sameIdentifier } from './utils/writeInputs.js';
 
 const azureBaseUrl = 'https://dev.azure.com';
+const gitSecurityNamespace = '2e9eb7ed-3c0a-47d4-87c1-0ffdd275fd87';
+const pullRequestContribute = '16384';
 const branchRefPrefix = 'refs/heads/';
 const mergeStrategyPolicyId = 'fa4e907d-c16b-4a4c-9dfa-4916e5d171ab';
 const strategySettings = {
@@ -99,6 +103,42 @@ function isDescription(description: unknown): boolean {
 	return description === undefined || (typeof description === 'string' && description.length <= 4000);
 }
 
+function isReviewerVote(value: AzurePullRequestReviewerVote): boolean {
+	return isAzureGuid(value?.reviewerId) && [-10, -5, 5, 10].includes(value.vote);
+}
+
+function getReviewerVotes(raw: AzurePullRequest): AzurePullRequestReviewerVote[] | undefined {
+	if (!Array.isArray(raw.reviewers)) return undefined;
+
+	const votes: AzurePullRequestReviewerVote[] = [];
+	const ids = new Set<string>();
+	for (const reviewer of raw.reviewers) {
+		if (!isAzureGuid(reviewer?.id) || reviewer.vote == null) return undefined;
+
+		const id = reviewer.id.toLowerCase();
+		if (ids.has(id)) return undefined;
+
+		ids.add(id);
+		if (reviewer.vote === 0) continue;
+
+		const vote = { reviewerId: id, vote: reviewer.vote };
+		if (!isReviewerVote(vote)) return undefined;
+
+		votes.push(vote);
+	}
+	return votes.sort((a, b) => a.reviewerId.localeCompare(b.reviewerId));
+}
+
+function sameVotes(
+	actual: readonly AzurePullRequestReviewerVote[],
+	expected: readonly AzurePullRequestReviewerVote[],
+): boolean {
+	return (
+		actual.length === expected.length &&
+		actual.every((vote, i) => vote.reviewerId === expected[i].reviewerId && vote.vote === expected[i].vote)
+	);
+}
+
 export function isAzurePullRequestWrite(options: WriteOptions): boolean {
 	if (
 		(options.providerId !== undefined &&
@@ -111,8 +151,10 @@ export function isAzurePullRequestWrite(options: WriteOptions): boolean {
 		return false;
 	}
 
+	const server = options.providerId === 'azure-devops-server';
 	if (options.action === 'create') {
 		return (
+			(options.draft === undefined || (!server && typeof options.draft === 'boolean')) &&
 			isBranchRef(options.sourceRef) &&
 			isBranchRef(options.targetRef) &&
 			options.sourceRef !== options.targetRef &&
@@ -124,6 +166,14 @@ export function isAzurePullRequestWrite(options: WriteOptions): boolean {
 	if (!isPositiveInt32(options.number)) return false;
 
 	switch (options.action) {
+		case 'publish':
+		case 'convert-to-draft':
+			return (
+				!server &&
+				options.expectedVoteEffect === (options.action === 'publish' ? 'preserve' : 'clear') &&
+				Array.isArray(options.expectedReviewerVotes) &&
+				options.expectedReviewerVotes.every(isReviewerVote)
+			);
 		case 'edit':
 			return (
 				(options.title !== undefined || options.description !== undefined) &&
@@ -353,8 +403,95 @@ export class AzurePullRequestWriter {
 		this.repoUrl = `${this.gitApiUrl}/repositories/${repository.repositoryId}`;
 	}
 
-	getCreateCapability(): AzurePullRequestCreateCapabilityResult {
-		return { ok: true, accountId: this.accountId, repository: this.repository };
+	private async getDraftPermissionFailure(): Promise<AzurePullRequestWriteFailure | undefined> {
+		if (this.repository.server != null) return { ok: false, reason: 'unsupported' };
+
+		const { organization, projectId, repositoryId } = this.repository;
+		const query = new URLSearchParams({
+			tokens: `repoV2/${projectId}/${repositoryId}`,
+			alwaysAllowAdministrators: 'false',
+			'api-version': this.apiVersion,
+		});
+		try {
+			const { body } = await this.request<{ value?: unknown[] }>({
+				url: `${azureBaseUrl}/${encodeAzurePathSegment(organization)}/_apis/permissions/${gitSecurityNamespace}/${pullRequestContribute}?${query.toString()}`,
+				headers: this.headers,
+				redirect: 'error',
+			});
+			if (!Array.isArray(body?.value) || body.value.length !== 1 || typeof body.value[0] !== 'boolean') {
+				return { ok: false, reason: 'unknown' };
+			}
+			return body.value[0] ? undefined : { ok: false, reason: 'forbidden' };
+		} catch (ex) {
+			return toAzurePullRequestWriteFailure(ex);
+		}
+	}
+
+	async getCreateCapability(): Promise<AzurePullRequestCreateCapabilityResult> {
+		const failure = await this.getDraftPermissionFailure();
+		return {
+			ok: true,
+			accountId: this.accountId,
+			repository: this.repository,
+			...(failure == null && { supportsDraft: true }),
+		};
+	}
+
+	private async getOrganizationUserId(): Promise<string | AzurePullRequestWriteFailure> {
+		if (this.repository.server != null) return { ok: false, reason: 'unsupported' };
+
+		try {
+			const { body } = await this.request<{ authenticatedUser?: { id?: unknown } }>({
+				url: `${azureBaseUrl}/${encodeAzurePathSegment(this.repository.organization)}/_apis/connectionData`,
+				headers: this.headers,
+				redirect: 'error',
+			});
+			const id = body?.authenticatedUser?.id;
+			return isAzureGuid(id) ? id : { ok: false, reason: 'unknown' };
+		} catch (ex) {
+			return toAzurePullRequestWriteFailure(ex);
+		}
+	}
+
+	private getDraftTransition(
+		viewerId: string,
+		raw: AzurePullRequest,
+		pr: AzureWrittenPullRequest,
+	): AzurePullRequestDraftTransition | AzurePullRequestWriteFailure {
+		if (
+			this.repository.server != null ||
+			pr.isDraft == null ||
+			pr.reviewerVotes == null ||
+			!isAzureGuid(raw.createdBy?.id)
+		) {
+			return { ok: false, reason: 'unsupported' };
+		}
+		if (raw.status !== 'active') return { ok: false, reason: 'conflict' };
+		if (!sameIdentifier(raw.createdBy.id, viewerId)) return { ok: false, reason: 'forbidden' };
+
+		return pr.isDraft
+			? { action: 'publish', voteEffect: 'preserve' }
+			: { action: 'convert-to-draft', voteEffect: 'clear' };
+	}
+
+	private async resolveDraftTransition(
+		raw: AzurePullRequest,
+		pr: AzureWrittenPullRequest,
+	): Promise<AzurePullRequestDraftTransition | undefined> {
+		if (
+			this.repository.server != null ||
+			raw.status !== 'active' ||
+			pr.isDraft == null ||
+			pr.reviewerVotes == null
+		) {
+			return undefined;
+		}
+
+		const [viewerId, failure] = await Promise.all([this.getOrganizationUserId(), this.getDraftPermissionFailure()]);
+		if (failure != null || typeof viewerId !== 'string') return undefined;
+
+		const transition = this.getDraftTransition(viewerId, raw, pr);
+		return 'action' in transition ? transition : undefined;
 	}
 
 	async resolveTarget(number: number): Promise<AzurePullRequestWriteTargetResult> {
@@ -362,12 +499,17 @@ export class AzurePullRequestWriter {
 
 		const { raw, pullRequest } = await this.readPullRequest(number);
 		const state = raw.status;
-		const { capability, targetSha } = await this.getCompletionTarget(raw, pullRequest);
+		const [completion, transition] = await Promise.all([
+			this.getCompletionTarget(raw, pullRequest),
+			this.resolveDraftTransition(raw, pullRequest),
+		]);
+		const { capability, targetSha } = completion;
 		return {
 			ok: true,
 			accountId: this.accountId,
 			pullRequest: targetSha === undefined ? pullRequest : { ...pullRequest, targetSha: targetSha },
 			capabilities: {
+				...(transition != null && { draftTransition: transition }),
 				edit: state === 'active' || state === 'abandoned',
 				abandon: state === 'active',
 				reactivate: state === 'abandoned',
@@ -378,12 +520,43 @@ export class AzurePullRequestWriter {
 
 	async write(options: WriteOptions): Promise<AzurePullRequestWriteResult> {
 		if (options.action === 'create') {
+			if (options.draft === true) {
+				const failure = await this.getDraftPermissionFailure();
+				if (failure != null) return failure;
+			}
+
 			return this.save(options, {
 				sourceRefName: options.sourceRef,
 				targetRefName: options.targetRef,
 				title: options.title,
 				description: options.description,
+				isDraft: options.draft,
 			});
+		}
+
+		if (options.action === 'publish' || options.action === 'convert-to-draft') {
+			const [viewerId, failure] = await Promise.all([
+				this.getOrganizationUserId(),
+				this.getDraftPermissionFailure(),
+			]);
+			if (failure != null) return failure;
+			if (typeof viewerId !== 'string') return viewerId;
+
+			const current = await this.readPullRequest(options.number);
+			const transition = this.getDraftTransition(viewerId, current.raw, current.pullRequest);
+			if ('reason' in transition) return transition;
+
+			const votes = current.pullRequest.reviewerVotes;
+			if (
+				transition.action !== options.action ||
+				transition.voteEffect !== options.expectedVoteEffect ||
+				votes == null ||
+				!sameVotes(votes, options.expectedReviewerVotes)
+			) {
+				return { ok: false, reason: 'conflict' };
+			}
+
+			return this.save(options, { isDraft: options.action === 'convert-to-draft' });
 		}
 
 		const current = await this.readPullRequest(options.number);
@@ -601,6 +774,10 @@ export class AzurePullRequestWriter {
 			title: raw.title,
 			description: raw.description ?? '',
 			state: state,
+			...(this.repository.server == null && {
+				isDraft: typeof raw.isDraft === 'boolean' ? raw.isDraft : undefined,
+				reviewerVotes: getReviewerVotes(raw),
+			}),
 			sourceRef: raw.sourceRefName,
 			targetRef: raw.targetRefName,
 			sourceSha: isCommitSha(sourceSha) ? sourceSha : undefined,
@@ -634,6 +811,16 @@ export class AzurePullRequestWriter {
 		let snapshot: PullRequestSnapshot;
 		try {
 			snapshot = this.toPullRequestSnapshot(raw, number);
+			if (
+				options.action === 'publish' ||
+				options.action === 'convert-to-draft' ||
+				(options.action === 'create' && options.draft !== undefined)
+			) {
+				const latest = await this.readPullRequest(snapshot.number);
+				if (!(await this.isSessionCurrent())) return { ok: false, reason: 'outcome-unknown' };
+
+				snapshot = latest.pullRequest;
+			}
 		} catch {
 			return { ok: false, reason: 'outcome-unknown' };
 		}
@@ -693,8 +880,22 @@ export class AzurePullRequestWriter {
 		let status: WriteStatus | undefined;
 		switch (options.action) {
 			case 'create':
+				if (this.repository.server == null && snapshot.isDraft !== (options.draft ?? false)) break;
+				if (options.draft !== undefined && snapshot.reviewerVotes == null) break;
+
 				if (state === 'active' && sourceRef === options.sourceRef && targetRef === options.targetRef) {
 					status = 'created';
+				}
+				break;
+			case 'publish':
+			case 'convert-to-draft':
+				if (
+					state === 'active' &&
+					snapshot.isDraft === (options.action === 'convert-to-draft') &&
+					snapshot.reviewerVotes != null &&
+					sameVotes(snapshot.reviewerVotes, options.action === 'publish' ? options.expectedReviewerVotes : [])
+				) {
+					status = 'updated';
 				}
 				break;
 			case 'edit':
