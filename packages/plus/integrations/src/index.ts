@@ -172,8 +172,10 @@ export type {
 export type {
 	AzurePullRequestCreateCapabilityOptions,
 	AzurePullRequestCreateCapabilityResult,
+	AzurePullRequestDraftTransition,
 	AzurePullRequestMergeStrategy,
 	AzurePullRequestRepository,
+	AzurePullRequestReviewerVote,
 	AzurePullRequestWriteAction,
 	AzurePullRequestWriteFailure,
 	AzurePullRequestWriteOptions,

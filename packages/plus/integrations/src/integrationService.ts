@@ -1831,6 +1831,10 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		const input = { ...options };
 		if (!isAzurePullRequestWrite(input)) return { ok: false, reason: 'invalid-input' };
 
+		if (input.action === 'publish' || input.action === 'convert-to-draft') {
+			input.expectedReviewerVotes = input.expectedReviewerVotes.map(vote => ({ ...vote }));
+		}
+
 		const result = await this.withAzurePullRequestWriter(
 			input.providerId === GitSelfManagedHostIntegrationId.AzureDevOpsServer
 				? { ...input, repository: input.repositoryId }

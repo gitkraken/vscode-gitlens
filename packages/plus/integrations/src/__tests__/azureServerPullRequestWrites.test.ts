@@ -186,6 +186,42 @@ function completion(
 }
 
 suite('IntegrationManager Azure DevOps Server pull request writes', () => {
+	test('omits Services draft capabilities and rejects runtime draft requests', async () => {
+		await withServer(async (server, manager) => {
+			const capability = await manager.getAzurePullRequestCreateCapability(server.scope);
+			assert.ok(capability.ok);
+			assert.equal(capability.supportsDraft, undefined);
+			const target = await manager.resolveAzurePullRequestWriteTarget({ ...server.scope, number: 42 });
+			assert.ok(target.ok);
+			assert.equal(target.capabilities.draftTransition, undefined);
+			assert.equal(target.pullRequest.isDraft, undefined);
+			const create = {
+				...writeScope(server.scope),
+				action: 'create',
+				draft: true,
+				title: 'Draft',
+				sourceRef: sourceRef,
+				targetRef: targetRef,
+			} as const;
+			assert.deepEqual(
+				await manager.writeAzurePullRequest(create as unknown as AzureServerPullRequestWriteOptions),
+				{ ok: false, reason: 'invalid-input' },
+			);
+			const convert = {
+				...writeScope(server.scope),
+				action: 'convert-to-draft',
+				number: 42,
+				expectedReviewerVotes: [],
+				expectedVoteEffect: 'clear',
+			};
+			assert.deepEqual(await manager.writeAzurePullRequest(convert as AzureServerPullRequestWriteOptions), {
+				ok: false,
+				reason: 'invalid-input',
+			});
+			assert.equal(server.mutations().length, 0);
+		});
+	});
+
 	for (const version of ['5.0', '6.0']) {
 		for (const responseStatus of [200, 403]) {
 			test(`identifies generic reviewer refusals using Server policy evaluations (${version}, ${responseStatus})`, async () => {

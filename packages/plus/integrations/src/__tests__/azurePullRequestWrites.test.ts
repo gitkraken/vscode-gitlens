@@ -35,6 +35,9 @@ const pr = {
 	pullRequestId: 42,
 	repository: repo,
 	status: 'active',
+	isDraft: false,
+	createdBy: { id: accountId },
+	reviewers: [] as { id: string; vote: number }[],
 	title: 'Original',
 	description: 'Description',
 	sourceRefName: sourceRef,
@@ -61,6 +64,7 @@ const create = {
 	title: 'New',
 } satisfies AzurePullRequestWriteOptions;
 const repoPath = `/${organization}/${project.id}/_apis/git/repositories/${repo.id}`;
+const permissionPath = `/${organization}/_apis/permissions/2e9eb7ed-3c0a-47d4-87c1-0ffdd275fd87/16384`;
 const namedRepoPath = `/${organization}/Example%20Project/_apis/git/repositories/Example%20Repo`;
 
 type Call = { method: string; url: URL; body: Record<string, unknown> };
@@ -122,6 +126,10 @@ async function setup(auth: ProviderAuthenticationSession['type'] = 'oauth') {
 			case 'GET /_apis/accounts':
 				assert.equal(url.searchParams.get('memberId'), accountId);
 				return Response.json({ value: [{ accountName: organization }] });
+			case `GET ${permissionPath}`:
+				assert.equal(url.searchParams.get('tokens'), `repoV2/${project.id}/${repo.id}`);
+				assert.equal(url.searchParams.get('alwaysAllowAdministrators'), 'false');
+				return Response.json({ count: 1, value: [true] });
 			case `GET ${namedRepoPath}`:
 			case `GET ${repoPath}`:
 				return Response.json(repo);
@@ -141,7 +149,10 @@ async function setup(auth: ProviderAuthenticationSession['type'] = 'oauth') {
 							? [{ name: sourceRef, objectId: sourceSha }]
 							: [{ name: targetRef, objectId: fixture.targetTip }],
 				});
+			case `GET ${repoPath}/pullrequests/43`:
+				return Response.json({ ...fixture.current, pullRequestId: 43 });
 			case `POST ${repoPath}/pullrequests`:
+				fixture.current = { ...fixture.current, ...call.body };
 				return Response.json({ ...pr, ...call.body, pullRequestId: 43 }, { status: 201 });
 			case `PATCH ${repoPath}/pullrequests/42`:
 				fixture.current = { ...fixture.current, ...call.body };
@@ -161,7 +172,12 @@ suite('IntegrationManager Azure DevOps Services pull request writes', () => {
 				...scope,
 				organization: 'exampleorg',
 			});
-			assert.deepEqual(capability, { ok: true, accountId: accountId, repository: canonical });
+			assert.deepEqual(capability, {
+				ok: true,
+				accountId: accountId,
+				repository: canonical,
+				supportsDraft: true,
+			});
 
 			const result = await fixture.manager.writeAzurePullRequest(create);
 			assert.ok(result.ok);
@@ -180,6 +196,199 @@ suite('IntegrationManager Azure DevOps Services pull request writes', () => {
 				targetRefName: targetRef,
 				title: 'New',
 			});
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('creates a draft and verifies the canonical PR state and votes', async () => {
+		const fixture = await setup();
+		try {
+			const result = await fixture.manager.writeAzurePullRequest({ ...create, draft: true });
+			assert.ok(result.ok);
+			assert.equal(result.pullRequest.isDraft, true);
+			assert.deepEqual(result.pullRequest.reviewerVotes, []);
+			assert.equal(fixture.mutations().length, 1);
+			assert.equal(fixture.mutations()[0].body.isDraft, true);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('rechecks approved votes, converts to draft, and publishes', async () => {
+		const fixture = await setup();
+		try {
+			fixture.current.reviewers = [{ id: accountId, vote: 10 }];
+			const target = await fixture.manager.resolveAzurePullRequestWriteTarget({ ...scope, number: 42 });
+			assert.ok(target.ok);
+			assert.deepEqual(target.capabilities.draftTransition, { action: 'convert-to-draft', voteEffect: 'clear' });
+			const expectedReviewerVotes = [{ reviewerId: accountId, vote: 10 }];
+			assert.deepEqual(target.pullRequest.reviewerVotes, expectedReviewerVotes);
+			const convert = {
+				...address,
+				number: 42,
+				action: 'convert-to-draft',
+				expectedVoteEffect: 'clear',
+				expectedReviewerVotes: expectedReviewerVotes,
+			} as const;
+
+			fixture.current.reviewers[0].vote = -10;
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'conflict' });
+			assert.equal(fixture.mutations().length, 0);
+			fixture.current.reviewers[0].vote = 10;
+			fixture.respond = ({ method, body }) => {
+				if (method === 'PATCH' && body.isDraft === true) {
+					fixture.current.reviewers[0].vote = 0;
+				}
+				return undefined;
+			};
+			const draft = await fixture.manager.writeAzurePullRequest(convert);
+			assert.ok(draft.ok);
+			assert.equal(draft.pullRequest.isDraft, true);
+			assert.deepEqual(draft.pullRequest.reviewerVotes, []);
+			const publishTarget = await fixture.manager.resolveAzurePullRequestWriteTarget({ ...scope, number: 42 });
+			assert.ok(publishTarget.ok);
+			assert.deepEqual(publishTarget.capabilities.draftTransition, { action: 'publish', voteEffect: 'preserve' });
+			const published = await fixture.manager.writeAzurePullRequest({
+				...address,
+				action: 'publish',
+				number: 42,
+				expectedVoteEffect: 'preserve',
+				expectedReviewerVotes: [],
+			});
+			assert.ok(published.ok);
+			assert.equal(published.pullRequest.isDraft, false);
+			assert.deepEqual(published.pullRequest.reviewerVotes, []);
+			assert.deepEqual(
+				fixture.mutations().map(row => row.body),
+				[{ isDraft: true }, { isDraft: false }],
+			);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('refuses unverified, denied and stale transitions and never repeats an uncertain PATCH', async () => {
+		const fixture = await setup();
+		const convert = {
+			...address,
+			number: 42,
+			action: 'convert-to-draft',
+			expectedVoteEffect: 'clear',
+			expectedReviewerVotes: [],
+		} as const;
+		try {
+			fixture.current.createdBy = { id: repo.id };
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'forbidden' });
+			fixture.current.createdBy = { id: accountId };
+			fixture.current.isDraft = true;
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'conflict' });
+			fixture.current.isDraft = false;
+			fixture.respond = ({ method, url }) =>
+				method === 'GET' && url.pathname.endsWith('/pullrequests/42')
+					? Response.json({ ...fixture.current, reviewers: null })
+					: undefined;
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), {
+				ok: false,
+				reason: 'unsupported',
+			});
+			assert.equal(fixture.mutations().length, 0);
+
+			fixture.respond = ({ method }) => (method === 'PATCH' ? Response.json({}, { status: 403 }) : undefined);
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'forbidden' });
+			fixture.respond = undefined;
+			fixture.current.reviewers = [{ id: accountId, vote: 10 }];
+			assert.deepEqual(
+				await fixture.manager.writeAzurePullRequest({
+					...convert,
+					expectedReviewerVotes: [{ reviewerId: accountId, vote: 10 }],
+				}),
+				{ ok: false, reason: 'outcome-unknown' },
+			);
+			assert.equal(fixture.mutations().length, 2);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('keeps the approved vote snapshot when the caller edits its array during preflight', async () => {
+		const fixture = await setup();
+		try {
+			const votes = [{ reviewerId: accountId, vote: 10 }];
+			fixture.current.reviewers = [{ id: accountId, vote: -10 }];
+			fixture.respond = ({ url }) => {
+				if (url.pathname === '/_apis/profile/profiles/me') {
+					votes[0].vote = -10;
+				}
+				return undefined;
+			};
+			const result = await fixture.manager.writeAzurePullRequest({
+				...address,
+				action: 'convert-to-draft',
+				number: 42,
+				expectedVoteEffect: 'clear',
+				expectedReviewerVotes: votes,
+			});
+			assert.deepEqual(result, { ok: false, reason: 'conflict' });
+			assert.equal(fixture.mutations().length, 0);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('requires the approved effect and a canonical readback of draft creation', async () => {
+		const fixture = await setup();
+		try {
+			const invalid = await fixture.manager.writeAzurePullRequest({
+				...address,
+				action: 'convert-to-draft',
+				number: 42,
+				expectedVoteEffect: 'preserve',
+				expectedReviewerVotes: [],
+			});
+			assert.deepEqual(invalid, { ok: false, reason: 'invalid-input' });
+			assert.equal(fixture.calls.length, 0);
+			fixture.respond = ({ method, url }) => {
+				if (method === 'GET' && url.pathname.endsWith('/pullrequests/43')) {
+					return Response.json({ ...fixture.current, pullRequestId: 99 });
+				}
+				return undefined;
+			};
+			const result = await fixture.manager.writeAzurePullRequest({ ...create, draft: true });
+			assert.deepEqual(result, { ok: false, reason: 'outcome-unknown' });
+			assert.equal(fixture.mutations().length, 1);
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	test('withholds draft capabilities and rechecks the effective permission before every draft write', async () => {
+		const fixture = await setup();
+		try {
+			fixture.respond = ({ url }) =>
+				url.pathname === permissionPath ? Response.json({ value: [false] }) : undefined;
+			const capability = await fixture.manager.getAzurePullRequestCreateCapability(scope);
+			assert.ok(capability.ok);
+			assert.equal(capability.supportsDraft, undefined);
+			const target = await fixture.manager.resolveAzurePullRequestWriteTarget({ ...scope, number: 42 });
+			assert.ok(target.ok);
+			assert.equal(target.capabilities.draftTransition, undefined);
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest({ ...create, draft: true }), {
+				ok: false,
+				reason: 'forbidden',
+			});
+			const convert = {
+				...address,
+				action: 'convert-to-draft',
+				number: 42,
+				expectedVoteEffect: 'clear',
+				expectedReviewerVotes: [],
+			} as const;
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'forbidden' });
+			fixture.respond = ({ url }) =>
+				url.pathname === permissionPath ? Response.json({ value: ['true'] }) : undefined;
+			assert.deepEqual(await fixture.manager.writeAzurePullRequest(convert), { ok: false, reason: 'unknown' });
+			assert.equal(fixture.mutations().length, 0);
 		} finally {
 			fixture.dispose();
 		}

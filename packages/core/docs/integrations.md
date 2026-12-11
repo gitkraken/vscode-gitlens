@@ -1408,6 +1408,12 @@ The following `IntegrationManager` methods and their types are exported from
 | `writeAzurePullRequest`               | `connectionId`, `expectedAccountId`, `organization`, `projectId`, `repositoryId` and one of the actions below. | A typed write status and pull request receipt.                                                 |
 
 - `create` takes fully qualified `sourceRef` and `targetRef` in the selected repository, `title` and optional `description`.
+  When `supportsDraft` is true on the create capability, pass `draft: true` to create a draft.
+- `publish` and `convert-to-draft` take `number`, `expectedVoteEffect` and `expectedReviewerVotes`.
+  Use the action and vote effect from `capabilities.draftTransition` and the sorted nonzero votes from
+  `pullRequest.reviewerVotes`. Core offers these actions for active PRs authored by the selected account.
+  Before asking for confirmation, show that converting to draft clears all votes. Publishing resumes
+  review, enables voting and triggers reviewer and policy evaluation. [Azure draft PR workflow](https://learn.microsoft.com/en-us/azure/devops/repos/git/pull-requests?view=azure-devops#draft-pull-requests).
 - `edit` takes `number` and at least one of `title` or `description`. Pass an empty description to clear it.
 - `abandon` and `reactivate` take `number`.
 - `complete` takes `number`, `strategy`, `expectedSourceRef`, `expectedSourceSha`, `expectedTargetRef` and `expectedTargetSha`.
@@ -1425,6 +1431,13 @@ available for confirmation. Azure evaluates the viewer's write permissions and r
 policies at dispatch. Draft and fork PRs are unavailable for completion through this API. For drafts,
 Azure requires a ready PR. The completion contract carries the source ref in the selected repository,
 which cannot identify a fork repository.
+
+Core checks the selected user's effective repository permission to contribute to pull requests before
+offering a draft action and again before writing. A draft transition rereads the PR and compares the
+approved votes before dispatch. Azure provides no atomic vote precondition, so a vote may change
+between the read and PATCH. After dispatch, Core reads
+the canonical PR again and returns `updated` with `isDraft` and `reviewerVotes` when the state and
+vote effect match. An unconfirmed result returns `outcome-unknown`.
 
 Keep both fully qualified refs and SHAs from a resolved target with completion available. In that
 snapshot, `targetSha` is the exact live target ref tip. Azure's `lastMergeTargetCommit` describes its
