@@ -79,7 +79,7 @@ async function setup(
 			calls.filter(
 				c => c.method !== 'GET' && (c.path !== '/api/graphql' || String(c.body.query).startsWith('mutation ')),
 			),
-		permissions: { createIssue: true, updateIssue: true, reopenIssue: true, deleteWorkItem: true },
+		permissions: { createIssue: true, updateIssue: true, reopenIssue: true, deleteWorkItem: true as unknown },
 		scopes: ['api', 'read_user'],
 		accountId: 17,
 		projectSettings: { archived: false, issues_access_level: 'enabled' },
@@ -229,6 +229,27 @@ async function setup(
 suite('GitLab Self-Managed issue writes', () => {
 	const selectedIssue = { ...existing, ...selfManaged, expectedProjectPath: nested.path };
 	const selectedAddress = { ...address, ...selfManaged };
+
+	test('rejects a project URL under a lookalike installation prefix before reading permissions', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.webBaseUrl = `${selfManaged.baseUrl}-other`;
+			assert.deepEqual(await f.manager.writeGitLabIssue({ ...create, ...selfManaged }), {
+				ok: false,
+				reason: 'unknown',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(
+				f.calls.map(call => [call.method, call.path]),
+				[
+					['GET', '/api/v4/personal_access_tokens/self'],
+					['GET', '/api/v4/projects/202'],
+				],
+			);
+		} finally {
+			f.manager.dispose();
+		}
+	});
 
 	test('accepts canonical receipt URLs while sending requests to the configured path spelling', async () => {
 		const encoded = { ...selfManaged, baseUrl: selfManaged.baseUrl.replace('/services/', '/%73ervices/') };
@@ -451,6 +472,104 @@ suite('GitLab Self-Managed issue writes', () => {
 				applied: 'maybe',
 			});
 			assert.equal(f.mutations().length, 1);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	for (const [problem, permission, reason] of [
+		['denied', false, 'forbidden'],
+		['missing', undefined, 'unknown'],
+		['a string', 'true', 'unknown'],
+	] as const) {
+		test(`refuses to delete when the Work Item permission is ${problem}`, async () => {
+			const f = await setup(undefined, selfManaged);
+			try {
+				f.permissions.deleteWorkItem = permission;
+				assert.deepEqual(await f.manager.deleteGitLabIssue(selectedIssue), {
+					ok: false,
+					reason: reason,
+					mutationDispatched: false,
+				});
+				assert.ok(f.calls.some(call => String(call.body.query).startsWith('query IssueDeletePermission')));
+				assert.deepEqual(f.mutations(), []);
+			} finally {
+				f.manager.dispose();
+			}
+		});
+	}
+
+	test('reports an acknowledgement naming another project as uncertain without retrying', async () => {
+		const f = await setup(undefined, selfManaged);
+		const requests = f.recordRequests();
+		try {
+			f.respond = call =>
+				String(call.body.query).startsWith('mutation DeleteIssue')
+					? Response.json({
+							data: { workItemDelete: { errors: [], project: { id: 'gid://gitlab/Project/101' } } },
+						})
+					: undefined;
+			assert.deepEqual(await f.manager.deleteGitLabIssue(selectedIssue), {
+				ok: false,
+				reason: 'unknown',
+				applied: 'maybe',
+			});
+			assertRestWriteIntents(requests, ['POST']);
+			assert.deepEqual(
+				f.mutations().map(call => [call.method, call.path, call.body.variables]),
+				[['POST', '/api/graphql', { id: 'gid://gitlab/WorkItem/2007' }]],
+			);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('reports a server without the Work Item delete mutation as unsupported without retrying', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.respond = call =>
+				String(call.body.query).startsWith('mutation DeleteIssue')
+					? Response.json({
+							errors: [
+								{
+									message: 'Field workItemDelete is not defined',
+									extensions: { code: 'undefinedField', fieldName: 'workItemDelete' },
+								},
+							],
+						})
+					: undefined;
+			assert.deepEqual(await f.manager.deleteGitLabIssue(selectedIssue), { ok: false, reason: 'unsupported' });
+			assert.deepEqual(
+				f.mutations().map(call => [call.method, call.path]),
+				[['POST', '/api/graphql']],
+			);
+		} finally {
+			f.manager.dispose();
+		}
+	});
+
+	test('reports deletion as unsupported when the schema has no delete payload type', async () => {
+		const f = await setup(undefined, selfManaged);
+		try {
+			f.respond = call =>
+				String(call.body.query).startsWith('query IssueDeletePermission')
+					? Response.json({
+							data: {
+								input: { inputFields: [{ name: 'id' }] },
+								payload: null,
+								workItem: {
+									id: 'gid://gitlab/WorkItem/2007',
+									userPermissions: { deleteWorkItem: true },
+								},
+							},
+						})
+					: undefined;
+			assert.deepEqual(await f.manager.deleteGitLabIssue(selectedIssue), {
+				ok: false,
+				reason: 'unsupported',
+				mutationDispatched: false,
+			});
+			assert.deepEqual(f.mutations(), []);
 		} finally {
 			f.manager.dispose();
 		}
