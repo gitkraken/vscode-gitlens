@@ -527,6 +527,8 @@ export class GlGraphWrapper extends SignalWatcher(LitElement) {
 	private readonly _hostSelectionRequest = new GraphHostSelectionRequest(navigationTimeoutMs);
 	private readonly _agentAdornments = createAgentAdornmentProvider();
 	private readonly _agentGraphRuntime = withRowAdornments(gitLensGraphRuntime, [this._agentAdornments]);
+	private _agentAdornmentsRepo?: string;
+	private _agentAdornmentsRows?: readonly GitGraphRow[];
 	private _lastSelectedRowsProp?: GraphSelectedRows;
 	private _derivedHighlightCache?: {
 		anchorShas: readonly string[] | undefined;
@@ -1413,7 +1415,13 @@ export class GlGraphWrapper extends SignalWatcher(LitElement) {
 
 	override willUpdate(changedProperties: Map<PropertyKey, unknown>): void {
 		super.willUpdate(changedProperties);
-		this._agentAdornments.setRows(this.graphState.rows);
+		const { rows, selectedRepository } = this.graphState;
+		if (selectedRepository !== this._agentAdornmentsRepo) {
+			this._agentAdornmentsRepo = selectedRepository;
+			this._agentAdornments.reset(this._agentAdornmentsRows);
+		}
+		this._agentAdornmentsRows = rows;
+		this._agentAdornments.setRows(rows);
 	}
 
 	override updated(changedProperties: Map<PropertyKey, unknown>): void {
