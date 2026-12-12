@@ -1,6 +1,13 @@
 import type { GitHubApi } from '@gitlens/git-github/api/github.js';
 import type { GitHubIssueDelete, GitHubIssueWrite, IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 import type {
+	GitHubPullRequestReviewRequestOptionsQuery,
+	GitHubPullRequestReviewRequestWrite,
+	PullRequestReviewRequestOptionsResult,
+	PullRequestReviewRequestsResult,
+	PullRequestReviewRequestWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviewRequests.js';
+import type {
 	GitHubPullRequestCreateTarget,
 	GitHubPullRequestWrite,
 	GitHubPullRequestWriteTarget,
@@ -213,6 +220,19 @@ type PullRequestWriteConnection = WriteConnection & {
 export type PullRequestWriteOptions = PullRequestWriteConnection & GitHubPullRequestWrite;
 export type PullRequestWriteTargetOptions = PullRequestWriteConnection & GitHubPullRequestWriteTarget;
 export type PullRequestCreateCapabilityOptions = PullRequestWriteConnection & GitHubPullRequestCreateTarget;
+
+type PullRequestReviewRequestConnection = WriteConnection & {
+	/** GitHub.com only: a GitHub Enterprise Server connection answers `unsupported`. */
+	domain?: string;
+	/** The login the selected credential must authenticate as; another login answers `account-mismatch`. */
+	expectedLogin: string;
+};
+
+export type PullRequestReviewRequestsOptions = PullRequestReviewRequestConnection & GitHubPullRequestWriteTarget;
+export type PullRequestReviewRequestOptionsQuery = PullRequestReviewRequestConnection &
+	GitHubPullRequestReviewRequestOptionsQuery;
+export type PullRequestReviewRequestWriteOptions = PullRequestReviewRequestConnection &
+	GitHubPullRequestReviewRequestWrite;
 
 /** Neutral repository input accepted by repo-scoped provider reads. */
 export interface ProviderRepositoryInput {
@@ -1476,6 +1496,13 @@ export interface IntegrationManager {
 		options: PullRequestCreateCapabilityOptions,
 	): Promise<PullRequestCreateCapabilityResult>;
 	writePullRequest(options: PullRequestWriteOptions): Promise<PullRequestWriteResult>;
+	getPullRequestReviewRequests(options: PullRequestReviewRequestsOptions): Promise<PullRequestReviewRequestsResult>;
+	listPullRequestReviewRequestOptions(
+		options: PullRequestReviewRequestOptionsQuery,
+	): Promise<PullRequestReviewRequestOptionsResult>;
+	writePullRequestReviewRequests(
+		options: PullRequestReviewRequestWriteOptions,
+	): Promise<PullRequestReviewRequestWriteResult>;
 	resolveRepository(options: {
 		providerId?: IntegrationIds;
 		remoteUrl: string;

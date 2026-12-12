@@ -196,6 +196,10 @@ suite('IntegrationManager GitHub issue writes', () => {
 
 				assert.ok(calls[1].query.includes(`change: ${mutation}(input: $input)`));
 				assert.deepEqual(calls[1].variables, { input: variables });
+				assert.deepEqual(
+					calls.map(call => call.redirect),
+					[undefined, 'error'],
+				);
 			} finally {
 				manager.dispose();
 			}

@@ -1911,6 +1911,121 @@ pull request attached to the queue entry. If the selected credential changes whi
 a write, a confirmed result still carries its status and adds `credentialChanged: true`. Use that
 status to refresh by origin and read the snapshot under the current credential.
 
+### GitHub.com pull request review requests
+
+Three methods manage who is asked to review a GitHub.com pull request. Each one takes the same target as
+`resolvePullRequestWriteTarget` (`providerId: 'github'`, `connectionId`, `owner`, `repo`, `number` and
+`expectedNodeId`), and `expectedLogin` is required. Core checks the selected credential's live login and
+answers `account-mismatch` when it differs. A GitHub Enterprise Server connection answers `unsupported`
+before any request. A successful read or options page carries the canonical pull request snapshot. A
+successful write carries `snapshot` only when an independent read shows the change.
+`resolvePullRequestWriteTarget` reports `capabilities.requestReviews`. It is `true` on GitHub.com when the
+repository is writable, the pull request is open, and the viewer has the triage role or higher. It is
+`false` when the repository is not writable, the pull request is not open, the viewer is a reader, or on GitHub
+Enterprise Server. It is `undefined` only when none of those apply and GitHub does not report the viewer's permission;
+`canRequestReviews` follows the same rule. It is a role hint, not a promise: the token's scopes or
+fine-grained permissions can still refuse the write (see the permissions table below). The field is
+optional so that hosts which build this shape themselves, such as test doubles, keep compiling. The three
+methods are required members of `IntegrationManager`; a host that implements the interface itself instead
+of using `createIntegrationManager` must add them.
+
+| Method                                | Returns                                                                                                                                              |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getPullRequestReviewRequests`        | `reviewRequests`, the complete set of pending requests, with `users`, `teams` and a count of `others`, plus `canRequestReviews`                      |
+| `listPullRequestReviewRequestOptions` | One page of eligible `users` or `teams` for `kind: 'user' \| 'team'`, an optional `query`, a `limit` from 1 to 100 (default 30) and `cursor`         |
+| `writePullRequestReviewRequests`      | `action: 'request' \| 'remove' \| 're-request'` with explicit `users` (logins) and `teams` (slugs). Returns `requested`, `removed` or `re-requested` |
+
+**Pending requests.** Users carry `id` (node ID), `login`, and `name` and `avatarUrl` when GitHub reports
+them. Teams carry `id`, `slug`, `organization` and `name`. Each request has `asCodeOwner`. Requests for bots,
+mannequins, enterprise teams and reviewers the viewer cannot see are counted in `others` and cannot be changed
+through this API. Core reads every page of `PullRequest.reviewRequests`. Team fields need a connection that can
+read the organization's teams (`read:org`); without it, GitHub can refuse the read, which answers `forbidden`.
+GitKraken's GitHub OAuth connections request `read:org`; other tokens may lack it.
+Core never derives the set from submitted reviews, because GitHub drops a request once that reviewer submits a
+review. A successful read is complete. When a page is missing or malformed, the result is a failure (`unknown`)
+rather than a partial set.
+
+**Eligible recipients.** Users come from `Repository.collaborators` (affiliation `ALL`) when the viewer has write,
+maintain or admin access, since GitHub only lists collaborators to those roles (`coverage: 'collaborators'`).
+For triage and moderate viewers, users come from `Repository.assignableUsers`. Their coverage is
+`'assignable-users'`, which can miss read-only outside collaborators that GitHub would still accept. A reader
+gets `forbidden`. The pull request author is excluded. Teams come from `GET /repositories/{id}/teams` (the repository teams endpoint, by database ID), which
+lists teams with repository access that the viewer can see (`coverage: 'repository-teams'`). Core filters them
+by slug and name across pages. A personal repository answers an empty page with `coverage: 'not-applicable'`.
+Options are the candidates the viewer can see, not a promise that GitHub accepts them, and a missing option
+is a coverage limit, not a refusal. A page with a missing or malformed entry, or that reports another page
+without its cursor, answers `unknown` rather than a shorter list. A `cursor` appears only when another page
+exists. It is bound to the pull request node, the connection and login, the kind and the query. Any other
+combination answers `invalid-input`.
+
+GitHub checks each operation against the token separately. GitHub documents fine-grained permissions only for
+REST, so the GraphQL rows give the permission of the matching REST endpoint. See
+[fine-grained token permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens),
+[repository teams](https://docs.github.com/en/rest/repos/repos#list-repository-teams) and
+[OAuth scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps):
+
+| Operation              | GitHub call                                                               | Classic and OAuth tokens                                   | Fine-grained tokens                                         |
+| ---------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
+| Read pending requests  | GraphQL `PullRequest.reviewRequests`                                      | `repo` for a private repository, plus `read:org` for teams | Pull requests: read                                         |
+| User options           | GraphQL `Repository.collaborators` or `assignableUsers`                   | `repo` for a private repository                            | Metadata: read, or Pull requests: read for assignable users |
+| Team options           | `GET /repositories/{id}/teams`                                            | `repo`, or `public_repo` for a public repository           | Administration: read                                        |
+| `request` and `remove` | `POST` and `DELETE /repositories/{id}/pulls/{number}/requested_reviewers` | `repo`, or `public_repo` for a public repository           | Pull requests: write                                        |
+| `re-request`           | GraphQL `rerequestReviews`                                                | `repo`, or `public_repo` for a public repository           | Pull requests: write                                        |
+
+So a token that can request reviews can still fail to list teams. GitHub answers `404` instead of `403` for
+a resource the token cannot see, so a `not-found` from the target read or the team options can also mean
+missing access rather than a missing pull request or repository.
+
+**Writes.** Recipients are deduplicated case-insensitively (up to 100 of each kind), and at least one is
+required. Core first reads the target and resolves every user and team, for every action. Recipients GitHub
+would refuse or silently ignore answer `invalid-recipient` with `recipients` before any write:
+
+- `not-found`: an unknown login, or a team slug missing in the repository's organization or on a personal repository.
+- `author`: requesting or re-requesting the pull request author.
+- `not-reviewer`: re-requesting a user who has never submitted a review. A pending draft review does not
+  count; approved, changes requested, commented and dismissed reviews do.
+
+`request` sends one `POST /repositories/{id}/pulls/{number}/requested_reviewers` and `remove` one `DELETE` to
+the same path, where `id` is the repository's database ID (`fullDatabaseId`) from the first read. GitHub
+does not document this ID route; Core verified live that it answers like the owner and name route. A rename, or another
+repository taking the name, between the read and the write therefore cannot redirect the write. Both send
+only the named recipients, so requests added by others are kept, even if they arrive between the read and
+the write. `re-request` sends GraphQL `rerequestReviews` with the resolved node IDs. Core answers `unknown`
+without writing when the first read is incomplete: a missing or malformed recipient, author or count of
+submitted reviews, a user that is absent without GitHub's `NOT_FOUND` error, or, for `request` and `remove`,
+no repository ID. The same applies to every read: a malformed entry anywhere answers `unknown`.
+GitHub's REST `requested_reviewers/rerequest` answered HTTP 500 to the refused cases Core probed, so it is not
+used. GitHub's GraphQL `requestReviews` without `union: true` replaces the whole set, and it ignores refused
+recipients without an error. Core uses neither.
+
+Each write is sent once, without retries or redirects, through the host's `fetchMutation` when it provides
+one. A `422` naming non-collaborators answers `invalid-recipient`. The refused recipient is attributed only when the write named exactly one, since GitHub
+does not say which one it refused. Other failures are `forbidden`, `rate-limit`, `not-found`,
+`invalid-input` (any other `422`), and `blocked` when the pull request is not open or the repository is
+archived or locked. A reader gets `forbidden` before the write.
+
+GitHub's receipt for the same pull request confirms a write when it lists every requested or re-requested
+user as pending, or every removed recipient as absent. A requested team is confirmed by the receipt alone,
+since GitHub refuses an invalid REST team with a `422` and code review assignment can replace the team with
+members. A re-requested team must appear in the receipt. A receipt with a malformed entry, or a re-request
+receipt that has more than one page, confirms nothing. Otherwise a fresh read must show the change. A lost reply, a server error, a receipt for another
+pull request, or a reply that neither the receipt nor the read confirms answers `outcome-unknown`, for
+example when `rerequestReviews` ignores a recipient or code review assignment replaces a re-requested team.
+Never resend after `outcome-unknown`. Read the requests again instead.
+
+A confirmed write carries `snapshot` (`pullRequest` and the pending `reviewRequests`) only when an
+independent read after the write shows the change. A team that code review assignment replaces with members,
+a read that lags behind the write, or a failed read leave the result without `snapshot`. When the selected
+credential changed during the write or the read, the result has no `snapshot` and carries
+`credentialChanged: true`. In every case without a snapshot, refresh before showing the new state.
+
+GitHub documents that requesting a review needs write access, while its repository roles table grants it to
+triage. GitHub enforces its own rule when it receives the write. See
+[review requests](https://docs.github.com/en/rest/pulls/review-requests),
+[requesting a review](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/requesting-a-pull-request-review),
+[repository roles](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization) and
+[team review assignment](https://docs.github.com/en/organizations/organizing-members-into-teams/managing-code-review-settings-for-your-team).
+
 ## 5. Paging
 
 Two mechanisms live behind one shape, and they are **not** interchangeable:
