@@ -73,6 +73,7 @@ interface LinkedConfirmation {
 	readonly added: AddedRemoteRule;
 	readonly scope: RemoteRulesScope;
 	readonly source: Source;
+	readonly exampleProvider: RemoteProvider | null | undefined;
 }
 
 const remoteHostTypeIcons: Record<RemoteHostType, string> = {
@@ -146,6 +147,21 @@ export async function showRemoteSetupFlow(
 		const outcome = await setUpRemoteWithAgent(container, repo, target, source);
 		if (outcome === 'dispatched') return { status: 'delegated', remote: target.remote.name };
 		if (outcome === 'failed') return { status: 'cancelled' };
+
+		const targetName: string = target.remote.name;
+		const refreshed: UnrecognizedRemote | undefined = (await getUnrecognizedRemotes(repo)).find(
+			r => r.remote.name === targetName,
+		);
+		if (refreshed == null) {
+			return explainNothingToSetUp(container, repo, { ...options, remote: targetName });
+		}
+
+		if (!areSameRemoteUrls(refreshed.remote, target.remote)) {
+			const refreshedAlias = isLikelySshAlias(refreshed.remote);
+			aliasPicker = refreshedAlias;
+			hostTypes = refreshedAlias ? { types: [], hinted: 0 } : getRemoteHostTypes(refreshed.remote);
+		}
+		target = refreshed;
 	}
 
 	switch (choice?.action) {
@@ -179,6 +195,15 @@ export async function showRemoteSetupFlow(
 		default:
 			return { status: 'cancelled' };
 	}
+}
+
+function areSameRemoteUrls(a: GitRemote, b: GitRemote): boolean {
+	const key = (r: GitRemote): string =>
+		r.urls
+			.map(u => `${u.type} ${u.url}`)
+			.sort()
+			.join('\n');
+	return key(a) === key(b);
 }
 
 export async function markRemoteHostNoWebInterface(
@@ -441,6 +466,7 @@ export async function finishSavedRemoteRule(
 	rule: RemotesConfigLike,
 	added: AddedRemoteRule,
 	source: Source,
+	exampleProvider?: RemoteProvider | null,
 ): Promise<RemoteSetupResult> {
 	const confirmation: LinkedConfirmation = {
 		domain: domain,
@@ -449,6 +475,7 @@ export async function finishSavedRemoteRule(
 		added: added,
 		scope: toRemoteRulesScope(added.target),
 		source: source,
+		exampleProvider: exampleProvider,
 	};
 
 	const linked = await waitForRemoteProvider(container, repo, remoteName);
@@ -511,7 +538,10 @@ async function showLinkedConfirmation(
 	const { domain, type, rule, scope, source } = confirmation;
 
 	const label = getRemoteHostTypeLabel(type);
-	const example = await getCommitExample(repo, remote);
+	const example =
+		confirmation.exampleProvider === null
+			? undefined
+			: await getCommitExample(repo, remote.name, confirmation.exampleProvider ?? remote.provider);
 	const message = getLinkedMessage(scope, domain, label, example);
 
 	const undo: MessageItem = { title: l10n.t('Undo') };
@@ -607,14 +637,15 @@ async function showNoWebInterfaceConfirmation(
 
 async function getCommitExample(
 	repo: GlRepository,
-	remote: GitRemote<RemoteProvider>,
+	remoteName: string,
+	provider: RemoteProvider,
 ): Promise<{ sha: string; url: string } | undefined> {
 	let url: string | undefined;
 	let sha: string | undefined;
 	try {
-		const refs = [`${remote.name}/HEAD`];
+		const refs = [`${remoteName}/HEAD`];
 		const branch = await repo.git.branches.getBranch();
-		if (branch?.upstream != null && !branch.upstream.missing && branch.remoteName === remote.name) {
+		if (branch?.upstream != null && !branch.upstream.missing && branch.remoteName === remoteName) {
 			refs.unshift(branch.upstream.name);
 		}
 
@@ -627,7 +658,7 @@ async function getCommitExample(
 		}
 		if (sha == null) return undefined;
 
-		url = await remote.provider.url({ type: RemoteResourceType.Commit, sha: sha });
+		url = await provider.url({ type: RemoteResourceType.Commit, sha: sha });
 	} catch {
 		return undefined;
 	}
