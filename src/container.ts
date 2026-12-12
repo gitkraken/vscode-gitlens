@@ -46,6 +46,7 @@ import { LineHoverController } from './hovers/lineHoverController.js';
 import { OnboardingService } from './onboarding/onboardingService.js';
 import { UsageTracker } from './onboarding/usageTracker.js';
 import { WalkthroughStateProvider } from './onboarding/walkthroughStateProvider.js';
+import { RemoteSetupAgentChannels } from './plus/agents/remoteSetupAgent.js';
 import { AIProviderService } from './plus/ai/aiProviderService.js';
 import { AutoRebaseService } from './plus/coretools/conflict/autoRebaseService.js';
 import { StackRebaseService } from './plus/coretools/conflict/stackRebaseService.js';
@@ -776,6 +777,14 @@ export class Container {
 	private readonly _rebaseEditor: RebaseEditorProvider;
 	get rebaseEditor(): RebaseEditorProvider {
 		return this._rebaseEditor;
+	}
+
+	private _remoteSetupAgents: RemoteSetupAgentChannels | undefined;
+	get remoteSetupAgents(): RemoteSetupAgentChannels {
+		if (this._remoteSetupAgents == null) {
+			this._disposables.push((this._remoteSetupAgents = new RemoteSetupAgentChannels(this)));
+		}
+		return this._remoteSetupAgents;
 	}
 
 	private _repositoryIdentity: RepositoryIdentityService | undefined;

@@ -126,4 +126,13 @@ suite('RunPromptInAgentCommand — a failed dispatch', () => {
 		await settle();
 		assert.deepStrictEqual(offers, []);
 	});
+
+	test('does not dispatch once isCurrent says the setup ended, and says so instead of offering a retry', async () => {
+		assert.strictEqual(await run({ waitForRetry: true, isCurrent: () => false }), 'failed');
+
+		assert.strictEqual(showWarningMessage.callCount, 1);
+		assert.deepStrictEqual(showWarningMessage.firstCall.args, [
+			'This setup has ended; start it again from GitLens.',
+		]);
+	});
 });
