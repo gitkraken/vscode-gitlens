@@ -18,6 +18,7 @@ let untrustedInlineMarked: Marked | undefined;
 const blockMarkedByMode = new Map<`${BlockRenderMode}${'' | '|untrusted'}`, Marked>();
 /** Instances for call sites that allow command links, keyed by the identity of their (module-level) allowed list */
 const blockMarkedByAllowedCommands = new WeakMap<readonly string[], Map<BlockRenderMode, Marked>>();
+const ownDirectionTags = new Set(['P', 'UL', 'OL', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
 
 @customElement('gl-markdown')
 export class GlMarkdown extends LitElement {
@@ -243,9 +244,10 @@ export class GlMarkdown extends LitElement {
 	@property({ attribute: false })
 	allowedCommands?: readonly string[];
 
-	/** Takes the block's direction from the content's first strong character instead of the UI's. Only for text
-	 *  someone wrote (a commit message, a description) — never for a template that merely starts with a name.
-	 *  Has no effect on `inline`, which always takes its content's direction. */
+	/** Takes direction from the content instead of the UI's: the block from its first strong character, and
+	 *  each top-level paragraph, list, quote and heading from its own. Only for text someone wrote (a commit
+	 *  message, a description) — never for a template that merely starts with a name. Has no effect on
+	 *  `inline`, which always takes its content's direction. */
 	@property({ type: Boolean, attribute: 'auto-direction' })
 	autoDirection = false;
 
@@ -266,6 +268,16 @@ export class GlMarkdown extends LitElement {
 				applyCspSafeStyles(el, declarations);
 			}
 			el.removeAttribute('data-gl-style');
+		}
+
+		// KEEP: set after render, not in the renderer's HTML: rowLeadingRegex matches bare <p>/<li>/<h1-6> tags
+		const block = this.renderRoot.querySelector('.markdown-block[dir="auto"]');
+		if (block != null) {
+			for (const child of block.children) {
+				if (ownDirectionTags.has(child.tagName) && !child.hasAttribute('dir')) {
+					child.setAttribute('dir', 'auto');
+				}
+			}
 		}
 	}
 
