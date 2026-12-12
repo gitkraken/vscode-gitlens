@@ -25,13 +25,14 @@ import {
 	getUnrecognizedRemotes,
 	setRemoteHostNoWebInterface,
 } from '../git/utils/-webview/remote.utils.js';
-import type { RemoteHostType } from '../git/utils/remoteRules.utils.js';
+import type { AgentRemoteRuleType, RemoteHostType } from '../git/utils/remoteRules.utils.js';
 import {
 	getRemoteHostTypes,
 	isLikelySshAlias,
 	proposeRemoteRule,
 	verifyRemoteRule,
 } from '../git/utils/remoteRules.utils.js';
+import { canSetUpRemoteWithAgent, setUpRemoteWithAgent } from '../plus/agents/remoteSetupAgent.js';
 import { executeCommand } from '../system/-webview/command.js';
 import { getQuickPickIgnoreFocusOut } from '../system/-webview/vscode.js';
 import { openTextEditor } from '../system/-webview/vscode/editors.js';
@@ -42,7 +43,7 @@ import { createQuickPickItemOfT, createQuickPickSeparator } from './items/common
 export type RemoteSetupResult =
 	| { readonly status: 'linked'; readonly remote: GitRemote<RemoteProvider>; readonly provider: RemoteProvider }
 	| { readonly status: 'nothingToSetUp'; readonly reason: 'recognized' | 'marked' | 'missing' | 'noHost' }
-	| { readonly status: 'noWebInterface' | 'openedSettings' | 'cancelled' };
+	| { readonly status: 'noWebInterface' | 'openedSettings' | 'delegated' | 'cancelled' };
 
 type RemoteSetupOptions = {
 	readonly remote?: string;
@@ -59,13 +60,14 @@ type RemoteRulesScope = 'user' | 'workspace' | 'workspaceFolder';
 type RemoteSetupChoice =
 	| { readonly action: 'hostType'; readonly type: RemoteHostType }
 	| { readonly action: 'custom' }
+	| { readonly action: 'agent' }
 	| { readonly action: 'noWebInterface' };
 
 type RemoteAliasChoice = RemoteSetupChoice | { readonly action: 'realHost' };
 
 interface LinkedConfirmation {
 	readonly domain: string;
-	readonly type: RemoteHostType;
+	readonly type: AgentRemoteRuleType;
 	readonly rule: RemotesConfigLike;
 	readonly added: AddedRemoteRule;
 	readonly scope: RemoteRulesScope;
@@ -81,7 +83,7 @@ const remoteHostTypeIcons: Record<RemoteHostType, string> = {
 	Gerrit: 'gitlens-provider-gerrit',
 };
 
-const selfManagedIntegrationIds: Partial<Record<RemoteHostType, SupportedCloudIntegrationIds>> = {
+const selfManagedIntegrationIds: Partial<Record<AgentRemoteRuleType, SupportedCloudIntegrationIds>> = {
 	GitHub: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
 	GitLab: GitSelfManagedHostIntegrationId.CloudGitLabSelfHosted,
 	BitbucketServer: GitSelfManagedHostIntegrationId.BitbucketServer,
@@ -117,10 +119,12 @@ export async function showRemoteSetupFlow(
 		source,
 	);
 
-	let choice = alias ? await pickAliasChoice(target) : await pickHostChoice(target, types, hinted);
+	let choice = alias
+		? await pickAliasChoice(container, target)
+		: await pickHostChoice(container, target, types, hinted);
 	if (choice?.action === 'realHost') {
 		const real = getRemoteHostTypes(target.remote);
-		choice = await pickHostChoice(target, real.types, real.hinted);
+		choice = await pickHostChoice(container, target, real.types, real.hinted);
 	}
 
 	container.telemetry.sendEvent(
@@ -154,6 +158,11 @@ export async function showRemoteSetupFlow(
 			}
 			return { status: 'openedSettings' };
 		}
+
+		case 'agent':
+			return (await setUpRemoteWithAgent(container, repo, target, source)) === 'dispatched'
+				? { status: 'delegated' }
+				: { status: 'cancelled' };
 
 		case 'noWebInterface':
 			await markRemoteHostNoWebInterface(container, target.domain, source);
@@ -336,9 +345,7 @@ async function setUpRemoteHostType(
 	if (verification.status === 'shadowed') {
 		container.telemetry.sendEvent('remoteProviders/setup/completed', { result: 'shadowed', type: type }, source);
 
-		const scope = getEffectiveRemoteRulesScope(repo);
-		void window.showInformationMessage(getShadowedMessage(scope, domain));
-		openRemoteRule(repo, scope, verification.by);
+		showShadowedRemoteRule(repo, domain, verification.by);
 		return { status: 'openedSettings' };
 	}
 
@@ -376,17 +383,56 @@ async function setUpRemoteHostType(
 		return { status: 'openedSettings' };
 	}
 
-	let added: AddedRemoteRule;
+	return saveRemoteRule(container, repo, remote.name, domain, type, rule, source);
+}
+
+export function showShadowedRemoteRule(repo: GlRepository, domain: string, by: RemotesConfigLike): void {
+	const scope = getEffectiveRemoteRulesScope(repo);
+	void window.showInformationMessage(getShadowedMessage(scope, domain));
+	openRemoteRule(repo, scope, by);
+}
+
+async function saveRemoteRule(
+	container: Container,
+	repo: GlRepository,
+	remoteName: string,
+	domain: string,
+	type: AgentRemoteRuleType,
+	rule: RemotesConfigLike,
+	source: Source,
+): Promise<RemoteSetupResult> {
+	const added = await addRemoteRuleWithErrorToast(repo, domain, rule);
+	if (added == null) return { status: 'cancelled' };
+
+	return finishSavedRemoteRule(container, repo, remoteName, domain, type, rule, added, source);
+}
+
+export async function addRemoteRuleWithErrorToast(
+	repo: GlRepository,
+	domain: string,
+	rule: RemotesConfigLike,
+): Promise<AddedRemoteRule | undefined> {
 	try {
-		added = await addRemoteRule(repo, rule);
+		return await addRemoteRule(repo, rule);
 	} catch (ex) {
 		Logger.error(ex, 'showRemoteSetupFlow');
 		void window.showErrorMessage(
 			l10n.t('Unable to save the rule for {0}: {1}', domain, getPresentableErrorMessage(ex)),
 		);
-		return { status: 'cancelled' };
+		return undefined;
 	}
+}
 
+export async function finishSavedRemoteRule(
+	container: Container,
+	repo: GlRepository,
+	remoteName: string,
+	domain: string,
+	type: AgentRemoteRuleType,
+	rule: RemotesConfigLike,
+	added: AddedRemoteRule,
+	source: Source,
+): Promise<RemoteSetupResult> {
 	const confirmation: LinkedConfirmation = {
 		domain: domain,
 		type: type,
@@ -396,7 +442,7 @@ async function setUpRemoteHostType(
 		source: source,
 	};
 
-	const linked = await waitForRemoteProvider(container, repo, remote.name);
+	const linked = await waitForRemoteProvider(container, repo, remoteName);
 	container.telemetry.sendEvent(
 		'remoteProviders/setup/completed',
 		{ result: linked != null ? 'linked' : 'notPickedUp', type: type, target: confirmation.scope },
@@ -404,7 +450,7 @@ async function setUpRemoteHostType(
 	);
 
 	if (linked == null) {
-		void showNotPickedUpMessage(container, repo, remote.name, confirmation);
+		void showNotPickedUpMessage(container, repo, remoteName, confirmation);
 		return { status: 'cancelled' };
 	}
 
@@ -641,7 +687,7 @@ function getShadowedMessage(scope: RemoteRulesScope, domain: string): string {
 	}
 }
 
-function getRemoteHostTypeLabel(type: RemoteHostType): string {
+function getRemoteHostTypeLabel(type: AgentRemoteRuleType): string {
 	switch (type) {
 		case 'GitHub':
 			return 'GitHub Enterprise Server';
@@ -659,6 +705,8 @@ function getRemoteHostTypeLabel(type: RemoteHostType): string {
 			return 'Azure DevOps Server';
 		case 'Gerrit':
 			return 'Gerrit';
+		case 'Custom':
+			return l10n.t('Custom URLs');
 	}
 }
 
@@ -764,11 +812,21 @@ function getRepoNameResolver(
 	};
 }
 
-function pickAliasChoice(target: UnrecognizedRemote): Promise<RemoteAliasChoice | undefined> {
+function pickAliasChoice(container: Container, target: UnrecognizedRemote): Promise<RemoteAliasChoice | undefined> {
 	return showQuickPickOfT<RemoteAliasChoice>(
 		l10n.t('{0} ({1}) looks like an SSH host alias', target.domain, target.remote.name),
 		l10n.t("GitLens can't resolve SSH host aliases yet; choose how to set up {0}", target.remote.name),
 		[
+			...(canSetUpRemoteWithAgent(container)
+				? [
+						createAgentItem(
+							l10n.t(
+								'An agent finds the real host behind {0} and writes the URLs for you',
+								target.domain,
+							),
+						),
+					]
+				: []),
 			createQuickPickItemOfT<RemoteAliasChoice>(
 				{
 					label: l10n.t('Set Up Custom URLs...'),
@@ -794,6 +852,7 @@ function pickAliasChoice(target: UnrecognizedRemote): Promise<RemoteAliasChoice 
 }
 
 function pickHostChoice(
+	container: Container,
 	target: UnrecognizedRemote,
 	types: RemoteHostType[],
 	hinted: number,
@@ -819,14 +878,27 @@ function pickHostChoice(
 			},
 			{ action: 'custom' },
 		),
-		createQuickPickSeparator(),
-		createNoWebInterfaceItem(target.domain),
 	);
+	if (canSetUpRemoteWithAgent(container)) {
+		items.push(
+			createAgentItem(
+				l10n.t('An agent works out what runs on {0} and sends GitLens a rule to check', target.domain),
+			),
+		);
+	}
+	items.push(createQuickPickSeparator(), createNoWebInterfaceItem(target.domain));
 
 	return showQuickPickOfT(
 		l10n.t("GitLens doesn't recognize {0} ({1})", target.domain, target.remote.name),
 		l10n.t('Choose what runs on {0} — a host type is saved as a rule in your settings', target.domain),
 		items,
+	);
+}
+
+function createAgentItem(detail: string): QuickPickItemOfT<RemoteSetupChoice> {
+	return createQuickPickItemOfT<RemoteSetupChoice>(
+		{ label: l10n.t('Set Up with an Agent...'), detail: detail, iconPath: new ThemeIcon('sparkle') },
+		{ action: 'agent' },
 	);
 }
 
