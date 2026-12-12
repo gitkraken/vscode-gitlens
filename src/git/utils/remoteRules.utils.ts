@@ -1,13 +1,19 @@
 import type { GitRemote } from '@gitlens/git/models/remote.js';
-import type { RemoteProvider, RemoteProviderId } from '@gitlens/git/models/remoteProvider.js';
+import type { RemoteProvider, RemoteProviderId, RemotesUrlsConfig } from '@gitlens/git/models/remoteProvider.js';
 import { createRemoteProviderMatcher } from '@gitlens/git/remotes/matcher.js';
 import { parseGitRemoteUrl } from '@gitlens/git/utils/remote.utils.js';
 import type { ConfiguredIntegrationDescriptor } from '@gitlens/integrations/index.js';
-import { escapeRegex } from '@gitlens/utils/string.js';
+import { escapeRegex, getTokensFromTemplate } from '@gitlens/utils/string.js';
 import type { RemotesConfigLike } from '../remotes/remoteProviderConfigs.js';
 import { buildRemoteProviderConfigs, customRemoteTypeToProviderId } from '../remotes/remoteProviderConfigs.js';
 
 export type RemoteHostType = 'GitHub' | 'GitLab' | 'BitbucketServer' | 'Gitea' | 'AzureDevOps' | 'Gerrit';
+
+export type AgentRemoteRuleType = RemoteHostType | 'Custom';
+
+export type AgentRemoteRule =
+	| { readonly rule: RemotesConfigLike; readonly type: AgentRemoteRuleType; readonly linkHost: string | undefined }
+	| { readonly error: string };
 
 export type RemoteRuleVerification =
 	| { status: 'ok'; provider: RemoteProvider }
@@ -24,6 +30,31 @@ const remoteHostTypes: readonly RemoteHostType[] = [
 	'AzureDevOps',
 	'Gerrit',
 ];
+
+type AgentUrlTemplateKey = Exclude<keyof RemotesUrlsConfig, 'avatar'>;
+
+const agentRuleKeys: ReadonlySet<string> = new Set(['type', 'urls']);
+
+const agentUrlTemplateTokens: Record<AgentUrlTemplateKey, readonly string[] | undefined> = {
+	repository: ['repo'],
+	branches: ['repo'],
+	branch: ['branch'],
+	commit: ['id'],
+	file: ['file'],
+	fileInBranch: ['file', 'branch'],
+	fileInCommit: ['file', 'id'],
+	fileLine: ['line'],
+	fileRange: ['start', 'end'],
+	comparison: undefined,
+	createPullRequest: undefined,
+};
+
+const agentOptionalUrlTemplateKeys: ReadonlySet<string> = new Set(['comparison', 'createPullRequest']);
+const agentFragmentUrlTemplateKeys: ReadonlySet<string> = new Set(['fileLine', 'fileRange']);
+
+const agentUrlTemplateMaxLength = 2048;
+const whitespaceOrControlCharRegex = /[\s\p{Cc}]/u;
+const urlTemplateOriginRegex = /^(https?):\/\/([a-z0-9_.-]+|\[[0-9a-f:.]+\])(?::(\d{1,5}))?\//i;
 
 const azureDevOpsPathRegex = /\/_git\//i;
 const bitbucketServerPathRegex = /\/scm\//i;
@@ -78,8 +109,51 @@ export function proposeRemoteRule(remote: GitRemote, type: RemoteHostType): Remo
 		if (regex != null) return { type: type, regex: regex };
 	}
 
-	const domain = remote.domain.toLowerCase();
-	return { type: type, domain: isWebScheme(remote.scheme) ? domain : domain.replace(portRegex, '') };
+	return { type: type, domain: getRemoteRuleDomain(remote) };
+}
+
+export function buildAgentRemoteRule(remote: GitRemote, input: unknown): AgentRemoteRule {
+	if (input == null || typeof input !== 'object' || Array.isArray(input)) {
+		return { error: 'The rule must be a JSON object.' };
+	}
+
+	const fields = input as Record<string, unknown>;
+	for (const key of Object.keys(fields)) {
+		if (!agentRuleKeys.has(key)) {
+			return {
+				error: `The rule can't set "${key}": GitLens sets the domain itself; send only type and urls.`,
+			};
+		}
+	}
+
+	const { type, urls } = fields;
+	if (typeof type !== 'string' || (type !== 'Custom' && !remoteHostTypes.includes(type as RemoteHostType))) {
+		return { error: `"type" must be one of ${[...remoteHostTypes, 'Custom'].join(', ')}.` };
+	}
+
+	if (type !== 'Custom') {
+		if (urls !== undefined) {
+			return { error: `"urls" is only for a Custom rule; GitLens builds the URLs for ${type} itself.` };
+		}
+
+		return {
+			rule: proposeRemoteRule(remote, type as RemoteHostType),
+			type: type as RemoteHostType,
+			linkHost: undefined,
+		};
+	}
+
+	const templates = buildAgentUrlTemplates(urls);
+	if ('error' in templates) return templates;
+
+	const rule: RemotesConfigLike = {
+		type: 'Custom',
+		domain: getRemoteRuleDomain(remote),
+		urls: templates.urls,
+	};
+
+	const remoteHost = remote.domain.replace(portRegex, '').toLowerCase();
+	return { rule: rule, type: 'Custom', linkHost: templates.host !== remoteHost ? templates.host : undefined };
 }
 
 export function verifyRemoteRule(
@@ -106,6 +180,100 @@ export function verifyRemoteRule(
 	return { status: 'failed', reason: effective };
 }
 
+function buildAgentUrlTemplates(
+	input: unknown,
+): { readonly urls: RemotesUrlsConfig; readonly host: string } | { readonly error: string } {
+	if (input == null || typeof input !== 'object' || Array.isArray(input)) {
+		return { error: 'A Custom rule needs "urls", a JSON object of URL templates.' };
+	}
+
+	const values = input as Record<string, unknown>;
+	for (const key of Object.keys(values)) {
+		if (key === 'avatar') {
+			return {
+				error: '"urls.avatar" is not allowed: it would send the email address of every commit author to the host.',
+			};
+		}
+		if (!Object.hasOwn(agentUrlTemplateTokens, key)) {
+			return {
+				error: `"urls.${key}" is not a URL template GitLens knows; use ${Object.keys(agentUrlTemplateTokens).join(', ')}.`,
+			};
+		}
+	}
+
+	const urls: Partial<Record<AgentUrlTemplateKey, string>> = {};
+	let origin: { readonly key: string; readonly value: string; readonly host: string } | undefined;
+	for (const [key, tokens] of Object.entries(agentUrlTemplateTokens) as [
+		AgentUrlTemplateKey,
+		readonly string[] | undefined,
+	][]) {
+		const template = values[key];
+		if (template === undefined) {
+			if (agentOptionalUrlTemplateKeys.has(key)) continue;
+
+			return { error: `"urls.${key}" is required for a Custom rule.` };
+		}
+
+		if (
+			typeof template !== 'string' ||
+			!template ||
+			template.length > agentUrlTemplateMaxLength ||
+			whitespaceOrControlCharRegex.test(template)
+		) {
+			return {
+				error: `"urls.${key}" must be text of at most ${agentUrlTemplateMaxLength} characters, with no spaces or control characters.`,
+			};
+		}
+
+		if (agentFragmentUrlTemplateKeys.has(key)) {
+			if (template.includes('://')) {
+				return { error: `"urls.${key}" must be a fragment like "#L\${line}", not a full URL.` };
+			}
+		} else {
+			const match = urlTemplateOriginRegex.exec(template);
+			if (match == null) {
+				return {
+					error: `"urls.${key}" must start with http:// or https:// and a literal host (no user name, no \${...}), followed by "/".`,
+				};
+			}
+
+			const [, scheme, host, port] = match;
+			const value = getUrlTemplateOrigin(scheme, host, port);
+			if (origin == null) {
+				origin = { key: key, value: value, host: host.toLowerCase() };
+			} else if (value !== origin.value) {
+				return {
+					error: `Every URL template must be on one origin: "urls.${key}" is on ${value}, but "urls.${origin.key}" is on ${origin.value}.`,
+				};
+			}
+		}
+
+		if (tokens != null) {
+			const keys = new Set(getTokensFromTemplate(template).map(t => t.key));
+			const missing = tokens.find(t => !keys.has(t) && !keys.has(`${t}_encoded`));
+			if (missing != null) {
+				return { error: `"urls.${key}" must contain \${${missing}}.` };
+			}
+		}
+
+		if (!agentFragmentUrlTemplateKeys.has(key)) {
+			const keys = new Set(getTokensFromTemplate(template).map(t => t.key));
+			const hasRepo = (name: string): boolean => keys.has(name) || keys.has(`${name}_encoded`);
+			if (!hasRepo('repo') && !(hasRepo('repoBase') && hasRepo('repoPath'))) {
+				return {
+					error: `"urls.${key}" must contain \${repo} (or both \${repoBase} and \${repoPath}), so the rule works for every repository on the host, not just one.`,
+				};
+			}
+		}
+
+		urls[key] = template;
+	}
+
+	if (origin == null) return { error: 'A Custom rule needs "urls", a JSON object of URL templates.' };
+
+	return { urls: urls as RemotesUrlsConfig, host: origin.host };
+}
+
 function getBitbucketServerContextPathRegex(remote: GitRemote): string | undefined {
 	for (const { url } of remote.urls) {
 		const [scheme, domain, path] = parseGitRemoteUrl(url);
@@ -120,8 +288,19 @@ function getBitbucketServerContextPathRegex(remote: GitRemote): string | undefin
 	return undefined;
 }
 
+function getRemoteRuleDomain(remote: GitRemote): string {
+	const domain = remote.domain.toLowerCase();
+	return isWebScheme(remote.scheme) ? domain : domain.replace(portRegex, '');
+}
+
+function getUrlTemplateOrigin(scheme: string, host: string, port: string | undefined): string {
+	const protocol = scheme.toLowerCase();
+	const defaultPort = protocol === 'https' ? '443' : '80';
+	return `${protocol}://${host.toLowerCase()}${port != null && port !== defaultPort ? `:${port}` : ''}`;
+}
+
 function hasRepository(provider: RemoteProvider): boolean {
-	if (provider.id === 'gerrit') return Boolean(provider.path);
+	if (provider.id === 'gerrit' || provider.id === 'custom') return Boolean(provider.path);
 
 	return Boolean(provider.owner && provider.repoName);
 }
