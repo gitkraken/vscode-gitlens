@@ -119,6 +119,13 @@ export async function setUpRemoteWithAgent(
 				autoExecute: true,
 				source: source.source,
 				waitForRetry: true,
+				onRetryOffer: offered => {
+					if (offered) {
+						channel?.pauseExpiry();
+					} else {
+						channel?.restartExpiry();
+					}
+				},
 			},
 		);
 		// KEEP: a failed dispatch may have copied the prompt for the user to paste, so only a cancel closes the channel
@@ -203,6 +210,10 @@ class RemoteSetupAgentChannel {
 		clearTimeout(this._expiry);
 		this._registration.dispose();
 		this.onClose(this);
+	}
+
+	pauseExpiry(): void {
+		clearTimeout(this._expiry);
 	}
 
 	restartExpiry(): void {
@@ -312,7 +323,7 @@ class RemoteSetupAgentChannel {
 
 		const links = await getRuleLinks(repo, remote.name, linkProvider);
 		if (crossOrigin && linkOrigin != null) {
-			this.confirmCrossOriginRule(type, rule, linkOrigin, links).catch((ex: unknown) =>
+			this.confirmCrossOriginRule(type, rule, linkOrigin, links, linkProvider).catch((ex: unknown) =>
 				Logger.error(ex, 'RemoteSetupAgentChannel'),
 			);
 			return { ok: true, pending: 'user-confirmation', links: links };
@@ -339,13 +350,14 @@ class RemoteSetupAgentChannel {
 			rule,
 			saved.added,
 			this.source,
+			linkProvider ?? null,
 		).catch((ex: unknown) => Logger.error(ex, 'RemoteSetupAgentChannel'));
 		return { ok: true, links: links };
 	}
 
 	private async getTarget(): Promise<RemoteSetupAgentTarget> {
 		const repo = this.container.git.getRepository(this.repoPath);
-		if (repo?.path !== this.repoPath) return { status: 'missing' };
+		if (repo?.path !== this.repoPath || !repo.opened) return { status: 'missing' };
 
 		const remote = (await repo.git.remotes.getRemotes()).find(r => r.name === this.remoteName);
 		if (remote == null) return { status: 'missing' };
@@ -366,7 +378,12 @@ class RemoteSetupAgentChannel {
 			getEffectiveRemoteRules(repo),
 			this.container.integrations.getConfigured(),
 		);
-		return verification.status === 'ok' ? verification.provider : undefined;
+		if (verification.status !== 'ok') {
+			Logger.warn(`RemoteSetupAgentChannel: the sanitized copy of remote '${remote.name}' did not verify`);
+			return undefined;
+		}
+
+		return verification.provider;
 	}
 
 	private async revalidate(rule: RemotesConfigLike): Promise<RemoteSetupAgentRejection | undefined> {
@@ -400,6 +417,7 @@ class RemoteSetupAgentChannel {
 		rule: RemotesConfigLike,
 		linkOrigin: string,
 		links: RemoteSetupAgentLinks,
+		linkProvider: RemoteProvider | undefined,
 	): Promise<void> {
 		const save: MessageItem = { title: l10n.t('Save Rule') };
 		const example = links.commit ?? links.repository;
@@ -442,6 +460,7 @@ class RemoteSetupAgentChannel {
 			rule,
 			saved.added,
 			this.source,
+			linkProvider ?? null,
 		);
 	}
 
@@ -461,8 +480,8 @@ class RemoteSetupAgentChannel {
 
 		void window.showInformationMessage(
 			rejection.reason === 'recognized'
-				? l10n.t("{0} was set up another way, so the agent's rule wasn't saved.", this.remoteName)
-				: l10n.t("The agent's rule no longer matches {0}, so it wasn't saved.", this.remoteName),
+				? l10n.t("The remote {0} was set up another way, so the agent's rule wasn't saved.", this.remoteName)
+				: l10n.t("The agent's rule no longer matches the remote {0}, so it wasn't saved.", this.remoteName),
 		);
 	}
 
@@ -478,7 +497,7 @@ class RemoteSetupAgentChannel {
 			if ((await this.getTarget()).status !== 'current') {
 				void window.showInformationMessage(
 					l10n.t(
-						"{0} changed while the agent worked, so {1} wasn't marked as having no web interface.",
+						"The remote {0} changed while the agent worked, so {1} wasn't marked as having no web interface.",
 						this.remoteName,
 						this.domain,
 					),

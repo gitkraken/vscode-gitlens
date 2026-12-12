@@ -41,8 +41,8 @@ type AgentUrlTemplateKey = Exclude<keyof RemotesUrlsConfig, 'avatar'>;
 const agentRuleKeys: ReadonlySet<string> = new Set(['type', 'urls']);
 
 const agentUrlTemplateTokens: Record<AgentUrlTemplateKey, readonly string[]> = {
-	repository: ['repo'],
-	branches: ['repo'],
+	repository: [],
+	branches: [],
 	branch: ['branch'],
 	commit: ['id'],
 	file: ['file', 'line'],
@@ -353,9 +353,9 @@ function getUrlTemplateOrigin(scheme: string, host: string, port: string | undef
 function isCrossOrigin(remote: GitRemote, linkOrigin: string, linkHost: string): boolean {
 	const origins = remote.urls.map(u => getRemoteUrlOrigin(u.url)).filter(o => o != null);
 	const web = origins.filter(o => o.web);
-	if (web.length) return !web.some(o => o.value === linkOrigin);
+	if (web.length) return !web.every(o => o.value === linkOrigin);
 
-	return !origins.some(o => o.value === linkHost);
+	return !origins.every(o => o.value === linkHost);
 }
 
 function hasRepository(provider: RemoteProvider): boolean {

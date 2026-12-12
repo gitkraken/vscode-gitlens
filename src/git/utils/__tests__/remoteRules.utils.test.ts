@@ -520,6 +520,43 @@ suite('Remote Rules Test Suite', () => {
 			});
 		}
 
+		test('treats a remote with http fetch and https push URLs as cross-origin for either scheme', () => {
+			const remote = createRemote('http://git.acme.io/platform/api.git', 'https://git.acme.io/platform/api.git');
+			for (const origin of ['http://git.acme.io', 'https://git.acme.io']) {
+				const result = getAgentRule(
+					buildAgentRemoteRule(remote, { type: 'Custom', urls: createCustomUrls(origin) }),
+				);
+				assert.strictEqual(result.crossOrigin, true);
+				assert.strictEqual(result.linkOrigin, origin);
+
+				const provider = getVerifiedProvider(verifyRemoteRule(remote, result.rule, undefined, undefined));
+				assert.strictEqual(getCommitUrl(provider), `${origin}/platform/api/commit/${sha}`);
+			}
+		});
+
+		test('treats an ssh remote whose URLs sit on different hosts as cross-origin', () => {
+			const remote = createRemote('git@git.acme.io:platform/api.git', 'git@mirror.acme.io:platform/api.git');
+			const result = getAgentRule(
+				buildAgentRemoteRule(remote, { type: 'Custom', urls: createCustomUrls('https://git.acme.io') }),
+			);
+			assert.strictEqual(result.crossOrigin, true);
+		});
+
+		test('accepts the split repository form in the repository and branches templates', () => {
+			const remote = createRemote('https://git.acme.io/platform/api.git');
+			const result = getAgentRule(
+				buildAgentRemoteRule(remote, {
+					type: 'Custom',
+					urls: {
+						...createCustomUrls('https://git.acme.io'),
+						repository: 'https://git.acme.io/${repoBase}/${repoPath}',
+						branches: 'https://git.acme.io/${repoBase}/${repoPath}/branches',
+					},
+				}),
+			);
+			assert.strictEqual(result.crossOrigin, false);
+		});
+
 		test('names a cross-origin Custom rule after the link host, and only that one', () => {
 			const alias = getAgentRule(
 				buildAgentRemoteRule(createRemote('git@github-work:org/repo.git'), {

@@ -1054,7 +1054,6 @@ Finish with a short summary of what runs on the host, the rule you sent, and whi
 
 export const setupRemoteUrlTemplates = `### Custom URL templates
 Every template is required unless marked optional:
-- \`repository\`, \`branches\`: contain \`\${repo}\` (the repository path from the remote URL)
 - Every full-URL template must contain \`\${repo}\` (or both \`\${repoBase}\` and \`\${repoPath}\`) in its path or query, never only in the \`#\` fragment, and never one repository's path written out
 - \`branch\`: contains \`\${branch}\`
 - \`commit\`: contains \`\${id}\` (the commit SHA)
