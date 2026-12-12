@@ -36,6 +36,9 @@ export interface RunPromptInAgentCommandArgs {
 	 *  `false` when the user takes it up and the prompt is on its way again — so the caller can say, while it
 	 *  waits, that no agent has the prompt yet. Dismissing the toast ends in a `failed` outcome instead. */
 	onRetryOffer?: (offered: boolean) => void;
+	/** Checked before every dispatch, retries and Pick another agent included: when it returns false the
+	 *  prompt is not sent, because whatever it needs from the caller (a report channel) is gone. */
+	isCurrent?: () => boolean;
 }
 
 /** How a {@link RunPromptInAgentCommand} ended: the prompt reached an agent, the user backed out of the
@@ -93,6 +96,11 @@ export class RunPromptInAgentCommand extends GlCommandBase {
 		args: RunPromptInAgentCommandArgs,
 		retries = 0,
 	): Promise<RunPromptInAgentOutcome> {
+		if (args.isCurrent?.() === false) {
+			void window.showWarningMessage(l10n.t('This setup has ended; start it again from GitLens.'));
+			return 'failed';
+		}
+
 		const result = await runAgent(descriptor, args.prompt, {
 			cwd: args.cwd,
 			autoExecute: args.autoExecute,
