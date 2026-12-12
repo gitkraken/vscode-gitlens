@@ -278,6 +278,7 @@
 	"command.gitlens.disconnectRemoteProvider.title": "斷開遠端整合連線",
 	"command.gitlens.disconnectRemoteProvider:graph.title": "斷開遠端整合連線",
 	"command.gitlens.disconnectRemoteProvider:views.title": "斷開遠端整合連線",
+	"command.gitlens.editRemote:views.title": "編輯遠端…",
 	"command.gitlens.enableDebugLogging.title": "啟用除錯（跟蹤）記錄記錄",
 	"command.gitlens.externalDiff.title": "開啟變更（difftool）",
 	"command.gitlens.externalDiff:commitDetails.title": "開啟變更（difftool）",

@@ -278,6 +278,7 @@
 	"command.gitlens.disconnectRemoteProvider.title": "断开远程集成连接",
 	"command.gitlens.disconnectRemoteProvider:graph.title": "断开远程集成连接",
 	"command.gitlens.disconnectRemoteProvider:views.title": "断开远程集成连接",
+	"command.gitlens.editRemote:views.title": "编辑远程仓库…",
 	"command.gitlens.enableDebugLogging.title": "启用调试（跟踪）日志记录",
 	"command.gitlens.externalDiff.title": "打开更改（difftool）",
 	"command.gitlens.externalDiff:commitDetails.title": "打开更改（difftool）",

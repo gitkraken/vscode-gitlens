@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
+- Adds _Edit Remote..._ to a remote's context menu to update its URL without removing the remote ([#1019](https://github.com/gitkraken/vscode-gitlens/issues/1019)) thanks to [Anderson-YC](https://github.com/Anderson-YC)
 - Adds agent attribution &mdash; the _Commit Graph_ shows the icon of the AI agent that authored or assisted with each commit before its author, and _Inspect_ and the _Commit Graph_'s details show it as a chip ahead of the commit's autolinks, with details in the author's hover; GitLens recognizes Claude, Codex, Copilot, Cursor, Augment, Antigravity, OpenCode, Jules, Devin, Kiro, Trae, Windsurf, Aider, Amp and Ona from the commit's author, committer and `Co-authored-by` trailers; hide the _Commit Graph_ icons with `gitlens.graph.showAgentAttribution`
 - Adds remote setup for hosts GitLens doesn't recognize &mdash; _Open on Remote_, _Copy Remote URL_ and _Create Pull Request on Remote_ now ask what runs on the host, save a verified `gitlens.remotes` rule, and then finish what you started ([#6230](https://github.com/gitkraken/vscode-gitlens/issues/6230))
   - Supports GitHub Enterprise Server, GitLab Self-Managed, Bitbucket Data Center, Gitea or Forgejo, Azure DevOps Server and Gerrit
