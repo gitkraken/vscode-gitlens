@@ -357,6 +357,7 @@ suite('IntegrationManager GitHub pull request writes', () => {
 						reopen: false,
 						markReady: false,
 						convertToDraft: true,
+						requestReviews: true,
 						merge: { kind: 'direct', methods: ['squash'], defaultMethod: undefined },
 					},
 				});
@@ -394,6 +395,7 @@ suite('IntegrationManager GitHub pull request writes', () => {
 						reopen: false,
 						markReady: false,
 						convertToDraft: true,
+						requestReviews: true,
 						merge: { kind: 'unavailable', reason: 'forbidden' },
 					},
 				});
@@ -1515,6 +1517,7 @@ suite('IntegrationManager GitHub Enterprise Server pull request writes', () => {
 						reopen: false,
 						markReady: false,
 						convertToDraft: false,
+						requestReviews: false,
 						merge: { kind: 'unavailable', reason: 'forbidden' },
 					},
 				});
@@ -2666,6 +2669,7 @@ suite('IntegrationManager GitHub Enterprise Server pull request drafts', () => {
 						reopen: false,
 						markReady: false,
 						convertToDraft: false,
+						requestReviews: false,
 						merge:
 							field === 'isInMergeQueue'
 								? { kind: 'unavailable', reason: 'unknown' }

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com pull request review requests to the pull request write contract (plus/integrations) ([#6327](https://github.com/gitkraken/vscode-gitlens/issues/6327)):
+  - `getPullRequestReviewRequests` reads every pending request for the canonical pull request: users by node ID and login, teams by node ID, slug and organization, and whether each one comes from a code owner. Requests for other reviewer types are counted. A successful read is always complete
+  - `listPullRequestReviewRequestOptions` pages eligible users (repository collaborators for writers, or assignable users for triage) and teams with repository access. Pages are searchable, report their coverage, exclude the author, and use a cursor bound to the pull request, account, kind and query
+  - `writePullRequestReviewRequests` requests, removes or re-requests reviews from explicit users and teams. It sends each write once and touches only the named recipients. It addresses REST writes by the repository's immutable ID, prevalidates unknown logins and teams, the author and re-requests for users who never submitted a review, and reports them as `invalid-recipient`. It confirms the write from GitHub's receipt or a fresh read and returns a snapshot of the pending requests only when that read shows the change
+  - `resolvePullRequestWriteTarget` reports the optional `capabilities.requestReviews`. All three methods require `expectedLogin` and answer `account-mismatch` for another login, and GitHub Enterprise Server connections answer `unsupported`. Hosts that implement `IntegrationManager` themselves instead of using `createIntegrationManager` must add the three methods
+
+### Changed
+
+- GitHub.com GraphQL issue writes and review re-requests fail on a redirect instead of following it, like GitHub Enterprise Server writes (plus/integrations) ([#6327](https://github.com/gitkraken/vscode-gitlens/issues/6327))
+
 ## [0.76.0] - 2026-12-11
 
 ### Added

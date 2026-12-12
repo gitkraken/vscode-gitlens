@@ -54,6 +54,9 @@ export type {
 	ProviderSweepTarget,
 	ProviderSweepTargetEvent,
 	PullRequestCreateCapabilityOptions,
+	PullRequestReviewRequestOptionsQuery,
+	PullRequestReviewRequestsOptions,
+	PullRequestReviewRequestWriteOptions,
 	PullRequestSweepOptions,
 	PullRequestWriteOptions,
 	PullRequestWriteTargetOptions,
@@ -261,6 +264,16 @@ export type {
 	PullRequestWriteSnapshot,
 	PullRequestWriteTargetResult,
 } from '@gitlens/git-github/api/pullRequestWrites.js';
+export type {
+	PullRequestReviewRecipientRejection,
+	PullRequestReviewRequestFailure,
+	PullRequestReviewRequestOptionsResult,
+	PullRequestReviewRequests,
+	PullRequestReviewRequestsResult,
+	PullRequestReviewRequestWriteResult,
+	PullRequestReviewTeam,
+	PullRequestReviewUser,
+} from '@gitlens/git-github/api/pullRequestReviewRequests.js';
 
 /**
  * Construct an `@gitlens/integrations` manager bound to the supplied runtime.

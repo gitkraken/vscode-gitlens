@@ -1,6 +1,11 @@
 import type { GitHubApi } from '@gitlens/git-github/api/github.js';
 import type { IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 import type {
+	PullRequestReviewRequestOptionsResult,
+	PullRequestReviewRequestsResult,
+	PullRequestReviewRequestWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviewRequests.js';
+import type {
 	PullRequestCreateCapabilityResult,
 	PullRequestWriteResult,
 	PullRequestWriteTargetResult,
@@ -75,6 +80,9 @@ import type {
 	ListProjectsOptions,
 	ProviderBroadenOrg,
 	PullRequestCreateCapabilityOptions,
+	PullRequestReviewRequestOptionsQuery,
+	PullRequestReviewRequestsOptions,
+	PullRequestReviewRequestWriteOptions,
 	PullRequestSweepOptions,
 	PullRequestWriteOptions,
 	PullRequestWriteTargetOptions,
@@ -2742,6 +2750,59 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
 		return connection.ok
 			? connection.integration.writePullRequest(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
+					installationOrigin: connection.installationOrigin,
+				})
+			: connection;
+	}
+
+	private getGitHubReviewRequestConnection(
+		input: PullRequestReviewRequestsOptions,
+	): ReturnType<IntegrationService['getGitHubWriteConnection']> {
+		return input.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise
+			? Promise.resolve({ ok: false, reason: 'unsupported' })
+			: this.getGitHubWriteConnection(input, 'pull-request');
+	}
+
+	async getPullRequestReviewRequests(
+		options: PullRequestReviewRequestsOptions,
+	): Promise<PullRequestReviewRequestsResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = { ...options };
+		const connection = await this.getGitHubReviewRequestConnection(input);
+		return connection.ok
+			? connection.integration.getPullRequestReviewRequests(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
+					installationOrigin: connection.installationOrigin,
+				})
+			: connection;
+	}
+
+	async listPullRequestReviewRequestOptions(
+		options: PullRequestReviewRequestOptionsQuery,
+	): Promise<PullRequestReviewRequestOptionsResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = { ...options };
+		const connection = await this.getGitHubReviewRequestConnection(input);
+		return connection.ok
+			? connection.integration.listPullRequestReviewRequestOptions(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
+					installationOrigin: connection.installationOrigin,
+				})
+			: connection;
+	}
+
+	async writePullRequestReviewRequests(
+		options: PullRequestReviewRequestWriteOptions,
+	): Promise<PullRequestReviewRequestWriteResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = { ...options };
+		const connection = await this.getGitHubReviewRequestConnection(input);
+		return connection.ok
+			? connection.integration.writePullRequestReviewRequests(input.connectionId, input, {
 					expectedLogin: input.expectedLogin,
 					installationOrigin: connection.installationOrigin,
 				})

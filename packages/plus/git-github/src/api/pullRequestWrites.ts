@@ -101,6 +101,8 @@ export type PullRequestWriteTargetResult =
 				markReady: boolean;
 				/** Convert the open pull request back to a draft. */
 				convertToDraft: boolean;
+				/** Request, remove and re-request reviews; `undefined` only for an open pull request in a writable GitHub.com repository whose viewer permission is unknown. */
+				requestReviews?: boolean;
 				merge: MergeCapability;
 			};
 	  }
@@ -124,20 +126,20 @@ export type PullRequestWriteResult =
 	  }
 	| PullRequestWriteFailure;
 
-type RepositoryIdentity = {
+export type RepositoryIdentity = {
 	id: string;
 	owner: { login: string };
 	name: string;
 };
 
-type RepositoryNode = RepositoryIdentity & {
+export type RepositoryNode = RepositoryIdentity & {
 	isArchived: boolean;
 	isDisabled: boolean;
 	isLocked: boolean;
 	viewerPermission: 'ADMIN' | 'MAINTAIN' | 'WRITE' | 'MODERATE' | 'TRIAGE' | 'READ' | null;
 };
 
-type PullRequestNode = {
+export type PullRequestNode = {
 	id: string;
 	number: number;
 	url: string;
@@ -179,8 +181,8 @@ type MergeRepository = RepositoryNode &
 type ResolvedPullRequest = { ok: true; node: WriteNode; repository: MergeRepository };
 
 const repositoryIdentity = 'id owner { login } name';
-const repositoryFields = `${repositoryIdentity} isArchived isDisabled isLocked viewerPermission`;
-const pullRequestFields = `
+export const repositoryFields = `${repositoryIdentity} isArchived isDisabled isLocked viewerPermission`;
+export const pullRequestFields = `
 	id number url title body state closedAt mergedAt updatedAt headRefOid baseRefName isDraft
 	repository { ${repositoryIdentity} }
 `;
@@ -200,7 +202,7 @@ function isValidRepository({ owner, repo }: GitHubPullRequestCreateTarget): bool
 	);
 }
 
-function isValidTarget(input: GitHubPullRequestWriteTarget): boolean {
+export function isValidTarget(input: GitHubPullRequestWriteTarget): boolean {
 	return (
 		isValidRepository(input) &&
 		Number.isInteger(input.number) &&
@@ -306,8 +308,20 @@ function hasWritePermission(repository: RepositoryNode): boolean | undefined {
 		: viewerPermission === 'ADMIN' || viewerPermission === 'MAINTAIN' || viewerPermission === 'WRITE';
 }
 
-function isRepositoryWritable(repository: RepositoryNode): boolean {
+export function isRepositoryWritable(repository: RepositoryNode): boolean {
 	return !repository.isArchived && !repository.isDisabled && !repository.isLocked;
+}
+
+// SEE: https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization
+export function canRequestReviews(
+	repository: RepositoryNode,
+	node: Pick<PullRequestNode, 'state'>,
+): boolean | undefined {
+	if (!isRepositoryWritable(repository) || node.state !== 'OPEN' || repository.viewerPermission === 'READ') {
+		return false;
+	}
+
+	return repository.viewerPermission == null ? undefined : true;
 }
 
 // SEE: https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization
@@ -373,7 +387,7 @@ function sameRepository(a: GitHubPullRequestCreateTarget, b: RepositoryIdentity)
 	return a.owner.toLowerCase() === b.owner.login.toLowerCase() && a.repo.toLowerCase() === b.name.toLowerCase();
 }
 
-function toSnapshot(node: PullRequestNode, origin?: string): PullRequestWriteSnapshot {
+export function toSnapshot(node: PullRequestNode, origin?: string): PullRequestWriteSnapshot {
 	const closedAt = node.state === 'MERGED' ? (node.mergedAt ?? node.closedAt) : node.closedAt;
 	return {
 		owner: node.repository.owner.login,
@@ -399,7 +413,7 @@ async function resolveNode(
 	origin?: string,
 	draftSchema?: PullRequestDraftSchema,
 ): Promise<ResolvedPullRequest | PullRequestWriteFailure> {
-	const { owner, repo, expectedNodeId, number } = input;
+	const { owner, repo, expectedNodeId } = input;
 	const result = await graphql<{ repository: MergeRepository | null; node: WriteNode | null }>(
 		`query PullRequestWriteTarget($owner: String!, $repo: String!, $expectedNodeId: ID!) {
 			repository(owner: $owner, name: $repo, followRenames: false) {
@@ -425,19 +439,27 @@ async function resolveNode(
 	);
 	const repository = result?.repository;
 	const node = result?.node;
-	if (
-		repository == null ||
-		!sameRepository(input, repository) ||
-		node?.__typename !== 'PullRequest' ||
-		node.number !== number ||
-		node.repository.id !== repository.id ||
-		!sameRepository(input, node.repository) ||
-		!isGitHubWriteUrlOnInstallation(node.url, origin)
-	) {
+	if (repository == null || !isCanonicalPullRequest(input, repository, node, origin)) {
 		return { ok: false, reason: 'not-found' };
 	}
 
 	return { ok: true, node: node, repository: repository };
+}
+
+export function isCanonicalPullRequest<N extends PullRequestNode>(
+	input: GitHubPullRequestWriteTarget,
+	repository: RepositoryIdentity,
+	node: (N & { __typename: string }) | null | undefined,
+	origin?: string,
+): node is N & { __typename: 'PullRequest' } {
+	return (
+		sameRepository(input, repository) &&
+		node?.__typename === 'PullRequest' &&
+		node.number === input.number &&
+		node.repository.id === repository.id &&
+		sameRepository(input, node.repository) &&
+		isGitHubWriteUrlOnInstallation(node.url, origin)
+	);
 }
 
 async function readBranchRules(refId: string, graphql: GraphqlRequest): Promise<BranchPolicy | undefined> {
@@ -610,6 +632,7 @@ export async function resolveGitHubPullRequestWriteTarget(
 				close: writable && node.state === 'OPEN' && node.viewerCanClose,
 				reopen: writable && node.state === 'CLOSED' && node.viewerCanReopen,
 				...getDraftCapabilities(resolved, draftSchema),
+				requestReviews: enterprise == null ? canRequestReviews(repository, node) : false,
 				merge: await getMergeCapability(resolved, graphql, enterprise),
 			},
 		};
