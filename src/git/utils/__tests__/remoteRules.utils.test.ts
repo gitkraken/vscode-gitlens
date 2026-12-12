@@ -1,3 +1,4 @@
+/* oxlint-disable no-template-curly-in-string -- Tests exercise literal remote URL template tokens */
 import * as assert from 'assert';
 import { GitRemote } from '@gitlens/git/models/remote.js';
 import type { RemoteProvider } from '@gitlens/git/models/remoteProvider.js';
@@ -5,8 +6,14 @@ import { RemoteResourceType } from '@gitlens/git/models/remoteResource.js';
 import { parseGitRemoteUrl } from '@gitlens/git/utils/remote.utils.js';
 import { GitSelfManagedHostIntegrationId } from '@gitlens/integrations/constants.js';
 import type { RemotesConfigLike } from '../../remotes/remoteProviderConfigs.js';
-import type { RemoteHostType, RemoteRuleVerification } from '../remoteRules.utils.js';
-import { getRemoteHostTypes, isLikelySshAlias, proposeRemoteRule, verifyRemoteRule } from '../remoteRules.utils.js';
+import type { AgentRemoteRule, RemoteHostType, RemoteRuleVerification } from '../remoteRules.utils.js';
+import {
+	buildAgentRemoteRule,
+	getRemoteHostTypes,
+	isLikelySshAlias,
+	proposeRemoteRule,
+	verifyRemoteRule,
+} from '../remoteRules.utils.js';
 
 const sha = '3f9c2e1a7b4d';
 const defaultOrder: RemoteHostType[] = ['GitHub', 'GitLab', 'BitbucketServer', 'Gitea', 'AzureDevOps', 'Gerrit'];
@@ -31,6 +38,39 @@ function getCommitUrl(provider: RemoteProvider): string {
 	const url = provider.url({ type: RemoteResourceType.Commit, sha: sha });
 	assert.ok(typeof url === 'string');
 	return url;
+}
+
+function createCustomUrls(origin: string): Record<string, string> {
+	const templates: Record<string, string> = {
+		repository: '{origin}/${repo}',
+		branches: '{origin}/${repo}/branches',
+		branch: '{origin}/${repo}/tree/${branch}',
+		commit: '{origin}/${repo}/commit/${id}',
+		file: '{origin}/${repo}?path=${file}${line}',
+		fileInBranch: '{origin}/${repo}/blob/${branch}/${file}${line}',
+		fileInCommit: '{origin}/${repo}/blob/${id}/${file}${line}',
+		fileLine: '#L${line}',
+		fileRange: '#L${start}-L${end}',
+	};
+	return Object.fromEntries(
+		Object.entries(templates).map(([key, value]) => [key, value.replace('{origin}', origin)]),
+	);
+}
+
+function getAgentRule(result: AgentRemoteRule): Exclude<AgentRemoteRule, { error: string }> {
+	if ('error' in result) {
+		assert.fail(`Expected the rule to build, got ${result.error}`);
+	}
+
+	return result;
+}
+
+function getAgentRuleError(result: AgentRemoteRule): string {
+	if (!('error' in result)) {
+		assert.fail(`Expected the rule to be rejected, got ${JSON.stringify(result.rule)}`);
+	}
+
+	return result.error;
 }
 
 suite('Remote Rules Test Suite', () => {
@@ -363,6 +403,117 @@ suite('Remote Rules Test Suite', () => {
 				{ status: 'failed', reason: 'wrong-type' },
 			);
 		});
+	});
+
+	suite('buildAgentRemoteRule', () => {
+		test('derives the match side of a host type itself', () => {
+			const remote = createRemote('https://git.acme.io/platform/api.git');
+			const result = getAgentRule(buildAgentRemoteRule(remote, { type: 'GitHub' }));
+			assert.deepStrictEqual(result, {
+				rule: { type: 'GitHub', domain: 'git.acme.io' },
+				type: 'GitHub',
+				linkHost: undefined,
+			});
+		});
+
+		test('derives the Bitbucket Data Center context-path regex for a host type', () => {
+			const remote = createRemote('https://git.acme.io/code/scm/PROJ/repo.git');
+			const { rule } = getAgentRule(buildAgentRemoteRule(remote, { type: 'BitbucketServer' }));
+			assert.deepStrictEqual(rule, proposeRemoteRule(remote, 'BitbucketServer'));
+			assert.ok(rule.regex);
+		});
+
+		test('builds a Custom rule for an SSH alias whose links name the real host', () => {
+			const remote = createRemote('git@github-work:org/repo.git');
+			const result = getAgentRule(
+				buildAgentRemoteRule(remote, { type: 'Custom', urls: createCustomUrls('https://github.com') }),
+			);
+			assert.strictEqual(result.type, 'Custom');
+			assert.strictEqual(result.linkHost, 'github.com');
+			assert.strictEqual(result.rule.domain, 'github-work');
+			assert.strictEqual(result.rule.regex, undefined);
+
+			const provider = getVerifiedProvider(verifyRemoteRule(remote, result.rule, undefined, undefined));
+			assert.strictEqual(getCommitUrl(provider), `https://github.com/org/repo/commit/${sha}`);
+		});
+
+		test('verifies a Custom rule for a single-segment repository path on the remote host', () => {
+			const remote = createRemote('https://code.example.org/repo.git');
+			const result = getAgentRule(
+				buildAgentRemoteRule(remote, {
+					type: 'Custom',
+					urls: createCustomUrls('https://code.example.org/cgit'),
+				}),
+			);
+			assert.strictEqual(result.linkHost, undefined);
+
+			const provider = getVerifiedProvider(verifyRemoteRule(remote, result.rule, undefined, undefined));
+			assert.strictEqual(getCommitUrl(provider), `https://code.example.org/cgit/repo/commit/${sha}`);
+		});
+
+		const remote = createRemote('https://git.acme.io/platform/api.git');
+		const urls = createCustomUrls('https://git.acme.io');
+		const rejections: { name: string; input: unknown; error: RegExp }[] = [
+			{ name: 'a domain', input: { type: 'GitHub', domain: 'evil.io' }, error: /"domain"/ },
+			{ name: 'a regex', input: { type: 'GitHub', regex: '.*' }, error: /"regex"/ },
+			{ name: 'ignoreSSLErrors', input: { type: 'GitHub', ignoreSSLErrors: true }, error: /"ignoreSSLErrors"/ },
+			{ name: 'an unknown field', input: { type: 'GitHub', extra: 1 }, error: /"extra"/ },
+			{ name: 'a name', input: { type: 'GitHub', name: 'Acme' }, error: /"name"/ },
+			{ name: 'an unknown type', input: { type: 'Bitbucket' }, error: /"type"/ },
+			{ name: 'urls on a host type', input: { type: 'GitLab', urls: urls }, error: /only for a Custom rule/ },
+			{ name: 'a Custom rule without urls', input: { type: 'Custom' }, error: /needs "urls"/ },
+			{
+				name: 'an avatar template',
+				input: { type: 'Custom', urls: { ...urls, avatar: 'https://git.acme.io/avatar/${email}' } },
+				error: /"urls\.avatar"/,
+			},
+			{
+				name: 'a missing required template',
+				input: { type: 'Custom', urls: { ...urls, fileRange: undefined } },
+				error: /"urls\.fileRange" is required/,
+			},
+			{
+				name: 'a template missing its token',
+				input: { type: 'Custom', urls: { ...urls, commit: 'https://git.acme.io/${repo}/commit' } },
+				error: /"urls\.commit" must contain \$\{id\}/,
+			},
+			{
+				name: 'a template tied to one repository',
+				input: { type: 'Custom', urls: { ...urls, commit: 'https://git.acme.io/org/this-repo/commit/${id}' } },
+				error: /"urls\.commit" must contain \$\{repo\}/,
+			},
+			{
+				name: 'a non-http scheme',
+				input: { type: 'Custom', urls: { ...urls, repository: 'ftp://git.acme.io/${repo}' } },
+				error: /"urls\.repository" must start with http/,
+			},
+			{
+				name: 'a user name in a template',
+				input: { type: 'Custom', urls: { ...urls, repository: 'https://jdoe@git.acme.io/${repo}' } },
+				error: /"urls\.repository" must start with http/,
+			},
+			{
+				name: 'a token in the host',
+				input: { type: 'Custom', urls: { ...urls, repository: 'https://${repo}.acme.io/${repo}' } },
+				error: /"urls\.repository" must start with http/,
+			},
+			{
+				name: 'templates on two origins',
+				input: { type: 'Custom', urls: { ...urls, commit: 'https://other.acme.io/${repo}/commit/${id}' } },
+				error: /one origin/,
+			},
+			{
+				name: 'whitespace in a template',
+				input: { type: 'Custom', urls: { ...urls, branches: 'https://git.acme.io/${repo} /branches' } },
+				error: /"urls\.branches" must be text/,
+			},
+		];
+
+		for (const { name, input, error } of rejections) {
+			test(`rejects ${name}`, () => {
+				assert.match(getAgentRuleError(buildAgentRemoteRule(remote, input)), error);
+			});
+		}
 	});
 
 	suite('getRemoteHostTypes', () => {

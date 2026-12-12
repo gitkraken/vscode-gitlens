@@ -7303,8 +7303,24 @@ void
 
 ```typescript
 {
-  'action': 'cancelled' | 'custom' | 'hostType' | 'noWebInterface',
+  'action': 'agent' | 'cancelled' | 'custom' | 'hostType' | 'noWebInterface',
   'type': 'AzureDevOps' | 'BitbucketServer' | 'Gerrit' | 'GitHub' | 'GitLab' | 'Gitea'
+}
+```
+
+### remoteProviders/setup/agent
+
+> Sent when the remote setup flow hands a remote to an agent, and when the agent's answer is handled
+
+```typescript
+{
+  // Whether the rule's links point at a host other than the remote's
+  'crossHost': boolean,
+  // `rejected` is a save the rule failed; `expired` is a channel that closed unused after 30 minutes
+  'outcome': 'cancelled' | 'discarded' | 'dispatched' | 'expired' | 'failed' | 'rejected' | 'saved' | 'unresolved',
+  // Why a save was rejected, when `outcome` is `rejected`
+  'reason': 'invalid' | 'shadowed' | 'stale' | 'unverified',
+  'type': 'AzureDevOps' | 'BitbucketServer' | 'Custom' | 'Gerrit' | 'GitHub' | 'GitLab' | 'Gitea'
 }
 ```
 
@@ -7320,7 +7336,7 @@ void
   'result': 'linked' | 'notPickedUp' | 'shadowed' | 'unverified',
   // The settings scope the rule was written to
   'target': 'user' | 'workspace' | 'workspaceFolder',
-  'type': 'AzureDevOps' | 'BitbucketServer' | 'Gerrit' | 'GitHub' | 'GitLab' | 'Gitea'
+  'type': 'AzureDevOps' | 'BitbucketServer' | 'Custom' | 'Gerrit' | 'GitHub' | 'GitLab' | 'Gitea'
 }
 ```
 

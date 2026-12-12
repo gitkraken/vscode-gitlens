@@ -20,7 +20,7 @@ import type {
 } from './constants.views.js';
 import type { GraphWalkthroughContextKeys, WalkthroughContextKeys } from './constants.walkthroughs.js';
 import type { FeaturePreviews, FeaturePreviewStatus } from './features.js';
-import type { RemoteHostType, RemoteRuleFailureReason } from './git/utils/remoteRules.utils.js';
+import type { AgentRemoteRuleType, RemoteHostType, RemoteRuleFailureReason } from './git/utils/remoteRules.utils.js';
 import type { AgentDescriptor, AgentRoute } from './plus/agents/agentDescriptor.js';
 import type { AutoRebaseUndoRefusalReason } from './plus/coretools/conflict/autoRebase.types.js';
 import type { OrganizationRole } from './plus/gk/models/organization.js';
@@ -825,6 +825,8 @@ export interface TelemetryEvents extends WebviewShowAbortedEvents, WebviewShownE
 	'remoteProviders/setup/completed': RemoteProvidersSetupCompletedEvent;
 	/** Sent when the user undoes a remote rule or a "no web interface" mark */
 	'remoteProviders/setup/undone': RemoteProvidersSetupUndoneEvent;
+	/** Sent when the remote setup flow hands a remote to an agent, and when the agent's answer is handled */
+	'remoteProviders/setup/agent': RemoteProvidersSetupAgentEvent;
 
 	/** Sent when the workspace's repositories change */
 	'repositories/changed': RepositoriesChangedEvent;
@@ -3339,14 +3341,14 @@ interface RemoteProvidersSetupStartedEvent {
 }
 
 interface RemoteProvidersSetupActionEvent {
-	action: 'hostType' | 'custom' | 'noWebInterface' | 'cancelled';
+	action: 'hostType' | 'custom' | 'agent' | 'noWebInterface' | 'cancelled';
 	type?: RemoteHostType;
 }
 
 interface RemoteProvidersSetupCompletedEvent {
 	/** `unverified` means the rule couldn't be verified offline and the user was sent to Custom Remotes; `notPickedUp` means the rule was saved but the remote didn't resolve in time */
 	result: 'linked' | 'shadowed' | 'unverified' | 'notPickedUp';
-	type: RemoteHostType;
+	type: AgentRemoteRuleType;
 	/** The settings scope the rule was written to */
 	target?: 'user' | 'workspace' | 'workspaceFolder';
 	/** Why the rule couldn't be verified, when `result` is `unverified` */
@@ -3355,6 +3357,16 @@ interface RemoteProvidersSetupCompletedEvent {
 
 interface RemoteProvidersSetupUndoneEvent {
 	kind: 'rule' | 'noWebInterface';
+}
+
+interface RemoteProvidersSetupAgentEvent {
+	/** `rejected` is a save the rule failed; `expired` is a channel that closed unused after 30 minutes */
+	outcome: 'dispatched' | 'cancelled' | 'failed' | 'rejected' | 'saved' | 'discarded' | 'unresolved' | 'expired';
+	type?: AgentRemoteRuleType;
+	/** Why a save was rejected, when `outcome` is `rejected` */
+	reason?: 'invalid' | 'shadowed' | 'unverified' | 'stale';
+	/** Whether the rule's links point at a host other than the remote's */
+	crossHost?: boolean;
 }
 
 interface RepositoryEventData {
