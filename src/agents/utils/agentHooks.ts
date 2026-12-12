@@ -6,24 +6,7 @@ export function getHookClientId(agentName: string): string {
 	return agentName === 'claude-cli' ? 'claude-code' : agentName;
 }
 
-/**
- * True when GitLens offers GitKraken Hooks install/uninstall for the given `gk agents list` agent
- * name — i.e. when we hold a capability descriptor for the agent's {@link getHookClientId} client.
- *
- * The descriptor IS the gate, deliberately. `gk ai hook` accepts six clients; GitLens has
- * descriptors for four (`claude-code`, `codex`, `copilot`, `opencode`). The two it omits —
- * `cursor` and `antigravity` — are broken upstream in the CLI: their hook payloads identify a
- * conversation via `conversation_id`/`conversationId` and a directory via
- * `workspace_roots`/`workspacePaths`, while the CLI's own `HookInput` reads only `session_id` and
- * `cwd`, and it drops any payload whose `cwd` is empty. Installing hooks for them would report
- * success and then produce no sessions, ever.
- *
- * So do NOT widen this to "every agent `gk` reports as `hooksSupported`". A descriptor is also what
- * teaches GitLens to translate a client's native events and tool names, so its absence is exactly
- * the right signal that we cannot yet make that client's hooks useful. The way to add a client is
- * to add its descriptor to `agentCapabilities.ts` (once the CLI relays a usable payload for it),
- * not to relax this predicate.
- */
+/** KEEP: gate on a capability descriptor, not on `gk` reporting hooks; without one GitLens can't read the client's events. */
 export function areHooksOfferedForAgent(agentName: string): boolean {
 	return getAgentCapabilities(getHookClientId(agentName)) != null;
 }

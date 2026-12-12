@@ -9,11 +9,14 @@ import { agentProviderIcon, getCommitAgentRoleText } from '../../../shared/agent
 
 export interface AgentAdornmentProvider extends RowAdornmentProvider<TemplateResult, readonly CommitAgent[]> {
 	setRows(rows: readonly GitGraphRow[] | undefined): void;
+	reset(staleRows?: readonly GitGraphRow[]): void;
 }
 
 export function createAgentAdornmentProvider(): AgentAdornmentProvider {
 	let agentsBySha = new Map<Sha, readonly CommitAgent[]>();
 	let lastRows: readonly GitGraphRow[] | undefined;
+	// KEEP: sticky until reset() so a filter that hides every agent row doesn't collapse the column
+	let seen = false;
 	const invalidate = new EventTarget();
 
 	return {
@@ -22,7 +25,7 @@ export function createAgentAdornmentProvider(): AgentAdornmentProvider {
 		invalidate: invalidate,
 
 		reserveSlot: function (): boolean {
-			return agentsBySha.size > 0;
+			return seen;
 		},
 
 		setRows: function (rows: readonly GitGraphRow[] | undefined): void {
@@ -44,11 +47,23 @@ export function createAgentAdornmentProvider(): AgentAdornmentProvider {
 				}
 			}
 			agentsBySha = next;
+			if (next.size) {
+				seen = true;
+			}
 
 			if (next.size - (added?.length ?? 0) < previousSize) {
 				invalidate.dispatchEvent(new RowAdornmentInvalidateEvent('all'));
 			} else if (added != null) {
 				invalidate.dispatchEvent(new RowAdornmentInvalidateEvent('all', added));
+			}
+		},
+
+		reset: function (staleRows?: readonly GitGraphRow[]): void {
+			lastRows = staleRows;
+			seen = false;
+			if (agentsBySha.size) {
+				agentsBySha = new Map<Sha, readonly CommitAgent[]>();
+				invalidate.dispatchEvent(new RowAdornmentInvalidateEvent('all'));
 			}
 		},
 
