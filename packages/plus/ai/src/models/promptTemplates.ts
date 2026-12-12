@@ -139,6 +139,18 @@ interface DeepReviewFocusPromptTemplateContext {
 	instructions?: string;
 }
 
+interface SetupRemotePromptTemplateContext {
+	repoPath: string;
+	remoteName: string;
+	remoteUrls: string;
+	domain: string;
+	aliasNote: string;
+	endpoint: string;
+	token: string;
+	urlTemplates: string;
+	instructions?: string;
+}
+
 interface ReviewDetailPromptTemplateContext {
 	diff: string;
 	overview: string;
@@ -181,6 +193,7 @@ export type PromptTemplateType =
 	| 'deep-review'
 	| 'deep-review-focus'
 	| 'deep-review-orient'
+	| 'setup-remote'
 	| 'start-review-pullRequest'
 	| 'start-work-issue';
 
@@ -223,6 +236,8 @@ export type PromptTemplateContext<T extends PromptTemplateType> = T extends 'gen
 	? DeepReviewFocusPromptTemplateContext
 	: T extends 'deep-review-orient'
 	? DeepReviewOrientPromptTemplateContext
+	: T extends 'setup-remote'
+	? SetupRemotePromptTemplateContext
 	: T extends 'start-review-pullRequest'
 	? ReviewPullRequestPromptTemplateContext
 	: T extends 'start-work-issue'
