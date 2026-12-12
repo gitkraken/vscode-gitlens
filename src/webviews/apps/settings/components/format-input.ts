@@ -102,13 +102,19 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 
 			input {
 				width: 100%;
-				padding: 0.7rem 3rem 0.7rem 0.9rem;
+				padding-block: 0.7rem;
+				padding-inline: 0.9rem 3rem;
 				font-family: var(--vscode-editor-font-family);
 				font-size: 1.25rem;
 				color: var(--vscode-input-foreground);
 				background-color: var(--vscode-input-background);
 				border: var(--gl-border-width) solid var(--vscode-input-border, transparent);
 				border-radius: var(--gl-input-border-radius, 0.4rem);
+			}
+
+			/* KEEP: #input is dir="ltr", so its padding resolves LTR while .controls follows the RTL chrome */
+			:host(:dir(rtl)) #input {
+				padding-inline: 3rem 0.9rem;
 			}
 
 			input:focus {
@@ -178,7 +184,7 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 				justify-content: space-between;
 				width: 100%;
 				padding: 0.5rem 0.9rem;
-				text-align: left;
+				text-align: start;
 				cursor: pointer;
 				background: transparent;
 				border: none;
@@ -223,7 +229,7 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 				padding: 0.5rem 0.2rem;
 				font-size: 1.15rem;
 				color: var(--color-foreground);
-				text-align: left;
+				text-align: start;
 				cursor: pointer;
 				background: transparent;
 				border: none;
@@ -255,6 +261,7 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 				background-color: var(--vscode-input-background);
 				border: var(--gl-border-width) solid var(--vscode-input-border, transparent);
 				border-radius: var(--gl-radius-sm, 0.4rem);
+				unicode-bidi: plaintext;
 			}
 
 			.mods__align {
@@ -833,6 +840,7 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 					<input
 						id="input"
 						type="text"
+						dir="ltr"
 						spellcheck="false"
 						role=${ifDefined(typeahead ? 'combobox' : undefined)}
 						aria-expanded=${ifDefined(typeahead ? String(this._suggestOpen) : undefined)}
@@ -872,7 +880,7 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 							${
 								mode === 'hover' && !this._exampleError && this._example
 									? html`<gl-markdown inline .markdown=${this._example}></gl-markdown>`
-									: html`<span class="example__text">${this._example || '—'}</span>`
+									: html`<span class="example__text" dir="auto">${this._example || '—'}</span>`
 							}
 						</p>`
 					: nothing
@@ -937,7 +945,7 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 											this._activeIndex = i;
 										}}
 									>
-										<code>${display}</code><span>${t.label}</span>
+										<code dir="ltr">${display}</code><span>${t.label}</span>
 									</button>`;
 								})
 							: html`<p class="tokens__hint">${l10n.t('No matching tokens')}</p>`
@@ -1025,7 +1033,7 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 							</fieldset>
 							<p class="mods__preview">
 								${localizedContent(l10n.t('Inserts {token}'), {
-									token: html`<code>${this.composeToken('token')}</code>`,
+									token: html`<code dir="ltr">${this.composeToken('token')}</code>`,
 								})}
 							</p>
 						</div>`

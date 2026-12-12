@@ -163,7 +163,8 @@ horizontal column scroll and the per-column vertical scroll silently disappear. 
 				/* 0.6rem right so the close button sits at a tight inset matching the visualizations
  * toolbar; left stays at 1.2rem for the title's breathing room. min-height + tight
  * vertical padding matches the Treemap/Visual History toolbar height (3.2rem). */
-				padding: var(--gl-space-4) var(--gl-space-6) var(--gl-space-4) var(--gl-space-12);
+				padding-block: var(--gl-space-4);
+				padding-inline: var(--gl-space-12) var(--gl-space-6);
 				border-bottom: var(--gl-border-width) solid var(--gl-color-divider-base);
 			}
 
@@ -198,7 +199,7 @@ view (not just one control) is experimental. */
 			}
 
 			.header__close {
-				margin-left: auto;
+				margin-inline-start: auto;
 			}
 
 			.agents-banner {
@@ -268,7 +269,7 @@ view (not just one control) is experimental. */
 			}
 
 			.column__count {
-				margin-left: auto;
+				margin-inline-start: auto;
 				font-size: var(--gl-font-micro);
 				font-weight: var(--gl-font-weight-regular);
 				color: var(--vscode-descriptionForeground);
@@ -312,7 +313,7 @@ view (not just one control) is experimental. */
 				content-visibility: auto;
 				font: inherit;
 				color: inherit;
-				text-align: left;
+				text-align: start;
 				appearance: none;
 				cursor: pointer;
 				background-color: var(--gl-kanban-card-bg);
@@ -339,19 +340,19 @@ view (not just one control) is experimental. */
 			}
 
 			.card[data-column='needs-input'] {
-				border-left: 2px solid var(--gl-agent-waiting-color);
+				border-inline-start: 2px solid var(--gl-agent-waiting-color);
 			}
 
 			.card[data-column='working'] {
-				border-left: 2px solid var(--gl-agent-working-color);
+				border-inline-start: 2px solid var(--gl-agent-working-color);
 			}
 
 			.card[data-column='idle'] {
-				border-left: 2px solid var(--gl-agent-idle-color);
+				border-inline-start: 2px solid var(--gl-agent-idle-color);
 			}
 
 			.card[data-column='inactive'] {
-				border-left: 2px solid color-mix(in srgb, var(--gl-agent-idle-color) 50%, transparent);
+				border-inline-start: 2px solid color-mix(in srgb, var(--gl-agent-idle-color) 50%, transparent);
 			}
 
 			.card__head {
@@ -402,6 +403,8 @@ even when the subtitle is missing so the Open Session stays visually anchored. *
 				text-overflow: ellipsis;
 				font-size: var(--gl-font-micro);
 				color: var(--vscode-descriptionForeground);
+				text-align: match-parent;
+				text-align: -webkit-match-parent;
 				white-space: nowrap;
 			}
 
@@ -429,14 +432,12 @@ even when the subtitle is missing so the Open Session stays visually anchored. *
 				margin-top: var(--gl-space-2);
 			}
 
-			/* Sole child of .card__actions — margin-right: auto overrides its flex-end to keep the
-Allow / Deny / View Plan cluster left-aligned. */
 			.card__permission-actions {
 				display: flex;
 				flex-wrap: wrap;
 				gap: var(--gl-space-4);
 				align-items: center;
-				margin-right: auto;
+				margin-inline-end: auto;
 			}
 
 			.card__permission-actions-hint {
@@ -1058,14 +1059,14 @@ Allow / Deny / View Plan cluster left-aligned. */
 		>
 			<div class="card__head">
 				<gl-tooltip content=${session.displayName}
-					><span class="card__title">${session.displayName}</span></gl-tooltip
+					><span class="card__title" dir="auto">${session.displayName}</span></gl-tooltip
 				>
 				<span class="card__phase">${phaseText}</span>
 			</div>
 			<div class="card__sub-row">
 				${
 					subtitle != null
-						? html`<span class="card__subtitle">${subtitle}</span>`
+						? html`<span class="card__subtitle" dir="auto">${subtitle}</span>`
 						: html`<span class="card__subtitle"></span>`
 				}
 				${
@@ -1110,7 +1111,7 @@ Allow / Deny / View Plan cluster left-aligned. */
 					</gl-button>`,
 				)}
 			</div>
-			<p class="card__detail">${detail}</p>
+			<p class="card__detail" dir="auto">${detail}</p>
 			${this.renderPermissionActions(session, category)}
 		</div>`;
 	}

@@ -53,6 +53,8 @@ export const checkboxBaseStyles = css`
 
 	.control {
 		position: relative;
+
+		/* stylelint-disable-next-line property-disallowed-list -- sub-pixel optical nudge for the control glyph's own shape, not reading order */
 		left: 1px;
 		box-sizing: border-box;
 		display: inline-flex;

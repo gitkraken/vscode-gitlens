@@ -14,7 +14,8 @@ export const graphScopePopoverStyles = css`
 		align-items: center;
 		min-width: 0;
 		max-width: 24rem;
-		padding: 0.2rem 0.3rem 0.2rem 0.4rem;
+		padding-block: 0.2rem;
+		padding-inline: 0.4rem 0.3rem;
 		font: inherit;
 		color: var(--gl-color-action-quiet-fg);
 		cursor: pointer;
@@ -88,7 +89,7 @@ export const graphScopePopoverStyles = css`
 		justify-content: center;
 		width: 1.6rem;
 		height: 1.6rem;
-		margin-left: var(--gl-space-2);
+		margin-inline-start: var(--gl-space-2);
 		color: inherit;
 		cursor: pointer;
 		border-radius: var(--gl-radius-xs);
@@ -144,7 +145,7 @@ export const graphScopePopoverStyles = css`
 		align-items: center;
 		justify-content: center;
 		width: 1.8rem;
-		margin-right: 0.5rem;
+		margin-inline-end: 0.5rem;
 		font-size: var(--gl-font-lg);
 		opacity: 0.9;
 	}
@@ -168,7 +169,7 @@ export const graphScopePopoverStyles = css`
 		flex: 0 1 auto;
 		min-width: 0;
 		max-width: 16rem;
-		margin-right: var(--gl-space-2);
+		margin-inline-end: var(--gl-space-2);
 		color: var(--gl-branch-color, var(--vscode-gitlens-graphScrollMarkerLocalBranchesColor, inherit));
 	}
 

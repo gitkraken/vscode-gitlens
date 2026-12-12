@@ -1,4 +1,5 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
+import { isRtl } from '@gitlens/utils/dom.js';
 
 export interface RovingTabindexItem {
 	/** Stable identity for the item (icon type, branch id, …). Survives re-renders so the active
@@ -153,6 +154,10 @@ export class RovingTabindexController implements ReactiveController {
 
 		const current = this.itemFromEvent(e, items);
 		if (current == null) return; // Key came from something that isn't a roving item — leave it alone.
+
+		if (!vertical && (action === 'prev' || action === 'next') && isRtl(current.element)) {
+			action = action === 'prev' ? 'next' : 'prev';
+		}
 
 		e.preventDefault();
 		e.stopPropagation();

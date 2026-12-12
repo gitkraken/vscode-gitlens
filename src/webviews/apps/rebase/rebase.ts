@@ -2181,12 +2181,12 @@ export class GlRebaseEditor extends SignalWatcherWebviewApp {
 		return html`<footer>
 			<div class="shortcuts">
 				<code-icon icon="keyboard"></code-icon>
-				<span class="shortcut"><kbd class="word">p</kbd><span>ick</span></span>
-				<span class="shortcut"><kbd class="word">r</kbd><span>eword</span></span>
-				<span class="shortcut"><kbd class="word">e</kbd><span>dit</span></span>
-				<span class="shortcut"><kbd class="word">s</kbd><span>quash</span></span>
-				<span class="shortcut"><kbd class="word">f</kbd><span>ixup</span></span>
-				<span class="shortcut"><kbd class="word">d</kbd><span>rop</span></span>
+				<span class="shortcut" dir="ltr"><kbd class="word">p</kbd><span>ick</span></span>
+				<span class="shortcut" dir="ltr"><kbd class="word">r</kbd><span>eword</span></span>
+				<span class="shortcut" dir="ltr"><kbd class="word">e</kbd><span>dit</span></span>
+				<span class="shortcut" dir="ltr"><kbd class="word">s</kbd><span>quash</span></span>
+				<span class="shortcut" dir="ltr"><kbd class="word">f</kbd><span>ixup</span></span>
+				<span class="shortcut" dir="ltr"><kbd class="word">d</kbd><span>rop</span></span>
 				<span class="shortcut"><kbd>alt</kbd> <kbd>↑↓</kbd><span class="label">${l10n.t('move')}</span></span>
 				<span class="shortcut"><kbd>/</kbd><span class="label">${l10n.t('search')}</span></span>
 			</div>

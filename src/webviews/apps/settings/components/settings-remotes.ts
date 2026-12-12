@@ -200,6 +200,15 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 				font-weight: var(--gl-font-weight-semibold);
 			}
 
+			.rule__title-type:dir(rtl),
+			:host(:dir(rtl)) .rule__title-type {
+				display: inline-block;
+				max-width: 100%;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				vertical-align: text-bottom;
+			}
+
 			.rule__title-matcher {
 				color: var(--vscode-descriptionForeground);
 			}
@@ -663,10 +672,10 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 				<code-icon icon=${expanded ? 'chevron-down' : 'chevron-right'} aria-hidden="true"></code-icon>
 			</button>
 			<span class="rule__title">
-				<span class="rule__title-type">${name || typeLabel}</span>
+				<span class="rule__title-type" dir="auto">${name || typeLabel}</span>
 				${
 					matcher
-						? html`<span class="rule__title-matcher"> — <code>${matcher}</code></span>`
+						? html`<span class="rule__title-matcher"> — <code dir="ltr">${matcher}</code></span>`
 						: html`<span class="rule__title-unset"> ${l10n.t('— no matcher yet')}</span>`
 				}
 			</span>
@@ -732,6 +741,7 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 					<input
 						class="${matcherMissing || regexBroken ? 'invalid' : ''}"
 						type="text"
+						dir="ltr"
 						spellcheck="false"
 						placeholder=${isRegex ? '\\bgit\\.example\\.com\\b' : 'git.example.com'}
 						aria-label=${isRegex ? l10n.t('Match regex') : l10n.t('Match domain')}
@@ -753,7 +763,7 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 										l10n.t(
 											'Unsaved changes — the saved matcher {matcher} stays in effect until this edit is valid.',
 										),
-										{ matcher: html`<code>${savedMatcher}</code>` },
+										{ matcher: html`<code dir="ltr">${savedMatcher}</code>` },
 									)}</span
 								>
 							</p>`
@@ -831,6 +841,7 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 					<input
 						id="remote-${index}-protocol"
 						type="text"
+						dir="ltr"
 						spellcheck="false"
 						placeholder="https"
 						.value=${draft.protocol ?? ''}
@@ -878,13 +889,14 @@ export class GlSettingsRemotes extends SignalWatcher(LitElement) {
 						id="remote-${index}-url-${f.key}"
 						class="${invalid ? 'invalid' : ''}"
 						type="text"
+						dir="ltr"
 						spellcheck="false"
 						.value=${value}
 						@blur=${(e: FocusEvent) => this.commitUrl(f.key, (e.target as HTMLInputElement).value)}
 					/>
 					<span class="field__tokens"
 						>${localizedContent(l10n.t('Tokens: {tokens}'), {
-							tokens: f.tokens.map(t => html`<code>${t}</code> `),
+							tokens: f.tokens.map(t => html`<code dir="ltr">${t}</code> `),
 						})}</span
 					>
 				</div>`;

@@ -493,7 +493,7 @@ export class GlGraphSidebarPanel extends SignalWatcher(LitElement) {
 			@keyframes panel-enter {
 				from {
 					opacity: 0;
-					transform: translateX(-8px);
+					transform: translateX(calc(var(--gl-dir) * -8px));
 				}
 
 				to {
@@ -510,7 +510,7 @@ export class GlGraphSidebarPanel extends SignalWatcher(LitElement) {
 				overflow: visible;
 				background-color: var(--gl-color-surface-aside);
 				border-color: var(--gl-color-border-aside, transparent);
-				border-right: var(--gl-border-width) solid transparent;
+				border-inline-end: var(--gl-border-width) solid transparent;
 			}
 
 			/* Play enter animations only when the parent signals the user-visible moment —
@@ -555,7 +555,8 @@ would expose the graph through fade or at the gap left by the translate). */
 				gap: var(--gl-space-6);
 				align-items: center;
 				min-height: 2.2rem;
-				padding: 0 0 0 var(--gl-space-4);
+				padding-block: 0;
+				padding-inline: var(--gl-space-4) 0;
 				font-size: var(--gl-view-header-font-size, var(--gl-font-sm));
 				font-weight: var(--gl-view-header-font-weight, var(--gl-font-weight-semibold));
 				color: var(--vscode-sideBarSectionHeader-foreground);

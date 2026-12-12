@@ -178,7 +178,7 @@ export class GlPatchCreate extends GlTreeBase {
 					<gl-avatar .src=${userSelection.avatarUrl}></gl-avatar>
 				</div>
 				<div class="user-selection__info">
-					<div class="user-selection__name">
+					<div class="user-selection__name" dir="auto">
 						${userSelection.member.name ?? userSelection.member.username ?? l10n.t('Unknown')}
 					</div>
 				</div>

@@ -20,10 +20,6 @@ export const overviewBarStyles: CSSResult = css`
 		min-width: 0;
 		overflow: auto hidden;
 		scrollbar-width: none;
-
-		/* Names this scroller as a timeline so the edge fades below bind their opacity to its scroll progress.
-		   Physical 'x', not logical 'inline': a linear-gradient direction can't be expressed logically, so the
-		   fades are physical anyway and a logical axis here would desync from them. */
 		scroll-timeline: --bar-scroll x;
 	}
 
@@ -67,17 +63,25 @@ export const overviewBarStyles: CSSResult = css`
 	}
 
 	.bar.is-overflowing::before {
-		left: 0;
-		margin-right: calc(-1 * var(--_fade-width));
+		inset-inline-start: 0;
+		margin-inline-end: calc(-1 * var(--_fade-width));
 		background: linear-gradient(to right, var(--_fade));
 		animation-name: scroll-fade-in;
 	}
 
 	.bar.is-overflowing::after {
-		right: 0;
-		margin-left: calc(-1 * var(--_fade-width));
+		inset-inline-end: 0;
+		margin-inline-start: calc(-1 * var(--_fade-width));
 		background: linear-gradient(to left, var(--_fade));
 		animation-name: scroll-fade-out;
+	}
+
+	:host(:dir(rtl)) .bar.is-overflowing::before {
+		background: linear-gradient(to left, var(--_fade));
+	}
+
+	:host(:dir(rtl)) .bar.is-overflowing::after {
+		background: linear-gradient(to right, var(--_fade));
 	}
 
 	/* Same names as the commit-message scroller's fades (shadow-scoped, so no collision): '-in' appears once

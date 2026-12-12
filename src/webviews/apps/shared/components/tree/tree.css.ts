@@ -24,7 +24,8 @@ export const treeItemStyles = [
 			align-items: center;
 			justify-content: space-between;
 			height: 2.2rem;
-			padding: 0.1rem 0.5rem 0.1rem var(--gitlens-gutter-width);
+			padding-block: 0.1rem;
+			padding-inline: var(--gitlens-gutter-width) 0.5rem;
 
 			/* Reduced containment to allow tooltips to escape */
 			contain: layout;
@@ -212,7 +213,7 @@ export const treeItemStyles = [
 		}
 
 		.node:last-of-type {
-			margin-right: 0.3rem;
+			margin-inline-end: 0.3rem;
 		}
 
 		.node--connector {
@@ -221,14 +222,14 @@ export const treeItemStyles = [
 
 		.node--connector::before {
 			position: absolute;
+			inset-inline-start: 0.8rem;
 			top: 50%;
-			left: 0.8rem;
 			width: 0.1rem;
 			height: 2.2rem;
 			content: '';
-			border-left: var(--gl-border-width) solid transparent;
+			border-inline-start: var(--gl-border-width) solid transparent;
 			opacity: 0.4;
-			transform: translate(-1px, -50%);
+			transform: translate(calc(var(--gl-dir) * -1px), -50%);
 			transition: border-color var(--gl-duration-x-fast) linear;
 		}
 
@@ -248,7 +249,7 @@ export const treeItemStyles = [
 		.branch {
 			display: inline-block;
 			height: 2.2rem;
-			margin-right: var(--gl-space-6);
+			margin-inline-end: var(--gl-space-6);
 			line-height: 2.2rem;
 			vertical-align: text-bottom;
 		}
@@ -258,25 +259,27 @@ export const treeItemStyles = [
 			overflow: hidden;
 			text-overflow: ellipsis;
 			line-height: 1.8rem;
-			text-align: left;
+			text-align: start;
 			white-space: nowrap;
 		}
 
 		.main {
 			display: inline;
+			unicode-bidi: isolate;
 		}
 
 		.description {
 			display: inline;
-			margin-left: 0.3rem;
+			margin-inline-start: 0.3rem;
 			font-size: 0.9em;
 			pointer-events: none;
 			opacity: 0.7;
+			unicode-bidi: isolate;
 		}
 
 		.actions {
 			flex: none;
-			margin-left: var(--gl-space-4);
+			margin-inline-start: var(--gl-space-4);
 			color: var(--vscode-icon-foreground);
 			user-select: none;
 		}
@@ -303,7 +306,7 @@ export const treeItemStyles = [
 			display: inline-flex;
 			width: 1.8rem;
 			aspect-ratio: 1 / 1;
-			margin-right: var(--gl-space-8);
+			margin-inline-end: var(--gl-space-8);
 			color: var(--vscode-checkbox-foreground);
 			text-align: center;
 			background: var(--vscode-checkbox-background);
@@ -332,8 +335,8 @@ export const treeItemStyles = [
 
 		.checkbox__input {
 			position: absolute;
+			inset-inline-start: 0;
 			top: 0;
-			left: 0;
 			width: 1.4rem;
 			aspect-ratio: 1 / 1;
 			margin: 0;
@@ -350,8 +353,8 @@ export const treeItemStyles = [
 		.checkbox__check,
 		.checkbox__dash {
 			position: absolute;
+			inset-inline-start: 0;
 			top: 0;
-			left: 0;
 			display: inline-flex;
 			align-items: center;
 			justify-content: center;
@@ -377,7 +380,7 @@ export const treeItemStyles = [
 			flex: none;
 			gap: var(--gl-space-4);
 			align-items: center;
-			margin-left: var(--gl-space-4);
+			margin-inline-start: var(--gl-space-4);
 			white-space: nowrap;
 			--gl-pill-border: color-mix(in srgb, transparent 80%, var(--color-foreground));
 		}

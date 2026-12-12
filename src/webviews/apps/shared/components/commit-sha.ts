@@ -1,6 +1,7 @@
 import * as l10n from '@vscode/l10n';
 import { css, html, LitElement, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import type { GlTooltip } from '@gitlens/components/components/overlays/tooltip.js';
 import { isUncommitted, isUncommittedStaged, shortenRevision } from '@gitlens/git/utils/revision.utils.js';
 import '@gitlens/components/components/codeIcon.js';
 import './copy-container.js';
@@ -35,7 +36,7 @@ const styles = css`
 
 	.icon {
 		align-self: center;
-		margin-right: 0.3rem;
+		margin-inline-end: 0.3rem;
 	}
 `;
 
@@ -81,7 +82,7 @@ export class GlCommitSha extends LitElement {
 		}
 
 		return html`<code-icon part="icon" class="icon" icon="${this.icon}" size="${this.size}"></code-icon
-			><span part="label">${this.label}</span>`;
+			><span part="label" dir="ltr">${this.label}</span>`;
 	}
 }
 
@@ -115,7 +116,7 @@ export class GlCommitShaCopy extends LitElement {
 	copiedLabel: string = 'Copied!';
 
 	@property({ type: String, attribute: 'tooltip-placement' })
-	tooltipPlacement: string = 'top';
+	tooltipPlacement: GlTooltip['placement'] = 'top';
 
 	override render(): unknown {
 		if (this.sha == null) return nothing;

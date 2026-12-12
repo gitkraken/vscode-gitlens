@@ -101,6 +101,8 @@ export class GlTimelineChart extends GlElement {
 
 	static override styles = css`
 		:host {
+			--gl-dir: 1;
+
 			position: relative;
 			display: flex;
 			flex-direction: column;
@@ -134,6 +136,7 @@ export class GlTimelineChart extends GlElement {
 			position: absolute;
 			top: 0;
 			bottom: var(--rail-bottom-offset, 84px);
+			/* stylelint-disable-next-line property-disallowed-list -- timeline chart is an LTR island */
 			left: 0;
 			z-index: 2;
 			width: calc(var(--rail-left-offset, 8px) + var(--rail-column-width, 36px) + var(--rail-edge-padding, 4px));
@@ -147,6 +150,7 @@ export class GlTimelineChart extends GlElement {
 			pointer-events: none;
 			content: '';
 			background: linear-gradient(90deg, var(--timeline-glass-start), var(--timeline-glass-end));
+			/* stylelint-disable-next-line property-disallowed-list -- timeline chart is an LTR island */
 			border-right: var(--gl-border-width) solid color-mix(in srgb, var(--gl-color-divider-base) 32%, transparent);
 			box-shadow: inset -1px 0 0 color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
 			-webkit-backdrop-filter: var(--timeline-glass-filter);
@@ -155,6 +159,7 @@ export class GlTimelineChart extends GlElement {
 
 		.rail__avatar {
 			position: absolute;
+			/* stylelint-disable-next-line property-disallowed-list -- timeline chart is an LTR island */
 			left: calc(var(--rail-left-offset, 8px) + var(--rail-column-width, 36px) / 2);
 			z-index: 1;
 			padding: var(--gl-space-2);
@@ -229,6 +234,7 @@ export class GlTimelineChart extends GlElement {
   column-mid would re-center the icon every time the column grew and leave a gap to the
   left of the icon on widened rails — instead we keep the icon stationary and let only
   the pill's right edge expand into the freed-up column space. */
+			/* stylelint-disable-next-line property-disallowed-list -- timeline chart is an LTR island */
 			left: calc(var(--rail-left-offset, 8px) + 6px);
 			z-index: 1;
 			display: inline-flex;
@@ -314,6 +320,7 @@ export class GlTimelineChart extends GlElement {
 
 		.rail__y2-title {
 			position: absolute;
+			/* stylelint-disable-next-line property-disallowed-list -- timeline chart is an LTR island */
 			left: calc(var(--rail-left-offset, 8px) + 2px);
 			z-index: 1;
 			font-size: var(--gl-font-micro);
@@ -325,6 +332,7 @@ export class GlTimelineChart extends GlElement {
 
 		.rail__y2-tick {
 			position: absolute;
+			/* stylelint-disable-next-line property-disallowed-list -- timeline chart is an LTR island */
 			right: -4px;
 			z-index: 1;
 			width: 4px;
@@ -335,6 +343,7 @@ export class GlTimelineChart extends GlElement {
 
 		.rail__y2-label {
 			position: absolute;
+			/* stylelint-disable-next-line property-disallowed-list -- timeline chart is an LTR island */
 			right: 6px;
 			z-index: 1;
 			font-size: var(--gl-font-micro);
@@ -346,6 +355,7 @@ export class GlTimelineChart extends GlElement {
 
 		.axis-overlay {
 			position: absolute;
+			/* stylelint-disable-next-line property-disallowed-list -- timeline chart is an LTR island */
 			left: 0;
 			z-index: 2;
 			width: 100%;
@@ -435,14 +445,14 @@ export class GlTimelineChart extends GlElement {
 
 		gl-chart-slider {
 			flex: 1 0 auto;
-			margin-left: 1.4rem;
+			margin-inline-start: 1.4rem;
 		}
 
 		gl-commit-sha-copy {
 			min-width: 7.5rem;
-			margin-left: var(--gl-space-12);
+			margin-inline-start: var(--gl-space-12);
 			color: var(--vscode-descriptionForeground);
-			text-align: right;
+			text-align: end;
 		}
 
 		.actions {
@@ -564,6 +574,7 @@ export class GlTimelineChart extends GlElement {
   regardless of compact/full layouts. */
 			top: var(--load-more-top, 0);
 			bottom: var(--load-more-bottom, 6.4rem);
+			/* stylelint-disable-next-line property-disallowed-list -- timeline chart is an LTR island */
 			left: calc(var(--rail-left-offset, 8px) + var(--rail-column-width, 36px) + var(--rail-edge-padding, 4px));
 
 			/* z-index: 1 (below the rail's z-index: 2) so the box-shadow that bleeds LEFT into
@@ -616,6 +627,7 @@ export class GlTimelineChart extends GlElement {
 		.load-more-edge-line::after {
 			position: absolute;
 			top: 0;
+			/* stylelint-disable-next-line property-disallowed-list -- timeline chart is an LTR island */
 			left: 50%;
 			width: 0.25rem;
 			height: 7%;
@@ -861,6 +873,10 @@ export class GlTimelineChart extends GlElement {
 
 	override connectedCallback(): void {
 		super.connectedCallback?.();
+		if (!this.hasAttribute('dir')) {
+			this.setAttribute('dir', 'ltr');
+		}
+
 		this._themeDisposable = onDidChangeTheme(() => {
 			this._theme = undefined;
 			this._axisLabelWidthCache.clear();
@@ -1209,7 +1225,7 @@ export class GlTimelineChart extends GlElement {
 				>
 					<gl-tooltip placement="bottom-start" .distance=${8}>
 						<span class="rail__branch-icon"><code-icon icon="git-branch"></code-icon></span>
-						<span class="rail__branch-name">${slice.name}</span>
+						<span class="rail__branch-name" dir="auto">${slice.name}</span>
 						<div slot="content">
 							${meta ? html`<div class="rail-tooltip__meta">${meta}</div>` : nothing}
 							<div class="rail-tooltip__hint">${hint}</div>
@@ -1240,7 +1256,7 @@ export class GlTimelineChart extends GlElement {
 				<gl-tooltip placement="right" .distance=${10}>
 					<gl-avatar .src=${slice.avatarUrl}>${initials}</gl-avatar>
 					<div slot="content">
-						<div class="rail-tooltip__name">${displayName}</div>
+						<div class="rail-tooltip__name" dir="auto">${displayName}</div>
 						${meta ? html`<div class="rail-tooltip__meta">${meta}</div>` : nothing}
 						<div class="rail-tooltip__hint">${hint}</div>
 					</div>
@@ -2641,6 +2657,7 @@ export class GlTimelineChart extends GlElement {
 			// Safe DOM construction — never interpolate user-controlled strings into innerHTML.
 			const author = document.createElement('div');
 			author.className = 'tooltip__author';
+			author.dir = 'auto';
 			author.textContent = formatIdentityDisplayName(
 				{ name: commit.author, current: commit.current },
 				this.currentUserNameStyle,
@@ -2676,6 +2693,7 @@ export class GlTimelineChart extends GlElement {
 
 			const message = document.createElement('div');
 			message.className = 'tooltip__message';
+			message.dir = 'auto';
 			message.textContent = commit.message;
 
 			const binCount = this._viewModel.binCount?.[index];

@@ -83,6 +83,10 @@ export class CommitStats extends LitElement {
 			border-radius: var(--gl-radius-sm);
 		}
 
+		:host([appearance='pill']:dir(rtl)) {
+			padding: var(--commit-stats-pill-padding, 0 0.6rem 0 0.8rem);
+		}
+
 		.stat {
 			display: inline-flex;
 			flex-direction: row;

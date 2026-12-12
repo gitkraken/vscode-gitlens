@@ -16,6 +16,7 @@ import type { IssueOrPullRequest } from '@gitlens/git/models/issueOrPullRequest.
 import { uncommitted } from '@gitlens/git/models/revision.js';
 import { shortenRevision } from '@gitlens/git/utils/revision.utils.js';
 import { getNumericFormat } from '@gitlens/utils/date.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import type { Autolink } from '../../../../../autolinks/models/autolinks.js';
 import { getWipFileWebviewItem, serializeWebviewItemContext } from '../../../../../system/webview.js';
@@ -488,7 +489,7 @@ export class GlDetailsCompareModePanel extends LitElement {
 						.icon=${this.getRefIcon(this.leftRefType)}
 						@click=${() => this.dispatchChangeRef('left')}
 					></gl-branch-name>
-					<span slot="content">${leftTooltip}</span>
+					<span slot="content" dir="auto">${leftTooltip}</span>
 				</gl-tooltip>
 				<gl-action-chip
 					class="compare-swap"
@@ -512,7 +513,7 @@ export class GlDetailsCompareModePanel extends LitElement {
 						.icon=${this.getRefIcon(this.rightRefType)}
 						@click=${() => this.dispatchChangeRef('right')}
 					></gl-branch-name>
-					<span slot="content">${rightTooltip}</span>
+					<span slot="content" dir="auto">${rightTooltip}</span>
 				</gl-tooltip>
 				${
 					showWorkingTreeToggle
@@ -1120,7 +1121,7 @@ export class GlDetailsCompareModePanel extends LitElement {
 		return html`<div class="compare-contributor">
 			<gl-avatar src=${avatarUrl ?? nothing} name=${email ?? name}></gl-avatar>
 			<div class="compare-contributor__info">
-				<div class="compare-contributor__name">
+				<div class="compare-contributor__name" dir="auto">
 					${name}${
 						contributor.current
 							? html` <span class="compare-contributor__you">${l10n.t('you')}</span>`
@@ -1313,7 +1314,7 @@ export class GlDetailsCompareModePanel extends LitElement {
 
 		const order: ('all' | 'ahead' | 'behind')[] = ['ahead', 'behind', 'all'];
 		const currentIndex = order.indexOf(this.activeTab);
-		const delta = e.key === 'ArrowRight' ? 1 : -1;
+		const delta = (e.key === 'ArrowRight') !== isRtl(this) ? 1 : -1;
 		const newTab = order[(currentIndex + delta + order.length) % order.length];
 
 		this.dispatchSwitchTab(newTab);

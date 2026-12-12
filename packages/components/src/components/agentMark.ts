@@ -100,7 +100,8 @@ export class GlAgentMark extends LitElement {
 		:host([variant='badge']) .wave {
 			width: 0.75em;
 			height: 0.75em;
-			margin: -0.375em 0 0 -0.375em;
+			margin-block: -0.375em 0;
+			margin-inline: -0.375em 0;
 		}
 
 		:host([variant='badge'][category='needs-input']) {
@@ -118,12 +119,13 @@ export class GlAgentMark extends LitElement {
 	   matter how either is resized. */
 		.chip {
 			position: absolute;
+			inset-inline-start: 50%;
 			top: 50%;
-			left: 50%;
 			box-sizing: border-box;
 			width: 1.2rem;
 			height: 1.2rem;
-			margin: -0.6rem 0 0 -0.6rem;
+			margin-block: -0.6rem 0;
+			margin-inline: -0.6rem 0;
 			background: var(--gl-agent-mark-chip, transparent);
 			/* NOT inherit: the chip is a sibling of .mark, so it would take :host's (none) and
 		   punch a square hole out of the glyph behind a round mark. */
@@ -134,7 +136,8 @@ export class GlAgentMark extends LitElement {
 		:host([variant='badge']) .chip {
 			width: 0.75em;
 			height: 0.75em;
-			margin: -0.375em 0 0 -0.375em;
+			margin-block: -0.375em 0;
+			margin-inline: -0.375em 0;
 		}
 
 		/* ---------- circle + square: the shipped CSS mark, unchanged ---------- */
@@ -197,8 +200,8 @@ export class GlAgentMark extends LitElement {
 		.mark::after,
 		.wave {
 			position: absolute;
+			inset-inline-start: 50%;
 			top: 50%;
-			left: 50%;
 			/* border-box is load-bearing: the centering margin is exactly half the ring's OUTER
 		   size, and under content-box the 1px border would sit outside width, landing the
 		   ring a pixel low and right of the core. There is no global box-sizing reset in a
@@ -206,7 +209,8 @@ export class GlAgentMark extends LitElement {
 			box-sizing: border-box;
 			width: 1.2rem;
 			height: 1.2rem;
-			margin: -0.6rem 0 0 -0.6rem;
+			margin-block: -0.6rem 0;
+			margin-inline: -0.6rem 0;
 			content: '';
 			border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
 			/* Take the core's silhouette rather than restating it — a new shape only has to set

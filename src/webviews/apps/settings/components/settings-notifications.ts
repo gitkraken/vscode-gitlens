@@ -1002,10 +1002,10 @@ export class GlSettingsNotifications extends SignalWatcher(LitElement) {
 				${
 					headline != null
 						? html`<gl-tooltip disabled placement="bottom-start">
-								<span slot="content" aria-hidden="true">${headline}</span>
+								<span slot="content" aria-hidden="true" dir="auto">${headline}</span>
 								<h3 class="card__headline" id=${headlineId}>
 									${read ? nothing : html`<span class="sr-only">${l10n.t('Unread:')}</span>`}
-									${headline}
+									<span dir="auto">${headline}</span>
 								</h3>
 							</gl-tooltip>`
 						: html`<span class="card__byline">${getNotificationSender()}</span>`
@@ -1090,7 +1090,7 @@ export class GlSettingsNotifications extends SignalWatcher(LitElement) {
 	private renderBody(n: GkNotification, headline: string | undefined) {
 		const shared = n.projectShared;
 		if (n.event === 'projectShared' && shared != null) {
-			return html`<p>${formatProjectSharedBody(shared, html`<strong>${shared.project}</strong>`)}</p>`;
+			return html`<p>${formatProjectSharedBody(shared, html`<strong dir="auto">${shared.project}</strong>`)}</p>`;
 		}
 
 		const markdown = getDisplayBody(headline, n.body);
@@ -1098,7 +1098,7 @@ export class GlSettingsNotifications extends SignalWatcher(LitElement) {
 
 		return html`${
 			markdown != null
-				? html`<gl-markdown untrusted density="document" .markdown=${markdown}></gl-markdown>`
+				? html`<gl-markdown untrusted auto-direction density="document" .markdown=${markdown}></gl-markdown>`
 				: nothing
 		}
 		${n.needsNewerVersion ? html`<p class="card__note">${getNeedsNewerVersionText()}</p>` : nothing}`;

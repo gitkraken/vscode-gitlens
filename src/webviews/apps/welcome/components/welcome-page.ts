@@ -326,7 +326,7 @@ const walkthroughSteps: WalkthroughStep[] = [
 				>
 			</div>
 			<p>
-				${localizedContent(l10n.t('{emphasis} You may have a duplicate entry in your Cursor {code} from a previous install. Remove {code2} to clean it up.'), { emphasis: html`<strong>${l10n.t('Note:')}</strong>`, code: html`<code>mcp.json</code>`, code2: html`<code>mcpServers.GitKraken</code>` })}
+				${localizedContent(l10n.t('{emphasis} You may have a duplicate entry in your Cursor {code} from a previous install. Remove {code2} to clean it up.'), { emphasis: html`<strong>${l10n.t('Note:')}</strong>`, code: html`<code dir="ltr">mcp.json</code>`, code2: html`<code dir="ltr">mcpServers.GitKraken</code>` })}
 			</p>
 			<p>${html`<a href="${urls.helpCenterMCP}">${l10n.t('Learn more in the Help Center')}</a>`}</p>
 		`,

@@ -15,7 +15,7 @@ export class ButtonContainer extends LitElement {
 				display: block;
 				max-width: var(--button-max-width, 30rem);
 				margin-inline: auto;
-				text-align: left;
+				text-align: start;
 				transition: max-width var(--gl-duration-medium) var(--gl-ease-out);
 			}
 
@@ -46,13 +46,13 @@ export class ButtonContainer extends LitElement {
 			}
 
 			:host([grouping='split']) ::slotted(*:not(:first-child)) {
-				border-top-left-radius: 0;
-				border-bottom-left-radius: 0;
+				border-start-start-radius: 0;
+				border-end-start-radius: 0;
 			}
 
 			:host([grouping='split']) ::slotted(*:not(:last-child)) {
-				border-top-right-radius: 0;
-				border-bottom-right-radius: 0;
+				border-start-end-radius: 0;
+				border-end-end-radius: 0;
 			}
 		`,
 	];

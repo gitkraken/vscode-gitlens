@@ -180,6 +180,10 @@ export class GlSettingsPreview extends SignalWatcher(LitElement) {
 	static override styles = [
 		boxSizingBase,
 		css`
+			[dir='ltr'] {
+				--gl-dir: 1;
+			}
+
 			:host {
 				display: block;
 				max-width: 80rem;
@@ -255,13 +259,16 @@ clickable anchor (the preview is non-interactive). */
 			.line__number {
 				flex: none;
 				width: 3.2rem;
+				/* stylelint-disable-next-line property-disallowed-list -- editor mock is an LTR island */
 				padding-right: var(--gl-space-12);
 				color: var(--vscode-editorLineNumber-foreground);
+				/* stylelint-disable-next-line declaration-property-value-disallowed-list -- editor mock is an LTR island */
 				text-align: right;
 				user-select: none;
 			}
 
 			.line__annotation {
+				/* stylelint-disable-next-line property-disallowed-list -- editor mock is an LTR island */
 				margin-left: 1.8rem;
 				overflow: hidden;
 				text-overflow: ellipsis;
@@ -277,12 +284,14 @@ clickable anchor (the preview is non-interactive). */
 				gap: var(--gl-space-12);
 				align-items: center;
 				height: 2rem;
+				/* stylelint-disable-next-line property-disallowed-list -- editor mock is an LTR island */
 				padding-left: 4.4rem;
 				font-size: 1.05rem;
 				color: var(--vscode-descriptionForeground);
 			}
 
 			.codelens--block {
+				/* stylelint-disable-next-line property-disallowed-list -- editor mock is an LTR island */
 				padding-left: 6.2rem;
 			}
 
@@ -303,8 +312,10 @@ container-scope lens (both sit at column 0) so they read distinctly. */
 				align-items: center;
 				width: 17rem;
 				height: 100%;
+				/* stylelint-disable-next-line property-disallowed-list -- editor mock is an LTR island */
 				padding-left: var(--gl-space-8);
 				overflow: hidden;
+				/* stylelint-disable-next-line property-disallowed-list -- editor mock is an LTR island */
 				border-right: var(--gl-border-width) solid var(--gl-color-divider-base);
 			}
 
@@ -344,6 +355,7 @@ container-scope lens (both sit at column 0) so they read distinctly. */
 				flex: none;
 				width: 0.4rem;
 				height: 1.7rem;
+				/* stylelint-disable-next-line property-disallowed-list -- editor mock is an LTR island */
 				margin-left: var(--gl-space-6);
 				border-radius: var(--gl-radius-xs);
 			}
@@ -351,6 +363,7 @@ container-scope lens (both sit at column 0) so they read distinctly. */
 			.overview-ruler {
 				position: absolute;
 				top: 0;
+				/* stylelint-disable-next-line property-disallowed-list -- editor mock is an LTR island */
 				right: 0;
 				bottom: 0;
 				display: flex;
@@ -360,6 +373,7 @@ container-scope lens (both sit at column 0) so they read distinctly. */
 				width: 1.2rem;
 				padding-top: var(--gl-space-8);
 				background-color: var(--vscode-editor-background);
+				/* stylelint-disable-next-line property-disallowed-list -- editor mock is an LTR island */
 				border-left: var(--gl-border-width) solid var(--gl-color-divider-base);
 			}
 
@@ -471,6 +485,7 @@ px coordinate space at any root font size. */
 			.graph-gutter {
 				position: absolute;
 				top: 0;
+				/* stylelint-disable-next-line property-disallowed-list -- graph mock is an LTR island */
 				left: 0;
 			}
 
@@ -493,7 +508,9 @@ here so the avatar state can use the shipped codicon font via <code-icon>. */
 
 			.graph-row {
 				position: absolute;
+				/* stylelint-disable-next-line property-disallowed-list -- graph mock is an LTR island */
 				right: 0.8rem;
+				/* stylelint-disable-next-line property-disallowed-list -- graph mock is an LTR island */
 				left: 100px;
 				display: flex;
 				gap: var(--gl-space-6);
@@ -540,9 +557,12 @@ transparent background, so the pill's padding box is its visual box. */
 				display: inline-flex;
 				gap: 0.3rem;
 				align-items: center;
+				/* stylelint-disable-next-line property-disallowed-list -- graph mock is an LTR island */
 				padding-left: 0.5rem;
+				/* stylelint-disable-next-line property-disallowed-list -- graph mock is an LTR island */
 				margin-left: 0.1rem;
 				line-height: 1;
+				/* stylelint-disable-next-line property-disallowed-list -- graph mock is an LTR island */
 				border-left: 1px solid currentcolor;
 			}
 
@@ -680,7 +700,7 @@ transparent background, so the pill's padding box is its visual box. */
 
 	private renderEditorChrome(content: unknown, off?: string) {
 		return html`<div class="frame">
-			<div class="tabs">
+			<div class="tabs" dir="ltr">
 				<span class="tab"><code-icon icon="file" aria-hidden="true"></code-icon> supercharge.ts</span>
 			</div>
 			${content}
@@ -698,7 +718,7 @@ transparent background, so the pill's padding box is its visual box. */
 		return html`<div class="line ${line.current ? 'line--current' : ''}">
 			<span class="line__number">${line.n}</span>
 			<span>${this.renderSyntax(line.text)}</span>
-			${annotation ? html`<span class="line__annotation">${annotation}</span>` : nothing}
+			${annotation ? html`<span class="line__annotation" dir="auto">${annotation}</span>` : nothing}
 		</div>`;
 	}
 
@@ -716,7 +736,7 @@ transparent background, so the pill's padding box is its visual box. */
 		const on = this.get<boolean>('currentLine.enabled') ?? false;
 
 		return this.renderEditorChrome(
-			html`<div class="code">
+			html`<div class="code" dir="ltr">
 				${sampleCode.map(line =>
 					this.renderCodeLine(line, line.current && on ? (this._blameAnnotation ?? '…') : undefined),
 				)}
@@ -745,7 +765,7 @@ transparent background, so the pill's padding box is its visual box. */
 		const fileLens = on && scopes.includes('document');
 
 		return this.renderEditorChrome(
-			html`<div class="code">
+			html`<div class="code" dir="ltr">
 				${fileLens ? html`<div class="codelens">${lens}</div>` : nothing}
 				${sampleCode.map(line => {
 					const containerLens = on && line.container && scopes.includes('containers');
@@ -775,7 +795,7 @@ transparent background, so the pill's padding box is its visual box. */
 
 		return html`<div class="frame">
 			<div class="editor-placeholder">${l10n.t('editor')}</div>
-			<div class="statusbar">
+			<div class="statusbar" dir="ltr">
 				<span class="statusbar__item"><code-icon icon="git-branch" aria-hidden="true"></code-icon> main</span>
 				${right ? nothing : blame}
 				<span class="statusbar__spacer"></span>
@@ -794,7 +814,7 @@ transparent background, so the pill's padding box is its visual box. */
 		const highlight = this.get<boolean>('blame.highlight.enabled') ?? true;
 
 		return this.renderEditorChrome(
-			html`<div class="code">
+			html`<div class="code" dir="ltr">
 				${sampleBlameRows.map((row, i) => {
 					const showBlame = !(compact && row.same);
 					return html`<div class="line ${row.current && highlight ? 'line--current' : ''}">
@@ -846,7 +866,7 @@ transparent background, so the pill's padding box is its visual box. */
 		const overview = locations.includes('overview');
 
 		return this.renderEditorChrome(
-			html`<div class="code code--relative">
+			html`<div class="code code--relative" dir="ltr">
 				${sampleBlameRows.map(
 					(row, i) =>
 						html`<div
@@ -899,7 +919,7 @@ transparent background, so the pill's padding box is its visual box. */
 		const fade = this.get<boolean>('heatmap.fadeLines') ?? false;
 
 		return this.renderEditorChrome(
-			html`<div class="code code--relative">
+			html`<div class="code code--relative" dir="ltr">
 				${sampleBlameRows.map(
 					(row, i) =>
 						html`<div
@@ -947,7 +967,7 @@ transparent background, so the pill's padding box is its visual box. */
 
 		return html`<div class="frame">
 			${minimap ? this.renderGraphMinimap() : nothing}
-			<div class="graph-rows">
+			<div class="graph-rows" dir="ltr">
 				<svg class="graph-gutter" width=${graphGutterWidth} height=${graphRowsHeight} aria-hidden="true">
 					${graphLanes.map(
 						lane =>
@@ -1121,7 +1141,7 @@ transparent background, so the pill's padding box is its visual box. */
 			</div>
 			${
 				diff
-					? html`<div class="hover-card__diff">
+					? html`<div class="hover-card__diff" dir="ltr">
 							<div class="diff-removed">- return code;</div>
 							<div class="diff-added">+ return optimize(parse(code));</div>
 						</div>`

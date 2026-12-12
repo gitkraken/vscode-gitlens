@@ -34,13 +34,23 @@ export class SkeletonLoader extends LitElement {
 				var(--color-background--lighten-30) 60%,
 				transparent 100%
 			);
-			transform: translateX(-100%);
+			transform: translateX(calc(var(--gl-dir) * -100%));
 			animation: skeleton-loader 2s var(--gl-ease-in-out) infinite;
+		}
+
+		:host(:dir(rtl)) .skeleton::before {
+			background-image: linear-gradient(
+				to left,
+				transparent 0%,
+				var(--color-background--lighten-15) 20%,
+				var(--color-background--lighten-30) 60%,
+				transparent 100%
+			);
 		}
 
 		@keyframes skeleton-loader {
 			100% {
-				transform: translateX(100%);
+				transform: translateX(calc(var(--gl-dir) * 100%));
 			}
 		}
 	`;

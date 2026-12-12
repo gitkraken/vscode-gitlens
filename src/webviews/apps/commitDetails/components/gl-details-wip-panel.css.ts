@@ -32,8 +32,7 @@ export const detailsWipPanelStyles = css`
 		flex: 1;
 		flex-direction: column;
 		min-height: 0;
-		padding-right: var(--gl-space-6);
-		padding-left: var(--gl-space-6);
+		padding-inline: var(--gl-space-6);
 		margin-top: var(--gl-space-4);
 		overflow: hidden;
 	}
@@ -63,7 +62,7 @@ export const detailsWipPanelStyles = css`
 	/* !important is required: webview-pane's own .header rule (specificity 0,1,0) outranks this
 	   ::part() selector, so without it webview-pane's default border-top bleeds through. */
 	:host([variant='embedded']) webview-pane::part(header) {
-		padding-right: calc(var(--gl-panel-padding-right) - 0.4rem);
+		padding-inline-end: calc(var(--gl-panel-padding-inline-end) - 0.4rem);
 		background-color: inherit;
 		border-top: none !important;
 	}
@@ -85,7 +84,8 @@ export const detailsWipPanelStyles = css`
 		display: flex;
 		gap: var(--gl-space-6);
 		align-items: center;
-		padding: 0.8rem var(--gl-panel-padding-right) 0.4rem var(--gl-panel-padding-left);
+		padding-block: 0.8rem 0.4rem;
+		padding-inline: var(--gl-panel-padding-inline-start) var(--gl-panel-padding-inline-end);
 	}
 
 	:host([variant='embedded']) .header__wip-icon {
@@ -133,7 +133,8 @@ export const detailsWipPanelStyles = css`
 		gap: var(--gl-space-6);
 		align-items: center;
 		justify-content: space-between;
-		padding: var(--gl-space-2) var(--gl-space-10) var(--gl-space-6) var(--gl-space-12);
+		padding-block: var(--gl-space-2) var(--gl-space-6);
+		padding-inline: var(--gl-space-12) var(--gl-space-10);
 	}
 
 	:host([variant='embedded']) .header__branch-pill {
@@ -148,7 +149,8 @@ export const detailsWipPanelStyles = css`
 	}
 
 	:host([variant='embedded']) .header .paused-op {
-		padding: var(--gl-space-2) var(--gl-space-10) var(--gl-space-6) var(--gl-space-12);
+		padding-block: var(--gl-space-2) var(--gl-space-6);
+		padding-inline: var(--gl-space-12) var(--gl-space-10);
 	}
 
 	.paused-op > gl-merge-rebase-status {

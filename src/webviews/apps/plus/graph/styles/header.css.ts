@@ -306,7 +306,7 @@ export const graphHeaderControlStyles = css`
 
 	.titlebar__group .shrink.hidden:not(:first-child) {
 		/* compensate the parent gap */
-		margin-left: -0.5rem;
+		margin-inline-start: -0.5rem;
 	}
 
 	/* The hidden-refs popover body is capped to the view (auto-size-vertical) but stays overflow: hidden, so
@@ -384,7 +384,7 @@ export const graphHeaderControlStyles = css`
 		width: 0.1rem;
 		height: 2.2rem;
 		/* margin-left: 0.2rem; */
-		margin-right: 0.2rem;
+		margin-inline-end: 0.2rem;
 		vertical-align: middle;
 		background-color: var(--titlebar-fg);
 		opacity: 0.4;

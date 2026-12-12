@@ -24,6 +24,9 @@ export const newIndicatorStyles = css`
 		background-color: var(--gl-indicator-color, var(--vscode-activityBarBadge-background));
 		border-radius: 50%;
 		/* Corner overhang; consumers set --gl-new-indicator-overhang: 0% to keep the dot inside tight/zero-gap boxes */
-		transform: translate(var(--gl-new-indicator-overhang, 30%), calc(-1 * var(--gl-new-indicator-overhang, 30%)));
+		transform: translate(
+			calc(var(--gl-dir) * var(--gl-new-indicator-overhang, 30%)),
+			calc(-1 * var(--gl-new-indicator-overhang, 30%))
+		);
 	}
 `;

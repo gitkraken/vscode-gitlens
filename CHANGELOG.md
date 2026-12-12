@@ -28,6 +28,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
   - Adds a _Hidden Refs_ section to GitLens settings to turn the built-in patterns on or off and add your own, with validation
   - Adds a `gitlens.hiddenRefPatterns` setting &mdash; set a pattern to `false` to show its refs again
 - Adds _Start Work on an Issue_ to _Launchpad_ and to the _Launchpad_ view's title bar &mdash; choose one of your issues and create a branch or worktree for it; in _Launchpad_ it's selected by default when you have no pull requests, and _Back_ returns to your pull requests
+- Adds right-to-left layout support to the GitLens webviews &mdash; the _Commit Graph_, _Inspect_, _Settings_, _Welcome_, _Visual File History_, _Interactive Rebase_ and the other webviews mirror when VS Code's display language is a right-to-left language GitLens is translated into
+  - Keeps the _Commit Graph_'s rows, the _Visual File History_ chart and code left-to-right
+  - Shows commit messages, branch names, file paths and other text you wrote in its own direction, in every display language
 
 ### Changed
 

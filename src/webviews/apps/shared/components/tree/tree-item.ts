@@ -272,7 +272,7 @@ export class GlTreeItem extends GlElement {
 		// get converted to `<br>` by gl-tooltip's `renderOverlayContent` — slot content
 		// flows through CSS `white-space: normal` and collapses newlines to spaces.
 		return tooltipContent
-			? html`<gl-tooltip placement="right" content=${tooltipContent}>${checkbox}</gl-tooltip>`
+			? html`<gl-tooltip placement="inline-end" content=${tooltipContent}>${checkbox}</gl-tooltip>`
 			: checkbox;
 	}
 

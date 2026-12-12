@@ -45,7 +45,8 @@ export const commitsScopePaneStyles = css`
 		gap: var(--gl-space-6);
 		align-items: center;
 		min-height: 2.4rem;
-		padding: 0 var(--gl-space-10) 0 var(--gl-space-12);
+		padding-block: 0;
+		padding-inline: var(--gl-space-12) var(--gl-space-10);
 		font-size: var(--gl-font-base);
 		transition: opacity var(--gl-duration-fast) ease;
 	}
@@ -120,10 +121,10 @@ export const commitsScopePaneStyles = css`
 	   is a desaturated grey so visual emphasis stays on the in-scope chain. */
 	.scope-row__connector {
 		position: absolute;
-		left: 50%;
+		inset-inline-start: 50%;
 		width: 2px;
 		background: var(--details-scope-pane-connector-pushed-color);
-		transform: translateX(-50%);
+		transform: translateX(calc(var(--gl-dir) * -50%));
 	}
 
 	/* The full gap between two dots takes the UPPER commit's color: the row's
@@ -162,6 +163,8 @@ export const commitsScopePaneStyles = css`
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		text-align: match-parent;
+		text-align: -webkit-match-parent;
 		white-space: nowrap;
 	}
 
@@ -174,6 +177,8 @@ export const commitsScopePaneStyles = css`
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		text-align: match-parent;
+		text-align: -webkit-match-parent;
 		white-space: nowrap;
 	}
 
@@ -194,7 +199,7 @@ export const commitsScopePaneStyles = css`
 	.scope-row__base-tag {
 		flex-shrink: 0;
 		padding: 0.1rem 0.4rem;
-		margin-left: auto;
+		margin-inline-start: auto;
 		font-size: var(--gl-font-micro);
 		font-style: normal;
 		color: var(--vscode-descriptionForeground);
@@ -225,13 +230,13 @@ export const commitsScopePaneStyles = css`
 	   state via data-state, mirroring the row connector rule. */
 	.scope-handle::before {
 		position: absolute;
+		inset-inline-start: calc(1.2rem + 7px);
 		top: 0;
 		bottom: -2px;
-		left: calc(1.2rem + 7px);
 		width: 2px;
 		content: '';
 		background: var(--details-scope-pane-connector-pushed-color);
-		transform: translateX(-50%);
+		transform: translateX(calc(var(--gl-dir) * -50%));
 	}
 
 	.scope-handle[data-state='uncommitted']::before {
@@ -391,7 +396,7 @@ export const commitsScopePaneStyles = css`
 		width: 100%;
 		font: inherit;
 		color: inherit;
-		text-align: left;
+		text-align: start;
 		appearance: none;
 		cursor: pointer;
 		background: transparent;

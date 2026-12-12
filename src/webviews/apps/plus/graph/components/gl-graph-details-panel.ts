@@ -269,7 +269,9 @@ function formatGeneratingStatus(mode: 'compose' | 'review' | 'resolve', model: A
 	// model name — inside, the verb/name/ellipsis flow as plain inline text.
 	return html`<span class="mode-status__generating"
 		>${localizedContent(message, {
-			model: html`<gl-tooltip content=${full}><span class="mode-status__model">${model.name}</span></gl-tooltip>`,
+			model: html`<gl-tooltip content=${full}
+				><span class="mode-status__model" dir="ltr">${model.name}</span></gl-tooltip
+			>`,
 		})}</span
 	>`;
 }

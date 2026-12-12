@@ -7,8 +7,8 @@ export const graphRefFindStyles = css`
 		   position: relative and doesn't scroll (the virtualizer does), so this stays put while rows
 		   move underneath it. */
 		position: absolute;
+		inset-inline-end: var(--gl-space-12);
 		top: var(--gl-space-4);
-		right: var(--gl-space-12);
 		z-index: var(--gl-z-popover);
 		display: block;
 		/* Ideal width, capped by what's actually available. Sized rather than content-driven on purpose:
@@ -107,6 +107,7 @@ export const graphRefFindStyles = css`
 		color: var(--vscode-input-foreground);
 		background: none;
 		border: none;
+		unicode-bidi: plaintext;
 	}
 
 	.find__input::placeholder {

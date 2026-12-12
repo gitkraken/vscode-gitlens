@@ -11,8 +11,8 @@ export class ProgressIndicator extends LitElement {
 
 		:host {
 			position: absolute;
+			inset-inline-start: 0;
 			bottom: 0;
-			left: 0;
 			z-index: var(--gl-z-raised);
 			width: 100%;
 			height: 2px;
@@ -26,7 +26,7 @@ export class ProgressIndicator extends LitElement {
 
 		.progress-bar {
 			position: absolute;
-			left: 0;
+			inset-inline-start: 0;
 			display: none;
 			width: 2%;
 			height: 2px;
@@ -38,7 +38,7 @@ export class ProgressIndicator extends LitElement {
 		}
 
 		:host([mode='discrete']) .progress-bar {
-			left: 0;
+			inset-inline-start: 0;
 			transition: width var(--gl-duration-x-fast) linear;
 		}
 
@@ -60,11 +60,11 @@ export class ProgressIndicator extends LitElement {
 			}
 
 			50% {
-				transform: translateX(2500%) scaleX(3);
+				transform: translateX(calc(var(--gl-dir) * 2500%)) scaleX(3);
 			}
 
 			100% {
-				transform: translateX(4900%) scaleX(1);
+				transform: translateX(calc(var(--gl-dir) * 4900%)) scaleX(1);
 			}
 		}
 	`;

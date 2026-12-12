@@ -28,6 +28,7 @@ import { getScopedCounter } from '@gitlens/utils/counter.js';
 import type { Deferrable } from '@gitlens/utils/debounce.js';
 import { debounce } from '@gitlens/utils/debounce.js';
 import type { Disposable } from '@gitlens/utils/disposable.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import { getBranchId } from '@gitlens/utils/gitRefs.js';
 import type { OverlayEntry } from '@gitlens/utils/keys/keybinding.js';
 import type { KeymapDispatcher } from '@gitlens/utils/keys/keymapDispatcher.js';
@@ -4885,16 +4886,17 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		const y = rect.top;
 		const height = rect.height;
 		const width = 60; // Add some width, so `skidding` will be able to apply
+		const left = isRtl(hover) ? x - width : x;
 		const anchor = {
 			getBoundingClientRect: function () {
 				return {
 					width: width,
 					height: height,
-					x: x,
+					x: left,
 					y: y,
 					top: y,
-					left: x,
-					right: x + width,
+					left: left,
+					right: left + width,
 					bottom: y + height,
 				};
 			},

@@ -1,6 +1,7 @@
 import * as l10n from '@vscode/l10n';
 import { html, LitElement } from 'lit';
 import { customElement, property, query } from 'lit/decorators.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import { splitPanelStyles } from './split-panel.css.js';
 
 /** What triggered a snap evaluation. `'layout'` covers non-gesture callers — resize, orientation
@@ -452,6 +453,10 @@ export class GlSplitPanel extends LitElement {
 		);
 	}
 
+	private inlineOffsetPx(clientX: number, rect: DOMRect): number {
+		return isRtl(this) ? rect.right - clientX : clientX - rect.left;
+	}
+
 	private handlePointerDown(e: PointerEvent): void {
 		if (this.disabled || e.button !== 0) return;
 
@@ -469,14 +474,14 @@ export class GlSplitPanel extends LitElement {
 
 		const horiz = this.isHorizontal;
 		const rect = this.getBoundingClientRect();
-		const clickPosPx = horiz ? e.clientX - rect.left : e.clientY - rect.top;
+		const clickPosPx = horiz ? this.inlineOffsetPx(e.clientX, rect) : e.clientY - rect.top;
 
 		// Sync _position from actual visual position BEFORE setting [dragging],
 		// because [dragging] may change CSS rules (e.g. removing fit-content) which
 		// would re-layout the grid and change the divider position.
 		const dividerRect = this.dividerEl.getBoundingClientRect();
 		const dividerCenterPx = horiz
-			? dividerRect.left - rect.left + dividerRect.width / 2
+			? this.inlineOffsetPx(dividerRect.left + dividerRect.width / 2, rect)
 			: dividerRect.top - rect.top + dividerRect.height / 2;
 		const visualPos = clampPosition((dividerCenterPx / this._size) * 100);
 		if (Math.abs(visualPos - this._position) > 1) {
@@ -511,7 +516,7 @@ export class GlSplitPanel extends LitElement {
 			if (this._size <= 0) return;
 
 			const rect = this.getBoundingClientRect();
-			const posPx = (horiz ? ev.clientX - rect.left : ev.clientY - rect.top) - offsetPx;
+			const posPx = (horiz ? this.inlineOffsetPx(ev.clientX, rect) : ev.clientY - rect.top) - offsetPx;
 			const posPct = (posPx / this._size) * 100;
 			this.position = this.applySnap(posPct, 'pointer');
 			this._pxAnchored = true;
@@ -543,18 +548,19 @@ export class GlSplitPanel extends LitElement {
 		let newPos = this._position;
 		let handled = true;
 		const horiz = this.isHorizontal;
+		const inlineStep = isRtl(this) ? -step : step;
 
 		switch (e.key) {
 			case 'ArrowLeft':
 				if (horiz) {
-					newPos -= step;
+					newPos -= inlineStep;
 				} else {
 					handled = false;
 				}
 				break;
 			case 'ArrowRight':
 				if (horiz) {
-					newPos += step;
+					newPos += inlineStep;
 				} else {
 					handled = false;
 				}

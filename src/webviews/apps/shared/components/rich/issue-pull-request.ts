@@ -179,8 +179,8 @@ export class IssuePullRequest extends GlElement {
 			align-items: center;
 			height: 1.5rem;
 			padding: 0 0.3rem;
-			/* Pushed to the line's right edge, under the actions in the head above it. */
-			margin-left: auto;
+			/* Pushed to the line's trailing edge, under the actions in the head above it. */
+			margin-inline-start: auto;
 			font-size: var(--gl-font-micro);
 			font-variant-numeric: tabular-nums;
 			/* Without both of these the box inherits the paragraph's line-height and grows to the full line
@@ -346,7 +346,7 @@ export class IssuePullRequest extends GlElement {
 			<div class="head">
 				<span class="icon icon--${modifier}"><code-icon icon=${icon}></code-icon></span>
 				<div class="head-text">
-					<p class="title">
+					<p class="title" dir="auto">
 						<a href="${this.url}">${this.name}</a>
 					</p>
 					${
@@ -386,7 +386,11 @@ export class IssuePullRequest extends GlElement {
 			<p class="date">
 				${
 					// "Opened by" holds whatever became of it since, and matches the graph's ref-pill card.
-					this.author ? html`${l10n.t('Opened by {author}', { author: this.author })}` : nothing
+					this.author
+						? localizedContent(l10n.t('Opened by {author}'), {
+								author: html`<span dir="auto">${this.author}</span>`,
+							})
+						: nothing
 				}${this.isDraft ? html` <span class="badge">${l10n.t('Draft')}</span>` : nothing}${
 					// With a `dateLabel` the state word is redundant — the coloured icon already carries state,
 					// and the label names the date. Without one the state IS the date's label ("opened 3 days

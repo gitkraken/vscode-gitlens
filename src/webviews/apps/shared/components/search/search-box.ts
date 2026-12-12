@@ -73,7 +73,7 @@ export class GlSearchBox extends GlElement {
 			flex: 0 1 auto;
 			min-width: 0;
 			max-width: 12ch;
-			margin-right: var(--gl-space-4);
+			margin-inline-end: var(--gl-space-4);
 			overflow: hidden;
 			text-overflow: ellipsis;
 			font-size: var(--gl-font-md);

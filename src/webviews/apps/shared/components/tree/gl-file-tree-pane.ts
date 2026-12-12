@@ -11,6 +11,7 @@ import type { GitFileChangeShape, GitFileChangeStats } from '@gitlens/git/models
 import type { GitFileConflictStatus } from '@gitlens/git/models/fileStatus.js';
 import type { GitCommitSearchContext } from '@gitlens/git/models/search.js';
 import { isConflictStatus } from '@gitlens/git/utils/fileStatus.utils.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import { areEqual } from '@gitlens/utils/object.js';
 import { trimTrailingSlash } from '@gitlens/utils/path.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
@@ -1111,7 +1112,9 @@ export class GlFileTreePane extends LitElement {
 			// `label` is only the basename, so make the full repo-relative path searchable (exact-substring)
 			// — otherwise a query with a folder separator (e.g. `src/webviews/foo.ts`) matches nothing.
 			filterText: file.path,
-			description: `${flat === true ? filePath : ''}${file.status === 'R' ? ` ← ${file.originalPath}` : ''}`,
+			description: `${flat === true ? filePath : ''}${
+				file.status === 'R' ? ` ${!filePath && isRtl(this) ? '→' : '←'} ${file.originalPath}` : ''
+			}`,
 			tooltip: tooltip,
 			tooltipWrap: conflicted ? undefined : 'break-all',
 			priority: conflicted ? -1 : undefined,

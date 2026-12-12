@@ -2,6 +2,7 @@ import * as l10n from '@vscode/l10n';
 import { css, html, LitElement, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { scrollableBase } from '@gitlens/components/components/styles/lit/base.css.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import '@gitlens/components/components/overlays/popover.js';
 import '@gitlens/components/components/codeIcon.js';
 
@@ -15,7 +16,7 @@ export class GlChipOverflow extends LitElement {
 			}
 
 			/* Multi-row layout (maxRows > 1): block layout (display:flow-root) lets the suffix float
- to the top-right while inline chips flow around it. Row 1 chips share the line with the
+ to the top inline-end corner while inline chips flow around it. Row 1 chips share the line with the
  suffix; subsequent rows reclaim full width once they pass the suffix's bottom edge.
  Pure CSS, no JS measure for the float positioning itself. */
 			.container {
@@ -104,10 +105,10 @@ export class GlChipOverflow extends LitElement {
 				vertical-align: middle;
 			}
 
-			/* Floated to the top-right so chips flow around it on the first row, then wrap
+			/* Floated to the top inline-end corner so chips flow around it on the first row, then wrap
  beneath once they exceed the suffix's bottom edge (multi-row mode). */
 			.suffix {
-				float: right;
+				float: inline-end;
 				display: inline-flex;
 				gap: var(--gl-chip-overflow-gap, 0.5rem);
 				align-items: center;
@@ -216,7 +217,7 @@ export class GlChipOverflow extends LitElement {
 	override render() {
 		const isSingleRow = this.maxRows === 1;
 		// Multi-row: floated suffix MUST come first in DOM so subsequent inline content wraps
-		// around it (visual order unchanged because float:right pulls it to the top-right).
+		// around it (visual order unchanged because float:inline-end pulls it to the top inline-end corner).
 		// Single-row: DOM order matches the desired visual order via flex `order` properties.
 		return html`<div class="container ${isSingleRow ? 'is-single-row' : ''}" part="container">
 			<span class="suffix ${this._suffixEmpty ? 'is-empty' : ''}"
@@ -450,14 +451,18 @@ export class GlChipOverflow extends LitElement {
 			const overflowChip = this.shadowRoot?.querySelector('.overflow-chip') as HTMLElement | null;
 			const chipWidth = overflowChip != null ? overflowChip.offsetWidth : 40;
 
+			const rtl = isRtl(this);
+
 			while (visibleCount > 0) {
 				const lastVisible = children[visibleCount - 1];
-				const lastVisibleRight = lastVisible.offsetLeft + lastVisible.offsetWidth;
+				const lastVisibleEnd = rtl
+					? container.clientWidth - lastVisible.offsetLeft
+					: lastVisible.offsetLeft + lastVisible.offsetWidth;
 				const lastMargin = parseFloat(getComputedStyle(lastVisible).marginInlineEnd) || 0;
 				const isOnRow1 = lastVisible.offsetTop - baseTop === 0;
 				const availableWidth = isOnRow1 ? containerWidth - suffixWidth : containerWidth;
 
-				if (lastVisibleRight + lastMargin + chipWidth <= availableWidth) break;
+				if (lastVisibleEnd + lastMargin + chipWidth <= availableWidth) break;
 
 				visibleCount--;
 				overflowCount++;

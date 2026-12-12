@@ -88,7 +88,7 @@ export class GlAiChip extends SignalWatcher(LitElement) {
 			   answers a follow-up question to which model is active. */
 			.model__meta {
 				flex: none;
-				margin-left: auto;
+				margin-inline-start: auto;
 				font-size: var(--gl-font-sm);
 				color: var(--vscode-descriptionForeground);
 				white-space: nowrap;

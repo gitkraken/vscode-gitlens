@@ -216,7 +216,7 @@ export const pullConflictBannerStyles = css`
 	}
 
 	.banner code-icon {
-		margin-right: var(--gl-space-4);
+		margin-inline-end: var(--gl-space-4);
 	}
 
 	.banner--blocked {

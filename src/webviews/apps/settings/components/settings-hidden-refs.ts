@@ -329,7 +329,7 @@ export class GlSettingsHiddenRefs extends SignalWatcher(LitElement) {
 		if (row.invalid) {
 			return html`<span class="row__detail row__detail--error"
 				>${localizedContent(l10n.t('Invalid value: {pattern} must be true or false'), {
-					pattern: html`<code>${row.pattern}</code>`,
+					pattern: html`<code dir="ltr">${row.pattern}</code>`,
 				})}</span
 			>`;
 		}
@@ -341,7 +341,7 @@ export class GlSettingsHiddenRefs extends SignalWatcher(LitElement) {
 		if (row.builtIn) {
 			const labels = builtInLabels[row.pattern];
 			return html`<span class="row__detail"
-				><code>${row.pattern}</code>${labels != null ? html` · ${labels.description}` : nothing}</span
+				><code dir="ltr">${row.pattern}</code>${labels != null ? html` · ${labels.description}` : nothing}</span
 			>`;
 		}
 
@@ -362,7 +362,7 @@ export class GlSettingsHiddenRefs extends SignalWatcher(LitElement) {
 					.checked=${checked}
 					@gl-change-value=${(e: Event) =>
 						void this.toggle(row, (e.target as HTMLElement & { checked: boolean }).checked)}
-					>${label ?? html`<code>${row.pattern}</code>`}</gl-checkbox
+					>${label ?? html`<code dir="ltr">${row.pattern}</code>`}</gl-checkbox
 				>
 				${this.renderDetail(row)}
 			</span>
@@ -422,7 +422,9 @@ export class GlSettingsHiddenRefs extends SignalWatcher(LitElement) {
 			${
 				validation.status === 'valid'
 					? html`<p id="hidden-refs-add-saves" class="hint">
-							${localizedContent(l10n.t('Saves as {key}'), { key: html`<code>${validation.key}</code>` })}
+							${localizedContent(l10n.t('Saves as {key}'), {
+								key: html`<code dir="ltr">${validation.key}</code>`,
+							})}
 						</p>`
 					: nothing
 			}
@@ -431,7 +433,7 @@ export class GlSettingsHiddenRefs extends SignalWatcher(LitElement) {
 					l10n.t(
 						"Full ref names; {glob} matches nested refs. Branches, remotes, tags and stashes can't be hidden.",
 					),
-					{ glob: html`<code>*</code>` },
+					{ glob: html`<code dir="ltr">*</code>` },
 				)}
 			</p>
 		</div>`;

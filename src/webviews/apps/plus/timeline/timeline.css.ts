@@ -36,7 +36,7 @@ export const timelineBaseStyles = css`
 	}
 
 	ul {
-		padding-left: 1.2em;
+		padding-inline-start: 1.2em;
 		margin-top: 0;
 	}
 
@@ -95,8 +95,7 @@ export const timelineStyles = css`
 	}
 
 	gl-feature-gate gl-feature-badge {
-		margin-right: var(--gl-space-4);
-		margin-left: var(--gl-space-4);
+		margin-inline: var(--gl-space-4);
 		vertical-align: super;
 	}
 `;

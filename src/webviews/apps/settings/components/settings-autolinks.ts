@@ -110,6 +110,12 @@ export class GlSettingsAutolinks extends SignalWatcher(LitElement) {
 				padding-inline-end: calc(2 * var(--toggle-size) + var(--gl-space-2) + 2 * var(--gl-space-4));
 			}
 
+			/* KEEP: .rule__prefix is dir="ltr", so its padding resolves LTR while .rule__toggles follows the RTL chrome */
+			:host(:dir(rtl)) .rule__prefix {
+				padding-inline: calc(2 * var(--toggle-size) + var(--gl-space-2) + 2 * var(--gl-space-4))
+					var(--gl-space-8);
+			}
+
 			.rule__url {
 				flex: 1;
 				min-width: 24rem;
@@ -405,6 +411,7 @@ export class GlSettingsAutolinks extends SignalWatcher(LitElement) {
 				<input
 					class="rule__prefix ${invalid.prefix ? 'rule__prefix--invalid' : ''}"
 					type="text"
+					dir="ltr"
 					placeholder="TICKET-"
 					spellcheck="false"
 					aria-label=${l10n.t('{name} autolink prefix', { name: name })}
@@ -439,6 +446,7 @@ export class GlSettingsAutolinks extends SignalWatcher(LitElement) {
 			<input
 				class="rule__url ${invalid.url ? 'rule__url--invalid' : ''}"
 				type="text"
+				dir="ltr"
 				placeholder="https://example.com/TICKET?q=&lt;num&gt;"
 				spellcheck="false"
 				aria-label=${l10n.t('{name} autolink URL', { name: name })}
@@ -467,7 +475,7 @@ export class GlSettingsAutolinks extends SignalWatcher(LitElement) {
 				invalid.url
 					? html`<span id=${urlErrorId} class="rule__error"
 							>${localizedContent(l10n.t('Add {token} to the URL so the reference value is linked.'), {
-								token: html`<code>&lt;num&gt;</code>`,
+								token: html`<code dir="ltr">&lt;num&gt;</code>`,
 							})}</span
 						>`
 					: nothing
@@ -491,7 +499,7 @@ export class GlSettingsAutolinks extends SignalWatcher(LitElement) {
 					l10n.t(
 						'Matches prefixes that are followed by a reference value within commit messages. The URL must contain a {token} for the reference value to be included in the link.',
 					),
-					{ token: html`<code>&lt;num&gt;</code>` },
+					{ token: html`<code dir="ltr">&lt;num&gt;</code>` },
 				)}
 			</p>
 			<gl-button appearance="secondary" @click=${this.addDraftRule}>

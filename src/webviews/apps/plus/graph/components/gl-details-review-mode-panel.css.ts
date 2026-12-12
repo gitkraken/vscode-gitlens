@@ -102,7 +102,7 @@ export const reviewModePanelStyles = css`
 		flex: 1;
 		flex-direction: column;
 		min-height: 0;
-		padding-left: calc(var(--review-pane-title-inset) - var(--gl-space-12));
+		padding-inline-start: calc(var(--review-pane-title-inset) - var(--gl-space-12));
 	}
 
 	.review-split__body[hidden] {
@@ -155,12 +155,13 @@ export const reviewModePanelStyles = css`
 		width: 100%;
 		/* Tall enough that its title sits as far below the divider as the checklist header's does */
 		height: 3rem;
-		padding: 0 var(--gl-space-8) 0 var(--gl-space-2);
+		padding-block: 0;
+		padding-inline: var(--gl-space-2) var(--gl-space-8);
 		font-family: inherit;
 		font-size: var(--gl-font-sm);
 		font-weight: 700;
 		color: var(--vscode-sideBarSectionHeader-foreground, inherit);
-		text-align: left;
+		text-align: start;
 		text-transform: uppercase;
 		cursor: pointer;
 		background: var(--vscode-sideBarSectionHeader-background, transparent);
@@ -180,7 +181,7 @@ export const reviewModePanelStyles = css`
 	.review-pane-header__actions {
 		display: inline-flex;
 		flex: none;
-		margin-left: auto;
+		margin-inline-start: auto;
 		text-transform: none;
 	}
 
@@ -202,11 +203,11 @@ export const reviewModePanelStyles = css`
 	}
 
 	.review-pane-header--checklist .review-walk__actions {
-		margin-left: var(--gl-space-4);
+		margin-inline-start: var(--gl-space-4);
 	}
 
 	.review-walk__title > .review-pane-header__description {
-		margin-left: 2em;
+		margin-inline-start: 2em;
 	}
 
 	/* Folded, the file being read moves next to its steps: the title keeps its width, the path takes
@@ -218,14 +219,25 @@ export const reviewModePanelStyles = css`
 	.review-pane-header__file {
 		flex: 1 1 0;
 		min-width: 0;
+		/* stylelint-disable-next-line property-disallowed-list -- rtl ellipsis trick; UI start */
 		margin-left: 2em;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-size: var(--gl-font-sm);
 		color: var(--vscode-descriptionForeground);
+		/* stylelint-disable-next-line declaration-property-value-disallowed-list -- rtl ellipsis trick; UI end */
 		text-align: right;
 		white-space: nowrap;
 		direction: rtl;
+	}
+
+	.review-pane-header__file:dir(rtl) {
+		/* stylelint-disable-next-line property-disallowed-list -- rtl ellipsis trick; UI start */
+		margin-right: 2em;
+		/* stylelint-disable-next-line property-disallowed-list -- rtl ellipsis trick; UI start */
+		margin-left: 0;
+		/* stylelint-disable-next-line declaration-property-value-disallowed-list -- rtl ellipsis trick; UI end */
+		text-align: left;
 	}
 
 	.review-pane-header--collapsed .review-walk__title {
@@ -255,7 +267,7 @@ export const reviewModePanelStyles = css`
 	/* The count sits well off the title — 2em of its own size — so the two read as a name and a figure.
 	   In the Findings header the flex gap is part of it; in the checklist's it is inline text */
 	.review-pane-header__description {
-		margin-left: calc(2em - var(--gl-space-4));
+		margin-inline-start: calc(2em - var(--gl-space-4));
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-size: var(--gl-font-sm);
@@ -280,7 +292,7 @@ export const reviewModePanelStyles = css`
 	.review-area__header-row {
 		display: flex;
 		align-items: center;
-		padding-right: var(--gl-space-4);
+		padding-inline-end: var(--gl-space-4);
 	}
 
 	.review-area__header-row > .review-area__header {
@@ -300,7 +312,7 @@ export const reviewModePanelStyles = css`
 		flex-shrink: 0;
 		gap: var(--gl-space-2);
 		align-items: center;
-		margin-left: auto;
+		margin-inline-start: auto;
 	}
 
 	.review-finding__actions gl-button,
@@ -392,9 +404,15 @@ export const reviewModePanelStyles = css`
 		text-overflow: ellipsis;
 		font-size: var(--gl-font-sm);
 		color: var(--vscode-descriptionForeground);
+		/* stylelint-disable-next-line declaration-property-value-disallowed-list -- rtl ellipsis trick; UI start */
 		text-align: left;
 		white-space: nowrap;
 		direction: rtl;
+	}
+
+	.review-walk__file:dir(rtl) {
+		/* stylelint-disable-next-line declaration-property-value-disallowed-list -- rtl ellipsis trick; UI start */
+		text-align: right;
 	}
 
 	.review-walk__actions {
@@ -412,7 +430,7 @@ export const reviewModePanelStyles = css`
 		--review-document-inset: calc(var(--gl-space-6) + var(--gl-border-width) + var(--gl-space-10));
 
 		display: block;
-		padding-left: calc(var(--review-document-inset) - var(--gl-space-2));
+		padding-inline-start: calc(var(--review-document-inset) - var(--gl-space-2));
 		overflow: auto;
 	}
 
@@ -428,7 +446,8 @@ export const reviewModePanelStyles = css`
 	/* The overview stands apart from the first group the way the groups stand apart from each other, and
 	   starts on the document's left edge */
 	.scope-files__tree--flow .review-orient {
-		padding: var(--gl-space-6) 0 var(--gl-space-6) var(--gl-space-2);
+		padding-block: var(--gl-space-6);
+		padding-inline: var(--gl-space-2) 0;
 		margin: var(--gl-space-6) 0 var(--gl-space-12);
 	}
 
@@ -459,7 +478,8 @@ export const reviewModePanelStyles = css`
 	}
 
 	.review-orient__group-summary {
-		padding: 0 var(--gl-space-10) var(--gl-space-8) var(--gl-space-2);
+		padding-block: 0 var(--gl-space-8);
+		padding-inline: var(--gl-space-2) var(--gl-space-10);
 	}
 
 	.review-orient__actions {
@@ -603,7 +623,7 @@ export const reviewModePanelStyles = css`
 		gap: var(--gl-space-4);
 		align-items: center;
 		min-width: 0;
-		margin-left: auto;
+		margin-inline-start: auto;
 		font-size: var(--gl-font-sm);
 		color: var(--vscode-descriptionForeground);
 		cursor: default;
@@ -796,7 +816,7 @@ export const reviewModePanelStyles = css`
 		font-family: var(--vscode-font-family);
 		font-size: var(--gl-font-base);
 		color: var(--vscode-foreground);
-		text-align: left;
+		text-align: start;
 		cursor: pointer;
 		background: transparent;
 		border: none;
@@ -878,7 +898,7 @@ export const reviewModePanelStyles = css`
 		font-family: var(--vscode-editor-font-family);
 		font-size: var(--gl-font-base);
 		color: var(--gl-color-action-link-fg);
-		text-align: left;
+		text-align: start;
 		cursor: pointer;
 		background: transparent;
 		border: none;
@@ -992,25 +1012,25 @@ export const reviewModePanelStyles = css`
 		flex-direction: column;
 		padding: var(--gl-space-6) var(--gl-space-8);
 		background: var(--vscode-editor-inactiveSelectionBackground, rgb(255 255 255 / 4%));
-		border-left: 3px solid transparent;
+		border-inline-start: 3px solid transparent;
 		border-radius: var(--gl-radius-sm);
 	}
 
 	.review-finding[data-severity='critical'] {
-		border-left-color: var(--gl-color-feedback-danger-quiet-fg);
+		border-inline-start-color: var(--gl-color-feedback-danger-quiet-fg);
 	}
 
 	.review-finding[data-severity='warning'] {
-		border-left-color: var(--gl-color-feedback-warning-quiet-fg);
+		border-inline-start-color: var(--gl-color-feedback-warning-quiet-fg);
 	}
 
 	.review-finding[data-severity='suggestion'] {
-		border-left-color: var(--gl-color-feedback-info-quiet-fg);
+		border-inline-start-color: var(--gl-color-feedback-info-quiet-fg);
 	}
 
 	/* The reader's own comment — no severity to color it by */
 	.review-finding[data-severity='comment'] {
-		border-left-color: var(--vscode-descriptionForeground);
+		border-inline-start-color: var(--vscode-descriptionForeground);
 	}
 
 	.review-finding__header {
@@ -1086,14 +1106,14 @@ export const reviewModePanelStyles = css`
 		display: flex;
 		flex-direction: column;
 		gap: var(--gl-space-4);
-		padding-left: var(--gl-space-8);
+		padding-inline-start: var(--gl-space-8);
 		margin-bottom: var(--gl-space-6);
-		border-left: 2px solid color-mix(in srgb, transparent 70%, var(--vscode-descriptionForeground));
+		border-inline-start: 2px solid color-mix(in srgb, transparent 70%, var(--vscode-descriptionForeground));
 	}
 
 	.review-finding__note {
 		position: relative;
-		padding-right: 2.4rem;
+		padding-inline-end: 2.4rem;
 		font-size: var(--gl-font-sm);
 		line-height: 1.4;
 		overflow-wrap: anywhere;
@@ -1102,8 +1122,8 @@ export const reviewModePanelStyles = css`
 	/* A note's delete shows where the pointer or focus is, so a long thread doesn't read as a column of bins */
 	.review-finding__note-delete {
 		position: absolute;
+		inset-inline-end: 0;
 		top: -0.2rem;
-		right: 0;
 		opacity: 0;
 	}
 
@@ -1113,7 +1133,7 @@ export const reviewModePanelStyles = css`
 	}
 
 	.review-finding__note-author {
-		margin-right: var(--gl-space-4);
+		margin-inline-end: var(--gl-space-4);
 		font-weight: 600;
 		color: var(--vscode-descriptionForeground);
 	}
@@ -1134,6 +1154,7 @@ export const reviewModePanelStyles = css`
 		background: var(--vscode-input-background);
 		border: 1px solid var(--vscode-input-border, transparent);
 		border-radius: var(--gl-radius-sm);
+		unicode-bidi: plaintext;
 	}
 
 	.review-finding__reply-input:focus {

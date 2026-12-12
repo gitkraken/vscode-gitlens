@@ -164,7 +164,10 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 				height: 100%;
 				line-height: normal;
 				padding: 0 var(--gl-space-6);
-				border-radius: calc(var(--gl-radius-sm) - 1px) 0 0 calc(var(--gl-radius-sm) - 1px);
+				border-start-start-radius: calc(var(--gl-radius-sm) - 1px);
+				border-start-end-radius: 0;
+				border-end-start-radius: calc(var(--gl-radius-sm) - 1px);
+				border-end-end-radius: 0;
 			}
 
 			.split > .split__menu-popover {
@@ -178,12 +181,16 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 				width: 2rem;
 				height: 100%;
 				border-inline-start: var(--gl-border-width) solid var(--split-divider);
-				border-radius: 0 calc(var(--gl-radius-sm) - 1px) calc(var(--gl-radius-sm) - 1px) 0;
+				border-start-start-radius: 0;
+				border-start-end-radius: calc(var(--gl-radius-sm) - 1px);
+				border-end-start-radius: 0;
+				border-end-end-radius: calc(var(--gl-radius-sm) - 1px);
 			}
 
 			.split__more::after {
 				position: absolute;
-				inset: -1px -1px -1px 0;
+				inset-block: -1px;
+				inset-inline: 0 -1px;
 				content: '';
 			}
 
@@ -311,7 +318,7 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 			.action-card__fetched {
 				flex: 0 1 auto;
 				min-width: 0;
-				margin-left: auto;
+				margin-inline-start: auto;
 				overflow: hidden;
 				text-overflow: ellipsis;
 				color: var(--vscode-descriptionForeground);
@@ -518,8 +525,8 @@ export class GitActionsButtons extends SignalWatcher(LitElement) {
 
 	private get richValues(): Record<string, unknown> {
 		return {
-			branch: html`<span class="inline-code">${this.branchName}</span>`,
-			upstream: html`<span class="inline-code">${this.branchState?.upstream}</span>`,
+			branch: html`<span class="inline-code" dir="auto">${this.branchName}</span>`,
+			upstream: html`<span class="inline-code" dir="auto">${this.branchState?.upstream}</span>`,
 			provider: this.branchState?.provider?.name,
 		};
 	}

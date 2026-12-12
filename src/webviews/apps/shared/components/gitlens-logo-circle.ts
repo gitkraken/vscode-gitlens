@@ -13,8 +13,8 @@ export class GitLensLogoCircle extends LitElement {
 
 			:host::after {
 				position: absolute;
+				inset-inline-start: 0;
 				top: 0;
-				left: 0;
 				display: block;
 				visibility: hidden;
 				width: 100%;

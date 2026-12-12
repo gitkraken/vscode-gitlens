@@ -107,8 +107,8 @@ export class GlTimelineHeader extends LitElement {
 			}
 
 			:host([placement='editor']) .header {
+				margin-inline-end: 1.5rem;
 				margin-top: var(--gl-space-10);
-				margin-right: 1.5rem;
 			}
 
 			/* When embedded inside the Graph webview's Visual History, the surrounding header
@@ -125,7 +125,7 @@ export class GlTimelineHeader extends LitElement {
 				gap: var(--gl-space-10);
 				align-items: center;
 				min-width: 0;
-				margin-right: var(--gl-space-10);
+				margin-inline-end: var(--gl-space-10);
 				font-size: var(--font-size);
 			}
 
@@ -143,7 +143,7 @@ export class GlTimelineHeader extends LitElement {
 				/* Slotted into <gl-breadcrumbs>; the host is display: flex with item orders
  at idx * 2. Push to the end of the chain via flex order. */
 				order: 9999;
-				margin-left: var(--gl-space-4);
+				margin-inline-start: var(--gl-space-4);
 
 				/* Match the breadcrumbs' compact density: smaller font, smaller icons, tighter
 button padding. The buttons sit visually adjacent to the crumb chain so they
@@ -173,7 +173,7 @@ that looks wrong inside the dark tooltip body. */
 
 			.details__timeframe {
 				flex: 0 0 auto;
-				margin-right: var(--gl-space-4);
+				margin-inline-end: var(--gl-space-4);
 				font-size: var(--gl-font-md);
 				color: var(--vscode-descriptionForeground);
 				white-space: nowrap;
@@ -436,7 +436,7 @@ focus affordance to advertise interactivity. */
 					@click=${this.onChangeScope}
 				>
 					${rootPart}
-					<span slot="tooltip">${rootPart}</span>
+					<span slot="tooltip" dir="auto">${rootPart}</span>
 				</gl-breadcrumb-item>
 			`);
 			parts.forEach((part, i) => {
@@ -456,7 +456,7 @@ focus affordance to advertise interactivity. */
 						@click=${this.onChangeScope}
 					>
 						${part}
-						<span slot="tooltip">${segPath}</span>
+						<span slot="tooltip" dir="auto">${segPath}</span>
 					</gl-breadcrumb-item>
 				`);
 			});
@@ -481,7 +481,7 @@ focus affordance to advertise interactivity. */
 					.content=${path}
 					placement="bottom"
 				>
-					<span>${basePart}</span>
+					<span dir="auto">${basePart}</span>
 				</gl-copy-container>
 			</gl-breadcrumb-item>
 		`);

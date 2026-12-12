@@ -47,7 +47,7 @@ export class GlGitStatus extends LitElement {
 
 				width: 22px;
 				aspect-ratio: auto;
-				margin-right: var(--gl-space-4);
+				margin-inline-end: var(--gl-space-4);
 			}
 
 			svg {

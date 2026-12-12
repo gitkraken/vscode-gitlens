@@ -30,7 +30,7 @@ export class GlRefButton extends LitElement {
 			}
 
 			gl-ref-name:not([icon]) {
-				padding-left: var(--gl-space-2);
+				padding-inline-start: var(--gl-space-2);
 			}
 		`,
 		pickerIconStyles,

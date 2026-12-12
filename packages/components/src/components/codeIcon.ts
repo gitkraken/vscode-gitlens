@@ -9,6 +9,50 @@ function iconToSelector(name: string, char: string, prefix = '') {
 	return /*css*/ `:host([icon='${prefix}${name}'])::before { content: '${char}'; }`;
 }
 
+const mirroredIcons = [
+	'chevron-left',
+	'chevron-right',
+	'arrow-left',
+	'arrow-right',
+	'arrow-small-left',
+	'arrow-small-right',
+	'triangle-left',
+	'triangle-right',
+	'layout-sidebar-left',
+	'layout-sidebar-right',
+	'layout-sidebar-left-off',
+	'layout-sidebar-right-off',
+	'indent',
+	'link-external',
+	'go-to-file',
+	'sign-in',
+	'sign-out',
+	'log-in',
+	'log-out',
+	'reply',
+	'send',
+	'debug-step-into',
+	'debug-step-out',
+	'debug-step-over',
+	'debug-step-back',
+	'newline',
+	'list-tree',
+	'export',
+	'gl-next-commit',
+	'gl-prev-commit',
+	'gl-prev-commit-menu',
+];
+
+function generateMirroredIconStyles() {
+	const host = `:host(:dir(rtl):is(${mirroredIcons.map(icon => `[icon='${icon}']`).join(',')})`;
+	return /*css*/ `
+		${host}) { transform: rotateY(180deg); }
+		${host}[flip='inline']) { transform: none; }
+		${host}[flip='block']) { transform: rotateX(180deg) rotateY(180deg); }
+		${host}[rotate='45']) { transform: rotateY(180deg) rotateZ(45deg); }
+	`;
+}
+
 /**
  * One `CSSResult` for every icon map, rather than one each. Two interpolations sitting at the top
  * level of a `css` template both minify to the same placeholder at-rule, and the CSS minifier then
@@ -20,7 +64,7 @@ function generateIconStyles(...maps: [iconMap: Record<string, string>, prefix?: 
 			.flatMap(([iconMap, prefix]) =>
 				Object.entries(iconMap).map(([key, value]) => iconToSelector(key, value, prefix)),
 			)
-			.join(''),
+			.join('') + generateMirroredIconStyles(),
 	);
 }
 
@@ -60,6 +104,7 @@ export class CodeIcon extends LitElement {
 
 		:host([icon='custom-start-work'])::after {
 			position: absolute;
+			/* stylelint-disable-next-line property-disallowed-list -- badge corner is fixed to this glyph's own artwork, not reading order */
 			right: -0.2em;
 			bottom: -0.2em;
 			font-size: 0.6em;
@@ -70,6 +115,7 @@ export class CodeIcon extends LitElement {
 		:host([icon='gl-pinned-filled'])::before {
 			/* TODO: see relative positioning needed in every use-case */
 			position: relative;
+			/* stylelint-disable-next-line property-disallowed-list -- optical glyph nudge tied to this font's artwork, not reading order */
 			left: 1px;
 		}
 

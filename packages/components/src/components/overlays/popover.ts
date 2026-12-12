@@ -4,11 +4,13 @@ import { css, html, LitElement } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { createRef, ref } from 'lit/directives/ref.js';
-import { parseDuration, waitForEvent } from '@gitlens/utils/dom.js';
+import { isRtl, parseDuration, waitForEvent } from '@gitlens/utils/dom.js';
 import { customElementIfFree } from '../../customElementIfFree.js';
 import { GlElement, observe } from '../element.js';
 import { scrollableBase } from '../styles/lit/base.css.js';
 import { elevatedSurface } from '../styles/lit/elevation.css.js';
+import type { OverlayPlacement } from './overlays.utils.js';
+import { resolvePlacement } from './overlays.utils.js';
 import { popupStyles } from './popup.css.js';
 import type { Placement, PopupAnchor, PopupVirtualAnchor } from './popup.js';
 import { PopupController } from './popup.js';
@@ -63,7 +65,7 @@ const allResizeHandles: readonly ResizeHandle[] = [
  * opposite `placement`) or by its cross-axis alignment (`-start` pins the start edge, `-end` pins the end edge).
  * Dragging an anchored edge fights Floating UI and causes the opposite edge to move instead.
  */
-function isHandleAnchored(handle: ResizeHandle, placement: string | undefined): boolean {
+function isHandleAnchored(handle: ResizeHandle, placement: string | undefined, rtl: boolean): boolean {
 	if (!placement) return false;
 
 	const [side, align] = placement.split('-');
@@ -85,14 +87,12 @@ function isHandleAnchored(handle: ResizeHandle, placement: string | undefined): 
 			break;
 	}
 
-	// Cross axis: -start pins the start edge (top for h-placements, left for v-placements);
-	// -end pins the end edge (bottom / right).
 	let crossAnchored: 'top' | 'right' | 'bottom' | 'left' | undefined;
 	const horizontal = side === 'left' || side === 'right';
 	if (align === 'start') {
-		crossAnchored = horizontal ? 'top' : 'left';
+		crossAnchored = horizontal ? 'top' : rtl ? 'right' : 'left';
 	} else if (align === 'end') {
-		crossAnchored = horizontal ? 'bottom' : 'right';
+		crossAnchored = horizontal ? 'bottom' : rtl ? 'left' : 'right';
 	}
 
 	const matches = (anchored: 'top' | 'right' | 'bottom' | 'left' | undefined) =>
@@ -131,22 +131,23 @@ function isFlatTreeAncestor(possibleAncestor: Node, node: Node): boolean {
 	return false;
 }
 
-function parseResizeHandles(value: string | undefined): ResizeHandle[] {
+function parseResizeHandles(value: string | undefined, rtl: boolean): ResizeHandle[] {
 	if (!value) return [];
 
+	const inlineEnd = rtl ? 'left' : 'right';
 	const result = new Set<ResizeHandle>();
 	for (const token of value.trim().split(/\s+/)) {
 		switch (token) {
 			case 'horizontal':
-				result.add('right');
+				result.add(inlineEnd);
 				break;
 			case 'vertical':
 				result.add('bottom');
 				break;
 			case 'both':
-				result.add('right');
+				result.add(inlineEnd);
 				result.add('bottom');
-				result.add('bottom-right');
+				result.add(`bottom-${inlineEnd}`);
 				break;
 			case 'all':
 				for (const h of allResizeHandles) {
@@ -162,9 +163,9 @@ function parseResizeHandles(value: string | undefined): ResizeHandle[] {
 	return [...result];
 }
 
-function parseFlipFallbackPlacements(value: string | undefined): Placement[] | undefined {
+function parseFlipFallbackPlacements(value: string | undefined, rtl: () => boolean): Placement[] | undefined {
 	const placements = value?.split(/\s+/).filter(p => p !== '');
-	return placements?.length ? (placements as Placement[]) : undefined;
+	return placements?.length ? placements.map(p => resolvePlacement(p as OverlayPlacement, rtl)) : undefined;
 }
 
 function isVirtualAnchor(value: unknown): value is PopupVirtualAnchor {
@@ -321,15 +322,15 @@ export class GlPopover extends GlElement {
 
 			/* Edges - 4px thick bars */
 			.popover__resizer--top {
+				inset-inline: 0;
 				top: 0;
-				right: 0;
-				left: 0;
 				height: 4px;
 				cursor: ns-resize;
 			}
 
 			.popover__resizer--right {
 				top: 0;
+				/* stylelint-disable-next-line property-disallowed-list -- resize grip on the visual right edge, not the inline-end one */
 				right: 0;
 				bottom: 0;
 				width: 4px;
@@ -337,9 +338,8 @@ export class GlPopover extends GlElement {
 			}
 
 			.popover__resizer--bottom {
-				right: 0;
+				inset-inline: 0;
 				bottom: 0;
-				left: 0;
 				height: 4px;
 				cursor: ns-resize;
 			}
@@ -347,6 +347,7 @@ export class GlPopover extends GlElement {
 			.popover__resizer--left {
 				top: 0;
 				bottom: 0;
+				/* stylelint-disable-next-line property-disallowed-list -- resize grip on the visual left edge, not the inline-start one */
 				left: 0;
 				width: 4px;
 				cursor: ew-resize;
@@ -364,23 +365,27 @@ export class GlPopover extends GlElement {
 
 			.popover__resizer--top-left {
 				top: 0;
+				/* stylelint-disable-next-line property-disallowed-list -- resize grip on the visual left edge, not the inline-start one */
 				left: 0;
 				cursor: nwse-resize;
 			}
 
 			.popover__resizer--top-right {
 				top: 0;
+				/* stylelint-disable-next-line property-disallowed-list -- resize grip on the visual right edge, not the inline-end one */
 				right: 0;
 				cursor: nesw-resize;
 			}
 
 			.popover__resizer--bottom-left {
 				bottom: 0;
+				/* stylelint-disable-next-line property-disallowed-list -- resize grip on the visual left edge, not the inline-start one */
 				left: 0;
 				cursor: nesw-resize;
 			}
 
 			.popover__resizer--bottom-right {
+				/* stylelint-disable-next-line property-disallowed-list -- resize grip on the visual right edge, not the inline-end one */
 				right: 0;
 				bottom: 0;
 				cursor: nwse-resize;
@@ -470,15 +475,19 @@ export class GlPopover extends GlElement {
 	private readonly anchorRef = createRef<HTMLElement>();
 	private readonly popup = new PopupController(
 		this,
-		() => ({
-			placement: this.placement,
-			distance: this.distance,
-			skidding: this.skidding,
-			arrow: this.arrow,
-			flipFallbackPlacements: parseFlipFallbackPlacements(this.flipFallbackPlacements),
-			shiftPadding: 0,
-			autoSize: this.autoSizeVertical ? 'both' : 'horizontal',
-		}),
+		() => {
+			let rtl: boolean | undefined;
+			const dir = () => (rtl ??= isRtl(this));
+			return {
+				placement: resolvePlacement(this.placement, dir),
+				distance: this.distance,
+				skidding: this.skidding,
+				arrow: this.arrow,
+				flipFallbackPlacements: parseFlipFallbackPlacements(this.flipFallbackPlacements, dir),
+				shiftPadding: 0,
+				autoSize: this.autoSizeVertical ? 'both' : 'horizontal',
+			};
+		},
 		placement => {
 			if (placement !== this._resolvedPlacement) {
 				this._resolvedPlacement = placement;
@@ -487,7 +496,7 @@ export class GlPopover extends GlElement {
 	);
 
 	@property({ reflect: true })
-	placement: Placement = 'bottom';
+	placement: OverlayPlacement = 'bottom';
 
 	/**
 	 * Space-separated placements to try when the preferred placement doesn't fit (e.g. 'bottom-start'),
@@ -520,7 +529,7 @@ export class GlPopover extends GlElement {
 	 * edges/corners, or one of the shortcut keywords.
 	 *
 	 * Tokens: `top`, `right`, `bottom`, `left`, `top-left`, `top-right`, `bottom-left`, `bottom-right`.
-	 * Shortcuts: `horizontal` (right), `vertical` (bottom), `both` (right + bottom + bottom-right corner),
+	 * Shortcuts: `horizontal` (inline-end), `vertical` (bottom), `both` (inline-end + bottom + their corner),
 	 * `all` (all 4 edges + 4 corners).
 	 */
 	@property({ reflect: true })
@@ -557,7 +566,7 @@ export class GlPopover extends GlElement {
 	@state() private _resolvedPlacement?: Placement;
 
 	get currentPlacement(): Placement {
-		return this.popup.currentPlacement ?? this.placement;
+		return this.popup.currentPlacement ?? resolvePlacement(this.placement, () => isRtl(this));
 	}
 
 	reposition(): void {
@@ -650,8 +659,9 @@ export class GlPopover extends GlElement {
 	}
 
 	override render(): unknown {
-		const resolvedPlacement = this._resolvedPlacement ?? this.placement;
-		const handles = parseResizeHandles(this.resize).filter(h => !isHandleAnchored(h, resolvedPlacement));
+		const rtl = this.resize != null && isRtl(this);
+		const resolvedPlacement = this._resolvedPlacement ?? resolvePlacement(this.placement, () => rtl);
+		const handles = parseResizeHandles(this.resize, rtl).filter(h => !isHandleAnchored(h, resolvedPlacement, rtl));
 		return this.popup.render({
 			class: 'popover',
 			anchor: html`<div ${ref(this.anchorRef)} class="popover__anchor"><slot name="anchor"></slot></div>`,

@@ -30,13 +30,15 @@ export class GlRefName extends LitElement {
 
 		.icon.tag,
 		.icon.worktree {
-			margin-right: 0.1rem;
+			margin-inline-end: 0.1rem;
 		}
 
 		.label {
 			overflow: hidden;
 			text-overflow: ellipsis;
 			font-weight: var(--font-weight, bold);
+			text-align: match-parent;
+			text-align: -webkit-match-parent;
 			white-space: nowrap;
 		}
 
@@ -44,7 +46,15 @@ export class GlRefName extends LitElement {
   when the label is hidden via display:none — e.g. the icon-only
   collapse step in the graph header — the gap collapses with it. */
 		:host([icon]) .label {
+			/* stylelint-disable-next-line property-disallowed-list -- the label carries dir="auto", so margin-inline-start would follow its text instead of the UI */
 			margin-left: var(--gl-space-4);
+		}
+
+		:host([icon]:dir(rtl)) .label {
+			/* stylelint-disable-next-line property-disallowed-list -- UI-keyed swap of the label's physical margin */
+			margin-right: var(--gl-space-4);
+			/* stylelint-disable-next-line property-disallowed-list -- UI-keyed swap of the label's physical margin */
+			margin-left: 0;
 		}
 	`;
 
@@ -88,7 +98,7 @@ export class GlRefName extends LitElement {
 							size="${this.size}"
 						></code-icon>`
 					: nothing
-			}<span class="label">${this.ref.name}</span>`;
+			}<span class="label" dir="auto">${this.ref.name}</span>`;
 	}
 }
 

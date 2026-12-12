@@ -1337,6 +1337,7 @@ export class GlGraphWrapper extends SignalWatcher(LitElement) {
 		const changesColumnVisible = graphState.columns?.changes?.isHidden !== true;
 		const changesColumnActive = changesColumnVisible && (graphState.config?.changesColumnEnabled ?? true);
 		return html`<gl-commit-graph
+			dir="ltr"
 			.rows=${decoratedRows}
 			.profile=${
 				graphState.config?.showAgentAttribution !== false && this._agentAdornments.reserveSlot?.() === true

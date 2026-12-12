@@ -61,6 +61,6 @@ export const detailsWipEmptyPaneStyles = css`
 	}
 
 	.start-new gl-button code-icon {
-		margin-right: var(--gl-space-4);
+		margin-inline-end: var(--gl-space-4);
 	}
 `;

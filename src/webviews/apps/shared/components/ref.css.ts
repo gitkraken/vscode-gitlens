@@ -16,12 +16,12 @@ export const refButtonBaseStyles = css`
 export const pickerIconStyles = css`
 	code-icon.picker-icon {
 		/* margin-top: 0.4rem; */
-		margin-right: -0.25rem;
+		margin-inline-end: -0.25rem;
 		font-size: var(--gl-font-micro);
 	}
 
 	code-icon.picker-icon::before {
-		margin-left: -0.4rem;
+		margin-inline-start: -0.4rem;
 	}
 `;
 

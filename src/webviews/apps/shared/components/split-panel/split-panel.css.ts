@@ -109,7 +109,9 @@ export const splitPanelStyles = css`
 	/* Invisible hit area extending beyond the divider for easier grabbing */
 	.divider::after {
 		position: absolute;
-		left: calc(var(--gl-split-panel-divider-hit-area, 8px) / -2 + var(--gl-split-panel-divider-width, 4px) / 2);
+		inset-inline-start: calc(
+			var(--gl-split-panel-divider-hit-area, 8px) / -2 + var(--gl-split-panel-divider-width, 4px) / 2
+		);
 		display: block;
 		width: var(--gl-split-panel-divider-hit-area, 8px);
 		height: 100%;
@@ -117,8 +119,8 @@ export const splitPanelStyles = css`
 	}
 
 	:host([orientation='vertical']) .divider::after {
+		inset-inline-start: 0;
 		top: calc(var(--gl-split-panel-divider-hit-area, 8px) / -2 + var(--gl-split-panel-divider-width, 4px) / 2);
-		left: 0;
 		width: 100%;
 		height: var(--gl-split-panel-divider-hit-area, 8px);
 	}
@@ -144,9 +146,9 @@ export const splitPanelStyles = css`
 
 	:host([mode='overlay']) ::slotted([slot='start']) {
 		position: absolute;
+		inset-inline-start: 0;
 		top: 0;
 		bottom: 0;
-		left: 0;
 		z-index: 2;
 		width: var(--_start-size, 0%);
 		max-width: 100%;
@@ -166,19 +168,19 @@ export const splitPanelStyles = css`
 
 	:host([mode='overlay']) .divider {
 		position: absolute;
+		inset-inline-start: var(--_start-size, 0%);
 		top: 0;
 		bottom: 0;
 
-		/* Sit flush against the panel's right edge — not centered on the boundary like split
+		/* Sit flush against the panel's inline-end edge — not centered on the boundary like split
 		   mode — so the visible divider stays entirely outside the floating panel.
 		   The ::after hit area still extends 2px into the panel, keeping it grabbable. */
-		left: var(--_start-size, 0%);
 		z-index: 3;
 		width: var(--gl-split-panel-divider-width, 4px);
 		height: auto;
 		transition:
 			background-color var(--gl-duration-x-fast) var(--gl-ease-out),
-			left var(--gl-duration-x-fast) var(--gl-ease-out);
+			inset-inline-start var(--gl-duration-x-fast) var(--gl-ease-out);
 	}
 
 	:host([mode='overlay'][dragging]) .divider {

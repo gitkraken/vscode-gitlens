@@ -451,9 +451,9 @@ export class GlCommitsScopePane extends LitElement {
 			</span>
 			${
 				isMergeBase || item.state === 'uncommitted'
-					? html`<span class="scope-row__label">${item.label}</span>`
+					? html`<span class="scope-row__label" dir="auto">${item.label}</span>`
 					: html`<gl-tooltip class="scope-row__label" content=${item.label} placement="bottom-start"
-							><span class="scope-row__label-text">${item.label}</span></gl-tooltip
+							><span class="scope-row__label-text" dir="auto">${item.label}</span></gl-tooltip
 						>`
 			}
 			${

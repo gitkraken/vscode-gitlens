@@ -4,6 +4,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { scrollableBase } from '@gitlens/components/components/styles/lit/base.css.js';
 import { elevatedSurface } from '@gitlens/components/components/styles/lit/elevation.css.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import type { FuzzyMatchResult } from '@gitlens/utils/fuzzy.js';
 import '@gitlens/components/components/codeIcon.js';
 
@@ -49,8 +50,8 @@ export class GlAutocomplete extends LitElement {
 				--gl-elevation-border-color: var(--vscode-editorSuggestWidget-border);
 
 				position: absolute;
+				inset-inline-start: 0;
 				top: 100%;
-				left: 0;
 				z-index: var(--gl-z-popover);
 				min-width: min(max(100%, 30rem), var(--_max-width, 100%));
 				max-width: var(--_max-width, none);
@@ -257,8 +258,10 @@ export class GlAutocomplete extends LitElement {
 	}
 
 	private constrainToViewport() {
-		const containerLeft = this.parentElement?.getBoundingClientRect().left ?? 0;
-		const maxWidth = document.documentElement.clientWidth - containerLeft - 8;
+		const rect = this.parentElement?.getBoundingClientRect();
+		const maxWidth = isRtl(this)
+			? (rect?.right ?? document.documentElement.clientWidth) - 8
+			: document.documentElement.clientWidth - (rect?.left ?? 0) - 8;
 		if (maxWidth > 0) {
 			this.style.setProperty('--_max-width', `${maxWidth}px`);
 		}
@@ -424,7 +427,7 @@ export class GlAutocomplete extends LitElement {
 							}
 							<div class="autocomplete-item__content">
 								<div class="autocomplete-item__header">
-									<div class="autocomplete-item__primary">
+									<div class="autocomplete-item__primary" dir="auto">
 										${
 											item.match
 												? this.highlightMatches(item.label, item.match.matchedIndices)

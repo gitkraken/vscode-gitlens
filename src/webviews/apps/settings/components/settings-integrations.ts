@@ -236,7 +236,7 @@ export class GlSettingsIntegrations extends SignalWatcher(LitElement) {
 					${
 						showProBadge
 							? html`<gl-feature-badge
-									placement="right"
+									placement="inline-end"
 									.source=${{ source: 'settings', detail: 'integrations' } as const}
 									.subscription=${this._subscription.subscription.get()}
 									cloud

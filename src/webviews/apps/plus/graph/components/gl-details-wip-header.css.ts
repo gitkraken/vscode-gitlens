@@ -68,7 +68,8 @@ export const detailsWipHeaderStyles = css`
 	.graph-details-header__paused-op {
 		display: flex;
 		align-items: center;
-		padding: 0.4rem var(--gl-panel-padding-right, 1rem) 0.4rem var(--gl-panel-padding-left, 1.2rem);
+		padding-block: 0.4rem;
+		padding-inline: var(--gl-panel-padding-inline-start, 1.2rem) var(--gl-panel-padding-inline-end, 1rem);
 		background-color: var(--gl-metadata-bar-bg);
 		border-top: var(--gl-border-width) solid var(--gl-metadata-bar-border);
 	}
@@ -94,7 +95,8 @@ export const detailsWipHeaderStyles = css`
 		gap: var(--gl-space-6);
 		align-items: center;
 		min-height: var(--gl-metadata-bar-min-height, 3.2rem);
-		padding: 0.2rem var(--gl-panel-padding-right, 1rem) 0.2rem var(--gl-panel-padding-left, 1.2rem);
+		padding-block: 0.2rem;
+		padding-inline: var(--gl-panel-padding-inline-start, 1.2rem) var(--gl-panel-padding-inline-end, 1rem);
 		background-color: var(--gl-metadata-bar-bg);
 		border-top: var(--gl-border-width) solid var(--gl-metadata-bar-border);
 	}
@@ -151,7 +153,7 @@ export const detailsWipHeaderStyles = css`
 
 	.branch-ops {
 		flex: 0 0 auto;
-		margin-left: auto;
+		margin-inline-start: auto;
 	}
 
 	/* Right-side mode-status snippet (only present when in compose/review). Replaces the
@@ -163,7 +165,7 @@ export const detailsWipHeaderStyles = css`
 		flex: 0 0 auto;
 		gap: var(--gl-space-8);
 		align-items: center;
-		margin-left: auto;
+		margin-inline-start: auto;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-size: var(--gl-font-md);
@@ -286,7 +288,8 @@ export const detailsWipHeaderStyles = css`
 		gap: var(--gl-space-4);
 		align-items: center;
 		min-width: 0;
-		padding: 0.2rem var(--gl-panel-padding-right, 1rem) 0.4rem var(--gl-panel-padding-left, 1.2rem);
+		padding-block: 0.2rem 0.4rem;
+		padding-inline: var(--gl-panel-padding-inline-start, 1.2rem) var(--gl-panel-padding-inline-end, 1rem);
 		font-size: var(--gl-font-sm);
 		background-color: var(--gl-metadata-bar-bg);
 		border-bottom: var(--gl-border-width) solid var(--gl-metadata-bar-border);
@@ -333,12 +336,15 @@ export const detailsWipHeaderStyles = css`
 		justify-content: center;
 		height: 2rem;
 		padding: 0 var(--gl-space-4);
-		margin-left: -0.2rem;
+		margin-inline-start: -0.2rem;
 		color: var(--vscode-descriptionForeground);
 		cursor: pointer;
 		background: none;
 		border: none;
-		border-radius: 0 var(--gl-radius-sm) var(--gl-radius-sm) 0;
+		border-start-start-radius: 0;
+		border-start-end-radius: var(--gl-radius-sm);
+		border-end-start-radius: 0;
+		border-end-end-radius: var(--gl-radius-sm);
 		opacity: 0;
 		transition:
 			opacity var(--gl-duration-fast) var(--gl-ease-out),
@@ -366,6 +372,6 @@ export const detailsWipHeaderStyles = css`
 	}
 
 	.associate-issue-action--trailing {
-		margin-left: auto;
+		margin-inline-start: auto;
 	}
 `;

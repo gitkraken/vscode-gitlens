@@ -85,8 +85,8 @@ const main = css`
 const heroGradient = css`
 	.welcome::before {
 		position: absolute;
+		inset-inline-start: 50%;
 		top: 0;
-		left: 50%;
 		z-index: -1;
 		width: 620px;
 		max-width: 100%;
@@ -96,7 +96,7 @@ const heroGradient = css`
 		border-radius: 100%;
 		opacity: 0.25;
 		filter: blur(53px);
-		transform: translateX(-50%) translateY(-40%);
+		transform: translateX(calc(var(--gl-dir) * -50%)) translateY(-40%);
 	}
 
 	@media (width <= 400px) {
@@ -184,16 +184,15 @@ const header = css`
 
 	.header {
 		max-width: 620px;
-		margin-right: auto;
-		margin-left: auto;
+		margin-inline: auto;
 	}
 
 	.header gitlens-logo-circle {
 		width: 0;
 		height: calc(46px * 0.6);
-		margin-right: 0.4em;
+		margin-inline-end: 0.4em;
 		vertical-align: top;
-		transform: scale(0.6) translate(calc(-46px), calc(-46px * 0.2));
+		transform: scale(0.6) translate(calc(var(--gl-dir) * -46px), calc(-46px * 0.2));
 	}
 
 	.header h1 {
@@ -221,16 +220,16 @@ const header = css`
 	@media (width <= 640px) {
 		.header gitlens-logo-circle {
 			height: calc(46px * 0.5);
-			margin-right: 0.3em;
-			transform: scale(0.5) translate(calc(-46px), calc(-46px * 0.25 - 2px));
+			margin-inline-end: 0.3em;
+			transform: scale(0.5) translate(calc(var(--gl-dir) * -46px), calc(-46px * 0.25 - 2px));
 		}
 	}
 
 	@media (width <= 300px) {
 		.header gitlens-logo-circle {
 			height: calc(46px * 0.4);
-			margin-right: 0.2em;
-			transform: scale(0.4) translate(calc(-46px), calc(-46px * 0.3 - 4px));
+			margin-inline-end: 0.2em;
+			transform: scale(0.4) translate(calc(var(--gl-dir) * -46px), calc(-46px * 0.3 - 4px));
 		}
 	}
 `;
@@ -310,14 +309,14 @@ const cards = css`
 	}
 
 	gl-walkthrough-step.card {
-		text-align: left;
+		text-align: start;
 	}
 `;
 
 const backLink = css`
 	.section--back {
 		align-items: flex-start;
-		text-align: left;
+		text-align: start;
 	}
 
 	.section .back-link {

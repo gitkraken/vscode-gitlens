@@ -44,7 +44,7 @@ export class GlWipTreePane extends LitElement {
    wip-actions — i.e. exactly the conflict scenarios; with no conflicts wip-actions is the first
    leading action and the previous element sibling is the subtitle span, so no leading gap. */
 		gl-action-chip[slot='leading-actions'] + .wip-actions {
-			margin-left: var(--gl-space-8);
+			margin-inline-start: var(--gl-space-8);
 		}
 
 		/* Collapse the Stash label to icon-only when the pane runs out of room. display:none

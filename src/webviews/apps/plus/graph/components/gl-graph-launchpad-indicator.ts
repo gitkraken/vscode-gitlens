@@ -65,7 +65,7 @@ so a translate here would fight it and the badge would bob instead of spin. */
 				--code-icon-size: 1.2rem;
 
 				place-self: end end;
-				margin-right: -0.1rem;
+				margin-inline-end: -0.1rem;
 				margin-bottom: -0.1rem;
 				pointer-events: none;
 			}
@@ -75,7 +75,11 @@ pill is transparent at rest and tinted on hover, and a cutout tracks neither. Ge
 the rocket's own em box (1em = 1.6rem): the 1.2rem badge centers 0.69em in from each edge, so a
 0.4em radius clears it. Only applied with a badge present, so a lone rocket isn't notched. */
 			.rocket__icon--badged {
-				--gl-launchpad-badge-cutout: radial-gradient(circle 0.4em at 0.69em 0.69em, transparent 96%, #000 100%);
+				--gl-launchpad-badge-cutout: radial-gradient(
+					circle 0.4em at calc(0.5em + var(--gl-dir) * 0.19em) 0.69em,
+					transparent 96%,
+					#000 100%
+				);
 
 				-webkit-mask-image: var(--gl-launchpad-badge-cutout);
 				mask-image: var(--gl-launchpad-badge-cutout);
@@ -92,7 +96,7 @@ the rocket's own em box (1em = 1.6rem): the 1.2rem badge centers 0.69em in from 
 				border-radius: 100%;
 
 				/* +40% (not -10%) because the cell is the glyph's 1.6rem box, not the 2.2rem line box — same rendered position. */
-				transform: translate(48%, 40%);
+				transform: translate(calc(var(--gl-dir) * 48%), 40%);
 			}
 
 			.dot--blocked {

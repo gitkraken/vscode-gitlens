@@ -446,7 +446,7 @@ export class GlBranchHover extends SignalWatcher(LitElement) {
 				() => html`<div class="section">
 					<div class="row">
 						<span class="icon"><code-icon icon="gl-worktree"></code-icon></span>
-						<span class="name name--bold">${label}</span>
+						<span class="name name--bold" dir="auto">${label}</span>
 					</div>
 				</div>`,
 			)}
@@ -475,8 +475,8 @@ export class GlBranchHover extends SignalWatcher(LitElement) {
 						?is-default=${branch.worktree?.isDefault ?? false}
 					></gl-branch-icon>
 				</span>
-				<span class="name name--bold">${branch.name}</span>
-				${when(showWorktreeName, () => html`<span class="identifier">${worktreeName}</span>`)}
+				<span class="name name--bold" dir="auto">${branch.name}</span>
+				${when(showWorktreeName, () => html`<span class="identifier" dir="auto">${worktreeName}</span>`)}
 				${when(
 					contributors.length > 0,
 					() =>
@@ -521,7 +521,9 @@ export class GlBranchHover extends SignalWatcher(LitElement) {
 							></pr-icon>
 						</span>
 						<span class="name">
-							<a href=${pr!.url} @click=${(e: MouseEvent) => this.onPrTitleClick(e, pr!)}>${pr!.title}</a>
+							<a href=${pr!.url} dir="auto" @click=${(e: MouseEvent) => this.onPrTitleClick(e, pr!)}
+								>${pr!.title}</a
+							>
 						</span>
 						<span class="identifier">#${pr!.id}</span>
 					</div>
@@ -544,7 +546,7 @@ export class GlBranchHover extends SignalWatcher(LitElement) {
 		const linkType: 'pullrequest' | 'issue' | 'autolink' =
 			item.type === 'pullrequest' ? 'pullrequest' : item.type === 'issue' ? 'issue' : 'autolink';
 		const link = html`<span class="name">
-			<a href=${item.url} @click=${() => this.onLinkClick(linkType)}>${item.title}</a>
+			<a href=${item.url} dir="auto" @click=${() => this.onLinkClick(linkType)}>${item.title}</a>
 		</span>`;
 
 		switch (item.type) {

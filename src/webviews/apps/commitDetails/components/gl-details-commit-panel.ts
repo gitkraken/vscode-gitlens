@@ -13,6 +13,7 @@ import { getPullRequestDisplayStatus, getPullRequestNumberFromUrl } from '@gitle
 import { createReference } from '@gitlens/git/utils/reference.utils.js';
 import { getNumericFormat } from '@gitlens/utils/date.js';
 import { dispatchContextMenuAt } from '@gitlens/utils/dom.js';
+import { getContentDirection } from '@gitlens/utils/locale.js';
 import { getPluralLocale } from '@gitlens/utils/plural.js';
 import type { Autolink } from '../../../../autolinks/models/autolinks.js';
 import type { GlExtensionCommands } from '../../../../constants.commands.js';
@@ -816,12 +817,14 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 			bodyOffset = 1;
 		}
 
+		const direction = getContentDirection(commit.message.split('\n', 1)[0].replaceAll(/`[^`]*`/g, ''));
+
 		return html`<div class="message">
 			<div class="message-block">
 				${when(
 					index === -1,
 					() =>
-						html`<div class="message-block__text scrollable" data-region="message">
+						html`<div class="message-block__text scrollable" data-region="message" dir=${direction}>
 							<gl-copy-container
 								class="message-block__copy"
 								.content=${commit.message.replaceAll(messageHeadlineSplitterToken, '\n')}
@@ -833,6 +836,7 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 							</gl-copy-container>
 							<strong
 								><gl-markdown
+									auto-direction
 									.markdown=${message}
 									.allowedCommands=${allowedCommands}
 									density="compact"
@@ -840,7 +844,7 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 							></strong>
 						</div>`,
 					() =>
-						html`<div class="message-block__text scrollable" data-region="message">
+						html`<div class="message-block__text scrollable" data-region="message" dir=${direction}>
 							<gl-copy-container
 								class="message-block__copy"
 								.content=${commit.message.replaceAll(messageHeadlineSplitterToken, '\n')}
@@ -852,12 +856,14 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 							</gl-copy-container>
 							<strong
 								><gl-markdown
+									auto-direction
 									.markdown=${message.substring(0, index)}
 									.allowedCommands=${allowedCommands}
 									density="compact"
 								></gl-markdown
 							></strong>
 							<gl-markdown
+								auto-direction
 								.markdown=${message.substring(index + bodyOffset)}
 								.allowedCommands=${allowedCommands}
 								density="compact"
@@ -1196,7 +1202,7 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 								pr =>
 									html`<menu-item href=${pr.url}>
 										<code-icon icon="git-pull-request"></code-icon> #${pr.id}${
-											pr.title ? ` — ${pr.title}` : ''
+											pr.title ? html` — <span dir="auto">${pr.title}</span>` : ''
 										}
 									</menu-item>`,
 							)}`
@@ -1210,7 +1216,7 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 								issue =>
 									html`<menu-item href=${issue.url}>
 										<code-icon icon="issues"></code-icon> #${issue.id}${
-											issue.title ? ` — ${issue.title}` : ''
+											issue.title ? html` — <span dir="auto">${issue.title}</span>` : ''
 										}
 									</menu-item>`,
 							)}`
@@ -1223,8 +1229,9 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 							${autolinks.map(
 								a =>
 									html`<menu-item href=${a.url}>
-										<code-icon icon="link"></code-icon> ${a.prefix}${a.id}${
-											a.title ? ` — ${a.title}` : ''
+										<code-icon icon="link"></code-icon>
+										<span dir="ltr">${a.prefix}${a.id}</span>${
+											a.title ? html` — <span dir="auto">${a.title}</span>` : ''
 										}
 									</menu-item>`,
 							)}`
@@ -1279,7 +1286,7 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 				class="reachability-range-chip reachability-range-chip--${
 					first.refType === 'branch' ? (first.remote ? 'remote-branch' : 'local-branch') : 'tag'
 				}${first.current ? ' reachability-range-chip--current' : ''}"
-				><span class="reachability-range-chip__label">${first.name}</span></gl-action-chip
+				><span class="reachability-range-chip__label" dir="auto">${first.name}</span></gl-action-chip
 			>`;
 		}
 
@@ -1292,7 +1299,7 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 				class="reachability-range-chip reachability-range-chip--range reachability-range-chip--${
 					type === 'branch' ? 'local-branch' : 'tag'
 				}"
-				><span class="reachability-range-chip__label">
+				><span class="reachability-range-chip__label" dir="auto">
 					<code-icon icon="${icon}"></code-icon>${first.name}
 					<span class="reachability-range-chip__ellipsis">...</span>
 					<code-icon icon="${icon}"></code-icon>${last.name}
@@ -1317,7 +1324,7 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 									icon="${type === 'branch' ? 'git-branch' : 'tag'}"
 									class="reachability-list-item__icon"
 								></code-icon>
-								<span class="reachability-list-item__label">${r.name}</span>
+								<span class="reachability-list-item__label" dir="auto">${r.name}</span>
 							</div>`,
 					)}
 				</div>

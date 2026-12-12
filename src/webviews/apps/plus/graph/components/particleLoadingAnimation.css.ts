@@ -48,9 +48,8 @@ export const particleLoadingAnimationStyles = css`
 
 	.lens__scanline {
 		position: absolute;
+		inset-inline: 0;
 		top: 0;
-		right: 0;
-		left: 0;
 		height: 1px;
 		background: linear-gradient(
 			90deg,
@@ -65,6 +64,7 @@ export const particleLoadingAnimationStyles = css`
 	.particle {
 		position: absolute;
 		top: 0;
+		/* stylelint-disable-next-line property-disallowed-list -- origin of a JS-driven pixel coordinate space */
 		left: 0;
 		width: 0.8rem;
 		height: 0.8rem;

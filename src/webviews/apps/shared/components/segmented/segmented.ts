@@ -2,6 +2,7 @@ import * as l10n from '@vscode/l10n';
 import { html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { GlElement } from '@gitlens/components/components/element.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import { segmentedStyles } from './segmented.css.js';
 
 export interface SegmentedOption {
@@ -59,12 +60,16 @@ export class GlSegmentedControl extends GlElement {
 		switch (e.key) {
 			case 'ArrowRight':
 			case 'ArrowDown':
-				next = current < 0 ? 0 : (current + 1) % this.options.length;
-				break;
 			case 'ArrowLeft':
 			case 'ArrowUp':
-				next =
-					current < 0 ? this.options.length - 1 : (current - 1 + this.options.length) % this.options.length;
+				if (e.key === 'ArrowDown' || e.key === (isRtl(this) ? 'ArrowLeft' : 'ArrowRight')) {
+					next = current < 0 ? 0 : (current + 1) % this.options.length;
+				} else {
+					next =
+						current < 0
+							? this.options.length - 1
+							: (current - 1 + this.options.length) % this.options.length;
+				}
 				break;
 			case 'Home':
 				next = 0;

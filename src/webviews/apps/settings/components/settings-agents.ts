@@ -53,7 +53,7 @@ function splitHintCodeSpans(hint: string): string[] {
 /** The hint with its code spans rendered as inline code. */
 function renderHintWithInlineCode(hint: string): unknown[] {
 	return splitHintCodeSpans(hint).map((part, i) =>
-		i % 2 === 1 ? html`<span class="inline-code">${part}</span>` : part,
+		i % 2 === 1 ? html`<span class="inline-code" dir="ltr">${part}</span>` : part,
 	);
 }
 

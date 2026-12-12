@@ -38,6 +38,11 @@ export class GlBreadcrumbs extends LitElement {
 			--gl-breadcrumb-separator-size: 1.1rem;
 		}
 
+		/* KEEP: the separator is a font glyph, not a code-icon, so central icon mirroring can't reach it */
+		:host(:dir(rtl)) {
+			--gl-breadcrumb-separator-content: '\\eab5';
+		}
+
 		:host([density='compact']) {
 			font-size: var(--gl-font-md);
 		}
@@ -395,12 +400,12 @@ export class GlBreadcrumbs extends LitElement {
 		const tooltipSource = item.tooltipNode;
 		const button = html`<button class="overflow-menu-item" type="button" @click=${() => item.click()}>
 			${icon ? html`<code-icon icon=${icon}></code-icon>` : nothing}
-			<span class="overflow-menu-item-label">${text}</span>
+			<span class="overflow-menu-item-label" dir="auto">${text}</span>
 		</button>`;
 
 		if (tooltipSource == null) return button;
 
-		return html`<gl-tooltip placement="right" .distance=${8}>
+		return html`<gl-tooltip placement="inline-end" .distance=${8}>
 			${button}
 			<span
 				slot="content"
@@ -448,7 +453,7 @@ toolbar widget heights so the row stays tight. The inner gl-button's
 			}
 
 			:host([has-widget]) .separator {
-				margin-left: 0;
+				margin-inline-start: 0;
 			}
 
 			:host([density='compact']) {
@@ -579,7 +584,7 @@ by the breadcrumbs host on overflow. */
 				justify-content: center;
 				width: var(--gl-breadcrumb-separator-size, 1rem);
 				height: var(--gl-breadcrumb-separator-size, 1rem);
-				margin-left: -0.2rem;
+				margin-inline-start: -0.2rem;
 
 				/* No additional margin — let the breadcrumb-item's gap supply the spacing
  on both sides (gap before the separator + the next item's padding-left

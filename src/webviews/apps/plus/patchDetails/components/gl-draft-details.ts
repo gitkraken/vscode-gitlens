@@ -179,7 +179,7 @@ export class GlDraftDetails extends GlTreeBase {
 		return html`
 			<div class="message-block">
 				<p class="message-block__text scrollable" data-region="message">
-					<gl-markdown density="compact" .markdown=${description}></gl-markdown>
+					<gl-markdown density="compact" auto-direction .markdown=${description}></gl-markdown>
 				</p>
 			</div>
 		`;
@@ -225,6 +225,7 @@ export class GlDraftDetails extends GlTreeBase {
 							? html`<div class="ai-content" data-region="commit-explanation">
 									<gl-markdown
 										class="ai-content__summary scrollable"
+										auto-direction
 										markdown="${markdown}"
 									></gl-markdown>
 								</div>`
@@ -338,7 +339,7 @@ export class GlDraftDetails extends GlTreeBase {
 					<gl-avatar .src=${userSelection.avatarUrl}></gl-avatar>
 				</div>
 				<div class="user-selection__info">
-					<div class="user-selection__name">
+					<div class="user-selection__name" dir="auto">
 						${userSelection.member?.name ?? userSelection.member?.username ?? l10n.t('Unknown')}
 					</div>
 				</div>
@@ -651,7 +652,7 @@ export class GlDraftDetails extends GlTreeBase {
 		}
 
 		return html`
-			<h1 class="title">${this.state.draft?.title} ${badge}</h1>
+			<h1 class="title"><span dir="auto">${this.state.draft?.title}</span> ${badge}</h1>
 			${this.renderPatchMessage()}
 		`;
 	}

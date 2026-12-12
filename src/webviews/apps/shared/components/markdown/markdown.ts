@@ -1,6 +1,6 @@
 import * as l10n from '@vscode/l10n';
 import type { PropertyValues } from 'lit';
-import { css, html, LitElement } from 'lit';
+import { css, html, LitElement, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import type { RendererObject, RendererThis, Tokens } from 'marked';
@@ -31,6 +31,10 @@ export class GlMarkdown extends LitElement {
 				--markdown-list-spacing: 20px;
 			}
 
+			.markdown-block {
+				display: contents;
+			}
+
 			a,
 			a code {
 				color: var(--gl-color-action-link-fg);
@@ -50,7 +54,8 @@ export class GlMarkdown extends LitElement {
 				display: inline-flex;
 				gap: var(--gl-space-4);
 				align-items: center;
-				padding: var(--gl-space-2) var(--gl-space-6) var(--gl-space-2) var(--gl-space-4);
+				padding-block: var(--gl-space-2);
+				padding-inline: var(--gl-space-4) var(--gl-space-6);
 				line-height: 1.4;
 				vertical-align: middle;
 				background: color-mix(in srgb, transparent 88%, var(--color-foreground));
@@ -60,7 +65,7 @@ export class GlMarkdown extends LitElement {
 			/* The chip's own padding and gap place the icon; the general icon nudge below would double it.
 			   The :not() matches that rule's specificity so this earlier rule can win. */
 			.image > code-icon:not(.leading) {
-				margin-left: 0;
+				margin-inline-start: 0;
 			}
 
 			p,
@@ -112,6 +117,11 @@ export class GlMarkdown extends LitElement {
 				line-height: 1.1;
 			}
 
+			pre {
+				direction: ltr;
+				unicode-bidi: isolate;
+			}
+
 			code {
 				padding: 0 4px 2px;
 				font-family: var(--vscode-editor-font-family);
@@ -132,7 +142,7 @@ export class GlMarkdown extends LitElement {
   hovercard wraps icon and sha in one span (CommitFormatter.link), where the icon can't be
   row-leading and an indent would just push it off the chip's own padding. */
 			:not(code) > code-icon:not(.leading) {
-				margin-left: 0.3em;
+				margin-inline-start: 0.3em;
 			}
 
 			/* An icon that starts a row is an emblem for the whole line, not a word in it, so it keeps
@@ -141,14 +151,27 @@ export class GlMarkdown extends LitElement {
 			code-icon.leading {
 				--code-icon-size: 1.6rem;
 
-				margin-left: 0;
+				margin-inline-start: 0;
 			}
 
 			/* Fully absorbs the literal space, so the only separation left is the chip's own padding —
   which is also trimmed here, since the icon already reads as attached. */
 			code-icon + code {
+				/* stylelint-disable-next-line property-disallowed-list -- the code carries dir="ltr"; keyed on the icon's (paragraph's) direction instead */
 				padding-left: 3px;
+				/* stylelint-disable-next-line property-disallowed-list -- see padding-left */
 				margin-left: -0.3em;
+			}
+
+			code-icon:dir(rtl) + code {
+				/* stylelint-disable-next-line property-disallowed-list -- RTL paragraph swap of the rule above */
+				padding-right: 3px;
+				/* stylelint-disable-next-line property-disallowed-list -- RTL paragraph swap; restores code's own 4px */
+				padding-left: 4px;
+				/* stylelint-disable-next-line property-disallowed-list -- RTL paragraph swap of the rule above */
+				margin-right: -0.3em;
+				/* stylelint-disable-next-line property-disallowed-list -- RTL paragraph swap of the rule above */
+				margin-left: 0;
 			}
 
 			p:first-child,
@@ -165,11 +188,11 @@ export class GlMarkdown extends LitElement {
 
 			/* MarkupContent Layout */
 			ul {
-				padding-left: var(--markdown-list-spacing);
+				padding-inline-start: var(--markdown-list-spacing);
 			}
 
 			ol {
-				padding-left: var(--markdown-list-spacing);
+				padding-inline-start: var(--markdown-list-spacing);
 			}
 
 			li > p {
@@ -220,6 +243,12 @@ export class GlMarkdown extends LitElement {
 	@property({ attribute: false })
 	allowedCommands?: readonly string[];
 
+	/** Takes the block's direction from the content's first strong character instead of the UI's. Only for text
+	 *  someone wrote (a commit message, a description) — never for a template that merely starts with a name.
+	 *  Has no effect on `inline`, which always takes its content's direction. */
+	@property({ type: Boolean, attribute: 'auto-direction' })
+	autoDirection = false;
+
 	override render(): unknown {
 		return html`${this.markdown ? this.renderMarkdown(this.markdown) : ''}`;
 	}
@@ -260,7 +289,7 @@ export class GlMarkdown extends LitElement {
 			rendered = this.untrusted
 				? marked.parse(markdown, { async: false })
 				: renderThemeIconsWithinText(marked.parse(markdownEscapeEscapedIcons(markdown), { async: false }));
-			return html`<span>${unsafeHTML(rewriteInlineStylesToData(rendered))}</span>`;
+			return html`<span dir="auto">${unsafeHTML(rewriteInlineStylesToData(rendered))}</span>`;
 		}
 
 		const mode: BlockRenderMode = this.imageChips ? 'image-chips' : this.avatarColumn ? 'avatar-column' : 'plain';
@@ -291,7 +320,8 @@ export class GlMarkdown extends LitElement {
 		rendered = this.untrusted
 			? marked.parse(markdown, { async: false })
 			: renderThemeIconsWithinText(marked.parse(markdownEscapeEscapedIcons(markdown), { async: false }));
-		return unsafeHTML(rewriteInlineStylesToData(rendered));
+		const content = unsafeHTML(rewriteInlineStylesToData(rendered));
+		return html`<div class="markdown-block" dir=${this.autoDirection ? 'auto' : nothing}>${content}</div>`;
 	}
 }
 
@@ -335,7 +365,7 @@ function getMarkdownRenderer(mode: BlockRenderMode): RendererObject {
 			return `<img ${attributes.join(' ')}>`;
 		},
 		codespan: function (this: RendererThis, { text }: Tokens.Codespan): string {
-			return `<code>${escape(text)}</code>`;
+			return `<code dir="ltr">${escape(text)}</code>`;
 		},
 		paragraph: function (this: RendererThis, { tokens }: Tokens.Paragraph): string {
 			let text = this.parser.parseInline(tokens);
@@ -425,10 +455,10 @@ function getInlineMarkdownRenderer(): RendererObject {
 		},
 		code: function (this: RendererThis, { text }: Tokens.Code): string {
 			// In inline mode, wrap in code tag but without pre block formatting
-			return `<code>${escape(text)}</code>`;
+			return `<code dir="ltr">${escape(text)}</code>`;
 		},
 		codespan: function (this: RendererThis, { text }: Tokens.Codespan): string {
-			return `<code>${escape(text)}</code>`;
+			return `<code dir="ltr">${escape(text)}</code>`;
 		},
 		heading: function (this: RendererThis, { tokens }: Tokens.Heading): string {
 			// In inline mode, disable heading styles to prevent text starting with '#' (e.g. commit messages)

@@ -71,7 +71,7 @@ export class GlCommitRow extends LitElement {
   only provides committerAvatarUrl when the committer differs from the author. */
 		.avatar__committer {
 			position: absolute;
-			right: -0.2rem;
+			inset-inline-end: -0.2rem;
 			bottom: -0.2rem;
 			width: 45%;
 			height: 45%;
@@ -88,6 +88,8 @@ export class GlCommitRow extends LitElement {
 			font-size: var(--gl-font-base);
 			font-weight: 500;
 			color: var(--vscode-foreground);
+			text-align: match-parent;
+			text-align: -webkit-match-parent;
 			white-space: nowrap;
 		}
 
@@ -131,7 +133,7 @@ export class GlCommitRow extends LitElement {
   dot is hidden and the trailing group is pushed to the far edge. Used by the multi-commit
   pole-card and ahead/behind list. */
 		:host([date-position='right']) .trailing {
-			margin-left: auto;
+			margin-inline-start: auto;
 		}
 
 		:host([date-position='right']) .dot--before-date {
@@ -197,14 +199,14 @@ export class GlCommitRow extends LitElement {
 						</span>`
 					: nothing
 			}
-			<span class="msg">${headline}</span>
+			<span class="msg" dir="auto">${headline}</span>
 			${
 				isWip
 					? nothing
 					: html`<span class="meta">
-							<span class="sha">${commit.shortSha}</span>
+							<span class="sha" dir="ltr">${commit.shortSha}</span>
 							<span class="dot" aria-hidden="true">·</span>
-							<span class="author">${commit.author}</span>
+							<span class="author" dir="auto">${commit.author}</span>
 							<span class="trailing">
 								<span class="dot dot--before-date" aria-hidden="true">·</span>
 								<formatted-date
@@ -222,7 +224,7 @@ export class GlCommitRow extends LitElement {
 
 	private renderStats(commit: CommitRowData) {
 		if (!commit.additions && !commit.deletions) return nothing;
-		return html`<span class="stats">
+		return html`<span class="stats" dir="ltr">
 			${commit.additions ? html`<span class="stats__added">+${commit.additions}</span>` : nothing}
 			${commit.deletions ? html`<span class="stats__deleted">-${commit.deletions}</span>` : nothing}
 		</span>`;

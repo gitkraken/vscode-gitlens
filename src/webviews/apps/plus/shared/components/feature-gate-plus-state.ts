@@ -60,15 +60,13 @@ export class GlFeatureGatePlusState extends LitElement {
 			@container (max-width: 60rem) {
 				:host([appearance='default']) gl-button:not(.inline) {
 					display: block;
-					margin-right: auto;
-					margin-left: auto;
+					margin-inline: auto;
 				}
 			}
 
 			:host([appearance='alert']) gl-button:not(.inline) {
 				display: block;
-				margin-right: auto;
-				margin-left: auto;
+				margin-inline: auto;
 			}
 
 			/* .trial's first paragraph is excluded: wrapping the trailing paragraphs made it a

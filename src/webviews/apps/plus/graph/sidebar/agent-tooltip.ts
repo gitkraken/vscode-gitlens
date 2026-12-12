@@ -119,6 +119,15 @@ export class GlAgentTooltip extends SignalWatcher(LitElement) {
 			background: transparent;
 		}
 
+		.identity-line code:dir(rtl),
+		:host(:dir(rtl)) .identity-line code {
+			display: inline-block;
+			max-width: 100%;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			vertical-align: text-bottom;
+		}
+
 		.upstream {
 			font-family: var(--vscode-editor-font-family);
 			color: var(--vscode-descriptionForeground);
@@ -189,7 +198,7 @@ export class GlAgentTooltip extends SignalWatcher(LitElement) {
 			<div class="header">
 				<span class="header__identity">
 					<code-icon icon=${agentProviderIcon(session.providerId)}></code-icon>
-					<span class="header__name">${session.displayName}</span>
+					<span class="header__name" dir="auto">${session.displayName}</span>
 				</span>
 				<!-- No glyph: the phase is already spelled out in words right here, and the row this
 				     tooltip describes carries the mark. A second copy of it adds nothing. -->
@@ -202,7 +211,7 @@ export class GlAgentTooltip extends SignalWatcher(LitElement) {
 				folderPath != null
 					? html`<div class="identity-line">
 							<code-icon icon="folder"></code-icon>
-							<span class="identity-line__value"><code>${folderPath}</code></span>
+							<span class="identity-line__value"><code dir="auto">${folderPath}</code></span>
 						</div>`
 					: nothing
 			}
@@ -226,7 +235,7 @@ export class GlAgentTooltip extends SignalWatcher(LitElement) {
 			const label = wt.name ?? basename(wt.path);
 			return html`<div class="identity-line">
 				<code-icon icon="git-commit"></code-icon>
-				<span class="identity-line__value"><code>${label}</code></span>
+				<span class="identity-line__value"><code dir="auto">${label}</code></span>
 			</div>`;
 		}
 
@@ -234,8 +243,10 @@ export class GlAgentTooltip extends SignalWatcher(LitElement) {
 		return html`<div class="identity-line">
 			<code-icon icon="git-branch"></code-icon>
 			<span class="identity-line__value">
-				<code>${label}</code>${
-					wt.branch?.upstreamName ? html` <span class="upstream">⇆ ${wt.branch.upstreamName}</span>` : nothing
+				<code dir="auto">${label}</code>${
+					wt.branch?.upstreamName
+						? html` <span class="upstream" dir="auto">⇆ ${wt.branch.upstreamName}</span>`
+						: nothing
 				}
 			</span>
 		</div>`;
@@ -253,7 +264,7 @@ export class GlAgentTooltip extends SignalWatcher(LitElement) {
 				<hr />
 				<div class="section">
 					<code-icon icon="tools"></code-icon>
-					<div class="section__content">${session.statusDetail}</div>
+					<div class="section__content" dir="auto">${session.statusDetail}</div>
 				</div>
 			`);
 		}
@@ -276,7 +287,7 @@ export class GlAgentTooltip extends SignalWatcher(LitElement) {
 				<hr />
 				<div class="section section--prompt">
 					<code-icon icon="comment-discussion"></code-icon>
-					<div class="section__content">${truncatePrompt(session.lastPrompt)}</div>
+					<div class="section__content" dir="auto">${truncatePrompt(session.lastPrompt)}</div>
 				</div>
 			`);
 		}

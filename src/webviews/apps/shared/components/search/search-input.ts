@@ -87,8 +87,8 @@ export class GlSearchInput extends GlElement {
 				--vscode-editor-placeholder\\.foreground,
 				var(--vscode-input-placeholderForeground)
 			);
-			--gl-search-input-buttons-left: 1;
-			--gl-search-input-buttons-right: 4;
+			--gl-search-input-buttons-start: 1;
+			--gl-search-input-buttons-end: 4;
 
 			position: relative;
 			display: inline-flex;
@@ -99,27 +99,27 @@ export class GlSearchInput extends GlElement {
 		}
 
 		:host([data-ai-allowed]) {
-			--gl-search-input-buttons-left: 2;
+			--gl-search-input-buttons-start: 2;
 		}
 
 		:host([data-natural-language-mode]) {
-			--gl-search-input-buttons-right: 0;
+			--gl-search-input-buttons-end: 0;
 		}
 
 		:host([data-natural-language-mode][data-has-input]) {
-			--gl-search-input-buttons-right: 2;
+			--gl-search-input-buttons-end: 2;
 		}
 
 		:host(:not([data-natural-language-mode])[data-has-input]) {
-			--gl-search-input-buttons-right: 5;
+			--gl-search-input-buttons-end: 5;
 		}
 
 		:host([compact]:not([data-natural-language-mode])) {
-			--gl-search-input-buttons-right: 0;
+			--gl-search-input-buttons-end: 0;
 		}
 
 		:host([compact]:not([data-natural-language-mode])[data-has-input]) {
-			--gl-search-input-buttons-right: 1;
+			--gl-search-input-buttons-end: 1;
 		}
 
 		.icon-small {
@@ -134,14 +134,16 @@ export class GlSearchInput extends GlElement {
 		input {
 			width: 100%;
 			height: 2.7rem;
-			padding: 0 calc(0.7rem + calc(1.96rem * var(--gl-search-input-buttons-right))) 1px
-				calc(0.7rem + calc(1.96rem * var(--gl-search-input-buttons-left)));
+			padding-block: 0 1px;
+			padding-inline: calc(0.7rem + calc(1.96rem * var(--gl-search-input-buttons-start)))
+				calc(0.7rem + calc(1.96rem * var(--gl-search-input-buttons-end)));
 			font-family: inherit;
 			font-size: inherit;
 			color: var(--gl-search-input-foreground);
 			background-color: var(--gl-search-input-background);
 			border: var(--gl-border-width) solid var(--gl-search-input-border);
 			border-radius: var(--gl-input-border-radius);
+			unicode-bidi: plaintext;
 		}
 
 		input:focus {
@@ -167,8 +169,8 @@ export class GlSearchInput extends GlElement {
 
 		.message {
 			position: absolute;
+			inset-inline-start: 0;
 			top: 100%;
-			left: 0;
 
 			/* Same tier as the gl-autocomplete dropdown (its display: contents host puts both in
  this stacking context) — the tie keeps the later-in-DOM autocomplete on top, as before */
@@ -190,7 +192,7 @@ export class GlSearchInput extends GlElement {
 		}
 
 		.message-action {
-			margin-left: var(--gl-space-8);
+			margin-inline-start: var(--gl-space-8);
 			color: var(--gl-color-action-link-fg);
 			text-decoration: underline;
 			cursor: pointer;
@@ -214,8 +216,9 @@ export class GlSearchInput extends GlElement {
 			height: 2.7rem;
 
 			/* Match input padding exactly, but using margins to ensure clipping */
-			margin: 0 calc(0.7rem + calc(1.96rem * var(--gl-search-input-buttons-right))) 1px
-				calc(0.7rem + calc(1.96rem * var(--gl-search-input-buttons-left)));
+			margin-block: 0 1px;
+			margin-inline: calc(0.7rem + calc(1.96rem * var(--gl-search-input-buttons-start)))
+				calc(0.7rem + calc(1.96rem * var(--gl-search-input-buttons-end)));
 			overflow: hidden;
 			font-family: inherit;
 			font-size: inherit;
@@ -225,6 +228,7 @@ export class GlSearchInput extends GlElement {
 			pointer-events: none;
 			border: var(--gl-border-width) solid transparent;
 			border-radius: var(--gl-input-border-radius);
+			unicode-bidi: plaintext;
 		}
 
 		/* CSS Custom Highlight API for operators */
@@ -256,8 +260,8 @@ export class GlSearchInput extends GlElement {
 
 		.controls {
 			position: absolute;
+			inset-inline-end: 0.2rem;
 			top: 0.2rem;
-			right: 0.2rem;
 			z-index: 2; /* Above input and overlay */
 			display: inline-flex;
 			flex-direction: row;
@@ -272,13 +276,12 @@ export class GlSearchInput extends GlElement {
 			--button-compact-padding: 0.4rem;
 			--button-line-height: 1;
 
-			right: auto;
-			left: 0.2rem;
+			inset-inline: 0.2rem auto;
 		}
 
 		.example {
 			display: inline-block;
-			margin-left: 0.5em;
+			margin-inline-start: 0.5em;
 		}
 
 		code {
@@ -287,6 +290,8 @@ export class GlSearchInput extends GlElement {
 			font-family: var(--vscode-editor-font-family);
 			border-radius: var(--gl-radius-sm);
 			backdrop-filter: brightness(1.3);
+			direction: ltr;
+			unicode-bidi: isolate;
 		}
 
 		gl-copy-container {

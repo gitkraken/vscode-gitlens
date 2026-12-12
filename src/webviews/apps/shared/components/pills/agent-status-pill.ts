@@ -480,6 +480,8 @@ the base 3-track layout. */
 				overflow: hidden;
 				text-overflow: ellipsis;
 				font-weight: var(--gl-font-weight-semibold);
+				text-align: match-parent;
+				text-align: -webkit-match-parent;
 				white-space: nowrap;
 			}
 
@@ -735,7 +737,7 @@ second grid cell — visual styling lives in the shared agentToolStyles. */
 			<div class=${`hover-summary-row${category === 'ended' ? ' hover-summary-row--actions' : ''}`}>
 				<span class=${`hover-summary-row__dot hover-summary-row__dot--${category}`}></span>
 				<gl-tooltip content=${session.displayName} placement="bottom">
-					<span class="hover-summary-row__name">${session.displayName}</span>
+					<span class="hover-summary-row__name" dir="auto">${session.displayName}</span>
 				</gl-tooltip>
 				<span class=${`hover-summary-row__phase hover-summary-row__phase--${category}`}>
 					${phaseLabel}${elapsed != null ? html` · <span class="agent-phase-elapsed">${elapsed}</span>` : ''}
@@ -786,7 +788,7 @@ second grid cell — visual styling lives in the shared agentToolStyles. */
 		}
 		if (detail) {
 			return html`<gl-tooltip content=${detail} placement="bottom">
-				<span class="hover-summary-row__detail">${detail}</span>
+				<span class="hover-summary-row__detail" dir="auto">${detail}</span>
 			</gl-tooltip>`;
 		}
 		return nothing;
@@ -915,7 +917,7 @@ second grid cell — visual styling lives in the shared agentToolStyles. */
 		return html`
 			<div class="hover-header">
 				<span class="hover-header__dot hover-header__dot--working"></span>
-				<span class="hover-header__text">${session.displayName}</span>
+				<span class="hover-header__text" dir="auto">${session.displayName}</span>
 				${elapsed != null ? html`<span class="hover-header__elapsed">${elapsed}</span>` : nothing}
 			</div>
 			${
@@ -923,7 +925,7 @@ second grid cell — visual styling lives in the shared agentToolStyles. */
 					? html`
 							<div class="hover-section">
 								<span class="hover-section__label">${l10n.t('Last Prompt')}</span>
-								<span class="hover-prompt">${session.lastPrompt}</span>
+								<span class="hover-prompt" dir="auto">${session.lastPrompt}</span>
 							</div>
 						`
 					: nothing
@@ -1015,7 +1017,7 @@ second grid cell — visual styling lives in the shared agentToolStyles. */
 		return html`
 			<div class="hover-header">
 				<span class="hover-header__dot hover-header__dot--needs-input"></span>
-				<span class="hover-header__text">${session.displayName}</span>
+				<span class="hover-header__text" dir="auto">${session.displayName}</span>
 				${elapsed != null ? html`<span class="hover-header__elapsed">${elapsed}</span>` : nothing}
 			</div>
 			${
@@ -1033,7 +1035,7 @@ second grid cell — visual styling lives in the shared agentToolStyles. */
 					? html`
 							<div class="hover-section">
 								<span class="hover-section__label">${l10n.t('Last Prompt')}</span>
-								<span class="hover-prompt">${session.lastPrompt}</span>
+								<span class="hover-prompt" dir="auto">${session.lastPrompt}</span>
 							</div>
 						`
 					: nothing
@@ -1133,14 +1135,14 @@ second grid cell — visual styling lives in the shared agentToolStyles. */
 		return html`
 			<div class="hover-header">
 				<span class="hover-header__dot hover-header__dot--${dotModifier}"></span>
-				<span class="hover-header__text">${session.displayName}</span>
+				<span class="hover-header__text" dir="auto">${session.displayName}</span>
 			</div>
 			${
 				session.lastPrompt
 					? html`
 							<div class="hover-section">
 								<span class="hover-section__label">${l10n.t('Last Prompt')}</span>
-								<span class="hover-prompt">${session.lastPrompt}</span>
+								<span class="hover-prompt" dir="auto">${session.lastPrompt}</span>
 							</div>
 						`
 					: nothing

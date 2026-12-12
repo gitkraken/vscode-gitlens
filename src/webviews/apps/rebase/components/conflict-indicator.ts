@@ -320,7 +320,7 @@ export class GlRebaseConflictIndicator extends LitElement {
 							<p class="popover__title">${l10n.t('Potential Conflicts Detected')}</p>
 							<p class="popover__message">${conflictFilesMessage}</p>
 							<ul class="popover__files scrollable">
-								${files.map(file => html`<li class="popover__file">${file.path}</li>`)}
+								${files.map(file => html`<li class="popover__file" dir="auto">${file.path}</li>`)}
 							</ul>
 							${
 								this.stale
@@ -357,7 +357,7 @@ export class GlRebaseConflictIndicator extends LitElement {
 						<p class="popover__title">${l10n.t('Potential Conflicts Detected')}</p>
 						<p class="popover__message">${conflictFilesMessage}</p>
 						<ul class="popover__files scrollable">
-							${files.map(file => html`<li class="popover__file">${file.path}</li>`)}
+							${files.map(file => html`<li class="popover__file" dir="auto">${file.path}</li>`)}
 						</ul>
 						${
 							this.stale

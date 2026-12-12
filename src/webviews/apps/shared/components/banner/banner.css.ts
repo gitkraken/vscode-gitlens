@@ -133,7 +133,7 @@ export const bannerStyles = css`
 		flex-direction: column;
 		gap: var(--gl-banner-gap);
 		align-items: stretch;
-		text-align: left;
+		text-align: start;
 	}
 
 	.banner--responsive .banner__text {
@@ -144,7 +144,7 @@ export const bannerStyles = css`
 
 	.banner--responsive .banner__title,
 	.banner--responsive .banner__body {
-		text-align: left;
+		text-align: start;
 	}
 
 	/* < 500px: Stack vertically with full-width buttons */
@@ -200,8 +200,8 @@ export const bannerStyles = css`
 		/* Group 3: Dismiss button (to the right of buttons) */
 		.banner--responsive .banner__dismiss {
 			position: static !important;
+			inset-inline-end: auto !important;
 			top: auto !important;
-			right: auto !important;
 			flex-shrink: 0;
 			align-self: center;
 		}
@@ -261,8 +261,8 @@ export const bannerStyles = css`
 	/* Dismiss button */
 	.banner__dismiss {
 		position: absolute;
+		inset-inline-end: 0.8rem;
 		top: 0.8rem;
-		right: 0.8rem;
 		--button-background: transparent;
 		--button-foreground: var(--gl-banner-dim-text-color);
 		--button-hover-background: var(--gl-color-action-quiet-bg-hover);
@@ -273,10 +273,10 @@ export const bannerStyles = css`
 
 	/* Responsive layout dismiss button */
 	.banner--responsive .banner__dismiss {
-		/* < 500px: Upper right corner (default positioning) */
+		/* < 500px: Upper trailing corner (default positioning) */
 		position: absolute;
+		inset-inline-end: 0.8rem;
 		top: 0.8rem;
-		right: 0.8rem;
 	}
 
 	/* Theme-specific adjustments */

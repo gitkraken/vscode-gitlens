@@ -35,7 +35,7 @@ export const fileTreeStyles = css`
 	   where the heading's text does, with the chevron hanging to the left — the pane header's chevron
 	   (16px with --gl-space-2 either side) and the title's own --gl-space-2 inset */
 	:host([flow]) webview-pane::part(content) {
-		padding-left: calc(var(--gl-space-2) + 16px + var(--gl-space-2) + var(--gl-space-2));
+		padding-inline-start: calc(var(--gl-space-2) + 16px + var(--gl-space-2) + var(--gl-space-2));
 	}
 
 	/* Checkbox mode: pull the title (and its select-all checkbox) back so the checkbox's left
@@ -86,7 +86,7 @@ export const fileTreeStyles = css`
 	   wherever the --gl-file-tree-pane-header-border-top var isn't set (compose/review/etc.). */
 	webview-pane::part(header) {
 		align-items: center;
-		margin-right: 0.6rem;
+		margin-inline-end: 0.6rem;
 		background-color: inherit;
 		border-top: var(--gl-file-tree-pane-header-border-top, none) !important;
 	}
@@ -145,7 +145,7 @@ export const fileTreeStyles = css`
 	   shrink) so the staged text ellipses first under width pressure, and inset it from that text. */
 	gl-badge.checkbox-header__badge-mixed {
 		flex: 0 0 auto;
-		margin-left: var(--gl-space-4);
+		margin-inline-start: var(--gl-space-4);
 		overflow: visible;
 	}
 
@@ -155,7 +155,8 @@ export const fileTreeStyles = css`
 		gap: var(--gl-space-6);
 		align-items: center;
 		min-width: 0;
-		padding: 5px 0 5px 2px; /* prevent focus ring from clipping */
+		padding-block: 5px;
+		padding-inline: 2px 0; /* prevent focus ring from clipping */
 	}
 
 	/* Document flow: the check-all box and the view toggles on one row between the heading's summary and the

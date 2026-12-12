@@ -40,9 +40,9 @@
 	// Border radius for text-entry controls (inputs, textareas) — aliased onto the control radius.
 	--gl-input-border-radius: var(--gl-radius-sm);
 
-	// Horizontal padding for detail panels (embedded + standalone). Component hosts may override.
-	--gl-panel-padding-left: 1.2rem;
-	--gl-panel-padding-right: 1.2rem;
+	// Inline padding for detail panels (embedded + standalone). Component hosts may override.
+	--gl-panel-padding-inline-start: 1.2rem;
+	--gl-panel-padding-inline-end: 1.2rem;
 
 	// Spacing ramp — bridges to VS Code's spacing tokens (1.110+), falls back to rem.
 	// Named by px (1rem = 10px); maps to VS Code's spacing.size{px * 10}.
@@ -121,6 +121,12 @@
 	--gl-tooltip-line-height: 1.4;
 	--gl-tooltip-padding: var(--gl-space-4) var(--gl-space-8);
 	--gl-tooltip-arrow-size: 6px;
+
+	--gl-dir: 1;
+}
+
+:root:dir(rtl) {
+	--gl-dir: -1;
 }
 
 // Modern UI sets native view headers in Label 1 (12px) at semibold, and capitalizes them unless the user opts back

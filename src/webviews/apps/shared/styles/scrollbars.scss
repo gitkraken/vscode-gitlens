@@ -41,7 +41,9 @@
 	::-webkit-scrollbar-thumb {
 		background-color: transparent;
 		border-color: inherit;
+		// stylelint-disable-next-line property-disallowed-list -- paints the thumb's own box: an oversized inset border fills the pseudo-element whichever physical edge it grows from; the browser already moves the track under RTL
 		border-right-style: inset;
+		// stylelint-disable-next-line property-disallowed-list -- pairs with border-right-style above
 		border-right-width: calc(100vw + 100vh);
 		border-radius: unset !important;
 

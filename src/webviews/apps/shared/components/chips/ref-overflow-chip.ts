@@ -80,7 +80,7 @@ export class GlRefOverflowChip extends LitElement {
 		}
 
 		.chip__count {
-			padding-left: var(--gl-space-4);
+			padding-inline-start: var(--gl-space-4);
 			font-size: 0.85em;
 			font-weight: var(--gl-font-weight-semibold);
 		}
@@ -127,6 +127,8 @@ export class GlRefOverflowChip extends LitElement {
 			flex: 1;
 			overflow: hidden;
 			text-overflow: ellipsis;
+			text-align: match-parent;
+			text-align: -webkit-match-parent;
 			white-space: nowrap;
 		}
 	`;
@@ -160,7 +162,7 @@ export class GlRefOverflowChip extends LitElement {
 			return html`<gl-tooltip .content=${first.name}>
 				<span class="chip" tabindex="0">
 					<code-icon icon=${first.icon ?? icon}></code-icon>
-					<span class="chip__name">${first.name}</span>
+					<span class="chip__name" dir="auto">${first.name}</span>
 				</span>
 			</gl-tooltip>`;
 		}
@@ -171,11 +173,12 @@ export class GlRefOverflowChip extends LitElement {
 		return html`<gl-tooltip>
 			<span class="chip chip--range" tabindex="0">
 				<span class="chip__label">
-					<code-icon icon=${first.icon ?? icon}></code-icon>${first.name}
+					<code-icon icon=${first.icon ?? icon}></code-icon><span dir="auto">${first.name}</span>
 					${
 						this.range
 							? html`<span class="chip__ellipsis">...</span>
-									<code-icon icon=${last.icon ?? icon}></code-icon>${last.name}`
+									<code-icon icon=${last.icon ?? icon}></code-icon
+									><span dir="auto">${last.name}</span>`
 							: nothing
 					}
 				</span>
@@ -188,7 +191,7 @@ export class GlRefOverflowChip extends LitElement {
 						ref => html`
 							<div class="tooltip-item">
 								<code-icon class="tooltip-item__icon" icon=${ref.icon ?? icon}></code-icon>
-								<span class="tooltip-item__name">${ref.name}</span>
+								<span class="tooltip-item__name" dir="auto">${ref.name}</span>
 							</div>
 						`,
 					)}

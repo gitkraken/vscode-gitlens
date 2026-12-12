@@ -20,6 +20,8 @@ gl-graph-overview-bar {
 }
 
 gl-commit-graph {
+	--gl-dir: 1;
+
 	.gl-graph__message,
 	.gl-graph__avatar--initials,
 	.gl-graph__placement-toggle,
@@ -91,7 +93,7 @@ gl-commit-graph {
 		--gl-agent-mark-chip:
 			linear-gradient(var(--row-background), var(--row-background)), var(--vscode-editor-background);
 
-		right: 0.05em;
+		inset-inline-end: 0.05em;
 		bottom: 0.05em;
 		z-index: 2;
 		background: none;
@@ -306,7 +308,9 @@ body {
 ::-webkit-scrollbar-thumb {
 	background-color: transparent;
 	border-color: inherit;
+	// stylelint-disable-next-line property-disallowed-list -- arbitrary physical side of a clipped paint-trick border
 	border-right-style: inset;
+	// stylelint-disable-next-line property-disallowed-list -- arbitrary physical side of a clipped paint-trick border
 	border-right-width: calc(100vw + 100vh);
 	border-radius: unset !important;
 
@@ -468,7 +472,7 @@ gl-graph-app {
 		background-color: var(--gl-color-surface-aside);
 
 		.graph__details-split[orientation='horizontal'] & {
-			border-left: var(--gl-border-width) solid var(--gl-color-border-aside);
+			border-inline-start: var(--gl-border-width) solid var(--gl-color-border-aside);
 		}
 
 		.graph__details-split[orientation='vertical'] & {
@@ -743,7 +747,7 @@ gl-graph-app {
 @keyframes details-fade-in {
 	from {
 		opacity: 0;
-		transform: translateX(8px);
+		transform: translateX(calc(var(--gl-dir) * 8px));
 	}
 
 	to {

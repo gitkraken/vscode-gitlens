@@ -30,7 +30,7 @@ type GraphJumpToastState = {
 /** The jump-feedback toast's inline rendering of the jump target: a ref name reads as a name
  *  (`<strong>`), a bare short sha reads as code (`<code>`) — the toast's styles key on the tags. */
 function jumpTargetLabel(ref: string | undefined, label: string): TemplateResult {
-	return ref != null ? html`<strong>${label}</strong>` : html`<code>${label}</code>`;
+	return ref != null ? html`<strong dir="auto">${label}</strong>` : html`<code dir="ltr">${label}</code>`;
 }
 
 function jumpTargetMessage(message: string, ref: string | undefined, label: string): TemplateResult {
@@ -196,7 +196,7 @@ export class JumpToastController implements ReactiveController {
 		this._failedJumpToast = {
 			kind: 'terminal',
 			message: html`${localizedContent(l10n.t("'{target}' wasn't found in this repository"), {
-				target: html`<strong>${id}</strong>`,
+				target: html`<strong dir="auto">${id}</strong>`,
 			})}`,
 		};
 		this.armJumpToastTimer(6000);
@@ -231,7 +231,7 @@ export class JumpToastController implements ReactiveController {
 		this._failedJumpToast = {
 			kind: 'terminal',
 			message: html`${localizedContent(l10n.t("Worktree '{name}' wasn't found in this repository"), {
-				name: html`<strong>${name}</strong>`,
+				name: html`<strong dir="auto">${name}</strong>`,
 			})}`,
 		};
 		this.armJumpToastTimer(6000);
@@ -437,7 +437,7 @@ export class JumpToastController implements ReactiveController {
 				pattern != null
 					? html`${localizedContent(l10n.t('{target} is hidden by the Hidden Refs setting ({pattern})'), {
 							target: jumpTargetLabel(ref, label),
-							pattern: html`<code>${pattern}</code>`,
+							pattern: html`<code dir="ltr">${pattern}</code>`,
 						})}`
 					: jumpTargetMessage(l10n.t('{target} is hidden by the Hidden Refs setting'), ref, label),
 			sha: sha,

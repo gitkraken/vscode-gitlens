@@ -69,7 +69,7 @@ export const panelActionInputStyles = css`
 	gl-ai-input,
 	gl-compare-ai-actions {
 		flex: none;
-		width: calc(100% - var(--gl-panel-padding-left, 1.2rem) - var(--gl-panel-padding-right, 1.2rem));
+		width: calc(100% - var(--gl-panel-padding-inline-start, 1.2rem) - var(--gl-panel-padding-inline-end, 1.2rem));
 		max-width: var(--gl-max-input);
 		margin: 0.2rem auto;
 	}
@@ -204,8 +204,7 @@ export const panelScopeSplitStyles = css`
 		flex: 1;
 		flex-direction: column;
 		min-height: 0;
-		padding-right: var(--gl-space-6);
-		padding-left: var(--gl-space-6);
+		padding-inline: var(--gl-space-6);
 		margin-top: var(--gl-space-4);
 		overflow: hidden;
 	}

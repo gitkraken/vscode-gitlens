@@ -18,8 +18,8 @@ export class GlSnow extends LitElement {
 
 			canvas.snow {
 				position: fixed;
+				inset-inline-start: 0;
 				top: 0;
-				left: 0;
 				z-index: 2147483646;
 				width: 100vw;
 				height: 100vh;

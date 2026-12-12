@@ -13,6 +13,7 @@ import type { AutolinkIconStatus } from '@gitlens/components/components/icons/pr
 import { getAutolinkIcon } from '@gitlens/components/components/icons/providerIcons.js';
 import type { GlPopover } from '@gitlens/components/components/overlays/popover.js';
 import { scrollableBase } from '@gitlens/components/components/styles/lit/base.css.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import { agentPhaseToCategory, agentProviderIcon } from '../../agentUtils.js';
 import type { CollectionIndexController } from '../../controllers/collection-index.js';
 import { FilterController } from '../../controllers/filter.js';
@@ -121,6 +122,15 @@ reliable for click-focus, which doesn't surface as a focusin on this host. */
 				width: 100%;
 			}
 
+			.tree-item__label:dir(rtl),
+			:host(:dir(rtl)) .tree-item__label {
+				display: inline-block;
+				max-width: 100%;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				vertical-align: top;
+			}
+
 			/* Dim non-matched items when highlighting: either the search box is in highlight mode
 (search-box-filter absent) or an external source forces dim (dim-unmatched). */
 			:host([filtered]:not([search-box-filter])) gl-tree-item:not([matched]),
@@ -146,7 +156,8 @@ reliable for click-focus, which doesn't surface as a focusin on this host. */
 				box-sizing: border-box;
 				width: 100%;
 				height: 2.4rem;
-				padding: 0 var(--gl-space-20) 0 var(--gl-space-6);
+				padding-block: 0;
+				padding-inline: var(--gl-space-6) var(--gl-space-20);
 				font-family: var(--vscode-font-family);
 				font-size: var(--vscode-font-size);
 				color: var(--vscode-input-foreground);
@@ -154,6 +165,7 @@ reliable for click-focus, which doesn't surface as a focusin on this host. */
 				background-color: var(--vscode-input-background);
 				border: var(--gl-border-width) solid var(--vscode-input-border, transparent);
 				border-radius: var(--gl-input-border-radius);
+				unicode-bidi: plaintext;
 			}
 
 			.filter-input:focus {
@@ -177,13 +189,13 @@ reliable for click-focus, which doesn't surface as a focusin on this host. */
 
 			.filter-controls {
 				position: absolute;
+				inset-inline-end: 0;
 				top: 1px;
-				right: 0;
 				bottom: 1px;
 				display: inline-flex;
 				gap: 0.1rem;
 				align-items: center;
-				padding-right: var(--gl-space-2);
+				padding-inline-end: var(--gl-space-2);
 			}
 
 			.filter-controls gl-button {
@@ -408,7 +420,7 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 					var(--gl-color-surface-aside);
 
 				position: absolute;
-				right: 0.05em;
+				inset-inline-end: 0.05em;
 				bottom: 0.05em;
 				z-index: 2;
 				font-size: 1.2rem;
@@ -1238,7 +1250,9 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 			@gl-tree-item-resume-tooltip=${() => this.onResumeRowTooltip()}
 		>
 			${this.renderIcon(model.icon)}
-			${this.highlightPathAware(model.label, model.path, model.path.length - model.label.length)}${when(
+			<span class="tree-item__label" dir="auto"
+				>${this.highlightPathAware(model.label, model.path, model.path.length - model.label.length)}</span
+			>${when(
 				model.description != null,
 				() =>
 					html`<span slot="description">${this.highlightPathAware(model.description!, model.path, 0)}</span>`,
@@ -1340,7 +1354,7 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 							class="hover-popover"
 							?open=${this._hoverOpen}
 							.anchor=${this._hoveredAnchor}
-							placement=${this.tooltipAnchorRight ? 'right-start' : 'bottom-start'}
+							placement=${this.tooltipAnchorRight ? 'inline-end-start' : 'bottom-start'}
 							flip-fallback-placements=${this.tooltipAnchorRight ? 'bottom-start top-start' : 'top-start'}
 							trigger="manual"
 							.distance=${12}
@@ -1361,6 +1375,7 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 									typeof this._hoveredTooltip === 'string'
 										? html`<gl-markdown
 												density="compact"
+												?auto-direction=${this._hoveredTooltipWrap === 'break-all'}
 												.markdown=${this._hoveredTooltip}
 											></gl-markdown>`
 										: this._hoveredTooltip
@@ -1626,8 +1641,10 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 		clearTimeout(this._unhoverTimer);
 
 		const itemRect = element.getBoundingClientRect();
-		// KEEP: +24 offsets the popover's start-aligned arrow inset (10px padding); body lands ~8px right of the cursor
-		const x = this.tooltipAnchorRight ? this.getBoundingClientRect().right : event.clientX + 24;
+		// KEEP: ±24 offsets the popover's start-aligned arrow inset (10px padding); body lands ~8px past the cursor
+		const rtl = isRtl(this);
+		const hostRect = this.getBoundingClientRect();
+		const x = this.tooltipAnchorRight ? (rtl ? hostRect.left : hostRect.right) : event.clientX + (rtl ? -24 : 24);
 		const rect = this._virtualAnchorRect;
 		rect.x = rect.left = rect.right = x;
 		rect.y = rect.top = itemRect.top;
@@ -1968,11 +1985,13 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 			const item = items[currentIndex];
 			if (item == null) return false;
 
+			const forward = isRtl(this) ? e.key === 'ArrowLeft' : e.key === 'ArrowRight';
+
 			// Expand/collapse a branch first; if already in the target state, navigate instead.
-			if (this.handleBranchToggle(e, item)) return true;
+			if (this.handleBranchToggle(e, item, forward)) return true;
 
 			let targetIndex: number;
-			if (e.key === 'ArrowRight') {
+			if (forward) {
 				targetIndex = Math.min(currentIndex + 1, items.length - 1);
 			} else if (item.parentPath) {
 				const parentIndex = this.getItemIndex(item.parentPath);
@@ -2037,16 +2056,11 @@ tree-item publishes per row state as --gl-tree-row-bg. */
 		);
 	}
 
-	private handleBranchToggle(e: KeyboardEvent, item: TreeModelFlat): boolean {
+	private handleBranchToggle(e: KeyboardEvent, item: TreeModelFlat, forward: boolean): boolean {
 		if (!item?.branch) return false;
 
-		const shouldExpand = e.key === 'ArrowRight';
-		const shouldCollapse = e.key === 'ArrowLeft';
-
 		// If already in the desired state, don't handle it (allow navigation)
-		if ((shouldExpand && item.expanded) || (shouldCollapse && !item.expanded)) {
-			return false;
-		}
+		if ((forward && item.expanded) || (!forward && !item.expanded)) return false;
 
 		e.preventDefault();
 		e.stopPropagation();

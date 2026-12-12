@@ -85,14 +85,14 @@ export const rebaseStyles = css`
 	.icon--commit::before {
 		position: relative;
 		top: 2px;
-		margin: 0 1px 0 3px;
+		margin-inline: 3px 1px;
 		font-family: codicon;
 		font-size: var(--gl-font-md);
 		content: '\\eafc';
 	}
 
 	.mr-1 {
-		margin-right: var(--gl-space-4);
+		margin-inline-end: var(--gl-space-4);
 	}
 
 	/* ==========================================================================
@@ -175,7 +175,7 @@ export const rebaseStyles = css`
 		flex: 1 1 0;
 		min-width: 0;
 		padding-block: var(--gl-space-4);
-		margin-left: var(--gl-space-10);
+		margin-inline-start: var(--gl-space-10);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		color: var(--vscode-descriptionForeground);
@@ -193,7 +193,7 @@ export const rebaseStyles = css`
 	}
 
 	.header-count {
-		margin-left: var(--gl-space-10);
+		margin-inline-start: var(--gl-space-10);
 		white-space: nowrap;
 	}
 
@@ -254,7 +254,7 @@ export const rebaseStyles = css`
 
 		.rebase-progress {
 			flex: none;
-			margin-left: auto;
+			margin-inline-start: auto;
 			font-weight: var(--gl-font-weight-semibold);
 		}
 
@@ -265,7 +265,7 @@ export const rebaseStyles = css`
 
 		.rebase-action-link {
 			flex: none;
-			margin-left: var(--gl-space-10);
+			margin-inline-start: var(--gl-space-10);
 			color: inherit;
 			text-decoration: underline dotted;
 			text-underline-offset: 0.3rem;
@@ -336,9 +336,8 @@ export const rebaseStyles = css`
 
 	gl-rebase-entry.drag-over::before {
 		position: absolute;
+		inset-inline: 0;
 		top: 0;
-		right: 0;
-		left: 0;
 		z-index: 10;
 		height: 2px;
 		pointer-events: none;
@@ -479,7 +478,7 @@ export const rebaseStyles = css`
 		}
 
 		.label {
-			margin-left: 0.3rem;
+			margin-inline-start: 0.3rem;
 		}
 	}
 
@@ -497,14 +496,13 @@ export const rebaseStyles = css`
 	}
 
 	gl-rebase-conflict-indicator {
-		margin-right: auto;
-		margin-left: var(--gl-space-16);
+		margin-inline: var(--gl-space-16) auto;
 	}
 
 	.conflict-loading {
 		display: inline-flex;
 		align-items: center;
-		margin-left: 0.5rem;
+		margin-inline-start: 0.5rem;
 		color: var(--vscode-foreground);
 		opacity: 0.7;
 	}
@@ -514,7 +512,7 @@ export const rebaseStyles = css`
 		gap: var(--gl-space-4);
 		align-items: center;
 		padding: var(--gl-space-2) var(--gl-space-6);
-		margin-left: 0.5rem;
+		margin-inline-start: 0.5rem;
 		font-size: var(--gl-font-sm);
 		font-weight: 500;
 		border-radius: var(--gl-radius-sm);

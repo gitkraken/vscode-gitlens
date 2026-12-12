@@ -5,6 +5,7 @@ import { customElement, property, query, state } from 'lit/decorators.js';
 import { when } from 'lit/directives/when.js';
 import { scrollableBase } from '@gitlens/components/components/styles/lit/base.css.js';
 import type { Disposable } from '@gitlens/utils/disposable.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import type { KeymapDispatcher } from '@gitlens/utils/keys/keymapDispatcher.js';
 import { urls } from '../../../../../constants.js';
 import type { GraphFeedbackType } from '../../../../plus/graph/graphService.js';
@@ -463,11 +464,12 @@ export class GlGraphFeedbackDialog extends LitElement {
 	private handleTypeKeydown(e: KeyboardEvent): void {
 		const count = feedbackTypes.length;
 		const index = feedbackTypes.findIndex(t => t.type === this.type);
+		const rtl = isRtl(this);
 
 		let nextIndex;
-		if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+		if (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight') || e.key === 'ArrowDown') {
 			nextIndex = (index + 1) % count;
-		} else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+		} else if (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft') || e.key === 'ArrowUp') {
 			nextIndex = (index - 1 + count) % count;
 		} else if (e.key === 'Home') {
 			nextIndex = 0;

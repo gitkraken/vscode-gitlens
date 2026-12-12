@@ -31,8 +31,7 @@ export const detailsCommitPanelStyles = css`
 		flex: 1;
 		flex-direction: column;
 		min-height: 0;
-		padding-right: var(--gl-space-6);
-		padding-left: var(--gl-space-6);
+		padding-inline: var(--gl-space-6);
 		margin-top: var(--gl-space-4);
 		overflow: hidden;
 	}
@@ -59,7 +58,7 @@ export const detailsCommitPanelStyles = css`
 
 	/* Child Shadow DOM component overrides */
 	:host([variant='embedded']) webview-pane::part(header) {
-		padding-right: calc(var(--gl-panel-padding-right) - 0.4rem);
+		padding-inline-end: calc(var(--gl-panel-padding-inline-end) - 0.4rem);
 		background-color: inherit;
 		border-top: var(--gl-border-width) solid var(--vscode-sideBarSectionHeader-border);
 	}
@@ -85,7 +84,8 @@ export const detailsCommitPanelStyles = css`
 		flex: none;
 		gap: var(--gl-space-6);
 		align-items: center;
-		padding: 0.8rem var(--gl-panel-padding-right) 0.6rem var(--gl-panel-padding-left);
+		padding-block: 0.8rem 0.6rem;
+		padding-inline: var(--gl-panel-padding-inline-start) var(--gl-panel-padding-inline-end);
 		background-color: var(--gl-color-surface-aside);
 	}
 
@@ -211,7 +211,7 @@ export const detailsCommitPanelStyles = css`
 		justify-content: space-between;
 		min-width: 0;
 		min-height: var(--gl-metadata-bar-min-height);
-		padding: 0 var(--gl-panel-padding-right) 0 var(--gl-panel-padding-left);
+		padding-inline: var(--gl-panel-padding-inline-start) var(--gl-panel-padding-inline-end);
 		/* Contain children's intrinsic overflow so an unwrapped SHA / branch name / date can't bleed into
 		   the .commit-detail-panel's scrollWidth and trigger a phantom horizontal scrollbar at narrow
 		   sidebar widths. */
@@ -342,8 +342,7 @@ export const detailsCommitPanelStyles = css`
 		flex-shrink: 0;
 		gap: var(--gl-space-8);
 		align-items: center;
-		/* Stats-only cluster (actions now live on the left): keep it inset from the right edge. */
-		margin-right: 0.5rem;
+		margin-inline-end: 0.5rem;
 		font-size: var(--gl-font-sm);
 		font-weight: var(--gl-font-weight-semibold);
 	}
@@ -354,7 +353,8 @@ export const detailsCommitPanelStyles = css`
 		flex: none;
 		gap: var(--gl-space-6);
 		align-items: flex-start;
-		padding: 0.2rem var(--gl-panel-padding-right) 0.4rem var(--gl-panel-padding-left);
+		padding-block: 0.2rem 0.4rem;
+		padding-inline: var(--gl-panel-padding-inline-start) var(--gl-panel-padding-inline-end);
 		font-size: var(--gl-font-base);
 		background-color: var(--gl-metadata-bar-bg);
 		border-bottom: var(--gl-border-width) solid var(--gl-metadata-bar-border);
@@ -366,7 +366,7 @@ export const detailsCommitPanelStyles = css`
 		align-items: center;
 		justify-content: center;
 		padding: var(--gl-space-4);
-		margin-left: auto;
+		margin-inline-start: auto;
 		color: var(--color-foreground);
 		cursor: pointer;
 		background: transparent;
@@ -394,7 +394,8 @@ export const detailsCommitPanelStyles = css`
 		display: flex;
 		flex-direction: column;
 		height: 100%;
-		padding: 0.8rem var(--gitlens-scrollbar-gutter-width) 0 var(--gl-panel-padding-left);
+		padding-block: 0.8rem 0;
+		padding-inline: var(--gl-panel-padding-inline-start) var(--gitlens-scrollbar-gutter-width);
 		overflow: hidden;
 	}
 
@@ -434,7 +435,9 @@ export const detailsCommitPanelStyles = css`
 	:host([variant='embedded']) .message .message-block__text::-webkit-scrollbar-thumb {
 		background-color: transparent;
 		border-color: inherit;
+		/* stylelint-disable-next-line property-disallowed-list -- scrollbar-thumb oversized-border fill hack, clips to the thumb box regardless of side */
 		border-right-style: inset;
+		/* stylelint-disable-next-line property-disallowed-list -- scrollbar-thumb oversized-border fill hack, same as border-right-style */
 		border-right-width: calc(100vw + 100vh);
 	}
 
@@ -487,9 +490,8 @@ export const detailsCommitPanelStyles = css`
 		display: block;
 		width: fit-content;
 		padding: var(--gl-space-2);
-		margin-right: -0.4rem;
+		margin-inline: auto -0.4rem;
 		margin-bottom: -2.4rem;
-		margin-left: auto;
 		background: var(--gl-color-surface-aside);
 		border-radius: var(--gl-radius-sm);
 		opacity: 1;
@@ -503,7 +505,8 @@ export const detailsCommitPanelStyles = css`
 		flex-wrap: wrap;
 		gap: 0.5rem;
 		align-items: center;
-		margin: 0.2rem var(--gl-panel-padding-right) 0.4rem var(--gl-panel-padding-left);
+		margin-block: 0.2rem 0.4rem;
+		margin-inline: var(--gl-panel-padding-inline-start) var(--gl-panel-padding-inline-end);
 		font-size: var(--gl-font-sm);
 	}
 
@@ -583,7 +586,7 @@ export const detailsCommitPanelStyles = css`
 
 	/* ── Zone 5: AI input ── */
 	:host([variant='embedded']) gl-ai-input {
-		width: calc(100% - var(--gl-panel-padding-left) - var(--gl-panel-padding-right));
+		width: calc(100% - var(--gl-panel-padding-inline-start) - var(--gl-panel-padding-inline-end));
 		max-width: var(--gl-max-input);
 		margin: 0.2rem auto;
 	}

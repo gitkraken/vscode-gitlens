@@ -90,9 +90,8 @@ export class GlAiInput extends LitElement {
    popup), overlaying content below so it never reserves a row. For compact inputs (Explain). */
 		:host([floating-footer]) .ai-input__footer {
 			position: absolute;
+			inset-inline: 0;
 			top: calc(100% - var(--gl-border-width));
-			right: 0;
-			left: 0;
 			z-index: 2;
 			pointer-events: none;
 			background: color-mix(in srgb, var(--gl-ai-accent-1) 5%, var(--vscode-input-background));
@@ -113,8 +112,8 @@ export class GlAiInput extends LitElement {
 
 		/* While the attached footer shows, square the panel's bottom so the two read as one surface. */
 		:host([floating-footer]:focus-within) {
-			border-bottom-right-radius: 0;
-			border-bottom-left-radius: 0;
+			border-end-start-radius: 0;
+			border-end-end-radius: 0;
 		}
 
 		@media (prefers-reduced-motion: reduce) {
@@ -188,6 +187,7 @@ export class GlAiInput extends LitElement {
 			outline: none;
 			background: transparent;
 			border: none;
+			unicode-bidi: plaintext;
 		}
 
 		textarea {
@@ -252,7 +252,8 @@ export class GlAiInput extends LitElement {
 			align-self: center;
 			min-width: 0;
 			max-width: calc(100% - 0.3rem);
-			padding: 0.3rem 1rem 0.3rem 0.8rem;
+			padding-block: 0.3rem;
+			padding-inline: 0.8rem 1rem;
 			margin: 0.3rem;
 			/* Right-aligns the pill once it wraps under the input; inert while they share a line. */
 			margin-inline-start: auto;
@@ -314,7 +315,8 @@ export class GlAiInput extends LitElement {
    (dimmed spinner) handled by the base rule above + the aria-busy fill. */
 		:host(:not([busy])) .action-btn[aria-disabled='true'] {
 			flex-direction: row;
-			padding: 0.3rem 1rem 0.3rem 0.8rem;
+			padding-block: 0.3rem;
+			padding-inline: 0.8rem 1rem;
 			color: var(--vscode-disabledForeground);
 			cursor: default;
 			background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
@@ -330,7 +332,7 @@ export class GlAiInput extends LitElement {
 
 		:host(:not([busy])) .action-btn[aria-disabled='true'] .icon-send {
 			opacity: 0;
-			transform: translateX(100%);
+			transform: translateX(calc(var(--gl-dir) * 100%));
 		}
 
 		.action-btn[aria-busy='true'] {
@@ -346,8 +348,7 @@ export class GlAiInput extends LitElement {
 		.action-btn:focus {
 			flex-direction: row-reverse;
 			gap: 0.5rem;
-			padding-right: var(--gl-space-8);
-			padding-left: var(--gl-space-10);
+			padding-inline: var(--gl-space-10) var(--gl-space-8);
 			color: var(--gl-color-action-primary-fg);
 			background: var(--ai-action-fill);
 		}
@@ -366,7 +367,7 @@ export class GlAiInput extends LitElement {
 		:host([has-value]) .action-btn .icon-sparkle,
 		.action-btn:focus .icon-sparkle {
 			opacity: 0;
-			transform: translateX(-100%);
+			transform: translateX(calc(var(--gl-dir) * -100%));
 		}
 
 		:host([focused]) .action-btn .icon-send,
@@ -404,7 +405,7 @@ export class GlAiInput extends LitElement {
 
 		.icon-send {
 			opacity: 0;
-			transform: translateX(100%);
+			transform: translateX(calc(var(--gl-dir) * 100%));
 		}
 
 		/* Safety valve for a localized label wider than the whole input. */
@@ -451,7 +452,7 @@ export class GlAiInput extends LitElement {
    only its container is re-anchored. Overlapping the border by 1px removes the seam. */
 		:host([appearance='detached']) .ai-input__footer {
 			position: absolute;
-			right: var(--gl-space-8);
+			inset-inline-end: var(--gl-space-8);
 			bottom: calc(100% - var(--gl-border-width));
 			min-width: 0;
 			padding: 0.1rem 0.4rem;

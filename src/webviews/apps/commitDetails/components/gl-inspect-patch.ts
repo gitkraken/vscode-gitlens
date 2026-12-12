@@ -92,7 +92,8 @@ export class InspectPatch extends GlElement {
 			}
 
 			.section {
-				padding: 0 var(--gitlens-scrollbar-gutter-width) 1.5rem var(--gitlens-gutter-width);
+				padding-block: 0 1.5rem;
+				padding-inline: var(--gitlens-gutter-width) var(--gitlens-scrollbar-gutter-width);
 			}
 
 			.section > :first-child {
@@ -170,8 +171,8 @@ export class InspectPatch extends GlElement {
 
 			.message-input__select-icon {
 				position: absolute;
+				inset-inline-start: 0;
 				top: 0;
-				left: 0;
 				display: flex;
 				align-items: center;
 				justify-content: center;
@@ -183,8 +184,8 @@ export class InspectPatch extends GlElement {
 
 			.message-input__select-caret {
 				position: absolute;
+				inset-inline-end: 0;
 				top: 0;
-				right: 0;
 				display: flex;
 				align-items: center;
 				justify-content: center;
@@ -196,15 +197,14 @@ export class InspectPatch extends GlElement {
 
 			.message-input__select .message-input__control {
 				box-sizing: border-box;
-				padding-right: var(--gl-space-24);
-				padding-left: var(--gl-space-24);
+				padding-inline: var(--gl-space-24);
 				appearance: none;
 			}
 
 			.message-input__menu {
 				position: absolute;
+				inset-inline-end: 0;
 				top: 0.8rem;
-				right: 0;
 			}
 
 			.section--action > :first-child .message-input__menu {
@@ -265,7 +265,7 @@ export class InspectPatch extends GlElement {
 
 			.user-selection__actions gl-button::part(base) {
 				padding-block: var(--gl-space-4);
-				padding-right: 0;
+				padding-inline-end: 0;
 			}
 
 			.user-selection__actions gl-button code-icon {
@@ -284,11 +284,11 @@ export class InspectPatch extends GlElement {
 				line-height: 1.2;
 				color: var(--gl-color-feedback-danger-fg);
 				background-color: var(--gl-color-feedback-danger-bg);
-				border-left: 0.3rem solid var(--gl-color-feedback-danger-border);
+				border-inline-start: 0.3rem solid var(--gl-color-feedback-danger-border);
 			}
 
 			.alert code-icon {
-				margin-right: var(--gl-space-4);
+				margin-inline-end: var(--gl-space-4);
 				vertical-align: baseline;
 			}
 
@@ -296,7 +296,7 @@ export class InspectPatch extends GlElement {
 				margin: 0;
 				font-size: var(--gl-font-md);
 				line-height: 1.2;
-				text-align: left;
+				text-align: start;
 			}
 		`,
 	];

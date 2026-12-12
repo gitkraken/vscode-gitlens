@@ -172,7 +172,8 @@ label {
 
 select {
 	min-width: 5em;
-	padding: 2px 23px 2px 8px;
+	padding-block: 2px;
+	padding-inline: 8px 23px;
 	color: var(--color-foreground);
 	-webkit-appearance: none;
 	appearance: none;
@@ -234,8 +235,8 @@ select {
 
 	&::after {
 		position: absolute;
+		inset-inline-end: 6px;
 		top: 0;
-		right: 6px;
 		bottom: 0;
 		width: 14px;
 		height: 14px;

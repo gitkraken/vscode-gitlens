@@ -112,7 +112,7 @@ export function renderAutolinksPopover(merged: MergedAutolinks): unknown {
 							pr =>
 								html`<menu-item href=${pr.url}>
 									<code-icon icon="git-pull-request"></code-icon> #${pr.id}
-									${pr.title ? ` — ${pr.title}` : ''}
+									${pr.title ? html` — <span dir="auto">${pr.title}</span>` : ''}
 								</menu-item>`,
 						)}${((needsDivider = true), nothing)}`
 				: nothing
@@ -125,7 +125,7 @@ export function renderAutolinksPopover(merged: MergedAutolinks): unknown {
 							issue =>
 								html`<menu-item href=${issue.url}>
 									<code-icon icon="issues"></code-icon> #${issue.id}
-									${issue.title ? ` — ${issue.title}` : ''}
+									${issue.title ? html` — <span dir="auto">${issue.title}</span>` : ''}
 								</menu-item>`,
 						)}${((needsDivider = true), nothing)}`
 				: nothing

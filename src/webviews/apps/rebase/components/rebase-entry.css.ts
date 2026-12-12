@@ -225,7 +225,7 @@ export const entryStyles = css`
 		/* circle for commits */
 		&::after {
 			position: absolute;
-			left: 0;
+			inset-inline-start: 0;
 			width: 12px;
 			height: 12px;
 			content: '';
@@ -241,7 +241,7 @@ export const entryStyles = css`
 
 		/* squircle for commands */
 		.entry[data-type='command'] &::after {
-			left: -0.2rem;
+			inset-inline-start: -0.2rem;
 			z-index: -1;
 			width: 16px;
 			height: 16px;
@@ -255,7 +255,7 @@ export const entryStyles = css`
 			z-index: -2;
 			width: 0;
 			content: '';
-			border-right: 2px solid var(--action-line-color);
+			border-inline-end: 2px solid var(--action-line-color);
 		}
 	}
 
@@ -271,7 +271,7 @@ export const entryStyles = css`
 		display: flex;
 		align-items: center;
 		min-width: 90px;
-		padding-left: 0.75rem;
+		padding-inline-start: 0.75rem;
 		font-size: 0.9em;
 		color: var(--vscode-disabledForeground);
 	}
@@ -330,7 +330,7 @@ export const entryStyles = css`
 	}
 
 	.entry-message-body {
-		margin-left: var(--gl-space-10);
+		margin-inline-start: var(--gl-space-10);
 		color: color-mix(in srgb, var(--vscode-descriptionForeground) 75%, transparent);
 	}
 
@@ -371,7 +371,7 @@ export const entryStyles = css`
 		min-width: 11ch;
 		margin: 0;
 		color: var(--fg-muted);
-		text-align: right;
+		text-align: end;
 		text-decoration: var(--action-text-decoration);
 	}
 

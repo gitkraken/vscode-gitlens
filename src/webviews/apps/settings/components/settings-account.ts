@@ -685,6 +685,16 @@ export class GlSettingsAccount extends SignalWatcher(LitElement) {
 				white-space: nowrap;
 			}
 
+			.org__name > [dir]:dir(rtl),
+			:host(:dir(rtl)) .identity__email > [dir],
+			:host(:dir(rtl)) .org__name > [dir] {
+				display: inline-block;
+				max-width: 100%;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				vertical-align: text-bottom;
+			}
+
 			.org__meta {
 				margin-block: var(--gl-space-2) 0;
 				font-size: var(--gl-font-sm);
@@ -889,8 +899,12 @@ export class GlSettingsAccount extends SignalWatcher(LitElement) {
 					}
 				</span>
 				<div class="identity__text">
-					<h3 class="identity__name">${account.name}</h3>
-					${account.email ? html`<p class="identity__email">${account.email}</p>` : nothing}
+					<h3 class="identity__name"><span dir="auto">${account.name}</span></h3>
+					${
+						account.email
+							? html`<p class="identity__email"><span dir="ltr">${account.email}</span></p>`
+							: nothing
+					}
 				</div>
 				<div class="identity__actions">
 					<gl-button
@@ -1285,7 +1299,7 @@ export class GlSettingsAccount extends SignalWatcher(LitElement) {
 		return html`<div class="card org">
 			<code-icon class="org__icon" icon="organization" aria-hidden="true"></code-icon>
 			<div class="org__text">
-				<h3 class="org__name">${organization.name}</h3>
+				<h3 class="org__name"><span dir="auto">${organization.name}</span></h3>
 				<p class="org__meta">${meta}</p>
 			</div>
 			${

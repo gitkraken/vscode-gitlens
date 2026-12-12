@@ -70,7 +70,7 @@ export class GlFeatureBadge extends LitElement {
 			}
 
 			.badge-icon {
-				margin-left: var(--gl-space-4);
+				margin-inline-start: var(--gl-space-4);
 				font-weight: var(--gl-font-weight-regular);
 				white-space: nowrap;
 			}

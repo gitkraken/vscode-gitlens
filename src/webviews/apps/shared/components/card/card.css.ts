@@ -179,8 +179,8 @@ export const cardStyles = css`
 
 	.card__actions {
 		position: absolute;
+		inset-inline-end: 0.4rem;
 		top: 0.4rem;
-		right: 0.4rem;
 		display: block;
 	}
 

@@ -29,7 +29,7 @@ export class GlPromo extends LitElement {
 			}
 
 			.header {
-				margin-right: var(--gl-space-4);
+				margin-inline-end: var(--gl-space-4);
 			}
 
 			.content {

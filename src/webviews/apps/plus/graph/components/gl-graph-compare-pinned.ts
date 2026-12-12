@@ -36,7 +36,7 @@ export class GlGraphComparePinned extends LitElement {
 				flex-direction: column;
 				min-height: 0;
 				background: var(--gl-color-surface-aside);
-				border-left: var(--gl-border-width) solid var(--gl-color-divider-base);
+				border-inline-start: var(--gl-border-width) solid var(--gl-color-divider-base);
 			}
 
 			.compare-pinned-host__header {
@@ -47,7 +47,8 @@ export class GlGraphComparePinned extends LitElement {
 				align-items: center;
 				justify-content: space-between;
 				min-height: 4.2rem;
-				padding: var(--gl-space-8) var(--gl-space-8) var(--gl-space-8) var(--gl-space-16);
+				padding-block: var(--gl-space-8);
+				padding-inline: var(--gl-space-16) var(--gl-space-8);
 				border-bottom: var(--gl-border-width) solid var(--gl-color-divider-base);
 			}
 

@@ -1,4 +1,5 @@
 import type { LitElement, ReactiveController } from 'lit';
+import { isRtl } from '@gitlens/utils/dom.js';
 import type { GlSearchBox } from '../../shared/components/search/search-box.js';
 import type { SearchRowWidths } from './utils/searchRowFold.utils.js';
 import { resolveSearchRowFold } from './utils/searchRowFold.utils.js';
@@ -170,7 +171,9 @@ export class SearchRowFoldController implements ReactiveController {
 
 		// KEEP: the row and group grow with their content once it overflows; only the host is bounded by the view
 		const hostRect = this._host.getBoundingClientRect();
-		const available = hostRect.width - 2 * (group.getBoundingClientRect().left - hostRect.left);
+		const groupRect = group.getBoundingClientRect();
+		const inset = isRtl(this._host) ? hostRect.right - groupRect.right : groupRect.left - hostRect.left;
+		const available = hostRect.width - 2 * inset;
 		if (available <= 0) return undefined;
 
 		const gap = parseFloat(getComputedStyle(group).columnGap) || 0;

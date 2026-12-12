@@ -83,7 +83,7 @@ export class GlCommitRowItem extends LitElement {
 				pointer-events: none;
 				background: var(--gl-color-surface-aside);
 				border-radius: 50%;
-				transform: translate(-50%, -50%);
+				transform: translate(calc(var(--gl-dir) * -50%), -50%);
 			}
 
 			.item:hover {
@@ -105,6 +105,11 @@ export class GlCommitRowItem extends LitElement {
 				box-shadow: inset var(--gl-commit-row-item-selected-rail-width, var(--gl-border-width)) 0 0 0
 					var(--gl-commit-row-item-selected-accent, var(--vscode-charts-green, #4ec9b0));
 			}
+
+			:host([selected]:dir(rtl)) .item {
+				box-shadow: inset calc(-1 * var(--gl-commit-row-item-selected-rail-width, var(--gl-border-width))) 0 0 0
+					var(--gl-commit-row-item-selected-accent, var(--vscode-charts-green, #4ec9b0));
+			}
 		`,
 	];
 
@@ -119,7 +124,7 @@ export class GlCommitRowItem extends LitElement {
 
 	/** Popover placement (conflict sheet stacks upward with `top`; others default to `bottom`). */
 	@property()
-	placement: 'top' | 'bottom' | 'left' | 'right' = 'bottom';
+	placement: GlPopover['placement'] = 'bottom';
 
 	/** Optional commit signature — adds a leading badge and a signature section in the popover. */
 	@property({ type: Object })

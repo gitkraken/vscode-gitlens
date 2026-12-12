@@ -296,7 +296,7 @@ export class GlGraphTreemap extends SignalWatcher(LitElement) {
  * mode renders no breadcrumbs AND no description, so without an explicit auto-margin
  * the right group would sit flush against the title. Auto-margin collapses to zero
  * when another flex-grow element is already absorbing the slack. */
-			margin-left: auto;
+			margin-inline-start: auto;
 		}
 
 		.toolbar__experimental {
@@ -1449,7 +1449,7 @@ export class GlGraphTreemap extends SignalWatcher(LitElement) {
 					aria-current=${isCurrent ? 'page' : nothing}
 					@click=${() => (isCurrent ? undefined : this._chart?.zoomTo(node))}
 				>
-					${isRoot ? html`<span slot="tooltip">${label}</span>` : label}
+					${isRoot ? html`<span slot="tooltip">${label}</span>` : html`<span dir="auto">${label}</span>`}
 				</gl-breadcrumb-item>`;
 			})}
 		</gl-breadcrumbs>`;

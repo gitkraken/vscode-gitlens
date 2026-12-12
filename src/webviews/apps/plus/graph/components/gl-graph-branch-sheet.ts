@@ -240,7 +240,7 @@ export class GlGraphBranchSheet extends SheetWrapper(SignalWatcher(LitElement)) 
 			<span slot="title" class="branch-sheet-title branch-sheet-title--${titleModifier}">
 				<code-icon class="branch-sheet-title__icon" icon=${icon}></code-icon>
 				<gl-tooltip content=${title} class="branch-sheet-title__name-tooltip">
-					<span class="branch-sheet-title__name">${title}</span>
+					<span class="branch-sheet-title__name" dir="auto">${title}</span>
 				</gl-tooltip>
 				${
 					ref.context != null

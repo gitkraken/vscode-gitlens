@@ -4,7 +4,7 @@ export const buttonStyles = css`
 	.button-container {
 		max-width: 30rem;
 		margin: 1rem auto 0;
-		text-align: left;
+		text-align: start;
 		transition: max-width var(--gl-duration-medium) var(--gl-ease-out);
 	}
 
@@ -26,13 +26,13 @@ export const buttonStyles = css`
 
 	.button-group > *:not(:first-child),
 	.button-group > *:not(:first-child) gl-button {
-		border-top-left-radius: 0;
-		border-bottom-left-radius: 0;
+		border-start-start-radius: 0;
+		border-end-start-radius: 0;
 	}
 
 	.button-group > *:not(:last-child),
 	.button-group > *:not(:last-child) gl-button {
-		border-top-right-radius: 0;
-		border-bottom-right-radius: 0;
+		border-start-end-radius: 0;
+		border-end-end-radius: 0;
 	}
 `;
