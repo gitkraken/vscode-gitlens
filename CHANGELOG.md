@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Adds a cleanup wizard to _Repository Health_ in the _Commit Graph_ that finds local branches that were merged or rebased into their merge target, branches whose remote branch is gone, stale branches, and worktrees whose folder is missing &mdash; review each one with the reasons it's offered, confirm what deleting them means (unmerged commits, uncommitted changes, an attached agent session), optionally delete their remote branches too, then follow the progress, cancel at any time, and see what happened to each item; open it from the _Branches & Worktrees_ tab, or with _Clean Up Branches & Worktrees..._ from the Command Palette or the _Branches_ and _Worktrees_ views
   - Adds `gitlens.branchCleanup.protectedBranches` to choose branches that are never offered for cleanup (`*` wildcards supported) and `gitlens.branchCleanup.staleThresholdDays` to choose how long an unmerged branch goes without new commits before it's suggested for review
+- Adds _Set Up with an Agent..._ to the setup of remotes whose host GitLens doesn't recognize &mdash; an agent of your choice works out what runs on the host, including the real host behind an SSH alias, and sends GitLens a rule that's checked before it's saved; a rule whose links point to another host is saved only once you confirm it ([#6629](https://github.com/gitkraken/vscode-gitlens/issues/6629))
 
 ### Changed
 
