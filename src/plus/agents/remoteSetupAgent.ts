@@ -21,6 +21,7 @@ import type { AgentRemoteRuleType, RemoteRuleFailureReason } from '../../git/uti
 import {
 	buildAgentRemoteRule,
 	getRemoteForAgentLinks,
+	hasUnsafeAgentRemoteUrl,
 	isLikelySshAlias,
 	sanitizeRemoteHostForAgent,
 	sanitizeRemoteUrlForAgent,
@@ -70,8 +71,12 @@ const closedResponse: RemoteSetupAgentResponse = {
 	error: 'This setup is closed; tell the user to start it again from GitLens.',
 };
 
-export function canSetUpRemoteWithAgent(container: Container): boolean {
-	return container.ai.allowed && (container.ipc.address != null || container.ipc.canStart);
+export function canSetUpRemoteWithAgent(container: Container, remote: GitRemote): boolean {
+	return (
+		container.ai.allowed &&
+		(container.ipc.address != null || container.ipc.canStart) &&
+		!hasUnsafeAgentRemoteUrl(remote)
+	);
 }
 
 export async function setUpRemoteWithAgent(
@@ -119,13 +124,8 @@ export async function setUpRemoteWithAgent(
 				autoExecute: true,
 				source: source.source,
 				waitForRetry: true,
-				onRetryOffer: offered => {
-					if (offered) {
-						channel?.pauseExpiry();
-					} else {
-						channel?.restartExpiry();
-					}
-				},
+				onRetryOffer: () => channel?.restartExpiry(),
+				isCurrent: () => channel?.isCurrent === true,
 			},
 		);
 		// KEEP: a failed dispatch may have copied the prompt for the user to paste, so only a cancel closes the channel
@@ -163,11 +163,18 @@ export class RemoteSetupAgentChannels implements Disposable {
 		const key = `${repoPath}\n${target.remote.name}`;
 		this._channels.get(key)?.close();
 
-		const channel = new RemoteSetupAgentChannel(this.container, repoPath, target, source, closed => {
-			if (this._channels.get(key) === closed) {
-				this._channels.delete(key);
-			}
-		});
+		const channel = new RemoteSetupAgentChannel(
+			this.container,
+			repoPath,
+			target,
+			source,
+			closed => {
+				if (this._channels.get(key) === closed) {
+					this._channels.delete(key);
+				}
+			},
+			current => this._channels.get(key) === current,
+		);
 		this._channels.set(key, channel);
 		return channel;
 	}
@@ -191,6 +198,7 @@ class RemoteSetupAgentChannel {
 		target: UnrecognizedRemote,
 		private readonly source: Source,
 		private readonly onClose: (channel: RemoteSetupAgentChannel) => void,
+		private readonly isRegistered: (channel: RemoteSetupAgentChannel) => boolean,
 	) {
 		this.remoteName = target.remote.name;
 		this.domain = target.domain;
@@ -212,8 +220,8 @@ class RemoteSetupAgentChannel {
 		this.onClose(this);
 	}
 
-	pauseExpiry(): void {
-		clearTimeout(this._expiry);
+	get isCurrent(): boolean {
+		return !this._closed && this.isRegistered(this);
 	}
 
 	restartExpiry(): void {
@@ -275,6 +283,16 @@ class RemoteSetupAgentChannel {
 			this.sendEvent({ outcome: 'unresolved' });
 			this.showUnresolved().catch((ex: unknown) => Logger.error(ex, 'RemoteSetupAgentChannel'));
 			return { ok: true };
+		}
+
+		if (hasUnsafeAgentRemoteUrl(remote)) {
+			if (!preview) {
+				this.sendEvent({ outcome: 'rejected', reason: 'invalid' });
+			}
+			return {
+				ok: false,
+				error: "This remote's URL carries a query, fragment or credentials, so GitLens won't build links from it.",
+			};
 		}
 
 		const built = buildAgentRemoteRule(remote, body.rule);
@@ -359,7 +377,10 @@ class RemoteSetupAgentChannel {
 		const repo = this.container.git.getRepository(this.repoPath);
 		if (repo?.path !== this.repoPath || !repo.opened) return { status: 'missing' };
 
-		const remote = (await repo.git.remotes.getRemotes()).find(r => r.name === this.remoteName);
+		const remotes = await repo.git.remotes.getRemotes();
+		if (this.container.git.getRepository(this.repoPath) !== repo || !repo.opened) return { status: 'missing' };
+
+		const remote = remotes.find(r => r.name === this.remoteName);
 		if (remote == null) return { status: 'missing' };
 		if (remote.provider != null) return { status: 'recognized' };
 		if (getRemoteUrlsKey(remote) !== this.urls) return { status: 'changed' };

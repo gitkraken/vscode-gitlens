@@ -152,6 +152,8 @@ export async function showRemoteSetupFlow(
 		const refreshed: UnrecognizedRemote | undefined = (await getUnrecognizedRemotes(repo)).find(
 			r => r.remote.name === targetName,
 		);
+		if (container.git.getRepository(repo.path) !== repo || !repo.opened) return { status: 'cancelled' };
+
 		if (refreshed == null) {
 			return explainNothingToSetUp(container, repo, { ...options, remote: targetName });
 		}
@@ -857,7 +859,7 @@ function pickAliasChoice(container: Container, target: UnrecognizedRemote): Prom
 		l10n.t('{0} ({1}) looks like an SSH host alias', target.domain, target.remote.name),
 		l10n.t("GitLens can't resolve SSH host aliases yet; choose how to set up {0}", target.remote.name),
 		[
-			...(canSetUpRemoteWithAgent(container)
+			...(canSetUpRemoteWithAgent(container, target.remote)
 				? [
 						createAgentItem(
 							l10n.t(
@@ -919,7 +921,7 @@ function pickHostChoice(
 			{ action: 'custom' },
 		),
 	);
-	if (canSetUpRemoteWithAgent(container)) {
+	if (canSetUpRemoteWithAgent(container, target.remote)) {
 		items.push(
 			createAgentItem(l10n.t('An agent you choose works out what runs on {0} and sets it up', target.domain)),
 		);

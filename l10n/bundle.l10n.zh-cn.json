@@ -4786,6 +4786,7 @@
 	"This session is running in another VS Code window ({0}). Switch to it to view. Resume it in a terminal?": "此会话正在另一个 VS Code 窗口 ({0}) 中运行。切换到该窗口以查看。是否在终端中恢复它？",
 	"This session is running in another VS Code window. Switch to it to view.": "此会话正在另一个 VS Code 窗口中运行。切换到该窗口以查看。",
 	"This session is running in another VS Code window. Switch to it to view. Resume it in a terminal?": "此会话正在另一个 VS Code 窗口中运行。切换到该窗口以查看。是否在终端中恢复它？",
+	"This setup has ended; start it again from GitLens.": "此设置已结束；请从 GitLens 重新开始。",
 	"This stash is not currently visible in the Commit Graph.": "此贮藏当前在提交图中不可见。",
 	"This week": "本周",
 	"This workspace": "此工作区",

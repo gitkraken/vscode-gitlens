@@ -4960,6 +4960,7 @@
 	"This session is running in another VS Code window ({0}). Switch to it to view. Resume it in a terminal?": "This session is running in another VS Code window ({0}). Switch to it to view. Resume it in a terminal?",
 	"This session is running in another VS Code window. Switch to it to view.": "This session is running in another VS Code window. Switch to it to view.",
 	"This session is running in another VS Code window. Switch to it to view. Resume it in a terminal?": "This session is running in another VS Code window. Switch to it to view. Resume it in a terminal?",
+	"This setup has ended; start it again from GitLens.": "This setup has ended; start it again from GitLens.",
 	"This stash is not currently visible in the Commit Graph.": "This stash is not currently visible in the Commit Graph.",
 	"This week": "This week",
 	"This workspace": "This workspace",
