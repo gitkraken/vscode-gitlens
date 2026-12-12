@@ -73,6 +73,15 @@ export class CreatePullRequestOnRemoteCommand extends GlCommandBase {
 				source: { source: 'remoteProvider', detail: 'createPullRequest' },
 				onAskAgain: () => void this.execute(retryArgs),
 			});
+			if (result.status === 'delegated') {
+				void window.showInformationMessage(
+					l10n.t(
+						"An agent is setting up {0}. Create the pull request again once it's set up.",
+						result.remote,
+					),
+				);
+				return;
+			}
 			if (result.status !== 'linked' && !(result.status === 'nothingToSetUp' && result.reason === 'recognized')) {
 				return;
 			}

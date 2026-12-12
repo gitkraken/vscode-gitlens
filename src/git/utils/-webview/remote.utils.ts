@@ -463,29 +463,46 @@ function getRemoteRulesForTarget(repo: GlRepository, target: ConfigurationTarget
 	}
 }
 
-export async function addRemoteRule(repo: GlRepository, rule: RemotesConfigLike): Promise<AddedRemoteRule> {
-	const target = getRemoteRulesTarget(repo);
-	const before = getRemoteRulesForTarget(repo, target);
-	const written: RemotesConfigLike = { ...rule };
+let remoteRulesWrites: Promise<unknown> = Promise.resolve();
 
-	const scope = repo.folder?.uri;
-	await configuration.updateAny('gitlens.remotes', [...(before ?? []), written], target, scope);
+function queueRemoteRulesWrite<T>(write: () => Promise<T>): Promise<T> {
+	const result = remoteRulesWrites.then(write);
+	remoteRulesWrites = result.catch(() => undefined);
+	return result;
+}
 
-	return {
-		target: target,
-		undo: async () => {
-			const current = getRemoteRulesForTarget(repo, target);
-			const index = current?.findIndex(r => areEqual(r, written)) ?? -1;
-			if (current == null || index === -1) return false;
+export function addRemoteRule(
+	repo: GlRepository,
+	rule: RemotesConfigLike,
+	revalidate?: () => Promise<boolean> | boolean,
+): Promise<AddedRemoteRule | undefined> {
+	return queueRemoteRulesWrite(async () => {
+		if (revalidate != null && !(await revalidate())) return undefined;
 
-			const next = current.filter((_, i) => i !== index);
-			await configuration.updateAny(
-				'gitlens.remotes',
-				next.length === 0 && before == null ? before : next,
-				target,
-				scope,
-			);
-			return true;
-		},
-	};
+		const target = getRemoteRulesTarget(repo);
+		const before = getRemoteRulesForTarget(repo, target);
+		const written: RemotesConfigLike = { ...rule };
+
+		const scope = repo.folder?.uri;
+		await configuration.updateAny('gitlens.remotes', [...(before ?? []), written], target, scope);
+
+		return {
+			target: target,
+			undo: () =>
+				queueRemoteRulesWrite(async () => {
+					const current = getRemoteRulesForTarget(repo, target);
+					const index = current?.findIndex(r => areEqual(r, written)) ?? -1;
+					if (current == null || index === -1) return false;
+
+					const next = current.filter((_, i) => i !== index);
+					await configuration.updateAny(
+						'gitlens.remotes',
+						next.length === 0 && before == null ? before : next,
+						target,
+						scope,
+					);
+					return true;
+				}),
+		};
+	});
 }
