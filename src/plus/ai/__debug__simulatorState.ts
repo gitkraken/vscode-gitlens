@@ -70,6 +70,14 @@ export class SimulatorState {
 		return this.lastMessages;
 	}
 
+	getQueuedCount(): number {
+		let count = this.nextStash.length;
+		for (const queue of this.actionStash.values()) {
+			count += queue.length;
+		}
+		return count;
+	}
+
 	getCallCount(): number {
 		return this.callCount;
 	}
