@@ -5,6 +5,14 @@ import type { GitHubIssueMutation, IssueWriteResult } from '@gitlens/git-github/
 import { issueWriteFailure, isValidGitHubIssueMutation } from '@gitlens/git-github/api/issueWrites.js';
 import type { GitHubPullRequestActivityTarget } from '@gitlens/git-github/api/pullRequestActivity.js';
 import { decodePullRequestActivityCursor } from '@gitlens/git-github/api/pullRequestActivity.js';
+import type {
+	GitHubPullRequestReviewRequestOptionsQuery,
+	GitHubPullRequestReviewRequestWrite,
+	PullRequestReviewRequestFailure,
+	PullRequestReviewRequestOptionsResult,
+	PullRequestReviewRequestsResult,
+	PullRequestReviewRequestWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviewRequests.js';
 import { gitHubPullRequestRelationshipQualifiers } from '@gitlens/git-github/api/pullRequestSearchQuery.js';
 import type {
 	GitHubPullRequestCreateTarget,
@@ -117,6 +125,11 @@ import type { ProvidersApi } from './providersApi.js';
 import { providerFanOutConcurrency, resolveBranchPullRequests } from './utils/providerPaging.js';
 
 type GitHubPullRequestFacetCursor = Record<string, string>;
+type PullRequestWriteRun<T> = (
+	api: GitHubApi,
+	token: GitHubTokenInfo,
+	options: { baseUrl?: string; onUnauthorized: () => void; isSessionCurrent: () => Promise<boolean> },
+) => Promise<T>;
 
 function toPullRequestFacetCursor(value: unknown): GitHubPullRequestFacetCursor {
 	if (value == null || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -425,19 +438,85 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		);
 	}
 
-	private async withPullRequestWriteSession<T extends { ok: true } | PullRequestWriteFailure>(
+	async getPullRequestReviewRequests(
+		connectionId: string,
+		input: GitHubPullRequestWriteTarget,
+		scope: { expectedLogin: string; installationOrigin?: string },
+	): Promise<PullRequestReviewRequestsResult> {
+		return this.withReviewRequestSession(connectionId, 'read', scope, (api, token, options) =>
+			api.getPullRequestReviewRequests(this, token, input, options.onUnauthorized),
+		);
+	}
+
+	async listPullRequestReviewRequestOptions(
+		connectionId: string,
+		input: GitHubPullRequestReviewRequestOptionsQuery,
+		scope: { expectedLogin: string; installationOrigin?: string },
+	): Promise<PullRequestReviewRequestOptionsResult> {
+		return this.withReviewRequestSession(connectionId, 'read', scope, (api, token, options) =>
+			api.listPullRequestReviewRequestOptions(
+				this,
+				token,
+				input,
+				`${connectionId}:${scope.expectedLogin.toLowerCase()}`,
+				options.onUnauthorized,
+			),
+		);
+	}
+
+	async writePullRequestReviewRequests(
+		connectionId: string,
+		input: GitHubPullRequestReviewRequestWrite,
+		scope: { expectedLogin: string; installationOrigin?: string },
+	): Promise<PullRequestReviewRequestWriteResult> {
+		const result = await this.withReviewRequestSession(connectionId, 'write', scope, (api, token, options) =>
+			api.writePullRequestReviewRequests(this, token, input, options.isSessionCurrent, options.onUnauthorized),
+		);
+		if (result.ok || result.reason === 'outcome-unknown') {
+			this.ctx.cache.deletePullRequests(undefined);
+		}
+
+		return result.ok && result.credentialChanged
+			? { ok: true, status: result.status, credentialChanged: true }
+			: result;
+	}
+
+	private async withReviewRequestSession<T extends { ok: true } | PullRequestReviewRequestFailure>(
 		connectionId: string,
 		operation: 'read' | 'write',
-		{ expectedLogin, installationOrigin }: { expectedLogin?: string; installationOrigin?: string },
-		run: (
-			api: GitHubApi,
-			token: GitHubTokenInfo,
-			options: {
-				baseUrl?: string;
-				onUnauthorized: () => void;
-				isSessionCurrent: () => Promise<boolean>;
+		{ expectedLogin, installationOrigin }: { expectedLogin: string; installationOrigin?: string },
+		run: PullRequestWriteRun<T>,
+	): Promise<T | PullRequestReviewRequestFailure> {
+		if (installationOrigin != null) return { ok: false, reason: 'unsupported' };
+		if (typeof expectedLogin !== 'string' || !expectedLogin) return { ok: false, reason: 'invalid-input' };
+
+		return this.withPullRequestWriteSession<T | PullRequestReviewRequestFailure>(
+			connectionId,
+			operation,
+			{
+				expectedLogin: expectedLogin,
+				flagCredentialChange: true,
+				accountMismatch: { ok: false, reason: 'account-mismatch' },
 			},
-		) => Promise<T>,
+			run,
+		);
+	}
+
+	private async withPullRequestWriteSession<T extends { ok: true } | PullRequestReviewRequestFailure>(
+		connectionId: string,
+		operation: 'read' | 'write',
+		{
+			expectedLogin,
+			installationOrigin,
+			flagCredentialChange,
+			accountMismatch,
+		}: {
+			expectedLogin?: string;
+			installationOrigin?: string;
+			flagCredentialChange?: boolean;
+			accountMismatch?: NoInfer<T>;
+		},
+		run: PullRequestWriteRun<T>,
 	): Promise<T | PullRequestWriteFailure> {
 		try {
 			const session = await this.resolveReadSessionOrThrow(connectionId, undefined);
@@ -484,9 +563,12 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 					if (!(await isSessionCurrent())) return { ok: false, reason: 'no-connection' };
 
 					const login = await api.getWriteViewer(this, token, baseUrl, onUnauthorized);
-					if (login?.toLowerCase() !== expectedLogin.toLowerCase() || !(await isSessionCurrent())) {
+					const matches = login?.toLowerCase() === expectedLogin.toLowerCase();
+					if ((!matches && (login == null || accountMismatch == null)) || !(await isSessionCurrent())) {
 						return { ok: false, reason: 'no-connection' };
 					}
+
+					if (!matches && accountMismatch != null) return accountMismatch;
 				}
 
 				result = await run(api, token, {
@@ -512,7 +594,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 					this.resetRequestExceptionCount('writePullRequest', connectionId);
 				} else if (operation === 'read') {
 					return { ok: false, reason: 'no-connection' };
-				} else if (baseUrl != null) {
+				} else if (baseUrl != null || flagCredentialChange) {
 					return { ...result, credentialChanged: true };
 				}
 			}

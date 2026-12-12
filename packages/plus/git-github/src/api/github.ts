@@ -124,6 +124,19 @@ import type { GitHubIssueMutation, IssueWriteResult } from './issueWrites.js';
 import { mutateGitHubIssue } from './issueWrites.js';
 import type { GitHubPullRequestActivityTarget } from './pullRequestActivity.js';
 import { readGitHubPullRequestActivity } from './pullRequestActivity.js';
+import type {
+	GitHubPullRequestReviewRequestOptionsQuery,
+	GitHubPullRequestReviewRequestWrite,
+	PullRequestReviewRequestOptionsResult,
+	PullRequestReviewRequestsResult,
+	PullRequestReviewRequestWriteResult,
+	ReviewRequestTransport,
+} from './pullRequestReviewRequests.js';
+import {
+	getGitHubPullRequestReviewRequests,
+	listGitHubPullRequestReviewRequestOptions,
+	writeGitHubPullRequestReviewRequests,
+} from './pullRequestReviewRequests.js';
 import { toGitHubPullRequestOpenCountQualifiers, toGitHubPullRequestSearchFacets } from './pullRequestSearchQuery.js';
 import type {
 	GitHubPullRequestCreateTarget,
@@ -3939,6 +3952,76 @@ export class GitHubApi {
 		});
 	}
 
+	async getPullRequestReviewRequests(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		input: GitHubPullRequestWriteTarget,
+		onUnauthorized: () => void,
+	): Promise<PullRequestReviewRequestsResult> {
+		return getGitHubPullRequestReviewRequests(
+			input,
+			this.reviewRequestTransport(provider, token, onUnauthorized, () => Promise.resolve(true)).graphql,
+		);
+	}
+
+	async listPullRequestReviewRequestOptions(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		input: GitHubPullRequestReviewRequestOptionsQuery,
+		account: string,
+		onUnauthorized: () => void,
+	): Promise<PullRequestReviewRequestOptionsResult> {
+		return listGitHubPullRequestReviewRequestOptions(
+			input,
+			this.reviewRequestTransport(provider, token, onUnauthorized, () => Promise.resolve(true)),
+			account,
+		);
+	}
+
+	async writePullRequestReviewRequests(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		input: GitHubPullRequestReviewRequestWrite,
+		isSessionCurrent: () => Promise<boolean>,
+		onUnauthorized: () => void,
+	): Promise<PullRequestReviewRequestWriteResult> {
+		return writeGitHubPullRequestReviewRequests(
+			input,
+			this.reviewRequestTransport(provider, token, onUnauthorized, isSessionCurrent),
+		);
+	}
+
+	private reviewRequestTransport(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		onUnauthorized: () => void,
+		isSessionCurrent: () => Promise<boolean>,
+	): ReviewRequestTransport {
+		return {
+			graphql: (query, variables, intent) =>
+				this.writeGraphql(provider, token, query, variables, onUnauthorized, undefined, intent),
+			readBack: (query, variables) => this.writeGraphql(provider, token, query, variables),
+			rest: async (route, params) => {
+				const read = route.startsWith('GET ');
+				const fetch =
+					!read && this.config.fetchMutation != null ? this.wrapFetch(this.config.fetchMutation) : undefined;
+				const response = await this.writeRequest(
+					provider,
+					() =>
+						this.getDefaults(token.accessToken, request)(route, {
+							...params,
+							headers: { 'x-github-next-global-id': '1' },
+							request: { redirect: 'error', ...(fetch != null && { fetch: fetch }) },
+						}),
+					read,
+					onUnauthorized,
+				);
+				return { data: response.data as never, headers: response.headers };
+			},
+			isSessionCurrent: isSessionCurrent,
+		};
+	}
+
 	private enterprisePullRequestWriteOptions(
 		provider: Provider,
 		token: GitHubTokenInfo,
@@ -4005,9 +4088,9 @@ export class GitHubApi {
 				this.getDefaults(token.accessToken, graphql)<T>(query, {
 					...variables,
 					...(baseUrl == null ? { headers: { 'x-github-next-global-id': '1' } } : { baseUrl: baseUrl }),
-					...((baseUrl != null || fetch != null) && {
+					...((baseUrl != null || intent === 'mutation') && {
 						request: {
-							...(baseUrl != null && { redirect: 'error' }),
+							redirect: 'error',
 							...(fetch != null && { fetch: fetch }),
 						},
 					}),
