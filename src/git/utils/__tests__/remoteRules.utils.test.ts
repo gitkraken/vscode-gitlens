@@ -9,9 +9,12 @@ import type { RemotesConfigLike } from '../../remotes/remoteProviderConfigs.js';
 import type { AgentRemoteRule, RemoteHostType, RemoteRuleVerification } from '../remoteRules.utils.js';
 import {
 	buildAgentRemoteRule,
+	getRemoteForAgentLinks,
 	getRemoteHostTypes,
 	isLikelySshAlias,
 	proposeRemoteRule,
+	sanitizeRemoteHostForAgent,
+	sanitizeRemoteUrlForAgent,
 	verifyRemoteRule,
 } from '../remoteRules.utils.js';
 
@@ -412,7 +415,8 @@ suite('Remote Rules Test Suite', () => {
 			assert.deepStrictEqual(result, {
 				rule: { type: 'GitHub', domain: 'git.acme.io' },
 				type: 'GitHub',
-				linkHost: undefined,
+				linkOrigin: undefined,
+				crossOrigin: false,
 			});
 		});
 
@@ -429,7 +433,8 @@ suite('Remote Rules Test Suite', () => {
 				buildAgentRemoteRule(remote, { type: 'Custom', urls: createCustomUrls('https://github.com') }),
 			);
 			assert.strictEqual(result.type, 'Custom');
-			assert.strictEqual(result.linkHost, 'github.com');
+			assert.strictEqual(result.linkOrigin, 'https://github.com');
+			assert.strictEqual(result.crossOrigin, true);
 			assert.strictEqual(result.rule.domain, 'github-work');
 			assert.strictEqual(result.rule.regex, undefined);
 
@@ -445,10 +450,113 @@ suite('Remote Rules Test Suite', () => {
 					urls: createCustomUrls('https://code.example.org/cgit'),
 				}),
 			);
-			assert.strictEqual(result.linkHost, undefined);
+			assert.strictEqual(result.linkOrigin, 'https://code.example.org');
+			assert.strictEqual(result.crossOrigin, false);
 
 			const provider = getVerifiedProvider(verifyRemoteRule(remote, result.rule, undefined, undefined));
 			assert.strictEqual(getCommitUrl(provider), `https://code.example.org/cgit/repo/commit/${sha}`);
+		});
+
+		const origins: { name: string; fetchUrl: string; origin: string; crossOrigin: boolean; linkOrigin: string }[] =
+			[
+				{
+					name: 'the same origin',
+					fetchUrl: 'https://git.acme.io/platform/api.git',
+					origin: 'https://git.acme.io',
+					crossOrigin: false,
+					linkOrigin: 'https://git.acme.io',
+				},
+				{
+					name: 'the same origin with its default port written out',
+					fetchUrl: 'https://git.acme.io/platform/api.git',
+					origin: 'https://git.acme.io:443',
+					crossOrigin: false,
+					linkOrigin: 'https://git.acme.io',
+				},
+				{
+					name: 'the same non-default port',
+					fetchUrl: 'https://git.acme.io:8443/platform/api.git',
+					origin: 'https://git.acme.io:8443',
+					crossOrigin: false,
+					linkOrigin: 'https://git.acme.io:8443',
+				},
+				{
+					name: 'a different port on the same host',
+					fetchUrl: 'https://git.acme.io/platform/api.git',
+					origin: 'https://git.acme.io:8443',
+					crossOrigin: true,
+					linkOrigin: 'https://git.acme.io:8443',
+				},
+				{
+					name: 'http links for an https remote on the same host',
+					fetchUrl: 'https://git.acme.io/platform/api.git',
+					origin: 'http://git.acme.io',
+					crossOrigin: true,
+					linkOrigin: 'http://git.acme.io',
+				},
+				{
+					name: 'an ssh remote on the same host',
+					fetchUrl: 'git@git.acme.io:platform/api.git',
+					origin: 'https://git.acme.io',
+					crossOrigin: false,
+					linkOrigin: 'https://git.acme.io',
+				},
+				{
+					name: 'an ssh remote on another host',
+					fetchUrl: 'ssh://git@git.acme.io:2222/platform/api.git',
+					origin: 'https://code.acme.io',
+					crossOrigin: true,
+					linkOrigin: 'https://code.acme.io',
+				},
+			];
+
+		for (const { name, fetchUrl, origin, crossOrigin, linkOrigin } of origins) {
+			test(`compares origins for ${name}`, () => {
+				const result = getAgentRule(
+					buildAgentRemoteRule(createRemote(fetchUrl), { type: 'Custom', urls: createCustomUrls(origin) }),
+				);
+				assert.strictEqual(result.crossOrigin, crossOrigin);
+				assert.strictEqual(result.linkOrigin, linkOrigin);
+			});
+		}
+
+		test('names a cross-origin Custom rule after the link host, and only that one', () => {
+			const alias = getAgentRule(
+				buildAgentRemoteRule(createRemote('git@github-work:org/repo.git'), {
+					type: 'Custom',
+					urls: createCustomUrls('https://GitHub.com:8443'),
+				}),
+			);
+			assert.strictEqual(alias.rule.name, 'github.com');
+
+			const same = getAgentRule(
+				buildAgentRemoteRule(createRemote('https://git.acme.io/platform/api.git'), {
+					type: 'Custom',
+					urls: createCustomUrls('https://git.acme.io'),
+				}),
+			);
+			assert.strictEqual(same.rule.name, undefined);
+		});
+
+		test('accepts a Custom rule that routes the repository through the query', () => {
+			const remote = createRemote('https://git.acme.io/platform/api.git');
+			const result = getAgentRule(
+				buildAgentRemoteRule(remote, {
+					type: 'Custom',
+					urls: {
+						...createCustomUrls('https://git.acme.io'),
+						commit: 'https://git.acme.io/gitweb/?p=${repo}.git;a=commit;h=${id}',
+						comparison: 'https://git.acme.io/${repo}/compare/${ref1}${notation}${ref2}',
+						createPullRequest: 'https://git.acme.io/${repo}/pulls/new?base=${base}&head=${head}',
+					},
+				}),
+			);
+
+			const provider = getVerifiedProvider(verifyRemoteRule(remote, result.rule, undefined, undefined));
+			assert.strictEqual(
+				getCommitUrl(provider),
+				`https://git.acme.io/gitweb/?p=platform/api.git;a=commit;h=${sha}`,
+			);
 		});
 
 		const remote = createRemote('https://git.acme.io/platform/api.git');
@@ -459,6 +567,7 @@ suite('Remote Rules Test Suite', () => {
 			{ name: 'ignoreSSLErrors', input: { type: 'GitHub', ignoreSSLErrors: true }, error: /"ignoreSSLErrors"/ },
 			{ name: 'an unknown field', input: { type: 'GitHub', extra: 1 }, error: /"extra"/ },
 			{ name: 'a name', input: { type: 'GitHub', name: 'Acme' }, error: /"name"/ },
+			{ name: 'a name on a Custom rule', input: { type: 'Custom', name: 'Acme', urls: urls }, error: /"name"/ },
 			{ name: 'an unknown type', input: { type: 'Bitbucket' }, error: /"type"/ },
 			{ name: 'urls on a host type', input: { type: 'GitLab', urls: urls }, error: /only for a Custom rule/ },
 			{ name: 'a Custom rule without urls', input: { type: 'Custom' }, error: /needs "urls"/ },
@@ -481,6 +590,51 @@ suite('Remote Rules Test Suite', () => {
 				name: 'a template tied to one repository',
 				input: { type: 'Custom', urls: { ...urls, commit: 'https://git.acme.io/org/this-repo/commit/${id}' } },
 				error: /"urls\.commit" must contain \$\{repo\}/,
+			},
+			{
+				name: 'a template with the repository only in its fragment',
+				input: {
+					type: 'Custom',
+					urls: { ...urls, commit: 'https://git.acme.io/org/this-repo/commit/${id}#${repo}' },
+				},
+				error: /"urls\.commit" must contain \$\{repo\}.* before any "#"/,
+			},
+			{
+				name: 'a file template without a line',
+				input: { type: 'Custom', urls: { ...urls, file: 'https://git.acme.io/${repo}?path=${file}' } },
+				error: /"urls\.file" must contain \$\{line\}/,
+			},
+			{
+				name: 'a file-in-branch template without a line',
+				input: {
+					type: 'Custom',
+					urls: { ...urls, fileInBranch: 'https://git.acme.io/${repo}/blob/${branch}/${file}' },
+				},
+				error: /"urls\.fileInBranch" must contain \$\{line\}/,
+			},
+			{
+				name: 'a file-in-commit template without a line',
+				input: {
+					type: 'Custom',
+					urls: { ...urls, fileInCommit: 'https://git.acme.io/${repo}/blob/${id}/${file}' },
+				},
+				error: /"urls\.fileInCommit" must contain \$\{line\}/,
+			},
+			{
+				name: 'a comparison template without both refs',
+				input: {
+					type: 'Custom',
+					urls: { ...urls, comparison: 'https://git.acme.io/${repo}/compare/${ref1}' },
+				},
+				error: /"urls\.comparison" must contain \$\{ref2\}/,
+			},
+			{
+				name: 'a pull request template without both branches',
+				input: {
+					type: 'Custom',
+					urls: { ...urls, createPullRequest: 'https://git.acme.io/${repo}/pulls/new?base=${base}' },
+				},
+				error: /"urls\.createPullRequest" must contain \$\{head\}/,
 			},
 			{
 				name: 'a non-http scheme',
@@ -514,6 +668,104 @@ suite('Remote Rules Test Suite', () => {
 				assert.match(getAgentRuleError(buildAgentRemoteRule(remote, input)), error);
 			});
 		}
+
+		test('rejects a host type for an SSH alias', () => {
+			assert.match(
+				getAgentRuleError(
+					buildAgentRemoteRule(createRemote('git@github-work:org/repo.git'), { type: 'GitHub' }),
+				),
+				/github-work looks like an SSH alias/,
+			);
+		});
+	});
+
+	suite('agent-visible remote URLs', () => {
+		const secret = 'SECRET';
+
+		function getLinks(provider: RemoteProvider): string[] {
+			const links = [
+				provider.url({ type: RemoteResourceType.Repo }),
+				provider.url({ type: RemoteResourceType.Branch, branch: 'main' }),
+				provider.url({ type: RemoteResourceType.Commit, sha: sha }),
+				provider.url({ type: RemoteResourceType.Revision, fileName: 'src/app.ts', sha: sha }),
+			];
+			return links.map(l => {
+				assert.ok(typeof l === 'string');
+				return l;
+			});
+		}
+
+		for (const fetchUrl of [
+			`https://git.example.org/acme/tool.git?token=${secret}`,
+			`https://git.example.org/acme/tool.git#${secret}`,
+			`https://jdoe:${secret}@git.example.org/acme/tool.git?token=${secret}`,
+		]) {
+			for (const { label, input } of [
+				{ label: 'GitLab', input: { type: 'GitLab' } },
+				{
+					label: 'same-origin Custom',
+					input: { type: 'Custom', urls: createCustomUrls('https://git.example.org') },
+				},
+				{
+					label: 'cross-origin Custom',
+					input: { type: 'Custom', urls: createCustomUrls('https://code.example.org') },
+				},
+			]) {
+				test(`keeps the credential in ${fetchUrl} out of ${label} links`, () => {
+					const remote = createRemote(fetchUrl);
+					const { rule } = getAgentRule(buildAgentRemoteRule(remote, input));
+					getVerifiedProvider(verifyRemoteRule(remote, rule, undefined, undefined));
+
+					const linkRemote = getRemoteForAgentLinks(remote);
+					assert.ok(linkRemote.urls.every(u => !u.url.includes(secret)));
+
+					const links = getLinks(
+						getVerifiedProvider(verifyRemoteRule(linkRemote, rule, undefined, undefined)),
+					);
+					for (const link of links) {
+						assert.ok(!link.includes(secret), `${link} contains the credential`);
+					}
+					assert.ok(links[2].includes('acme/tool'), links[2]);
+				});
+			}
+		}
+
+		test('returns the remote itself when nothing needs removing', () => {
+			const remote = createRemote('git@git.example.org:acme/tool.git');
+			assert.strictEqual(getRemoteForAgentLinks(remote), remote);
+		});
+
+		const urls: { url: string; expected: string }[] = [
+			{
+				url: `https://jdoe:${secret}@git.example.org/acme/tool.git?token=${secret}#x`,
+				expected: 'https://git.example.org/acme/tool.git',
+			},
+			{
+				url: `ssh://jdoe:${secret}@git.example.org/acme/tool.git`,
+				expected: 'ssh://jdoe@git.example.org/acme/tool.git',
+			},
+			{
+				url: `git://jdoe:${secret}@git.example.org/acme/tool.git`,
+				expected: 'git://jdoe@git.example.org/acme/tool.git',
+			},
+			{ url: `ftp://jdoe:${secret}@git.example.org/tool.git`, expected: 'ftp://jdoe@git.example.org/tool.git' },
+			{
+				url: 'ssh://git@git.example.org:2222/acme/tool.git',
+				expected: 'ssh://git@git.example.org:2222/acme/tool.git',
+			},
+			{ url: 'git@github-work:acme/tool.git', expected: 'git@github-work:acme/tool.git' },
+		];
+
+		for (const { url, expected } of urls) {
+			test(`sanitizes ${url} for the prompt`, () => {
+				assert.strictEqual(sanitizeRemoteUrlForAgent(url), expected);
+			});
+		}
+
+		test('drops user info from a host for the prompt', () => {
+			assert.strictEqual(sanitizeRemoteHostForAgent(`jdoe:${secret}@git.example.org`), 'git.example.org');
+			assert.strictEqual(sanitizeRemoteHostForAgent('git.example.org'), 'git.example.org');
+		});
 	});
 
 	suite('getRemoteHostTypes', () => {

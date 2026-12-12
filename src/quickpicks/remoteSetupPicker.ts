@@ -43,7 +43,8 @@ import { createQuickPickItemOfT, createQuickPickSeparator } from './items/common
 export type RemoteSetupResult =
 	| { readonly status: 'linked'; readonly remote: GitRemote<RemoteProvider>; readonly provider: RemoteProvider }
 	| { readonly status: 'nothingToSetUp'; readonly reason: 'recognized' | 'marked' | 'missing' | 'noHost' }
-	| { readonly status: 'noWebInterface' | 'openedSettings' | 'delegated' | 'cancelled' };
+	| { readonly status: 'delegated'; readonly remote: string }
+	| { readonly status: 'noWebInterface' | 'openedSettings' | 'cancelled' };
 
 type RemoteSetupOptions = {
 	readonly remote?: string;
@@ -119,21 +120,33 @@ export async function showRemoteSetupFlow(
 		source,
 	);
 
-	let choice = alias
-		? await pickAliasChoice(container, target)
-		: await pickHostChoice(container, target, types, hinted);
-	if (choice?.action === 'realHost') {
-		const real = getRemoteHostTypes(target.remote);
-		choice = await pickHostChoice(container, target, real.types, real.hinted);
-	}
+	let aliasPicker = alias;
+	let hostTypes = { types: types, hinted: hinted };
+	let choice: RemoteSetupChoice | undefined;
+	while (true) {
+		let picked = aliasPicker
+			? await pickAliasChoice(container, target)
+			: await pickHostChoice(container, target, hostTypes.types, hostTypes.hinted);
+		if (picked?.action === 'realHost') {
+			aliasPicker = false;
+			hostTypes = getRemoteHostTypes(target.remote);
+			picked = await pickHostChoice(container, target, hostTypes.types, hostTypes.hinted);
+		}
+		choice = picked;
 
-	container.telemetry.sendEvent(
-		'remoteProviders/setup/action',
-		choice == null
-			? { action: 'cancelled' }
-			: { action: choice.action, type: choice.action === 'hostType' ? choice.type : undefined },
-		source,
-	);
+		container.telemetry.sendEvent(
+			'remoteProviders/setup/action',
+			choice == null
+				? { action: 'cancelled' }
+				: { action: choice.action, type: choice.action === 'hostType' ? choice.type : undefined },
+			source,
+		);
+		if (choice?.action !== 'agent') break;
+
+		const outcome = await setUpRemoteWithAgent(container, repo, target, source);
+		if (outcome === 'dispatched') return { status: 'delegated', remote: target.remote.name };
+		if (outcome === 'failed') return { status: 'cancelled' };
+	}
 
 	switch (choice?.action) {
 		case 'hostType':
@@ -158,11 +171,6 @@ export async function showRemoteSetupFlow(
 			}
 			return { status: 'openedSettings' };
 		}
-
-		case 'agent':
-			return (await setUpRemoteWithAgent(container, repo, target, source)) === 'dispatched'
-				? { status: 'delegated' }
-				: { status: 'cancelled' };
 
 		case 'noWebInterface':
 			await markRemoteHostNoWebInterface(container, target.domain, source);
@@ -411,9 +419,10 @@ export async function addRemoteRuleWithErrorToast(
 	repo: GlRepository,
 	domain: string,
 	rule: RemotesConfigLike,
+	revalidate?: () => Promise<boolean> | boolean,
 ): Promise<AddedRemoteRule | undefined> {
 	try {
-		return await addRemoteRule(repo, rule);
+		return await addRemoteRule(repo, rule, revalidate);
 	} catch (ex) {
 		Logger.error(ex, 'showRemoteSetupFlow');
 		void window.showErrorMessage(
@@ -881,9 +890,7 @@ function pickHostChoice(
 	);
 	if (canSetUpRemoteWithAgent(container)) {
 		items.push(
-			createAgentItem(
-				l10n.t('An agent works out what runs on {0} and sends GitLens a rule to check', target.domain),
-			),
+			createAgentItem(l10n.t('An agent you choose works out what runs on {0} and sets it up', target.domain)),
 		);
 	}
 	items.push(createQuickPickSeparator(), createNoWebInterfaceItem(target.domain));

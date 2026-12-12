@@ -1018,7 +1018,7 @@ Host: \${domain}
 \${aliasNote}
 
 ## Work out the host
-- If the host looks like an SSH alias (no dot in it), find the real host with \`ssh -G <alias>\` (its \`hostname\` line), for this one alias only. Do not read \`~/.ssh/config\` or any other SSH files, and do not connect over SSH.
+- If the host looks like an SSH alias (no dot in it), find the real host from the \`hostname\` line of \`ssh -G <alias>\`, for this one alias only, and use only that line: filter the output, passing the alias as one argument — \`ssh -G '<alias>' | awk '$1=="hostname"{print $2}'\` on macOS or Linux, \`ssh -G "<alias>" | findstr /b /i hostname\` on Windows. Do not read \`~/.ssh/config\` or any other SSH files, and do not connect over SSH.
 - Identify the server. You may request its public web pages or these well-known endpoints, without credentials:
   - GitHub Enterprise: \`https://<host>/api/v3/meta\`
   - GitLab: \`https://<host>/api/v4/version\` (401 still means GitLab)
@@ -1043,8 +1043,9 @@ curl -s -X POST '\${endpoint}' -H 'Authorization: Bearer \${token}' -H 'Content-
 
 - Preview first: \`{"preview": true, "rule": {...}}\` — GitLens answers with the links it would build (\`{"ok":true,"links":{...}}\`) or why the rule doesn't work (\`{"ok":false,"error":"..."}\`). Check that the links open the right pages on the host, and fix the rule until they do.
 - Your link checks carry no credentials: a login page or a redirect to sign in means you couldn't verify that link, not that the rule is right or wrong — say so in your summary.
-- Then save: \`{"rule": {...}}\`. GitLens answers \`{"ok":true,"links":{...}}\` once the rule is saved; the user can undo it. When the links point to a different host than the remote's, GitLens answers \`{"ok":true,"pending":"user-confirmation"}\` instead: tell the user to confirm the rule in VS Code.
-- If you can't find a web interface for the host, or can't tell what runs on it (after asking the user, if you can), send \`{"unresolved": true, "reason": "..."}\` instead, and GitLens offers the user the other ways to set it up.
+- Then save: \`{"rule": {...}}\`. GitLens answers \`{"ok":true,"links":{...}}\` once the rule is saved; the user can undo it. When the links open on a different origin (scheme, host or port) than the remote's, GitLens answers \`{"ok":true,"pending":"user-confirmation"}\` instead: tell the user to confirm the rule in the dialog VS Code shows. After that the setup is in the user's hands and this endpoint is closed; if they discard the rule, they start again from GitLens.
+- If GitLens says an existing \`gitlens.remotes\` rule matches the remote first, ask the user to change or remove that rule, then send yours again.
+- If you can't find a web interface for the host, or can't tell what runs on it (after asking the user, if you can), send \`{"unresolved": true}\` with nothing else, and GitLens offers the user the other ways to set it up. Explain why in your own reply; GitLens doesn't read it.
 - A 404 or 401 means this setup expired or was replaced: stop, and tell the user to start it again from GitLens. Any other answer without \`"ok"\` — an empty body, an error status — means GitLens couldn't take the request; stop and say so with the status you got.
 - The endpoint is on this machine; if your tool sandbox blocks local network access, run the request outside the sandbox, or say so and give the rule in your reply instead.
 
@@ -1054,15 +1055,17 @@ Finish with a short summary of what runs on the host, the rule you sent, and whi
 export const setupRemoteUrlTemplates = `### Custom URL templates
 Every template is required unless marked optional:
 - \`repository\`, \`branches\`: contain \`\${repo}\` (the repository path from the remote URL)
-- Every full-URL template must contain \`\${repo}\` (or both \`\${repoBase}\` and \`\${repoPath}\`), never one repository's path written out
+- Every full-URL template must contain \`\${repo}\` (or both \`\${repoBase}\` and \`\${repoPath}\`) in its path or query, never only in the \`#\` fragment, and never one repository's path written out
 - \`branch\`: contains \`\${branch}\`
 - \`commit\`: contains \`\${id}\` (the commit SHA)
-- \`file\`: contains \`\${file}\`; \`fileInBranch\`: \`\${file}\` and \`\${branch}\`; \`fileInCommit\`: \`\${file}\` and \`\${id}\` — add \`\${line}\` where the line fragment goes
+- \`file\`: a file with no branch or commit given (for example, on the default branch), with \`\${file}\`; \`fileInBranch\`: \`\${file}\` and \`\${branch}\`; \`fileInCommit\`: \`\${file}\` and \`\${id}\` — all three also contain \`\${line}\` where the line fragment goes (it is empty when no line is selected)
 - \`fileLine\`: a fragment with \`\${line}\`, like \`#L\${line}\`; \`fileRange\`: a fragment with \`\${start}\` and \`\${end}\`, like \`#L\${start}-L\${end}\` — not URLs
-- \`comparison\` (optional): with \`\${ref1}\`, \`\${ref2}\` and \`\${notation}\` (\`..\` or \`...\`)
+- \`comparison\` (optional): with \`\${ref1}\` and \`\${ref2}\`, and \`\${notation}\` (\`..\` or \`...\`) if the host's compare page takes it
 - \`createPullRequest\` (optional): with \`\${base}\` and \`\${head}\` (branch names)
 
-Every template other than \`fileLine\` and \`fileRange\` is a full \`https://\` or \`http://\` URL, all on the same scheme, host and port, with the host written out — no user name, no token in the host. Add \`_encoded\` to a token (\`\${branch_encoded}\`) where the host needs that value percent-encoded as a single path segment. Never send \`avatar\`: it would send commit authors' email addresses to the host.`;
+Send \`comparison\` and \`createPullRequest\` whenever the host has those pages; leave them out only when it doesn't.
+
+Every template other than \`fileLine\` and \`fileRange\` is a full \`https://\` or \`http://\` URL, all on the same scheme, host and port, with the host written out — no user name, no token in the host. Add \`_encoded\` to a token (\`\${branch_encoded}\`) where the host needs that value percent-encoded as a single path segment; one \`_encoded\` token turns off GitLens's own URL encoding for that whole template, so its other tokens go in as they are. Never send \`avatar\`: it would send commit authors' email addresses to the host.`;
 
 export const reviewDetail: PromptTemplate<'review-detail'> = {
 	id: 'review-detail_v2',

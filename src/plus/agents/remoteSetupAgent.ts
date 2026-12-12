@@ -4,7 +4,7 @@ import { setupRemoteUrlTemplates } from '@gitlens/ai/prompts.js';
 import type { GitRemote } from '@gitlens/git/models/remote.js';
 import type { RemoteProvider } from '@gitlens/git/models/remoteProvider.js';
 import { RemoteResourceType } from '@gitlens/git/models/remoteResource.js';
-import { isSha, shortenRevision } from '@gitlens/git/utils/revision.utils.js';
+import { isSha } from '@gitlens/git/utils/revision.utils.js';
 import { uuid } from '@gitlens/utils/crypto.js';
 import type { UnifiedDisposable } from '@gitlens/utils/disposable.js';
 import { Logger } from '@gitlens/utils/logger.js';
@@ -15,10 +15,17 @@ import type { Container } from '../../container.js';
 import { getPresentableErrorMessage } from '../../errors.js';
 import type { GlRepository } from '../../git/models/repository.js';
 import type { RemotesConfigLike } from '../../git/remotes/remoteProviderConfigs.js';
-import type { UnrecognizedRemote } from '../../git/utils/-webview/remote.utils.js';
+import type { AddedRemoteRule, UnrecognizedRemote } from '../../git/utils/-webview/remote.utils.js';
 import { getEffectiveRemoteRules } from '../../git/utils/-webview/remote.utils.js';
 import type { AgentRemoteRuleType, RemoteRuleFailureReason } from '../../git/utils/remoteRules.utils.js';
-import { buildAgentRemoteRule, isLikelySshAlias, verifyRemoteRule } from '../../git/utils/remoteRules.utils.js';
+import {
+	buildAgentRemoteRule,
+	getRemoteForAgentLinks,
+	isLikelySshAlias,
+	sanitizeRemoteHostForAgent,
+	sanitizeRemoteUrlForAgent,
+	verifyRemoteRule,
+} from '../../git/utils/remoteRules.utils.js';
 import {
 	addRemoteRuleWithErrorToast,
 	finishSavedRemoteRule,
@@ -45,11 +52,18 @@ interface RemoteSetupAgentResponse {
 	readonly pending?: 'user-confirmation';
 }
 
+type RemoteSetupAgentTarget =
+	| { readonly status: 'current'; readonly repo: GlRepository; readonly remote: GitRemote }
+	| { readonly status: 'missing' | 'changed' | 'recognized' };
+
+type RemoteSetupAgentRejection =
+	| { readonly reason: 'missing' | 'changed' | 'recognized' | 'unverified' }
+	| { readonly reason: 'shadowed'; readonly by: RemotesConfigLike };
+
+type RemoteSetupAgentSave = { readonly added: AddedRemoteRule } | { readonly rejection: RemoteSetupAgentRejection };
+
 const remoteSetupRoute = 'remote-setup';
 const channelLifetimeMs = 30 * 60 * 1000;
-const webUrlRegex = /^https?:\/\//i;
-const httpUserInfoRegex = /^(https?:\/\/)[^/?#]*@/i;
-const urlQueryOrFragmentRegex = /[?#].*$/;
 
 const closedResponse: RemoteSetupAgentResponse = {
 	ok: false,
@@ -82,13 +96,14 @@ export async function setUpRemoteWithAgent(
 
 		channel = container.remoteSetupAgents.open(repo.path, target, source);
 
+		const host = sanitizeRemoteHostForAgent(target.domain);
 		const { prompt } = await container.ai.getPrompt('setup-remote', undefined, {
 			repoPath: repo.path,
 			remoteName: target.remote.name,
-			remoteUrls: target.remote.urls.map(u => `- ${u.type}: ${stripRemoteUrlSecrets(u.url)}`).join('\n'),
-			domain: target.domain,
+			remoteUrls: target.remote.urls.map(u => `- ${u.type}: ${sanitizeRemoteUrlForAgent(u.url)}`).join('\n'),
+			domain: host,
 			aliasNote: isLikelySshAlias(target.remote)
-				? `${target.domain} looks like an SSH host alias, not a real host name.`
+				? `${host} looks like an SSH host alias, not a real host name.`
 				: '',
 			endpoint: `${address}/${channel.route}`,
 			token: channel.token,
@@ -106,8 +121,11 @@ export async function setUpRemoteWithAgent(
 				waitForRetry: true,
 			},
 		);
-		if (outcome !== 'dispatched') {
+		// KEEP: a failed dispatch may have copied the prompt for the user to paste, so only a cancel closes the channel
+		if (outcome === 'cancelled') {
 			channel.close();
+		} else {
+			channel.restartExpiry();
 		}
 
 		container.telemetry.sendEvent('remoteProviders/setup/agent', { outcome: outcome }, source);
@@ -153,10 +171,12 @@ class RemoteSetupAgentChannel {
 	readonly token: string = uuid();
 
 	private _closed = false;
+	private _shadowedShown = false;
 	private readonly _registration: UnifiedDisposable;
-	private readonly _expiry: ReturnType<typeof setTimeout>;
+	private _expiry: ReturnType<typeof setTimeout> | undefined;
 	private readonly remoteName: string;
 	private readonly domain: string;
+	private readonly urls: string;
 
 	constructor(
 		private readonly container: Container,
@@ -167,17 +187,13 @@ class RemoteSetupAgentChannel {
 	) {
 		this.remoteName = target.remote.name;
 		this.domain = target.domain;
+		this.urls = getRemoteUrlsKey(target.remote);
 		this._registration = container.ipc.registerHandler<unknown, RemoteSetupAgentResponse>(
 			this.route,
 			rq => this.handle(rq),
 			this.token,
 		);
-		this._expiry = setTimeout(() => {
-			if (this._closed) return;
-
-			this.sendEvent({ outcome: 'expired' });
-			this.close();
-		}, channelLifetimeMs);
+		this.restartExpiry();
 	}
 
 	close(): void {
@@ -187,6 +203,18 @@ class RemoteSetupAgentChannel {
 		clearTimeout(this._expiry);
 		this._registration.dispose();
 		this.onClose(this);
+	}
+
+	restartExpiry(): void {
+		if (this._closed) return;
+
+		clearTimeout(this._expiry);
+		this._expiry = setTimeout(() => {
+			if (this._closed) return;
+
+			this.sendEvent({ outcome: 'expired' });
+			this.close();
+		}, channelLifetimeMs);
 	}
 
 	private async handle(request: unknown): Promise<RemoteSetupAgentResponse> {
@@ -203,7 +231,7 @@ class RemoteSetupAgentChannel {
 		if (request == null || typeof request !== 'object' || Array.isArray(request)) {
 			return {
 				ok: false,
-				error: 'Send a JSON object: {"preview": true, "rule": {...}}, {"rule": {...}} or {"unresolved": true, "reason": "..."}.',
+				error: 'Send a JSON object: {"preview": true, "rule": {...}}, {"rule": {...}} or {"unresolved": true}.',
 			};
 		}
 
@@ -217,20 +245,19 @@ class RemoteSetupAgentChannel {
 
 		const preview = body.preview === true;
 
-		const repo = this.container.git.getRepository(this.repoPath);
-		const remote =
-			repo != null ? (await repo.git.remotes.getRemotes()).find(r => r.name === this.remoteName) : undefined;
+		const current = await this.getTarget();
 		// KEEP: no await between this check and the save branch's close(), so a racing second save is refused
 		if (this._closed) return closedResponse;
 
-		if (repo == null || remote == null) {
-			this.rejectStale(preview);
-			return { ok: false, error: 'The remote is no longer in the repository; nothing was saved.' };
+		if (current.status !== 'current') {
+			this.close();
+			if (!preview) {
+				this.sendEvent({ outcome: 'rejected', reason: 'stale' });
+			}
+			return { ok: false, error: getRejectionMessage({ reason: current.status }) };
 		}
-		if (remote.provider != null) {
-			this.rejectStale(preview);
-			return { ok: false, error: 'GitLens already recognizes this remote' };
-		}
+
+		const { repo, remote } = current;
 
 		if (body.unresolved === true) {
 			this.close();
@@ -247,8 +274,7 @@ class RemoteSetupAgentChannel {
 			return { ok: false, error: built.error };
 		}
 
-		const { rule, type, linkHost } = built;
-		const crossHost = linkHost != null;
+		const { rule, type, linkOrigin, crossOrigin } = built;
 		const verification = verifyRemoteRule(
 			remote,
 			rule,
@@ -258,121 +284,208 @@ class RemoteSetupAgentChannel {
 
 		if (verification.status === 'shadowed') {
 			if (!preview) {
-				this.close();
-				this.sendEvent({ outcome: 'rejected', type: type, reason: 'shadowed', crossHost: crossHost });
-				showShadowedRemoteRule(repo, this.domain, verification.by);
+				this.sendEvent({ outcome: 'rejected', type: type, reason: 'shadowed', crossOrigin: crossOrigin });
+				if (!this._shadowedShown) {
+					this._shadowedShown = true;
+					showShadowedRemoteRule(repo, this.domain, verification.by);
+				}
 			}
 			return {
 				ok: false,
-				error: 'An existing gitlens.remotes rule matches this remote first; ask the user to change or remove it',
+				error: 'An existing gitlens.remotes rule matches this remote first; ask the user to change or remove it, then send the rule again.',
 			};
 		}
 
 		if (verification.status === 'failed') {
 			if (!preview) {
-				this.sendEvent({ outcome: 'rejected', type: type, reason: 'unverified', crossHost: crossHost });
+				this.sendEvent({ outcome: 'rejected', type: type, reason: 'unverified', crossOrigin: crossOrigin });
 			}
 			return { ok: false, error: getVerificationFailureMessage(verification.reason) };
 		}
 
+		const linkProvider = this.getLinkProvider(repo, remote, rule);
 		if (preview) {
-			const { links } = await getRuleLinks(repo, remote, verification.provider);
-			return { ok: true, links: links };
+			return { ok: true, links: await getRuleLinks(repo, remote.name, linkProvider) };
 		}
 
 		this.close();
 
-		const { links, commit } = await getRuleLinks(repo, remote, verification.provider);
-		if (linkHost == null) {
-			const added = await addRemoteRuleWithErrorToast(repo, this.domain, rule);
-			if (added == null) {
-				return { ok: false, error: 'GitLens could not save the rule to settings.' };
-			}
-
-			this.sendEvent({ outcome: 'saved', type: type, crossHost: false });
-			finishSavedRemoteRule(this.container, repo, remote.name, this.domain, type, rule, added, this.source).catch(
-				(ex: unknown) => Logger.error(ex, 'RemoteSetupAgentChannel'),
+		const links = await getRuleLinks(repo, remote.name, linkProvider);
+		if (crossOrigin && linkOrigin != null) {
+			this.confirmCrossOriginRule(type, rule, linkOrigin, links).catch((ex: unknown) =>
+				Logger.error(ex, 'RemoteSetupAgentChannel'),
 			);
-			return { ok: true, links: links };
+			return { ok: true, pending: 'user-confirmation', links: links };
 		}
 
-		this.confirmCrossHostRule(repo, linkHost, type, rule, commit).catch((ex: unknown) =>
-			Logger.error(ex, 'RemoteSetupAgentChannel'),
-		);
-		return { ok: true, pending: 'user-confirmation', links: links };
+		const saved = await this.save(repo, rule);
+		if (saved == null) return { ok: false, error: 'GitLens could not save the rule to settings.' };
+		if ('rejection' in saved) {
+			this.sendRejected(saved.rejection, type, false);
+			if (saved.rejection.reason === 'shadowed' && !this._shadowedShown) {
+				this._shadowedShown = true;
+				showShadowedRemoteRule(repo, this.domain, saved.rejection.by);
+			}
+			return { ok: false, error: getRejectionMessage(saved.rejection) };
+		}
+
+		this.sendEvent({ outcome: 'saved', type: type, crossOrigin: false });
+		finishSavedRemoteRule(
+			this.container,
+			repo,
+			remote.name,
+			this.domain,
+			type,
+			rule,
+			saved.added,
+			this.source,
+		).catch((ex: unknown) => Logger.error(ex, 'RemoteSetupAgentChannel'));
+		return { ok: true, links: links };
 	}
 
-	private rejectStale(preview: boolean): void {
-		this.close();
-		if (!preview) {
-			this.sendEvent({ outcome: 'rejected', reason: 'stale' });
-		}
-	}
-
-	private async confirmCrossHostRule(
-		repo: GlRepository,
-		linkHost: string,
-		type: AgentRemoteRuleType,
-		rule: RemotesConfigLike,
-		commit: { sha: string; url: string } | undefined,
-	): Promise<void> {
-		const save: MessageItem = { title: l10n.t('Save Rule') };
-		const discard: MessageItem = { title: l10n.t('Discard') };
-		const result = await window.showInformationMessage(
-			commit != null
-				? l10n.t(
-						'The agent set up {0} ({1}) to open links on {2}, like [commit {3}]({4}). Save this rule?',
-						this.remoteName,
-						this.domain,
-						linkHost,
-						commit.sha,
-						commit.url,
-					)
-				: l10n.t(
-						'The agent set up {0} ({1}) to open links on {2}. Save this rule?',
-						this.remoteName,
-						this.domain,
-						linkHost,
-					),
-			save,
-			discard,
-		);
-		if (result !== save) {
-			this.sendEvent({ outcome: 'discarded', type: type, crossHost: true });
-			return;
-		}
+	private async getTarget(): Promise<RemoteSetupAgentTarget> {
+		const repo = this.container.git.getRepository(this.repoPath);
+		if (repo?.path !== this.repoPath) return { status: 'missing' };
 
 		const remote = (await repo.git.remotes.getRemotes()).find(r => r.name === this.remoteName);
-		if (remote == null || remote.provider != null) return;
+		if (remote == null) return { status: 'missing' };
+		if (remote.provider != null) return { status: 'recognized' };
+		if (getRemoteUrlsKey(remote) !== this.urls) return { status: 'changed' };
 
+		return { status: 'current', repo: repo, remote: remote };
+	}
+
+	private getLinkProvider(
+		repo: GlRepository,
+		remote: GitRemote,
+		rule: RemotesConfigLike,
+	): RemoteProvider | undefined {
 		const verification = verifyRemoteRule(
-			remote,
+			getRemoteForAgentLinks(remote),
 			rule,
 			getEffectiveRemoteRules(repo),
 			this.container.integrations.getConfigured(),
 		);
-		if (verification.status === 'shadowed') {
-			showShadowedRemoteRule(repo, this.domain, verification.by);
+		return verification.status === 'ok' ? verification.provider : undefined;
+	}
+
+	private async revalidate(rule: RemotesConfigLike): Promise<RemoteSetupAgentRejection | undefined> {
+		const current = await this.getTarget();
+		if (current.status !== 'current') return { reason: current.status };
+
+		const verification = verifyRemoteRule(
+			current.remote,
+			rule,
+			getEffectiveRemoteRules(current.repo),
+			this.container.integrations.getConfigured(),
+		);
+		if (verification.status === 'shadowed') return { reason: 'shadowed', by: verification.by };
+
+		return verification.status === 'ok' ? undefined : { reason: 'unverified' };
+	}
+
+	private async save(repo: GlRepository, rule: RemotesConfigLike): Promise<RemoteSetupAgentSave | undefined> {
+		const result: { rejection?: RemoteSetupAgentRejection } = {};
+		const added = await addRemoteRuleWithErrorToast(repo, this.domain, rule, async () => {
+			result.rejection = await this.revalidate(rule);
+			return result.rejection == null;
+		});
+		if (added != null) return { added: added };
+
+		return result.rejection != null ? { rejection: result.rejection } : undefined;
+	}
+
+	private async confirmCrossOriginRule(
+		type: AgentRemoteRuleType,
+		rule: RemotesConfigLike,
+		linkOrigin: string,
+		links: RemoteSetupAgentLinks,
+	): Promise<void> {
+		const save: MessageItem = { title: l10n.t('Save Rule') };
+		const example = links.commit ?? links.repository;
+		const result = await window.showInformationMessage(
+			l10n.t("Save the agent's rule for {0} ({1})?", this.remoteName, this.domain),
+			{
+				modal: true,
+				detail:
+					example != null
+						? l10n.t('Links for {0} will open on {1}, like {2}', this.domain, linkOrigin, example)
+						: l10n.t('Links for {0} will open on {1}', this.domain, linkOrigin),
+			},
+			save,
+		);
+		if (result !== save) {
+			this.sendEvent({ outcome: 'discarded', type: type, crossOrigin: true });
 			return;
 		}
-		if (verification.status !== 'ok') return;
 
-		const added = await addRemoteRuleWithErrorToast(repo, this.domain, rule);
-		if (added == null) return;
+		const repo = this.container.git.getRepository(this.repoPath);
+		if (repo?.path !== this.repoPath) {
+			this.explainNotSaved({ reason: 'missing' }, type, undefined);
+			return;
+		}
 
-		this.sendEvent({ outcome: 'saved', type: type, crossHost: true });
-		await finishSavedRemoteRule(this.container, repo, this.remoteName, this.domain, type, rule, added, this.source);
+		const saved = await this.save(repo, rule);
+		if (saved == null) return;
+		if ('rejection' in saved) {
+			this.explainNotSaved(saved.rejection, type, repo);
+			return;
+		}
+
+		this.sendEvent({ outcome: 'saved', type: type, crossOrigin: true });
+		await finishSavedRemoteRule(
+			this.container,
+			repo,
+			this.remoteName,
+			this.domain,
+			type,
+			rule,
+			saved.added,
+			this.source,
+		);
+	}
+
+	private explainNotSaved(
+		rejection: RemoteSetupAgentRejection,
+		type: AgentRemoteRuleType,
+		repo: GlRepository | undefined,
+	): void {
+		this.sendRejected(rejection, type, true);
+
+		if (rejection.reason === 'shadowed') {
+			if (repo != null) {
+				showShadowedRemoteRule(repo, this.domain, rejection.by);
+			}
+			return;
+		}
+
+		void window.showInformationMessage(
+			rejection.reason === 'recognized'
+				? l10n.t("{0} was set up another way, so the agent's rule wasn't saved.", this.remoteName)
+				: l10n.t("The agent's rule no longer matches {0}, so it wasn't saved.", this.remoteName),
+		);
 	}
 
 	private async showUnresolved(): Promise<void> {
-		const mark: MessageItem = { title: l10n.t('Mark as No Web Interface') };
 		const manual: MessageItem = { title: l10n.t('Set Up Manually') };
+		const mark: MessageItem = { title: l10n.t('Mark as No Web Interface') };
 		const result = await window.showInformationMessage(
-			l10n.t("The agent couldn't find a web interface for {0}.", this.domain),
-			mark,
+			l10n.t("The agent couldn't work out how to set up {0}.", this.domain),
 			manual,
+			mark,
 		);
 		if (result === mark) {
+			if ((await this.getTarget()).status !== 'current') {
+				void window.showInformationMessage(
+					l10n.t(
+						"{0} changed while the agent worked, so {1} wasn't marked as having no web interface.",
+						this.remoteName,
+						this.domain,
+					),
+				);
+				return;
+			}
+
 			await markRemoteHostNoWebInterface(this.container, this.domain, this.source);
 		} else if (result === manual) {
 			void executeCommand<SetUpRemoteProviderCommandArgs>('gitlens.setUpRemoteProvider', {
@@ -383,8 +496,32 @@ class RemoteSetupAgentChannel {
 		}
 	}
 
+	private sendRejected(rejection: RemoteSetupAgentRejection, type: AgentRemoteRuleType, crossOrigin: boolean): void {
+		this.sendEvent({
+			outcome: 'rejected',
+			type: type,
+			reason: rejection.reason === 'shadowed' || rejection.reason === 'unverified' ? rejection.reason : 'stale',
+			crossOrigin: crossOrigin,
+		});
+	}
+
 	private sendEvent(data: RemoteSetupAgentEvent): void {
 		this.container.telemetry.sendEvent('remoteProviders/setup/agent', data, this.source);
+	}
+}
+
+function getRejectionMessage(rejection: RemoteSetupAgentRejection): string {
+	switch (rejection.reason) {
+		case 'missing':
+			return 'The remote is no longer in the repository; nothing was saved.';
+		case 'changed':
+			return "The remote's URLs changed since this setup started; nothing was saved. Tell the user to start it again from GitLens.";
+		case 'recognized':
+			return 'GitLens already recognizes this remote; nothing was saved.';
+		case 'unverified':
+			return 'The rule no longer matches this remote; nothing was saved.';
+		case 'shadowed':
+			return 'An existing gitlens.remotes rule now matches this remote first; nothing was saved.';
 	}
 }
 
@@ -399,17 +536,26 @@ function getVerificationFailureMessage(reason: RemoteRuleFailureReason): string 
 	}
 }
 
+function getRemoteUrlsKey(remote: GitRemote): string {
+	return remote.urls
+		.map(u => `${u.type} ${u.url}`)
+		.sort()
+		.join('\n');
+}
+
 async function getRuleLinks(
 	repo: GlRepository,
-	remote: GitRemote,
-	provider: RemoteProvider,
-): Promise<{ links: RemoteSetupAgentLinks; commit: { sha: string; url: string } | undefined }> {
+	remoteName: string,
+	provider: RemoteProvider | undefined,
+): Promise<RemoteSetupAgentLinks> {
 	const links: RemoteSetupAgentLinks = {};
+	if (provider == null) return links;
+
 	links.repository = await tryGetValue(() => provider.url({ type: RemoteResourceType.Repo }));
 
 	const branch = await tryGetValue(() => repo.git.branches.getBranch());
 	const tracked =
-		branch?.upstream != null && !branch.upstream.missing && branch.remoteName === remote.name
+		branch?.upstream != null && !branch.upstream.missing && branch.remoteName === remoteName
 			? branch.upstream
 			: undefined;
 
@@ -418,35 +564,35 @@ async function getRuleLinks(
 		links.branch = await tryGetValue(() => provider.url({ type: RemoteResourceType.Branch, branch: branchName }));
 	}
 
-	let sha: string | undefined;
-	for (const ref of [...(tracked != null ? [tracked.name] : []), `${remote.name}/HEAD`]) {
-		const resolved = await tryGetValue(async () => (await repo.git.revision.resolveRevision(ref)).sha);
-		if (resolved != null && isSha(resolved)) {
-			sha = resolved;
-			break;
-		}
-	}
-	if (sha == null) return { links: links, commit: undefined };
+	const sha = await getRemoteTipSha(repo, remoteName, tracked?.name);
+	if (sha == null) return links;
 
-	const commitSha = sha;
-	links.commit = await tryGetValue(() => provider.url({ type: RemoteResourceType.Commit, sha: commitSha }));
+	links.commit = await tryGetValue(() => provider.url({ type: RemoteResourceType.Commit, sha: sha }));
 	links.file = await tryGetValue(async () => {
-		const file = (await repo.git.commits.getCommitFiles(commitSha)).find(f => f.status !== 'D');
+		const file = (await repo.git.commits.getCommitFiles(sha)).find(f => f.status !== 'D');
 		return file != null
-			? provider.url({ type: RemoteResourceType.Revision, fileName: file.path, sha: commitSha })
+			? provider.url({ type: RemoteResourceType.Revision, fileName: file.path, sha: sha })
 			: undefined;
 	});
 
-	return {
-		links: links,
-		commit:
-			links.commit != null
-				? {
-						sha: shortenRevision(commitSha),
-						url: links.commit.replace(/[()]/g, c => (c === '(' ? '%28' : '%29')),
-					}
-				: undefined,
-	};
+	return links;
+}
+
+async function getRemoteTipSha(
+	repo: GlRepository,
+	remoteName: string,
+	upstream: string | undefined,
+): Promise<string | undefined> {
+	for (const ref of [...(upstream != null ? [upstream] : []), `${remoteName}/HEAD`]) {
+		const resolved = await tryGetValue(async () => (await repo.git.revision.resolveRevision(ref)).sha);
+		if (resolved != null && isSha(resolved)) return resolved;
+	}
+
+	const branches = await tryGetValue(() =>
+		repo.git.branches.getBranches({ filter: b => b.remote && b.remoteName === remoteName }),
+	);
+	return branches?.values.filter(b => b.sha != null && isSha(b.sha)).sort((a, b) => a.name.localeCompare(b.name))[0]
+		?.sha;
 }
 
 async function tryGetValue<T>(get: () => Promise<T | undefined> | T | undefined): Promise<T | undefined> {
@@ -455,10 +601,4 @@ async function tryGetValue<T>(get: () => Promise<T | undefined> | T | undefined)
 	} catch {
 		return undefined;
 	}
-}
-
-function stripRemoteUrlSecrets(url: string): string {
-	if (!webUrlRegex.test(url)) return url;
-
-	return url.replace(httpUserInfoRegex, '$1').replace(urlQueryOrFragmentRegex, '');
 }

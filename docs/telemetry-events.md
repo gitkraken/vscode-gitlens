@@ -7314,11 +7314,11 @@ void
 
 ```typescript
 {
-  // Whether the rule's links point at a host other than the remote's
-  'crossHost': boolean,
-  // `rejected` is a save the rule failed; `expired` is a channel that closed unused after 30 minutes
+  // Whether the rule's links open on another origin than the remote's web origin (another host, for an SSH remote)
+  'crossOrigin': boolean,
+  // `rejected` is a save that wasn't written; `discarded` is a cross-origin rule the user didn't confirm; `expired` is a channel closed by the 30-minute limit without a save (previews may have happened)
   'outcome': 'cancelled' | 'discarded' | 'dispatched' | 'expired' | 'failed' | 'rejected' | 'saved' | 'unresolved',
-  // Why a save was rejected, when `outcome` is `rejected`
+  // Why a save was rejected, when `outcome` is `rejected`; `stale` means the remote changed, went away or was set up another way
   'reason': 'invalid' | 'shadowed' | 'stale' | 'unverified',
   'type': 'AzureDevOps' | 'BitbucketServer' | 'Custom' | 'Gerrit' | 'GitHub' | 'GitLab' | 'Gitea'
 }

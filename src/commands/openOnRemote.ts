@@ -1,4 +1,4 @@
-import { l10n } from 'vscode';
+import { l10n, window } from 'vscode';
 import type { GitRemote } from '@gitlens/git/models/remote.js';
 import type { RemoteProvider } from '@gitlens/git/models/remoteProvider.js';
 import type { RemoteResource } from '@gitlens/git/models/remoteResource.js';
@@ -328,10 +328,24 @@ export class OpenOnRemoteCommand extends GlCommandBase {
 				return { action: 'linked', remote: result.remote.name };
 			case 'nothingToSetUp':
 				return { action: result.reason === 'recognized' ? 'continue' : 'stop' };
+			case 'delegated':
+				void window.showInformationMessage(getDelegatedMessage(result.remote, args));
+				return { action: 'stop' };
 			default:
 				return { action: 'stop' };
 		}
 	}
+}
+
+function getDelegatedMessage(remote: string, args: OpenOnRemoteCommandArgs): string {
+	if (args.clipboard) {
+		return l10n.t("An agent is setting up {0}. Copy the link again once it's set up.", remote);
+	}
+	if (ensureArray(args.resource).some(r => r.type === RemoteResourceType.CreatePullRequest)) {
+		return l10n.t("An agent is setting up {0}. Create the pull request again once it's set up.", remote);
+	}
+
+	return l10n.t("An agent is setting up {0}. Open it on the remote again once it's set up.", remote);
 }
 
 function getRepository(container: Container, args: OpenOnRemoteCommandArgs): GlRepository | undefined {
