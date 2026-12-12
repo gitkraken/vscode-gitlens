@@ -407,6 +407,13 @@ export const treeItemStyles = [
 			opacity: var(--gl-decoration-before-opacity, 1);
 		}
 
+		/* KEEP: a signed count (+3, −1) reads sign-first in every language, so these never mirror */
+		::slotted([slot^='decorations-'].decoration-text--added),
+		::slotted([slot^='decorations-'].decoration-text--deleted) {
+			direction: ltr;
+			unicode-bidi: isolate;
+		}
+
 		::slotted([slot^='decorations-'].decoration-text--added),
 		::slotted([slot^='decorations-'].conflict-count--added) {
 			color: var(--vscode-gitDecoration-addedResourceForeground);
