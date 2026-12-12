@@ -11,6 +11,7 @@ import {
 	buildAgentRemoteRule,
 	getRemoteForAgentLinks,
 	getRemoteHostTypes,
+	hasUnsafeAgentRemoteUrl,
 	isLikelySshAlias,
 	proposeRemoteRule,
 	sanitizeRemoteHostForAgent,
@@ -880,6 +881,32 @@ suite('Remote Rules Test Suite', () => {
 		for (const { fetchUrl, pushUrl, expected } of cases) {
 			test(`${expected ? 'flags' : 'does not flag'} ${fetchUrl}${pushUrl ? ` + ${pushUrl}` : ''}`, () => {
 				assert.strictEqual(isLikelySshAlias(createRemote(fetchUrl, pushUrl)), expected);
+			});
+		}
+	});
+
+	suite('hasUnsafeAgentRemoteUrl', () => {
+		const cases: { fetchUrl: string; pushUrl?: string; expected: boolean }[] = [
+			{ fetchUrl: 'https://git.acme.io/acme/api.git?token=abc', expected: true },
+			{ fetchUrl: 'https://git.acme.io/acme/api.git#frag', expected: true },
+			{ fetchUrl: 'http://git.acme.io/acme/api.git?x=1', expected: true },
+			{ fetchUrl: 'git://user:pass@git.acme.io/acme/api.git', expected: true },
+			{ fetchUrl: 'git://token@git.acme.io/acme/api.git', expected: true },
+			{
+				fetchUrl: 'https://git.acme.io/acme/api.git',
+				pushUrl: 'https://git.acme.io/acme/api.git?t=1',
+				expected: true,
+			},
+			{ fetchUrl: 'https://git.acme.io/acme/api.git', expected: false },
+			{ fetchUrl: 'https://user:pass@git.acme.io/acme/api.git', expected: false },
+			{ fetchUrl: 'git://git.acme.io/acme/api.git', expected: false },
+			{ fetchUrl: 'ssh://git@git.acme.io/acme/api.git', expected: false },
+			{ fetchUrl: 'git@git.acme.io:acme/api.git', expected: false },
+		];
+
+		for (const { fetchUrl, pushUrl, expected } of cases) {
+			test(`${expected ? 'flags' : 'does not flag'} ${fetchUrl}${pushUrl ? ` + ${pushUrl}` : ''}`, () => {
+				assert.strictEqual(hasUnsafeAgentRemoteUrl(createRemote(fetchUrl, pushUrl)), expected);
 			});
 		}
 	});

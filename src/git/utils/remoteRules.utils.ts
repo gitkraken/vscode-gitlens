@@ -71,6 +71,7 @@ const webUrlUserInfoRegex = /^(https?:\/\/)[^/?#]*@/i;
 const urlPasswordRegex = /^([a-z][a-z0-9+.-]*:\/\/[^/@:]*):[^/@]*@/i;
 const urlQueryOrFragmentRegex = /[?#].*$/;
 const webUrlRegex = /^https?:\/\//i;
+const gitUrlUserInfoRegex = /^git:\/\/[^/]*@/i;
 const sshPortRegex = /^ssh:\/\/(?:[^/]*@)?(?:\[[^\]/]*\]|[^/:]*):(\d+)\//;
 
 export function getRemoteHostTypes(remote: GitRemote): { types: RemoteHostType[]; hinted: number } {
@@ -112,6 +113,12 @@ export function isLikelySshAlias(remote: GitRemote): boolean {
 	}
 
 	return sshHosts.some(h => !h.includes('.') && h !== 'localhost' && !h.startsWith('[') && !webHosts.has(h));
+}
+
+export function hasUnsafeAgentRemoteUrl(remote: GitRemote): boolean {
+	return remote.urls.some(({ url }) =>
+		webUrlRegex.test(url) ? urlQueryOrFragmentRegex.test(url) : gitUrlUserInfoRegex.test(url),
+	);
 }
 
 export function getRemoteForAgentLinks(remote: GitRemote): GitRemote {
@@ -352,6 +359,8 @@ function getUrlTemplateOrigin(scheme: string, host: string, port: string | undef
 
 function isCrossOrigin(remote: GitRemote, linkOrigin: string, linkHost: string): boolean {
 	const origins = remote.urls.map(u => getRemoteUrlOrigin(u.url)).filter(o => o != null);
+	if (!origins.length) return true;
+
 	const web = origins.filter(o => o.web);
 	if (web.length) return !web.every(o => o.value === linkOrigin);
 
