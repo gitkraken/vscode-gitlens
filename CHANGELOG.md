@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
   - Confirms with a sample link and offers _Undo_, _Edit Rule_ and connecting the host's integration for pull requests
   - Adds _Set Up Remote Provider..._ to the Command Palette, and a _This Host Has No Web Interface_ choice that stops GitLens asking about a host until you ask again from there
   - Explains hosts that look like SSH aliases and offers the _Custom Remotes_ settings, with a way back to the host list
+  - Adds _Set Up with an Agent..._ &mdash; an agent of your choice works out what runs on the host, including the real host behind an SSH alias, and sends GitLens a rule that's checked before it's saved; a rule whose links point to another host is saved only once you confirm it ([#6629](https://github.com/gitkraken/vscode-gitlens/issues/6629))
   - Points out unrecognized remotes in the _Commit Graph_ &mdash; a step in its welcome, and a marker on the header's repository icon whose card offers _Set Up Remote..._ and _No Web Interface_
   - Adds a _Setup_ group to _Repository Health_ that lists each unrecognized remote with _Set Up Remote..._
 - Adds cleanup after a pull request merges &mdash; GitLens now recognizes when a branch's work has landed, offers to delete what's left behind, and stops offering to push it ([#6336](https://github.com/gitkraken/vscode-gitlens/issues/6336))

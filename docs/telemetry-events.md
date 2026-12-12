@@ -7303,8 +7303,24 @@ void
 
 ```typescript
 {
-  'action': 'cancelled' | 'custom' | 'hostType' | 'noWebInterface',
+  'action': 'agent' | 'cancelled' | 'custom' | 'hostType' | 'noWebInterface',
   'type': 'AzureDevOps' | 'BitbucketServer' | 'Gerrit' | 'GitHub' | 'GitLab' | 'Gitea'
+}
+```
+
+### remoteProviders/setup/agent
+
+> Sent when the remote setup flow hands a remote to an agent, and when the agent's answer is handled
+
+```typescript
+{
+  // Whether the rule's links open on another origin than the remote's web origin (another host, for an SSH remote)
+  'crossOrigin': boolean,
+  // `rejected` is a save that wasn't written; `discarded` is a cross-origin rule the user didn't confirm; `expired` is a channel closed by the 30-minute limit without a save (previews may have happened)
+  'outcome': 'cancelled' | 'discarded' | 'dispatched' | 'expired' | 'failed' | 'rejected' | 'saved' | 'unresolved',
+  // Why a save was rejected, when `outcome` is `rejected`; `stale` means the remote changed, went away or was set up another way
+  'reason': 'invalid' | 'shadowed' | 'stale' | 'unverified',
+  'type': 'AzureDevOps' | 'BitbucketServer' | 'Custom' | 'Gerrit' | 'GitHub' | 'GitLab' | 'Gitea'
 }
 ```
 
@@ -7320,7 +7336,7 @@ void
   'result': 'linked' | 'notPickedUp' | 'shadowed' | 'unverified',
   // The settings scope the rule was written to
   'target': 'user' | 'workspace' | 'workspaceFolder',
-  'type': 'AzureDevOps' | 'BitbucketServer' | 'Gerrit' | 'GitHub' | 'GitLab' | 'Gitea'
+  'type': 'AzureDevOps' | 'BitbucketServer' | 'Custom' | 'Gerrit' | 'GitHub' | 'GitLab' | 'Gitea'
 }
 ```
 
