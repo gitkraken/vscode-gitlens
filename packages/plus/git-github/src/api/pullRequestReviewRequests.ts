@@ -3,6 +3,7 @@ import { RequestError } from '@octokit/request-error';
 import type { RequestParameters } from '@octokit/types';
 import { getAliasErrorVerdict } from './aliasedQuery.js';
 import type { GraphqlRequest } from './enterprisePullRequestMergePolicy.js';
+import { isGitHubWriteUrlOnInstallation } from './issueWrites.js';
 import { decodeOpaqueCursor, encodeOpaqueCursor } from './opaqueCursor.js';
 import type {
 	GitHubPullRequestWriteTarget,
@@ -52,6 +53,7 @@ export type PullRequestReviewRequestsResult =
 			reviewRequests: PullRequestReviewRequests;
 			/** `undefined` when GitHub does not report the viewer's permission. */
 			canRequestReviews: boolean | undefined;
+			requestReviewsUnavailable?: 'unsupported' | 'forbidden';
 	  }
 	| PullRequestReviewRequestFailure;
 
@@ -290,6 +292,7 @@ async function resolveReviewTarget(
 	input: GitHubPullRequestWriteTarget,
 	graphql: GraphqlRequest,
 	recipients?: Recipients & { reviews: boolean },
+	origin?: string,
 ): Promise<ReviewTarget | PullRequestWriteFailure> {
 	const users = recipients?.users ?? [];
 	const teams = recipients?.teams ?? [];
@@ -319,7 +322,7 @@ async function resolveReviewTarget(
 		: '';
 	const query = `query PullRequestReviewRequestTarget($owner: String!, $repo: String!, $expectedNodeId: ID!${declarations.map(d => `, ${d}`).join('')}) {
 		repository(owner: $owner, name: $repo, followRenames: false) {
-			${repositoryFields} fullDatabaseId
+			${repositoryFields} ${origin == null ? 'fullDatabaseId' : ''}
 			owner { __typename login ${teamFields ? `... on Organization { ${teamFields} }` : ''} }
 		}
 		node(id: $expectedNodeId) {
@@ -365,7 +368,7 @@ async function resolveReviewTarget(
 
 	const repository = result?.repository;
 	const node = result?.node;
-	if (repository == null || !isCanonicalPullRequest(input, repository, node)) {
+	if (repository == null || !isCanonicalPullRequest(input, repository, node, origin)) {
 		return { ok: false, reason: 'not-found' };
 	}
 
@@ -465,6 +468,7 @@ function getStateRefusal(target: ReviewTarget): PullRequestWriteFailure['reason'
 async function readReviewRequests(
 	target: { nodeId: string; repositoryId: string; number: number },
 	graphql: GraphqlRequest,
+	origin?: string,
 ): Promise<{ node: PullRequestNode; reviewRequests: PullRequestReviewRequests } | undefined> {
 	type Response = { node: (PullRequestNode & { __typename: string; reviewRequests?: unknown }) | null };
 	const reviewRequests: PullRequestReviewRequests = { users: [], teams: [], others: 0 };
@@ -494,6 +498,7 @@ async function readReviewRequests(
 			node.id !== target.nodeId ||
 			node.number !== target.number ||
 			node.repository?.id !== target.repositoryId ||
+			!isGitHubWriteUrlOnInstallation(node.url, origin) ||
 			requests == null
 		) {
 			return undefined;
@@ -516,24 +521,29 @@ async function readReviewRequests(
 export async function getGitHubPullRequestReviewRequests(
 	input: GitHubPullRequestWriteTarget,
 	graphql: GraphqlRequest,
+	origin?: string,
 ): Promise<PullRequestReviewRequestsResult> {
 	if (!isValidTarget(input)) return { ok: false, reason: 'invalid-input' };
 
 	try {
-		const target = await resolveReviewTarget(input, graphql);
+		const target = await resolveReviewTarget(input, graphql, undefined, origin);
 		if (!target.ok) return target;
 
 		const read = await readReviewRequests(
 			{ nodeId: target.node.id, repositoryId: target.repository.id, number: target.node.number },
 			graphql,
+			origin,
 		);
 		if (read == null) return { ok: false, reason: 'unknown' };
 
 		return {
 			ok: true,
-			pullRequest: toSnapshot(read.node),
+			pullRequest: toSnapshot(read.node, origin),
 			reviewRequests: read.reviewRequests,
-			canRequestReviews: canRequestReviews(target.repository, read.node),
+			canRequestReviews: origin == null ? canRequestReviews(target.repository, read.node) : false,
+			...(origin != null && {
+				requestReviewsUnavailable: target.repository.viewerPermission === 'READ' ? 'forbidden' : 'unsupported',
+			}),
 		};
 	} catch (ex) {
 		return pullRequestWriteFailure(ex);
@@ -592,6 +602,7 @@ export async function listGitHubPullRequestReviewRequestOptions(
 	input: GitHubPullRequestReviewRequestOptionsQuery,
 	transport: Pick<ReviewRequestTransport, 'graphql' | 'rest'>,
 	account: string,
+	origin?: string,
 ): Promise<PullRequestReviewRequestOptionsResult> {
 	if (!isValidOptionsQuery(input)) return { ok: false, reason: 'invalid-input' };
 
@@ -601,13 +612,18 @@ export async function listGitHubPullRequestReviewRequestOptions(
 	if (input.cursor != null && cursor == null) return { ok: false, reason: 'invalid-input' };
 
 	try {
-		const target = await resolveReviewTarget(input, transport.graphql);
+		const target = await resolveReviewTarget(input, transport.graphql, undefined, origin);
 		if (!target.ok) return target;
 
 		const { repository, node } = target;
 		if (repository.viewerPermission === 'READ') return { ok: false, reason: 'forbidden' };
 
-		const binding = { v: 1, n: node.id, a: account, q: query } as const;
+		const binding = {
+			v: 1,
+			n: node.id,
+			a: origin == null ? account : JSON.stringify([origin, account]),
+			q: query,
+		} as const;
 		if (
 			cursor != null &&
 			(cursor.k !== input.kind || cursor.n !== binding.n || cursor.a !== binding.a || cursor.q !== binding.q)
@@ -615,7 +631,7 @@ export async function listGitHubPullRequestReviewRequestOptions(
 			return { ok: false, reason: 'invalid-input' };
 		}
 
-		const pullRequest = toSnapshot(node);
+		const pullRequest = toSnapshot(node, origin);
 		if (input.kind === 'user') {
 			// SEE: https://docs.github.com/en/rest/collaborators/collaborators#list-repository-collaborators (write access)
 			const permission = repository.viewerPermission;
@@ -656,7 +672,40 @@ export async function listGitHubPullRequestReviewRequestOptions(
 			return { ok: true, kind: 'team', pullRequest: pullRequest, teams: [], coverage: 'not-applicable' };
 		}
 
-		const page = await listTeams(target, transport.rest, query, limit, cursor?.k === 'team' ? cursor : undefined);
+		if (origin != null) {
+			const result = await transport.graphql<{ node: { id: string; fullDatabaseId?: unknown } | null }>(
+				`query PullRequestReviewTeamRepository($id: ID!) {
+					node(id: $id) { ... on Repository { id fullDatabaseId } }
+				}`,
+				{ id: repository.id },
+			);
+			if (result?.node === undefined) return { ok: false, reason: 'unknown' };
+			if (result.node?.id !== repository.id) return { ok: false, reason: 'not-found' };
+
+			const id = result.node.fullDatabaseId;
+			if (typeof id !== 'string' || !databaseIdPattern.test(id)) return { ok: false, reason: 'unsupported' };
+
+			target.repositoryDatabaseId = id;
+		}
+
+		const page = await listTeams(
+			target,
+			transport.rest,
+			query,
+			limit,
+			cursor?.k === 'team' ? cursor : undefined,
+		).catch((ex: unknown) => {
+			if (
+				origin != null &&
+				(pullRequestWriteFailure(ex).reason === 'not-found' ||
+					(ex instanceof RequestError && (ex.status === 405 || ex.status === 501)))
+			) {
+				return null;
+			}
+
+			throw ex;
+		});
+		if (page === null) return { ok: false, reason: 'unsupported' };
 		if (page == null) return { ok: false, reason: 'unknown' };
 
 		return {
@@ -670,6 +719,21 @@ export async function listGitHubPullRequestReviewRequestOptions(
 			coverage: 'repository-teams',
 		};
 	} catch (ex) {
+		if (
+			origin != null &&
+			input.kind === 'team' &&
+			ex instanceof GraphqlResponseError &&
+			ex.errors?.length &&
+			ex.errors.every(
+				e =>
+					e.extensions?.code === 'undefinedField' &&
+					e.extensions?.fieldName === 'fullDatabaseId' &&
+					e.extensions?.typeName === 'Repository',
+			)
+		) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
 		return pullRequestWriteFailure(ex);
 	}
 }
