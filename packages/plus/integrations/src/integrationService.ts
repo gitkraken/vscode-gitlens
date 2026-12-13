@@ -2791,11 +2791,11 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	): Promise<PullRequestReviewRequestWriteResult> {
 		if (options == null) return { ok: false, reason: 'invalid-input' };
 
-		const input = {
-			...options,
-			users: Array.isArray(options.users) ? [...options.users] : options.users,
-			teams: Array.isArray(options.teams) ? [...options.teams] : options.teams,
-		};
+		if (options.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
+		const input = { ...options };
 		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
 		return connection.ok
 			? connection.integration.writePullRequestReviewRequests(input.connectionId, input, {

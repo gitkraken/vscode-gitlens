@@ -470,20 +470,15 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		input: GitHubPullRequestReviewRequestWrite,
 		scope: { expectedLogin: string; installationOrigin?: string },
 	): Promise<PullRequestReviewRequestWriteResult> {
+		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise || scope.installationOrigin != null) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
 		const result = await this.withReviewRequestSession(connectionId, 'write', scope, (api, token, options) =>
-			api.writePullRequestReviewRequests(
-				this,
-				token,
-				input,
-				options.isSessionCurrent,
-				options.onUnauthorized,
-				options.baseUrl,
-			),
+			api.writePullRequestReviewRequests(this, token, input, options.isSessionCurrent, options.onUnauthorized),
 		);
 		if (result.ok || result.reason === 'outcome-unknown') {
-			this.ctx.cache.deletePullRequests(
-				scope.installationOrigin == null ? undefined : { id: this.id, domain: scope.installationOrigin },
-			);
+			this.ctx.cache.deletePullRequests(undefined);
 		}
 
 		return result.ok && result.credentialChanged
@@ -498,6 +493,9 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		run: PullRequestWriteRun<T>,
 	): Promise<T | PullRequestReviewRequestFailure> {
 		if (typeof expectedLogin !== 'string' || !expectedLogin) return { ok: false, reason: 'invalid-input' };
+		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && installationOrigin == null) {
+			return { ok: false, reason: 'no-connection' };
+		}
 
 		return this.withPullRequestWriteSession<T | PullRequestReviewRequestFailure>(
 			connectionId,

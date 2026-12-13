@@ -66,7 +66,7 @@ type Call = {
 
 type Fake = {
 	enterprise?: boolean;
-	supported?: boolean;
+	fullDatabaseId?: string;
 	viewer: string;
 	permission: string | null;
 	ownerType: 'Organization' | 'User';
@@ -138,12 +138,25 @@ function respond(fake: Fake, call: Call): Response | object {
 	const { query, variables } = call;
 	if (query.startsWith('query WriteViewer')) return { data: { viewer: { login: fake.viewer } } };
 
-	if (query.startsWith('query PullRequestReviewSchema') || query.startsWith('query PullRequestDraftSchema')) {
+	if (query.startsWith('query PullRequestReviewTeamRepository')) {
+		assert.equal(variables.id, repositoryIdentity.id);
+		return fake.fullDatabaseId == null
+			? {
+					errors: [
+						{
+							message: "Field 'fullDatabaseId' doesn't exist on type 'Repository'",
+							extensions: { code: 'undefinedField', typeName: 'Repository', fieldName: 'fullDatabaseId' },
+						},
+					],
+				}
+			: { data: { node: { id: repositoryIdentity.id, fullDatabaseId: fake.fullDatabaseId } } };
+	}
+	if (query.startsWith('query PullRequestDraftSchema')) {
 		const fields = (...names: string[]) => names.map(name => ({ name: name }));
 		return {
 			data: {
-				repository: { fields: fake.supported ? fields('fullDatabaseId') : [] },
-				mutation: { fields: fake.supported ? fields('rerequestReviews') : [] },
+				repository: { fields: fields('fullDatabaseId') },
+				mutation: { fields: fields('rerequestReviews') },
 				input: { inputFields: fields('pullRequestId', 'userIds', 'teamIds') },
 				pr: { fields: fields('reviewRequests') },
 				create: null,
@@ -217,7 +230,7 @@ function respond(fake: Fake, call: Call): Response | object {
 				...data,
 				repository: {
 					...repositoryIdentity,
-					fullDatabaseId: '1010',
+					...(query.includes('fullDatabaseId') && { fullDatabaseId: '1010' }),
 					owner: owner,
 					isArchived: false,
 					isDisabled: false,
@@ -671,19 +684,19 @@ suite('IntegrationManager GitHub pull request review requests', () => {
 						})
 					).ok,
 				);
+				assert.ok(
+					calls.every(
+						call =>
+							!call.query.includes('__type(') &&
+							!call.query.includes('fullDatabaseId') &&
+							call.url.pathname === '/api/graphql',
+					),
+				);
 				assert.deepEqual(await manager.listPullRequestReviewRequestOptions({ ...enterprise, kind: 'team' }), {
 					ok: false,
 					reason: 'unsupported',
 				});
-				for (const action of ['request', 'remove', 're-request'] as const) {
-					assert.deepEqual(
-						await manager.writePullRequestReviewRequests({ ...enterprise, action: action, users: ['Ada'] }),
-						{ ok: false, reason: 'unsupported' },
-					);
-				}
-				assert.ok(
-					calls.every(call => !call.query.includes('fullDatabaseId') && call.url.pathname === '/api/graphql'),
-				);
+				assert.equal(calls.filter(call => call.method === 'GET').length, 0);
 				fake.ownerType = 'User';
 				const personal = await manager.listPullRequestReviewRequestOptions({ ...enterprise, kind: 'team' });
 				assert.ok(personal.ok && personal.coverage === 'not-applicable');
@@ -693,31 +706,73 @@ suite('IntegrationManager GitHub pull request review requests', () => {
 		);
 	});
 
-	test('GHES requires proof of both verbs and the selected host, account and PR', async () => {
+	test('GHES refuses all writes before transport even with a complete schema and repository routes', async () => {
 		await withFake(
-			{ supported: true },
+			{ fullDatabaseId: '1010', permission: 'ADMIN', reviewed: ['ada'], repositoryTeams: [groups.core] },
+			async ({ manager, calls }) => {
+				const resolved = await manager.resolvePullRequestWriteTarget(enterprise);
+				assert.ok(resolved.ok && resolved.capabilities.requestReviews === false);
+				const read = await manager.getPullRequestReviewRequests(enterprise);
+				assert.ok(
+					read.ok && read.canRequestReviews === false && read.requestReviewsUnavailable === 'unsupported',
+				);
+				assert.ok((await manager.listPullRequestReviewRequestOptions({ ...enterprise, kind: 'team' })).ok);
+				assert.ok(!calls.some(call => call.url.pathname.endsWith('/requested_reviewers')));
+				const before = calls.length;
+				for (const action of ['request', 'remove', 're-request'] as const) {
+					for (const recipients of [
+						{ users: ['Ada'] },
+						{ teams: ['core'] },
+						{ users: ['Ada'], teams: ['core'] },
+					]) {
+						assert.deepEqual(
+							await manager.writePullRequestReviewRequests({
+								...enterprise,
+								...recipients,
+								action: action,
+							}),
+							{ ok: false, reason: 'unsupported' },
+						);
+					}
+				}
+				assert.equal(calls.length, before);
+				assert.equal(writes(calls).length, 0);
+			},
+			{ enterprise: true, fetchMutation: true },
+		);
+	});
+
+	test('GHES checks the selected host, account and canonical PR on reads', async () => {
+		await withFake(
+			{},
 			async ({ manager, calls, fake }) => {
-				const request = { ...enterprise, action: 'request' as const, users: ['Ada'] };
 				assert.deepEqual(
-					await manager.writePullRequestReviewRequests({ ...request, domain: 'https://other.example.test' }),
+					await manager.getPullRequestReviewRequests({ ...enterprise, domain: 'https://other.example.test' }),
 					{ ok: false, reason: 'no-connection' },
 				);
+				assert.deepEqual(await manager.getPullRequestReviewRequests({ ...enterprise, domain: undefined }), {
+					ok: false,
+					reason: 'invalid-input',
+				});
 				assert.equal(calls.length, 0);
 				assert.deepEqual(
-					await manager.writePullRequestReviewRequests({ ...request, expectedLogin: 'another' }),
+					await manager.listPullRequestReviewRequestOptions({
+						...enterprise,
+						kind: 'user',
+						expectedLogin: 'another',
+					}),
 					{ ok: false, reason: 'account-mismatch' },
 				);
 				fake.nodeNumber = 1;
-				assert.deepEqual(await manager.writePullRequestReviewRequests(request), {
+				assert.deepEqual(await manager.getPullRequestReviewRequests(enterprise), {
 					ok: false,
 					reason: 'not-found',
 				});
 				fake.nodeNumber = 42;
-				fake.override = call =>
-					call.method === 'GET' ? json(200, { users: [], teams: [] }, { allow: 'GET, POST' }) : undefined;
-				assert.deepEqual(await manager.writePullRequestReviewRequests(request), {
+				fake.enterprise = false;
+				assert.deepEqual(await manager.getPullRequestReviewRequests(enterprise), {
 					ok: false,
-					reason: 'unsupported',
+					reason: 'not-found',
 				});
 				assert.equal(writes(calls).length, 0);
 			},
@@ -725,145 +780,91 @@ suite('IntegrationManager GitHub pull request review requests', () => {
 		);
 	});
 
-	test('GHES keeps reads available when introspection is denied, and preserves resource errors', async () => {
+	test('GHES reports forbidden only for a known reader and preserves resource failures', async () => {
 		await withFake(
-			{ supported: true },
+			{ permission: 'READ', fullDatabaseId: '1010' },
 			async ({ manager, fake, calls }) => {
-				fake.override = call =>
-					call.query.startsWith('query PullRequestReviewSchema')
-						? json(403, { message: 'Forbidden' })
-						: undefined;
 				const read = await manager.getPullRequestReviewRequests(enterprise);
-				assert.ok(read.ok && read.requestReviewsUnavailable === 'unsupported', JSON.stringify(read));
+				assert.ok(read.ok && !read.canRequestReviews && read.requestReviewsUnavailable === 'forbidden');
+				assert.deepEqual(await manager.listPullRequestReviewRequestOptions({ ...enterprise, kind: 'user' }), {
+					ok: false,
+					reason: 'forbidden',
+				});
+				fake.permission = null;
+				const unknown = await manager.getPullRequestReviewRequests(enterprise);
+				assert.ok(
+					unknown.ok && !unknown.canRequestReviews && unknown.requestReviewsUnavailable === 'unsupported',
+				);
+				fake.permission = 'WRITE';
 				fake.override = call => (call.method === 'GET' ? json(404, { message: 'Not Found' }) : undefined);
 				assert.deepEqual(await manager.listPullRequestReviewRequestOptions({ ...enterprise, kind: 'team' }), {
 					ok: false,
 					reason: 'unsupported',
+				});
+				fake.override = call =>
+					call.method === 'GET'
+						? json(403, { message: 'You have exceeded a secondary rate limit' }, { 'retry-after': '60' })
+						: undefined;
+				assert.deepEqual(await manager.listPullRequestReviewRequestOptions({ ...enterprise, kind: 'team' }), {
+					ok: false,
+					reason: 'rate-limit',
 				});
 				fake.override = call => (call.method === 'GET' ? json(403, { message: 'Forbidden' }) : undefined);
 				assert.deepEqual(await manager.listPullRequestReviewRequestOptions({ ...enterprise, kind: 'team' }), {
 					ok: false,
 					reason: 'forbidden',
 				});
-				const forbidden = await manager.getPullRequestReviewRequests(enterprise);
-				assert.ok(forbidden.ok && forbidden.requestReviewsUnavailable === 'forbidden');
-				assert.equal(writes(calls).length, 0);
-			},
-			{ enterprise: true },
-		);
-	});
-
-	test('GHES rejects unknown recipients and a rotated credential before dispatch', async () => {
-		await withFake(
-			{ supported: true },
-			async ({ manager, fake, calls, storeSelected }) => {
-				const invalid = await manager.writePullRequestReviewRequests({
-					...enterprise,
-					action: 'request',
-					users: ['missing'],
-				});
-				assert.ok(!invalid.ok && invalid.reason === 'invalid-recipient');
 				fake.override = call =>
 					call.query.startsWith('query PullRequestReviewRequests(')
 						? json(403, { message: 'Forbidden' })
 						: undefined;
-				assert.deepEqual(
-					await manager.writePullRequestReviewRequests({ ...enterprise, action: 'request', users: ['Ada'] }),
-					{ ok: false, reason: 'forbidden' },
-				);
-				fake.override = async call => {
-					if (call.query === 'GET /repositories/1010/teams') {
-						await storeSelected('token-rotated');
-					}
-					return undefined;
-				};
-				assert.deepEqual(
-					await manager.writePullRequestReviewRequests({ ...enterprise, action: 'request', teams: ['core'] }),
-					{ ok: false, reason: 'no-connection' },
-				);
+				assert.deepEqual(await manager.getPullRequestReviewRequests(enterprise), {
+					ok: false,
+					reason: 'forbidden',
+				});
 				assert.equal(writes(calls).length, 0);
 			},
 			{ enterprise: true },
 		);
 	});
 
-	test('GHES reconciles a lost response once and never infers team assignment from a receipt', async () => {
+	test('GHES discards a read when the selected credential rotates', async () => {
 		await withFake(
-			{ supported: true },
-			async ({ manager, fake, calls }) => {
-				fake.override = call => {
-					if (!call.query.startsWith('POST /')) return undefined;
-
-					fake.pending.users = ['Ada'];
-					return json(502, { message: 'Bad Gateway' });
+			{},
+			async ({ manager, fake, calls, storeSelected }) => {
+				fake.override = async call => {
+					if (call.query.startsWith('query PullRequestReviewRequests(')) {
+						await storeSelected('token-rotated');
+					}
+					return undefined;
 				};
-				const result = await manager.writePullRequestReviewRequests({
-					...enterprise,
-					action: 'request',
-					users: ['Ada'],
+				assert.deepEqual(await manager.getPullRequestReviewRequests(enterprise), {
+					ok: false,
+					reason: 'no-connection',
 				});
-				assert.ok(result.ok && result.snapshot, JSON.stringify(result));
-				fake.override = call =>
-					call.query.startsWith('POST /')
-						? json(201, {
-								node_id: 'PR_42',
-								number: 42,
-								base: { repo: { node_id: repositoryIdentity.id } },
-								requested_reviewers: [{ login: 'Ada' }],
-								requested_teams: [],
-							})
-						: undefined;
-				assert.deepEqual(
-					await manager.writePullRequestReviewRequests({ ...enterprise, action: 'request', teams: ['core'] }),
-					{ ok: false, reason: 'outcome-unknown' },
-				);
-				assert.equal(writes(calls).length, 2);
+				assert.equal(writes(calls).length, 0);
 			},
-			{ enterprise: true, fetchMutation: true },
+			{ enterprise: true },
 		);
 	});
 
-	test('GHES uses incremental mutations and independently reads each result', async () => {
+	test('GHES pages teams only by verified repository ID on the selected installation', async () => {
 		await withFake(
-			{
-				supported: true,
-				reviewed: ['ada'],
-				repositoryTeams: [groups.core, groups.docs],
-				pending: { users: ['grace'], teams: ['docs'], others: 0 },
-			},
+			{ fullDatabaseId: '1010', repositoryTeams: [groups.core, groups.docs] },
 			async ({ manager, calls, fake }) => {
-				const resolved = await manager.resolvePullRequestWriteTarget(enterprise);
-				assert.ok(resolved.ok && resolved.capabilities.requestReviews, JSON.stringify(resolved));
-				const read = await manager.getPullRequestReviewRequests(enterprise);
-				assert.ok(read.ok && read.canRequestReviews, JSON.stringify(read));
 				const teams = await manager.listPullRequestReviewRequestOptions({
 					...enterprise,
 					kind: 'team',
 					limit: 1,
 				});
-				assert.ok(teams.ok && teams.cursor);
+				assert.ok(teams.ok && teams.cursor && teams.pullRequest.domain === enterprise.domain);
 				const next = await manager.listPullRequestReviewRequestOptions({
 					...enterprise,
 					kind: 'team',
-					cursor: teams.cursor,
 					limit: 1,
+					cursor: teams.cursor,
 				});
 				assert.ok(next.ok && next.kind === 'team' && next.teams[0].slug === 'docs');
-				for (const action of ['request', 'remove', 're-request'] as const) {
-					const result = await manager.writePullRequestReviewRequests({
-						...enterprise,
-						action: action,
-						users: ['Ada'],
-						teams: ['core'],
-					});
-					assert.ok(result.ok && result.snapshot, JSON.stringify(result));
-					assert.equal(result.snapshot.pullRequest.domain, enterprise.domain);
-					assert.ok(fake.pending.users.includes('grace') && fake.pending.teams.includes('docs'));
-				}
-				assert.deepEqual(
-					writes(calls).map(call => call.method),
-					['POST', 'DELETE', 'POST'],
-				);
 				assert.ok(
 					calls.every(
 						call =>
@@ -871,11 +872,21 @@ suite('IntegrationManager GitHub pull request review requests', () => {
 							call.authorization === 'token token-selected' &&
 							call.redirect === 'error' &&
 							(call.url.pathname === '/api/graphql' ||
-								call.url.pathname.startsWith('/api/v3/repositories/1010/')),
+								call.url.pathname === '/api/v3/repositories/1010/teams'),
 					),
 				);
+				fake.override = call =>
+					call.query.startsWith('query PullRequestReviewTeamRepository')
+						? { data: { node: { id: 'another', fullDatabaseId: '1010' } } }
+						: undefined;
+				assert.deepEqual(await manager.listPullRequestReviewRequestOptions({ ...enterprise, kind: 'team' }), {
+					ok: false,
+					reason: 'not-found',
+				});
+				assert.equal(calls.filter(call => call.method === 'GET').length, 2);
+				assert.equal(writes(calls).length, 0);
 			},
-			{ enterprise: true, fetchMutation: true },
+			{ enterprise: true },
 		);
 	});
 

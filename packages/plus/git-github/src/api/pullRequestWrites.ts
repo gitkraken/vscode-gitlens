@@ -101,6 +101,7 @@ export type PullRequestWriteTargetResult =
 				markReady: boolean;
 				/** Convert the open pull request back to a draft. */
 				convertToDraft: boolean;
+				/** Request, remove and re-request reviews; `undefined` only for an open pull request in a writable GitHub.com repository whose viewer permission is unknown. */
 				requestReviews?: boolean;
 				merge: MergeCapability;
 			};
@@ -631,13 +632,7 @@ export async function resolveGitHubPullRequestWriteTarget(
 				close: writable && node.state === 'OPEN' && node.viewerCanClose,
 				reopen: writable && node.state === 'CLOSED' && node.viewerCanReopen,
 				...getDraftCapabilities(resolved, draftSchema),
-				requestReviews:
-					enterprise == null
-						? canRequestReviews(repository, node)
-						: draftSchema?.reviewRequests === true &&
-							enterprise.canRequestReviews != null &&
-							canRequestReviews(repository, node) === true &&
-							(await enterprise.canRequestReviews(input).catch(() => false)),
+				requestReviews: enterprise == null ? canRequestReviews(repository, node) : false,
 				merge: await getMergeCapability(resolved, graphql, enterprise),
 			},
 		};

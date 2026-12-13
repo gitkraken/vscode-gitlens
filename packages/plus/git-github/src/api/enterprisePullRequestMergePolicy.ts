@@ -2,11 +2,7 @@ import { RequestError } from '@octokit/request-error';
 import type { RequestParameters } from '@octokit/types';
 import { handleEnterpriseDraftFieldError } from '../enterpriseDraftFieldError.js';
 import type { PullRequestDraftSchema } from './enterprisePullRequestDraftSchema.js';
-import type {
-	GitHubPullRequestCreateTarget,
-	GitHubPullRequestWriteTarget,
-	PullRequestWriteFailure,
-} from './pullRequestWrites.js';
+import type { GitHubPullRequestCreateTarget, PullRequestWriteFailure } from './pullRequestWrites.js';
 
 export type GraphqlRequest = <T>(query: string, variables: RequestParameters) => Promise<T | undefined>;
 export type BranchRule = {
@@ -17,7 +13,6 @@ export type BranchPolicy = { rules: BranchRule[]; requiresLinearHistory: boolean
 
 export type EnterprisePullRequestWriteOptions = {
 	origin: string;
-	canRequestReviews?: (target: GitHubPullRequestWriteTarget) => Promise<boolean>;
 	readBranchRules: (target: GitHubPullRequestCreateTarget, branch: string) => Promise<unknown[] | undefined>;
 	readDraftSchema: () => Promise<PullRequestDraftSchema | undefined>;
 };
