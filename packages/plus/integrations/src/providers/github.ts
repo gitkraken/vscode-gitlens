@@ -447,32 +447,27 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 	async getPullRequestReviews(
 		connectionId: string,
 		input: GitHubPullRequestWriteTarget,
-		expectedLogin: string,
+		scope: { expectedLogin: string; installationOrigin?: string },
 	): Promise<PullRequestReviewsResult> {
-		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
-			return { ok: false, reason: 'unsupported' };
-		}
-
-		return this.withReviewSession(connectionId, 'read', { expectedLogin: expectedLogin }, (api, token, options) =>
-			api.getPullRequestReviews(this, token, input, options.onUnauthorized),
+		return this.withReviewSession(connectionId, 'read', scope, (api, token, options) =>
+			api.getPullRequestReviews(this, token, input, options.onUnauthorized, options.baseUrl),
 		);
 	}
 
 	async writePullRequestReview(
 		connectionId: string,
 		input: GitHubPullRequestReviewWrite,
-		expectedLogin: string,
+		scope: { expectedLogin: string; installationOrigin?: string },
 	): Promise<PullRequestReviewWriteResult> {
-		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
-			return { ok: false, reason: 'unsupported' };
-		}
-
-		const result = await this.withReviewSession(
-			connectionId,
-			'write',
-			{ expectedLogin: expectedLogin },
-			(api, token, options) =>
-				api.writePullRequestReview(this, token, input, options.isSessionCurrent, options.onUnauthorized),
+		const result = await this.withReviewSession(connectionId, 'write', scope, (api, token, options) =>
+			api.writePullRequestReview(
+				this,
+				token,
+				input,
+				options.isSessionCurrent,
+				options.onUnauthorized,
+				options.baseUrl,
+			),
 		);
 		if (result.ok || result.reason === 'outcome-unknown') {
 			this.ctx.cache.deletePullRequests(undefined);

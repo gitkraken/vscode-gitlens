@@ -2039,14 +2039,16 @@ triage. GitHub enforces its own rule when it receives the write. See
 [repository roles](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization) and
 [team review assignment](https://docs.github.com/en/organizations/organizing-members-into-teams/managing-code-review-settings-for-your-team).
 
-### GitHub.com pull request reviews and threads
+### GitHub pull request reviews and threads
 
 Import the types from `@gitkraken/core-gitlens/plus/integrations/index.js`. Call
 `getPullRequestReviews(options: PullRequestReviewsOptions)` on the integration manager with
 `providerId: 'github'`, `connectionId`, `expectedLogin`, `owner`, `repo`, `number` and the pull request's
 `expectedNodeId` from `resolvePullRequestWriteTarget`. Both review methods check the live viewer, installation
-and canonical repository and pull request. Other providers, including GitHub Enterprise Server, return
-`unsupported` before any network request.
+and canonical repository and pull request. For GitHub Enterprise Server use
+`providerId: 'cloud-github-enterprise'` with `domain` set to the installation's full HTTP(S) origin, including
+any port. The origin must match the selected connection. Core sends all requests, including confirmation
+reads, to that installation and rejects redirects. Other providers return `unsupported`.
 
 A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` with these fields.
 
@@ -2068,6 +2070,19 @@ A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` 
   GitHub first. Core never publishes or discards drafts. `capabilities.comment`, `capabilities.approve` and
   `capabilities.requestChanges` reflect that check, repository availability and open state. The author can
   only comment.
+- On GitHub Enterprise Server, `supportedActions` reports installation support for `comment`, `approve`,
+  `requestChanges`, `inline`, `reply`, `resolve`, `unresolve` and `dismiss`. Check the event and also `inline`
+  for submissions with anchors. Combine support with the viewer and state checks above. This optional object
+  is absent on GitHub.com. An unsupported write returns `{ ok: false, reason: 'unsupported' }`.
+
+Core inspects the installation schema for each operation. Missing or failing optional fields can disable
+individual controls without hiding the conversation. Without a diff side the line coordinates are null.
+Treat a thread with unavailable outdated status as outdated. For REST operations Core uses positive numeric
+IDs from `fullDatabaseId` or `databaseId`. Inline submission requires a successful comparison by repository ID.
+GitHub documents the reply endpoint by repository name. Core enables the repository ID route only for the
+verified GHES version (3.16.1), after matching the REST repository node ID and version header on that
+installation. Other versions keep replies disabled until the ID route is verified. Core never falls back
+to a repository name for either REST operation.
 
 Core follows all GraphQL pages of reviews, threads and nested comments. A page failure fails the read.
 Pages can reflect concurrent edits. General conversation comments still come from `getPullRequestActivity`,

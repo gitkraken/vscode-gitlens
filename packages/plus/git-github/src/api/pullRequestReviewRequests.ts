@@ -115,9 +115,11 @@ export type PullRequestReviewRequestWriteResult =
 	| PullRequestReviewRequestFailure;
 
 export type ReviewRequestTransport = {
+	origin?: string;
 	graphql: <T>(query: string, variables: RequestParameters, intent?: 'mutation') => Promise<T | undefined>;
 	/** A read that must not report the credential as rejected after a confirmed write. */
 	readBack: GraphqlRequest;
+	readBackRest?: ReviewRequestTransport['rest'];
 	/** Sends every route but `GET` as a single mutation attempt. */
 	rest: <T>(
 		route: string,

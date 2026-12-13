@@ -1,3 +1,4 @@
+import { RequestError } from '@octokit/request-error';
 import { diffHunkRegex } from '@gitlens/git/parsers/diffParser.js';
 import type { ReviewRequestTransport } from './pullRequestReviewRequests.js';
 import type { PullRequestReviewFailure, PullRequestReviewInlineComment } from './pullRequestReviews.js';
@@ -60,16 +61,13 @@ function containsAnchor(patch: string, comment: PullRequestReviewInlineComment):
 	return false;
 }
 
-export async function validateReviewAnchors(
-	comments: PullRequestReviewInlineComment[],
+export async function reviewComparison(
 	repositoryId: string,
 	base: string,
 	head: string,
 	transport: ReviewRequestTransport,
-): Promise<PullRequestReviewFailure | undefined> {
-	const invalid = comments.findIndex(comment => !isAnchor(comment));
-	if (invalid >= 0) return { ok: false, reason: 'invalid-anchor', commentIndex: invalid };
-	if (!/^[1-9]\d*$/.test(repositoryId) || !/^([a-f0-9]{40})$/i.test(base)) return { ok: false, reason: 'unknown' };
+): Promise<{ filename: string; patch?: string }[] | undefined> {
+	if (!/^[1-9]\d*$/.test(repositoryId) || ![base, head].every(sha => /^[a-f0-9]{40}$/i.test(sha))) return undefined;
 
 	const { data } = await transport.rest<{
 		files: { filename: string; patch?: string }[];
@@ -79,11 +77,31 @@ export async function validateReviewAnchors(
 		base: base,
 		head: head,
 	});
-	if (data.base_commit?.sha !== base || !Array.isArray(data.files)) return { ok: false, reason: 'unknown' };
+	return data.base_commit?.sha === base && Array.isArray(data.files) ? data.files : undefined;
+}
+
+export async function validateReviewAnchors(
+	comments: PullRequestReviewInlineComment[],
+	repositoryId: string,
+	base: string,
+	head: string,
+	transport: ReviewRequestTransport,
+): Promise<PullRequestReviewFailure | undefined> {
+	const invalid = comments.findIndex(comment => !isAnchor(comment));
+	if (invalid >= 0) return { ok: false, reason: 'invalid-anchor', commentIndex: invalid };
+
+	const files = await reviewComparison(repositoryId, base, head, transport).catch((ex: unknown) => {
+		if (transport.origin && ex instanceof RequestError && [404, 405, 410, 501].includes(ex.status)) {
+			return undefined;
+		}
+
+		throw ex;
+	});
+	if (!files) return { ok: false, reason: transport.origin ? 'unsupported' : 'unknown' };
 
 	for (const [index, comment] of comments.entries()) {
-		const file = data.files.find(item => item.filename === comment.path);
-		if (file == null ? data.files.length >= comparisonFileLimit : !file.patch) {
+		const file = files.find(item => item.filename === comment.path);
+		if (file == null ? files.length >= comparisonFileLimit : !file.patch) {
 			return { ok: false, reason: 'invalid-anchor', commentIndex: index, unverifiable: true };
 		}
 

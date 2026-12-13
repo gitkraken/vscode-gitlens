@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub Enterprise Server pull request reviews and review threads (plus/integrations) ([#6650](https://github.com/gitkraken/vscode-gitlens/issues/6650))
+  - `getPullRequestReviews` reports `supportedActions` for the selected installation. Pass its full origin as `domain` to both review methods
+  - `writePullRequestReview` supports review decisions, inline comments, replies, thread resolution and reopening, and dismissal where available. Replies by repository ID are verified on GHES 3.16.1
+
 ## [0.79.0] - 2026-12-13
 
 ### Added

@@ -1,6 +1,9 @@
 import { GraphqlResponseError } from '@octokit/graphql';
 import { RequestError } from '@octokit/request-error';
 import type { GraphqlRequest } from './enterprisePullRequestMergePolicy.js';
+import type { ReviewSchema } from './enterpriseReviewSchema.js';
+import { idSelection, readWithReviewSchema, threadSelection } from './enterpriseReviewSchema.js';
+import { isGitHubWriteUrlOnInstallation } from './issueWrites.js';
 import { fromGitHubReviewState } from './pullRequestActivity.js';
 import type { ReviewRequestTransport } from './pullRequestReviewRequests.js';
 import type {
@@ -20,7 +23,7 @@ import {
 	repositoryFields,
 	toSnapshot,
 } from './pullRequestWrites.js';
-import { validateReviewAnchors } from './reviewAnchors.js';
+import { reviewComparison, validateReviewAnchors } from './reviewAnchors.js';
 
 export type PullRequestReviewInlineComment = {
 	path: string;
@@ -85,6 +88,16 @@ export type PullRequestReviewsSnapshot = {
 	reviews: PullRequestSubmittedReview[];
 	threads: PullRequestReviewThread[];
 	viewerHasPendingReview: boolean;
+	supportedActions?: {
+		comment: boolean;
+		approve: boolean;
+		requestChanges: boolean;
+		inline: boolean;
+		reply: boolean;
+		resolve: boolean;
+		unresolve: boolean;
+		dismiss: boolean;
+	};
 	capabilities: { approve: boolean; requestChanges: boolean; comment: boolean };
 };
 export type PullRequestReviewsResult = ({ ok: true } & PullRequestReviewsSnapshot) | PullRequestReviewFailure;
@@ -108,7 +121,8 @@ type ReviewNode = {
 };
 type CommentNode = {
 	id: string;
-	fullDatabaseId: string;
+	fullDatabaseId?: string;
+	databaseId?: number;
 	url: string;
 	author: { login: string } | null;
 	body: string;
@@ -131,27 +145,38 @@ type TargetNode = PullRequestNode & {
 };
 type Target = {
 	ok: true;
-	repository: RepositoryNode & { fullDatabaseId: string };
+	repository: RepositoryNode & { fullDatabaseId?: string; databaseId?: number };
 	node: TargetNode;
 	pending: boolean;
 	writable: boolean;
 	entity?: (ThreadNode | ReviewNode) & { __typename: string; pullRequest: { id: string } };
 };
 
-const pageFields = 'pageInfo { hasNextPage endCursor }';
-const commentFields =
-	'id fullDatabaseId url author { login } body state publishedAt pullRequestReview { id } replyTo { id }';
-const threadFields = `
-	id path line originalLine startLine originalStartLine diffSide startDiffSide
-	isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve
-	comments(first: 20) { nodes { ${commentFields} } ${pageFields} }
-`;
 const reviewFields = 'id state url author {login} body commit {oid} submittedAt';
 const unknownOutcome = Object.freeze({ ok: false, reason: 'outcome-unknown' } as const);
+const pageFields = 'pageInfo { hasNextPage endCursor }';
+
+function commentFields(schema?: ReviewSchema): string {
+	return `id ${idSelection(schema?.comment)} url author {login} body state publishedAt pullRequestReview {id} ${!schema || schema.comment.has('replyTo') ? 'replyTo {id}' : ''}`;
+}
+
+function threadFields(schema?: ReviewSchema): string {
+	return `id path isResolved ${threadSelection(schema)}
+		comments(first: 20) { nodes { ${commentFields(schema)} } ${pageFields} }`;
+}
+
+function databaseId(node: { fullDatabaseId?: string; databaseId?: number }): string {
+	if (typeof node.fullDatabaseId === 'string' && /^[1-9]\d*$/.test(node.fullDatabaseId)) return node.fullDatabaseId;
+
+	return node.databaseId != null && Number.isSafeInteger(node.databaseId) && node.databaseId > 0
+		? String(node.databaseId)
+		: '';
+}
 
 async function readTarget(
 	input: GitHubPullRequestWriteTarget,
 	graphql: GraphqlRequest,
+	schema?: ReviewSchema,
 	action?: GitHubPullRequestReviewWrite,
 ): Promise<Target | PullRequestReviewFailure> {
 	const entityId =
@@ -163,15 +188,19 @@ async function readTarget(
 	const fragment =
 		action?.action === 'dismiss'
 			? `PullRequestReview {pullRequest{id} ${reviewFields}}`
-			: `PullRequestReviewThread {pullRequest{id} ${threadFields}}`;
+			: `PullRequestReviewThread {pullRequest{id} ${threadFields(schema)}}`;
+	const repositorySelection =
+		schema && !schema.repository.has('viewerPermission')
+			? repositoryFields.replace('viewerPermission', '')
+			: repositoryFields;
 	const result = await graphql<{ repository: Target['repository']; node: TargetNode; entity?: Target['entity'] }>(
 		`query ReviewTarget($owner: String!, $repo: String!, $expectedNodeId: ID!${entityId ? ', $entityId: ID!' : ''}) {
-			repository(owner: $owner, name: $repo, followRenames: false) { ${repositoryFields} fullDatabaseId }
+			repository(owner: $owner, name: $repo, followRenames: false) { ${repositorySelection} ${idSelection(schema?.repository)} }
 			node(id: $expectedNodeId) {
 				__typename
 				... on PullRequest {
 					${pullRequestFields}
-					baseRefOid viewerDidAuthor
+					${!schema || schema.pr.has('baseRefOid') ? 'baseRefOid' : ''} ${!schema || schema.pr.has('viewerDidAuthor') ? 'viewerDidAuthor' : ''}
 					pending: reviews(first: 1, states: [PENDING]) { nodes { viewerDidAuthor } }
 				}
 			}
@@ -189,20 +218,21 @@ async function readTarget(
 	const { repository, node, entity } = result;
 	if (
 		!repository ||
-		!isCanonicalPullRequest(input, repository, node) ||
+		!isCanonicalPullRequest(input, repository, node, schema?.origin) ||
+		(schema && (!repository.id || node.id !== input.expectedNodeId)) ||
 		(entityId && (entity?.id !== entityId || entity.pullRequest?.id !== node.id))
 	) {
 		return { ok: false, reason: 'not-found' };
 	}
 	if (
-		typeof node.viewerDidAuthor !== 'boolean' ||
+		((!schema || schema.pr.has('viewerDidAuthor')) && typeof node.viewerDidAuthor !== 'boolean') ||
 		!Array.isArray(node.pending?.nodes) ||
 		node.pending.nodes.some(review => typeof review?.viewerDidAuthor !== 'boolean') ||
 		typeof repository.isArchived !== 'boolean' ||
 		typeof repository.isLocked !== 'boolean' ||
 		typeof repository.isDisabled !== 'boolean' ||
 		!node.headRefOid ||
-		!node.baseRefOid ||
+		((!schema || schema.pr.has('baseRefOid')) && !node.baseRefOid) ||
 		!node.id
 	) {
 		return { ok: false, reason: 'unknown' };
@@ -274,10 +304,7 @@ function canDismiss(review: ReviewNode, target: Target): boolean | undefined {
 
 function canAddressReply(root: CommentNode | undefined, repositoryId: string): root is CommentNode {
 	return (
-		root?.replyTo === null &&
-		Boolean(root.publishedAt) &&
-		/^\d+$/.test(root.fullDatabaseId) &&
-		/^\d+$/.test(repositoryId)
+		root?.replyTo === null && Boolean(root.publishedAt) && Boolean(databaseId(root)) && /^\d+$/.test(repositoryId)
 	);
 }
 
@@ -285,19 +312,25 @@ async function readThread(
 	thread: ThreadNode,
 	graphql: GraphqlRequest,
 	target: Target,
+	schema?: ReviewSchema,
 ): Promise<PullRequestReviewThread | undefined> {
 	const nodes = await collect<CommentNode>(
 		graphql,
 		thread.id,
 		'PullRequestReviewThread',
 		'comments',
-		commentFields,
+		commentFields(schema),
 		thread.comments,
 	);
 	const comments: PullRequestReviewThreadComment[] = [];
 	for (const comment of nodes) {
 		if (comment.state === 'PENDING') continue;
-		if (comment.state !== 'SUBMITTED' || !comment.publishedAt || !comment.id) {
+		if (
+			comment.state !== 'SUBMITTED' ||
+			!comment.publishedAt ||
+			!comment.id ||
+			!isGitHubWriteUrlOnInstallation(comment.url, schema?.origin)
+		) {
 			throw new Error('Incomplete review comment');
 		}
 
@@ -314,85 +347,114 @@ async function readThread(
 	if (!comments.length) return undefined;
 
 	const { diffSide, startDiffSide, ...rest } = thread;
+	const startSide = diffSide == null ? null : (startDiffSide ?? null);
 	const published = target.writable && nodes[0]?.state === 'SUBMITTED';
 	return {
 		...rest,
-		side: diffSide,
-		startSide: startDiffSide,
-		startLine: startDiffSide == null ? null : thread.startLine,
-		originalStartLine: startDiffSide == null ? null : thread.originalStartLine,
+		side: diffSide ?? 'RIGHT',
+		line: diffSide == null ? null : (thread.line ?? null),
+		originalLine: diffSide == null ? null : (thread.originalLine ?? null),
+		isOutdated: thread.isOutdated ?? true,
+		startSide: startSide,
+		startLine: startSide == null ? null : (thread.startLine ?? null),
+		originalStartLine: startSide == null ? null : (thread.originalStartLine ?? null),
 		viewerCanReply:
 			published &&
 			!target.pending &&
-			thread.viewerCanReply &&
-			canAddressReply(nodes[0], target.repository.fullDatabaseId),
-		viewerCanResolve: published && !thread.isResolved && thread.viewerCanResolve,
-		viewerCanUnresolve: published && thread.isResolved && thread.viewerCanUnresolve,
+			thread.viewerCanReply === true &&
+			canAddressReply(nodes[0], databaseId(target.repository)),
+		viewerCanResolve: published && !thread.isResolved && thread.viewerCanResolve === true,
+		viewerCanUnresolve: published && thread.isResolved && thread.viewerCanUnresolve === true,
 		comments: comments,
 	};
 }
 
 export async function getGitHubPullRequestReviews(
 	input: GitHubPullRequestWriteTarget,
-	graphql: GraphqlRequest,
+	transport: ReviewRequestTransport,
 ): Promise<PullRequestReviewsResult> {
 	if (!isValidTarget(input)) return { ok: false, reason: 'invalid-input' };
 
 	try {
-		const target = await readTarget(input, graphql);
-		if (!target.ok) return target;
+		const { graphql, origin } = transport;
+		return await readWithReviewSchema<PullRequestReviewsResult>(graphql, origin, async schema => {
+			const target = await readTarget(input, graphql, schema);
+			if (!target.ok) return target;
 
-		const { node, pending, writable } = target;
-		const reviews: PullRequestSubmittedReview[] = [];
-		for (const review of await collect<ReviewNode>(graphql, node.id, 'PullRequest', 'reviews', reviewFields)) {
-			if (review.state === 'PENDING') continue;
-			if (
-				!review.id ||
-				!review.submittedAt ||
-				!['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED', 'DISMISSED'].includes(review.state)
-			) {
-				return { ok: false, reason: 'unknown' };
+			const { node, pending, writable } = target;
+			const reviews: PullRequestSubmittedReview[] = [];
+			for (const review of await collect<ReviewNode>(graphql, node.id, 'PullRequest', 'reviews', reviewFields)) {
+				if (review.state === 'PENDING') continue;
+				if (
+					!review.id ||
+					!review.submittedAt ||
+					!isGitHubWriteUrlOnInstallation(review.url, origin) ||
+					!['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED', 'DISMISSED'].includes(review.state)
+				) {
+					return { ok: false, reason: 'unknown' };
+				}
+
+				reviews.push({
+					id: review.id,
+					url: review.url,
+					author: review.author?.login ?? null,
+					body: review.body,
+					state: fromGitHubReviewState(review.state),
+					commitSha: review.commit?.oid ?? null,
+					submittedAt: review.submittedAt,
+					viewerCanDismiss: schema?.actions.dismiss === false ? false : canDismiss(review, target),
+				});
 			}
 
-			reviews.push({
-				id: review.id,
-				url: review.url,
-				author: review.author?.login ?? null,
-				body: review.body,
-				state: fromGitHubReviewState(review.state),
-				commitSha: review.commit?.oid ?? null,
-				submittedAt: review.submittedAt,
-				viewerCanDismiss: canDismiss(review, target),
-			});
-		}
-
-		const threads: PullRequestReviewThread[] = [];
-		for (const thread of await collect<ThreadNode>(
-			graphql,
-			node.id,
-			'PullRequest',
-			'reviewThreads',
-			threadFields,
-		)) {
-			const row = await readThread(thread, graphql, target);
-			if (row) {
-				threads.push(row);
+			const threads: PullRequestReviewThread[] = [];
+			for (const thread of await collect<ThreadNode>(
+				graphql,
+				node.id,
+				'PullRequest',
+				'reviewThreads',
+				threadFields(schema),
+			)) {
+				const row = await readThread(thread, graphql, target, schema);
+				if (row) {
+					threads.push(row);
+				}
 			}
-		}
 
-		const comment = writable && node.state === 'OPEN' && !pending;
-		return {
-			ok: true,
-			pullRequest: toSnapshot(node),
-			reviews: reviews,
-			threads: threads,
-			viewerHasPendingReview: pending,
-			capabilities: {
-				approve: comment && !node.viewerDidAuthor,
-				requestChanges: comment && !node.viewerDidAuthor,
-				comment: comment,
-			},
-		};
+			const supported = schema?.actions;
+			if (supported) {
+				const [reply, inline] = await Promise.all([
+					supported.reply && supportsReply(target, transport),
+					supported.inline &&
+						reviewComparison(
+							databaseId(target.repository),
+							node.baseRefOid,
+							node.headRefOid,
+							transport,
+						).then(Boolean, () => false),
+				]);
+				supported.reply = reply;
+				supported.inline = inline;
+				for (const thread of threads) {
+					thread.viewerCanReply &&= supported.reply;
+					thread.viewerCanResolve &&= supported.resolve;
+					thread.viewerCanUnresolve &&= supported.unresolve;
+				}
+			}
+			const comment = writable && node.state === 'OPEN' && !pending;
+			return {
+				ok: true,
+				pullRequest: toSnapshot(node, origin),
+				...(supported && { supportedActions: supported }),
+				reviews: reviews,
+				threads: threads,
+				viewerHasPendingReview: pending,
+				capabilities: {
+					approve: supported?.approve !== false && comment && !node.viewerDidAuthor,
+					requestChanges: supported?.requestChanges !== false && comment && !node.viewerDidAuthor,
+					comment: supported?.comment !== false && comment,
+				},
+			};
+		});
 	} catch (ex) {
 		return pullRequestWriteFailure(ex);
 	}
@@ -436,7 +498,11 @@ function validWrite(input: GitHubPullRequestReviewWrite): boolean {
 	}
 }
 
-function checkTarget(input: GitHubPullRequestReviewWrite, target: Target): PullRequestReviewFailure | undefined {
+function checkTarget(
+	input: GitHubPullRequestReviewWrite,
+	target: Target,
+	origin?: string,
+): PullRequestReviewFailure | undefined {
 	const { entity, node } = target;
 	if (!target.writable || ((input.action === 'submit' || input.action === 'dismiss') && node.state !== 'OPEN')) {
 		return { ok: false, reason: 'blocked' };
@@ -459,6 +525,7 @@ function checkTarget(input: GitHubPullRequestReviewWrite, target: Target): PullR
 		if (!['APPROVED', 'CHANGES_REQUESTED'].includes(entity.state) || !entity.submittedAt) {
 			return { ok: false, reason: 'blocked' };
 		}
+		if (!isGitHubWriteUrlOnInstallation(entity.url, origin)) return { ok: false, reason: 'not-found' };
 		if (canDismiss(entity, target) === false) return { ok: false, reason: 'forbidden' };
 
 		return undefined;
@@ -467,7 +534,12 @@ function checkTarget(input: GitHubPullRequestReviewWrite, target: Target): PullR
 	if (entity?.__typename !== 'PullRequestReviewThread' || !('comments' in entity)) {
 		return { ok: false, reason: 'not-found' };
 	}
+	if (origin && !entity.comments?.nodes[0]?.id) return { ok: false, reason: 'not-found' };
 	if (entity.comments?.nodes[0]?.state !== 'SUBMITTED') return { ok: false, reason: 'blocked' };
+	if (!isGitHubWriteUrlOnInstallation(entity.comments.nodes[0].url, origin)) {
+		return { ok: false, reason: 'not-found' };
+	}
+	if (typeof entity.isResolved !== 'boolean') return { ok: false, reason: 'unknown' };
 	if (input.action !== 'reply' && entity.isResolved === (input.action === 'resolve')) {
 		return { ok: false, reason: 'blocked' };
 	}
@@ -481,42 +553,96 @@ function checkTarget(input: GitHubPullRequestReviewWrite, target: Target): PullR
 	return allowed === true ? undefined : { ok: false, reason: 'forbidden' };
 }
 
+async function supportsReply(target: Target, transport: ReviewRequestTransport): Promise<boolean> {
+	const id = databaseId(target.repository);
+	if (!id) return false;
+
+	const response = await transport
+		.rest<{ node_id: string }>('GET /repositories/{repository_id}', { repository_id: id })
+		.catch(() => undefined);
+	// KEEP: GHES documents replies by owner/name only. The repository ID alias was verified on 3.16.1.
+	return (
+		response?.data.node_id === target.repository.id && response.headers['x-github-enterprise-version'] === '3.16.1'
+	);
+}
+
+function supportedAction(input: GitHubPullRequestReviewWrite, schema: ReviewSchema): boolean {
+	if (input.action !== 'submit') return schema.actions[input.action];
+	return (
+		schema.actions[input.event === 'request-changes' ? 'requestChanges' : input.event] &&
+		(!input.comments?.length || schema.actions.inline)
+	);
+}
+
 async function prepare(
 	input: GitHubPullRequestReviewWrite,
 	transport: ReviewRequestTransport,
 ): Promise<Target | PullRequestReviewFailure> {
-	let target = await readTarget(input, transport.graphql, input);
-	if (!target.ok) return target;
+	return readWithReviewSchema<Target | PullRequestReviewFailure>(
+		transport.graphql,
+		transport.origin,
+		async schema => {
+			if (schema && !supportedAction(input, schema)) return { ok: false, reason: 'unsupported' };
 
-	const refusal = checkTarget(input, target);
-	if (refusal) return refusal;
-	if (input.action === 'submit' && input.comments?.length) {
-		const { node, repository } = target;
-		const invalid = await validateReviewAnchors(
-			input.comments,
-			repository.fullDatabaseId,
-			node.baseRefOid,
-			input.expectedHeadSha,
-			transport,
-		);
-		if (invalid) return invalid;
+			let target = await readTarget(input, transport.graphql, schema, input);
+			if (!target.ok) return target;
 
-		target = await readTarget(input, transport.graphql, input);
-		if (!target.ok) return target;
-		if (target.node.id !== node.id || target.repository.id !== repository.id) {
-			return { ok: false, reason: 'not-found' };
-		}
-		if (target.node.baseRefOid !== node.baseRefOid || target.node.baseRefName !== node.baseRefName) {
-			return { ok: false, reason: 'base-changed' };
-		}
+			const refusal = checkTarget(input, target, transport.origin);
+			if (refusal) return refusal;
+			if (
+				schema &&
+				input.action === 'reply' &&
+				(!(await supportsReply(target, transport)) ||
+					!target.entity ||
+					!('comments' in target.entity) ||
+					!canAddressReply(target.entity.comments.nodes[0], databaseId(target.repository)))
+			) {
+				return { ok: false, reason: 'unsupported' };
+			}
+			if ((input.action === 'submit' && input.comments?.length) || (schema && input.action === 'reply')) {
+				const { node, repository, entity } = target;
+				const root = entity && 'comments' in entity ? entity.comments.nodes[0] : undefined;
+				if (input.action === 'submit' && input.comments?.length) {
+					if (schema && !databaseId(repository)) return { ok: false, reason: 'unsupported' };
 
-		const changed = checkTarget(input, target);
-		if (changed) return changed;
-	}
+					const invalid = await validateReviewAnchors(
+						input.comments,
+						databaseId(repository),
+						node.baseRefOid,
+						input.expectedHeadSha,
+						transport,
+					);
+					if (invalid) return invalid;
+				}
 
-	if (!(await transport.isSessionCurrent())) return { ok: false, reason: 'no-connection' };
+				target = await readTarget(input, transport.graphql, schema, input);
+				if (!target.ok) return target;
+				if (
+					target.node.id !== node.id ||
+					target.repository.id !== repository.id ||
+					databaseId(target.repository) !== databaseId(repository)
+				) {
+					return { ok: false, reason: 'not-found' };
+				}
+				if (target.node.baseRefOid !== node.baseRefOid || target.node.baseRefName !== node.baseRefName) {
+					return { ok: false, reason: 'base-changed' };
+				}
 
-	return target;
+				const changed = checkTarget(input, target, transport.origin);
+				if (changed) return changed;
+				if (root && target.entity && 'comments' in target.entity) {
+					const current = target.entity.comments.nodes[0];
+					if (current.id !== root.id || databaseId(current) !== databaseId(root)) {
+						return { ok: false, reason: 'not-found' };
+					}
+				}
+			}
+
+			if (!(await transport.isSessionCurrent())) return { ok: false, reason: 'no-connection' };
+
+			return target;
+		},
+	);
 }
 
 async function submit(
@@ -524,14 +650,16 @@ async function submit(
 	nodeId: string,
 	transport: ReviewRequestTransport,
 ): Promise<PullRequestReviewWriteResult> {
-	const threads = input.comments?.map(({ path, line, side, startLine, startSide, body }) => ({
-		path: path,
-		line: line,
-		side: side,
-		startLine: startLine,
-		startSide: startSide,
-		body: body,
-	}));
+	const threads = !input.comments?.length
+		? undefined
+		: input.comments.map(({ path, line, side, startLine, startSide, body }) => ({
+				path: path,
+				line: line,
+				side: side,
+				startLine: startLine,
+				startSide: startSide,
+				body: body,
+			}));
 	const data = await transport.graphql<{
 		addPullRequestReview: {
 			pullRequestReview: Pick<ReviewNode, 'id' | 'state' | 'commit'> & {
@@ -588,7 +716,7 @@ async function dispatch(
 	if (input.action === 'submit') return submit(input, node.id, transport);
 	if (input.action === 'reply') {
 		const root = entity && 'comments' in entity ? entity.comments.nodes[0] : undefined;
-		if (!canAddressReply(root, repository.fullDatabaseId)) {
+		if (!canAddressReply(root, databaseId(repository))) {
 			return { ok: false, reason: 'blocked' };
 		}
 
@@ -597,12 +725,12 @@ async function dispatch(
 			in_reply_to_id: number;
 			pull_request_review_id: number;
 		}>('POST /repositories/{repository_id}/pulls/{pull_number}/comments/{comment_id}/replies', {
-			repository_id: repository.fullDatabaseId,
+			repository_id: databaseId(repository),
 			pull_number: node.number,
-			comment_id: root.fullDatabaseId,
+			comment_id: databaseId(root),
 			body: input.body,
 		});
-		if (!data?.node_id || !data.pull_request_review_id || String(data.in_reply_to_id) !== root.fullDatabaseId) {
+		if (!data?.node_id || !data.pull_request_review_id || String(data.in_reply_to_id) !== databaseId(root)) {
 			return unknownOutcome;
 		}
 
@@ -693,13 +821,28 @@ export async function writeGitHubPullRequestReview(
 	const target = await prepare(input, transport).catch((ex: unknown) => pullRequestWriteFailure(ex));
 	if (!target.ok) return target;
 
-	const receipt = await dispatch(input, target, transport).catch(dispatchFailure);
+	const receipt = await dispatch(input, target, transport).catch((ex: unknown) => {
+		if (
+			transport.origin &&
+			input.action === 'reply' &&
+			ex instanceof RequestError &&
+			[404, 405, 410, 501].includes(ex.status)
+		) {
+			return { ok: false, reason: 'unsupported' } as const;
+		}
+
+		return dispatchFailure(ex);
+	});
 	if (!receipt.ok && receipt.reason !== 'outcome-unknown') return receipt;
 	if (!(await transport.isSessionCurrent().catch(() => false))) {
 		return receipt.ok ? { ...receipt, credentialChanged: true } : receipt;
 	}
 
-	const after = await getGitHubPullRequestReviews(input, transport.readBack);
+	const after = await getGitHubPullRequestReviews(input, {
+		...transport,
+		graphql: transport.readBack,
+		rest: transport.readBackRest ?? transport.rest,
+	});
 	if (!after.ok || after.pullRequest.nodeId !== target.node.id) return receipt;
 
 	const { ok, ...snapshot } = after;
