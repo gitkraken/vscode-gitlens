@@ -6,12 +6,15 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-13
+
 ### Added
 
 - Adds GitHub.com pull request reviews and review threads (plus/integrations) ([#6328](https://github.com/gitkraken/vscode-gitlens/issues/6328))
   - `getPullRequestReviews` reads submitted reviews, published threads and viewer capabilities for the selected connection and pull request
   - `writePullRequestReview` submits an approval, change request or comment with optional inline threads on the reviewed commit. It also replies to threads, resolves or reopens them and dismisses submitted reviews
   - Inline anchors are checked against the reviewed diff. Receipts identify the affected review, thread or reply, and only a confirming read supplies a snapshot
+  - Both methods require `expectedLogin` and answer `account-mismatch` for another login, and GitHub Enterprise Server connections answer `unsupported`. Hosts that implement `IntegrationManager` themselves instead of using `createIntegrationManager` must add the two methods
 
 ## [0.78.0] - 2026-12-13
 
@@ -1816,7 +1819,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.78.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.79.0...core
+[0.79.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.78.0...releases/core/v0.79.0
 [0.78.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.77.0...releases/core/v0.78.0
 [0.77.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.76.0...releases/core/v0.77.0
 [0.76.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.75.0...releases/core/v0.76.0
