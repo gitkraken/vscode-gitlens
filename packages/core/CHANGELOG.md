@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
   - `getPullRequestReviews` reads submitted reviews, published threads and viewer capabilities for the selected connection and pull request
   - `writePullRequestReview` submits an approval, change request or comment with optional inline threads on the reviewed commit. It also replies to threads, resolves or reopens them and dismisses submitted reviews
   - Inline anchors are checked against the reviewed diff. Receipts identify the affected review, thread or reply, and only a confirming read supplies a snapshot
+  - Both methods require `expectedLogin` and answer `account-mismatch` for another login, and GitHub Enterprise Server connections answer `unsupported`. Hosts that implement `IntegrationManager` themselves instead of using `createIntegrationManager` must add the two methods
 
 ## [0.78.0] - 2026-12-13
 
