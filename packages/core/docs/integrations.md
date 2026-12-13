@@ -2070,7 +2070,7 @@ A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` 
   GitHub first. Core never publishes or discards drafts. `capabilities.comment`, `capabilities.approve` and
   `capabilities.requestChanges` reflect that check, repository availability and open state. The author can
   only comment.
-- On GitHub Enterprise Server, `supportedActions` reports installation support for `comment`, `approve`,
+- On GitHub Enterprise Server, `supportedActions` reports current support for `comment`, `approve`,
   `requestChanges`, `inline`, `reply`, `resolve`, `unresolve` and `dismiss`. Check the event and also `inline`
   for submissions with anchors. Combine support with the viewer and state checks above. This optional object
   is absent on GitHub.com. An unsupported write returns `{ ok: false, reason: 'unsupported' }`.
@@ -2079,10 +2079,17 @@ Core inspects the installation schema for each operation. Missing or failing opt
 individual controls without hiding the conversation. Without a diff side the line coordinates are null.
 Treat a thread with unavailable outdated status as outdated. For REST operations Core uses positive numeric
 IDs from `fullDatabaseId` or `databaseId`. Inline submission requires a successful comparison by repository ID.
-GitHub documents the reply endpoint by repository name. Core enables the repository ID route only for the
-verified GHES version (3.16.1), after matching the REST repository node ID and version header on that
-installation. Other versions keep replies disabled until the ID route is verified. Core never falls back
-to a repository name for either REST operation.
+
+Treat `inline` and `reply` as hints for this pull request at the time of the read. A failed REST probe can
+temporarily turn either flag off. Refresh before deciding which controls to show. Never cache these flags
+across pull requests or for the whole installation. If an introspection query fails, Core omits the optional
+fields and actions that depend on it. Authentication and rate-limit errors still propagate from discovery.
+
+On every GHES version, Core checks the REST repository by numeric ID against its GraphQL node ID. Before
+posting a reply it also fetches the root comment by numeric ID, matches its node ID and rechecks the thread
+and pending review state. Neither REST operation falls back to repository names. A missing ID route during
+these checks returns `unsupported`. After both checks, a reply POST returning 404 or 410 means `not-found`
+(the target may have disappeared or become inaccessible). A 405 or 501 means `unsupported`. None is retried.
 
 Core follows all GraphQL pages of reviews, threads and nested comments. A page failure fails the read.
 Pages can reflect concurrent edits. General conversation comments still come from `getPullRequestActivity`,
@@ -2121,8 +2128,9 @@ no head observation was available. Never infer approval of a newer commit from t
 
 Each action sends one mutation through the host's `fetchMutation` when supplied, with redirects and retries
 disabled. A review and all its inline threads travel together. REST replies target the numeric root because
-GraphQL comment mutations can silently append to a pending review. GitHub rejected the REST reply and the
-explicit review submission in that race during fixture testing.
+GraphQL comment mutations can silently append to a pending review. The REST reply path was tested on GitHub.com and
+GHES 3.16.1. On other releases the server's behavior if a pending review appears between the final check
+and the POST is unverified. A reply receipt without a confirming snapshot does not prove publication.
 
 `PullRequestReviewWriteResult` includes `snapshot` only after a separate read confirms the change. A
 confirmed receipt survives failed or lagging reads. If the credential changed, `credentialChanged: true`

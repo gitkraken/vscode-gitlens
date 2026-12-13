@@ -129,13 +129,14 @@ type CommentNode = {
 	state: string;
 	publishedAt: string | null;
 	pullRequestReview: { id: string } | null;
-	replyTo: { id: string } | null;
+	replyTo?: { id: string } | null;
 };
-type ThreadNode = Omit<PullRequestReviewThread, 'comments' | 'side' | 'startSide'> & {
-	diffSide: PullRequestReviewThread['side'];
-	startDiffSide: PullRequestReviewThread['startSide'];
-	comments: Page<CommentNode>;
-};
+type ThreadNode = Pick<PullRequestReviewThread, 'id' | 'path' | 'isResolved'> &
+	Partial<Omit<PullRequestReviewThread, 'comments' | 'side' | 'startSide'>> & {
+		diffSide?: PullRequestReviewThread['side'];
+		startDiffSide?: PullRequestReviewThread['startSide'];
+		comments: Page<CommentNode>;
+	};
 type Page<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
 type TargetNode = PullRequestNode & {
 	__typename: string;
@@ -423,7 +424,7 @@ export async function getGitHubPullRequestReviews(
 			const supported = schema?.actions;
 			if (supported) {
 				const [reply, inline] = await Promise.all([
-					supported.reply && supportsReply(target, transport),
+					supported.reply && supportsReply(target, transport).catch(() => false),
 					supported.inline &&
 						reviewComparison(
 							databaseId(target.repository),
@@ -553,17 +554,27 @@ function checkTarget(
 	return allowed === true ? undefined : { ok: false, reason: 'forbidden' };
 }
 
-async function supportsReply(target: Target, transport: ReviewRequestTransport): Promise<boolean> {
+async function supportsReply(target: Target, transport: ReviewRequestTransport, root?: CommentNode): Promise<boolean> {
 	const id = databaseId(target.repository);
 	if (!id) return false;
 
-	const response = await transport
-		.rest<{ node_id: string }>('GET /repositories/{repository_id}', { repository_id: id })
-		.catch(() => undefined);
-	// KEEP: GHES documents replies by owner/name only. The repository ID alias was verified on 3.16.1.
-	return (
-		response?.data.node_id === target.repository.id && response.headers['x-github-enterprise-version'] === '3.16.1'
-	);
+	try {
+		const repository = await transport.rest<{ node_id: string }>('GET /repositories/{repository_id}', {
+			repository_id: id,
+		});
+		if (repository.data?.node_id !== target.repository.id) return false;
+		if (!root) return true;
+
+		const comment = await transport.rest<{ node_id: string }>(
+			'GET /repositories/{repository_id}/pulls/comments/{comment_id}',
+			{ repository_id: id, comment_id: databaseId(root) },
+		);
+		return comment.data?.node_id === root.id;
+	} catch (ex) {
+		if (ex instanceof RequestError && [404, 405, 410, 501].includes(ex.status)) return false;
+
+		throw ex;
+	}
 }
 
 function supportedAction(input: GitHubPullRequestReviewWrite, schema: ReviewSchema): boolean {
@@ -589,20 +600,17 @@ async function prepare(
 
 			const refusal = checkTarget(input, target, transport.origin);
 			if (refusal) return refusal;
-			if (
-				schema &&
-				input.action === 'reply' &&
-				(!(await supportsReply(target, transport)) ||
-					!target.entity ||
-					!('comments' in target.entity) ||
-					!canAddressReply(target.entity.comments.nodes[0], databaseId(target.repository)))
-			) {
-				return { ok: false, reason: 'unsupported' };
-			}
 			if ((input.action === 'submit' && input.comments?.length) || (schema && input.action === 'reply')) {
 				const { node, repository, entity } = target;
 				const root = entity && 'comments' in entity ? entity.comments.nodes[0] : undefined;
-				if (input.action === 'submit' && input.comments?.length) {
+				if (input.action === 'reply') {
+					if (
+						!canAddressReply(root, databaseId(repository)) ||
+						!(await supportsReply(target, transport, root))
+					) {
+						return { ok: false, reason: 'unsupported' };
+					}
+				} else if (input.action === 'submit' && input.comments?.length) {
 					if (schema && !databaseId(repository)) return { ok: false, reason: 'unsupported' };
 
 					const invalid = await validateReviewAnchors(
@@ -624,7 +632,10 @@ async function prepare(
 				) {
 					return { ok: false, reason: 'not-found' };
 				}
-				if (target.node.baseRefOid !== node.baseRefOid || target.node.baseRefName !== node.baseRefName) {
+				if (
+					input.action === 'submit' &&
+					(target.node.baseRefOid !== node.baseRefOid || target.node.baseRefName !== node.baseRefName)
+				) {
 					return { ok: false, reason: 'base-changed' };
 				}
 
@@ -826,7 +837,7 @@ export async function writeGitHubPullRequestReview(
 			transport.origin &&
 			input.action === 'reply' &&
 			ex instanceof RequestError &&
-			[404, 405, 410, 501].includes(ex.status)
+			(ex.status === 405 || ex.status === 501)
 		) {
 			return { ok: false, reason: 'unsupported' } as const;
 		}

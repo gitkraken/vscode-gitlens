@@ -1,6 +1,7 @@
 import { GraphqlResponseError } from '@octokit/graphql';
 import type { GraphqlRequest } from './enterprisePullRequestMergePolicy.js';
 import type { PullRequestReviewsSnapshot } from './pullRequestReviews.js';
+import { pullRequestWriteFailure } from './pullRequestWrites.js';
 
 type Members = { name: string }[];
 type ObjectFields = { fields: Members } | null;
@@ -31,6 +32,13 @@ const optionalThreadFields = [
 
 function names(fields: Members | undefined): Set<string> {
 	return new Set(fields?.map(field => field.name));
+}
+
+function unavailableSchema(ex: unknown): undefined {
+	const { reason } = pullRequestWriteFailure(ex);
+	if (reason === 'rate-limit' || reason === 'no-connection' || reason === 'forbidden') throw ex;
+
+	return undefined;
 }
 
 async function readSchema(graphql: GraphqlRequest, origin: string): Promise<ReviewSchema> {
@@ -72,7 +80,7 @@ async function readSchema(graphql: GraphqlRequest, origin: string): Promise<Revi
 				}
 			`,
 			{},
-		),
+		).catch(unavailableSchema),
 		graphql<{ repository: ObjectFields; comment: ObjectFields; resolve: InputFields; unresolve: InputFields }>(
 			`
 				query ReviewObjects {
@@ -99,7 +107,7 @@ async function readSchema(graphql: GraphqlRequest, origin: string): Promise<Revi
 				}
 			`,
 			{},
-		),
+		).catch(unavailableSchema),
 		graphql<{ thread: ObjectFields; review: ObjectFields; dismiss: InputFields }>(
 			`
 				query ReviewEntities {
@@ -121,7 +129,7 @@ async function readSchema(graphql: GraphqlRequest, origin: string): Promise<Revi
 				}
 			`,
 			{},
-		),
+		).catch(unavailableSchema),
 	]);
 	const mutations = names(operations?.mutation?.fields);
 	const submit = names(operations?.submit?.inputFields);
@@ -180,17 +188,21 @@ export function idSelection(fields?: Set<string>): string {
 	return fields.has('databaseId') ? 'databaseId' : '';
 }
 
-function omitFailedField(schema: ReviewSchema, path: readonly (string | number)[] | undefined): boolean {
-	const field = path?.at(-1);
-	if (typeof field !== 'string') return false;
-	if (path?.length === 2 && path[0] === 'node' && (field === 'viewerDidAuthor' || field === 'baseRefOid')) {
-		return schema.pr.delete(field);
+function optionalFields(
+	schema: ReviewSchema,
+	path: readonly (string | number)[],
+	field: string,
+): Set<string> | undefined {
+	if (path.length === 2 && path[0] === 'node' && (field === 'viewerDidAuthor' || field === 'baseRefOid')) {
+		return schema.pr;
 	}
-	if (optionalThreadFields.includes(field)) return schema.thread.delete(field);
-	if (field === 'replyTo') return schema.comment.delete(field);
-	if (field === 'viewerPermission') return schema.repository.delete(field);
-	if (field !== 'fullDatabaseId' && field !== 'databaseId') return false;
-	return (path?.[0] === 'repository' ? schema.repository : schema.comment).delete(field);
+	if (optionalThreadFields.includes(field)) return schema.thread;
+	if (field === 'replyTo') return schema.comment;
+	if (field === 'viewerPermission') return schema.repository;
+	if (field === 'fullDatabaseId' || field === 'databaseId') {
+		return path[0] === 'repository' ? schema.repository : schema.comment;
+	}
+	return undefined;
 }
 
 export async function readWithReviewSchema<T>(
@@ -221,8 +233,20 @@ export async function readWithReviewSchema<T>(
 				throw ex;
 			}
 
-			const paths = new Map(ex.errors.map(error => [error.path?.at(-1), error.path]));
-			if (![...paths.values()].every(path => omitFailedField(schema, path))) throw ex;
+			const omissions: [Set<string>, string][] = [];
+			for (const error of ex.errors) {
+				const field = error.path?.at(-1);
+				const fields =
+					error.path && typeof field === 'string' ? optionalFields(schema, error.path, field) : undefined;
+				if (typeof field !== 'string' || !fields?.has(field)) {
+					throw new GraphqlResponseError(ex.request, ex.headers, { ...ex.response, errors: [error] });
+				}
+
+				omissions.push([fields, field]);
+			}
+			for (const [fields, field] of omissions) {
+				fields.delete(field);
+			}
 		}
 	}
 }
