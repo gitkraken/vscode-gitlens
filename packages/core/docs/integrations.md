@@ -2039,14 +2039,16 @@ triage. GitHub enforces its own rule when it receives the write. See
 [repository roles](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization) and
 [team review assignment](https://docs.github.com/en/organizations/organizing-members-into-teams/managing-code-review-settings-for-your-team).
 
-### GitHub.com pull request reviews and threads
+### GitHub pull request reviews and threads
 
 Import the types from `@gitkraken/core-gitlens/plus/integrations/index.js`. Call
 `getPullRequestReviews(options: PullRequestReviewsOptions)` on the integration manager with
 `providerId: 'github'`, `connectionId`, `expectedLogin`, `owner`, `repo`, `number` and the pull request's
 `expectedNodeId` from `resolvePullRequestWriteTarget`. Both review methods check the live viewer, installation
-and canonical repository and pull request. Other providers, including GitHub Enterprise Server, return
-`unsupported` before any network request.
+and canonical repository and pull request. For GitHub Enterprise Server use
+`providerId: 'cloud-github-enterprise'` with `domain` set to the installation's full HTTP(S) origin, including
+any port. The origin must match the selected connection. Core sends all requests, including confirmation
+reads, to that installation and rejects redirects. Other providers return `unsupported`.
 
 A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` with these fields.
 
@@ -2068,6 +2070,27 @@ A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` 
   GitHub first. Core never publishes or discards drafts. `capabilities.comment`, `capabilities.approve` and
   `capabilities.requestChanges` reflect that check, repository availability and open state. The author can
   only comment.
+- On GitHub Enterprise Server, `supportedActions` reports current support for `comment`, `approve`,
+  `requestChanges`, `inline`, `reply`, `resolve`, `unresolve` and `dismiss`. Check the event and also `inline`
+  for submissions with anchors. Combine support with the viewer and state checks above. This optional object
+  is absent on GitHub.com. An unsupported write returns `{ ok: false, reason: 'unsupported' }`.
+
+Core inspects the installation schema for each operation. Missing or failing optional fields can disable
+individual controls without hiding the conversation. Without a diff side the line coordinates are null.
+Treat a thread with unavailable outdated status as outdated. For REST operations Core uses positive numeric
+IDs from `fullDatabaseId` or `databaseId`. Inline submission requires a successful comparison by repository ID.
+
+Treat every `supportedActions` flag as a hint for this pull request at the time of the read. Never cache
+these flags across reads. A failed REST probe can temporarily turn off `inline` or `reply`. If GraphQL
+rejects an introspection query, Core omits the optional fields and actions that depend on it. Transport,
+authentication, permission and rate-limit errors during discovery fail the read or prevent dispatch.
+If discovery fails during confirmation, Core returns the mutation receipt without a snapshot.
+
+On every GHES version, Core checks the REST repository by numeric ID against its GraphQL node ID. Before
+posting a reply it also fetches the root comment by numeric ID, matches its node ID and rechecks the thread
+and pending review state. Neither REST operation falls back to repository names. A missing ID route during
+these checks returns `unsupported`. After both checks, a reply POST returning 404 or 410 means `not-found`
+(the target may have disappeared or become inaccessible). A 405 or 501 means `unsupported`. None is retried.
 
 Core follows all GraphQL pages of reviews, threads and nested comments. A page failure fails the read.
 Pages can reflect concurrent edits. General conversation comments still come from `getPullRequestActivity`,
@@ -2106,8 +2129,9 @@ no head observation was available. Never infer approval of a newer commit from t
 
 Each action sends one mutation through the host's `fetchMutation` when supplied, with redirects and retries
 disabled. A review and all its inline threads travel together. REST replies target the numeric root because
-GraphQL comment mutations can silently append to a pending review. GitHub rejected the REST reply and the
-explicit review submission in that race during fixture testing.
+GraphQL comment mutations can silently append to a pending review. The REST reply path was tested on GitHub.com and
+GHES 3.16.1. On other releases the server's behavior if a pending review appears between the final check
+and the POST is unverified. A reply receipt without a confirming snapshot does not prove publication.
 
 `PullRequestReviewWriteResult` includes `snapshot` only after a separate read confirms the change. A
 confirmed receipt survives failed or lagging reads. If the credential changed, `credentialChanged: true`

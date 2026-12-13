@@ -95,6 +95,7 @@ type Request = {
 	query: string;
 	variables: Record<string, unknown>;
 	path: string;
+	origin: string;
 	auth: string | null;
 	mutation: boolean;
 	redirect?: RequestInit['redirect'];
@@ -130,22 +131,27 @@ async function fixture(
 		manager: ReturnType<typeof createIntegrationService>,
 		calls: Request[],
 		replace: () => Promise<boolean>,
+		store: (token: string, origin: string, connectionId: string) => Promise<boolean>,
 	) => Promise<void>,
 	override?: (call: Request) => object | undefined | Promise<object | undefined>,
+	domain?: string,
 ) {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
-	const store = (token: string) =>
-		configured.storeSession(target.providerId, {
-			id: target.connectionId,
+	const store = (token: string, origin?: string, connectionId = target.connectionId) =>
+		configured.storeSession(origin ? GitSelfManagedHostIntegrationId.CloudGitHubEnterprise : target.providerId, {
+			id: connectionId,
 			accessToken: token,
 			account: { id: 'viewer', label: 'Viewer' },
 			scopes: ['repo'],
 			cloud: true,
 			type: 'oauth',
-			domain: 'github.com',
+			domain: origin ?? 'github.com',
 		});
-	await store('token-selected');
+	if (domain) {
+		await store('token-cloud');
+	}
+	await store('token-selected', domain);
 	const calls: Request[] = [];
 	const handle = async (url: string | URL, init: RequestInit = {}, mutation = false) => {
 		const parsed =
@@ -157,6 +163,7 @@ async function fixture(
 			query: query,
 			variables: parsed.variables ?? parsed,
 			path: new URL(url).pathname,
+			origin: new URL(url).origin,
 			auth: new Headers(init.headers).get('authorization'),
 			mutation: mutation,
 			redirect: init.redirect,
@@ -182,8 +189,13 @@ async function fixture(
 	runtime.http.fetchMutation = (url, init) => handle(url, init, true);
 	const manager = createIntegrationService(runtime);
 	try {
-		await run(manager, calls, () => store('changed'));
+		await run(manager, calls, () => store('changed', domain), store);
 		for (const call of calls) {
+			if (domain) {
+				assert.equal(call.origin, domain);
+				assert.equal(call.redirect, 'error');
+				assert.match(call.path, /^\/api\/(graphql$|v3\/repositories\/10(?:\/|$))/);
+			}
 			assert.match(call.auth ?? '', /token-selected$/);
 			if (call.mutation) {
 				assert.equal(call.redirect, 'error');
@@ -851,6 +863,793 @@ suite('IntegrationManager GitHub pull request reviews', () => {
 				}
 				return undefined;
 			},
+		);
+	});
+});
+
+const domain = 'https://ghe.example.test:8443';
+const otherDomain = 'https://other.example.test';
+const installation = { providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise, domain: domain };
+const enterpriseTarget = { ...target, ...installation };
+const enterpriseSubmit = { ...submit, ...installation };
+const enterpriseReply = { ...reply, ...installation };
+const resolveThread = { ...enterpriseTarget, action: 'resolve', threadId: thread.id } as const;
+const unsupported = { ok: false, reason: 'unsupported' };
+const enterpriseUrl = pr.url.replace('https://github.com', domain);
+
+function enterpriseFixture(run: Parameters<typeof fixture>[0], missing = '', override?: Parameters<typeof fixture>[1]) {
+	const members = (scope: string, values: string) =>
+		values
+			.split(' ')
+			.filter(name => name !== missing && `${scope}.${name}` !== missing)
+			.map(name => ({ name: name }));
+	const fields = (scope: string, values: string) => ({ fields: members(scope, values) });
+	const input = (scope: string, values: string) => ({ inputFields: members(scope, values) });
+	return fixture(
+		run,
+		async call => {
+			if (call.origin !== domain && call.origin !== otherDomain) return undefined;
+
+			const result = await override?.(call);
+			if (result) return result;
+
+			const { query, path, variables } = call;
+			const url = pr.url.replace('https://github.com', call.origin);
+			const row = { ...thread, comments: page([{ ...root, url: url }]) };
+			const decision = { ...review, url: url };
+			if (query.includes('query ReviewOperations')) {
+				return {
+					data: {
+						mutation: fields(
+							'mutation',
+							'addPullRequestReview resolveReviewThread unresolveReviewThread dismissPullRequestReview',
+						),
+						pr: fields('pr', 'viewerDidAuthor baseRefOid'),
+						submit: input('submit', 'event body commitOID threads pullRequestId'),
+						inline: input('inline', 'path line side startLine startSide body'),
+						event: { enumValues: members('enumValues', 'APPROVE COMMENT REQUEST_CHANGES') },
+					},
+				};
+			}
+			if (query.includes('query ReviewObjects')) {
+				return {
+					data: {
+						repository: fields('repository', 'databaseId viewerPermission'),
+						comment: fields('comment', 'replyTo fullDatabaseId'),
+						resolve: input('resolve', 'threadId'),
+						unresolve: input('unresolve', 'threadId'),
+					},
+				};
+			}
+			if (query.includes('query ReviewEntities')) {
+				return {
+					data: {
+						thread: fields(
+							'thread',
+							'pullRequest comments line originalLine startLine originalStartLine diffSide startDiffSide isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve',
+						),
+						review: fields('review', 'pullRequest comments'),
+						dismiss: input('dismiss', 'message pullRequestReviewId'),
+					},
+				};
+			}
+			if (query.startsWith('query ReviewTarget')) {
+				const response = targetData(
+					{ url: url },
+					variables.entityId === review.id ? entity(decision) : entity(row),
+				);
+				return {
+					data: {
+						...response.data,
+						repository: {
+							...response.data.repository,
+							fullDatabaseId: undefined,
+							databaseId: missing === 'databaseId' ? undefined : 10,
+						},
+					},
+				};
+			}
+			if (query.startsWith('query ReviewPage')) {
+				return items(pr.id, query.includes('items: reviews(') ? [decision] : [row]);
+			}
+			if (path === '/api/v3/repositories/10') return { node_id: identity.id };
+			if (path === '/api/v3/repositories/10/pulls/comments/4904610438') return { node_id: root.id };
+			if (path.endsWith('/replies')) {
+				return { node_id: 'reply', in_reply_to_id: 4904610438, pull_request_review_id: 1 };
+			}
+			if (query.includes('mutation ChangeReviewThread')) {
+				return { data: { change: { thread: { id: thread.id, isResolved: true } } } };
+			}
+			if (query.includes('mutation DismissReview')) {
+				return {
+					data: { dismissPullRequestReview: { pullRequestReview: { id: review.id, state: 'DISMISSED' } } },
+				};
+			}
+			return undefined;
+		},
+		domain,
+	);
+}
+
+suite('IntegrationManager GitHub Enterprise Server reviews', () => {
+	test('pins discovery, comparison, dispatch and confirmation to the selected installation', async () => {
+		await enterpriseFixture(
+			async (manager, calls) => {
+				const read = await manager.getPullRequestReviews(enterpriseTarget);
+				assert.ok(read.ok);
+				assert.equal(read.pullRequest.domain, domain);
+				assert.deepEqual(read.supportedActions, {
+					approve: true,
+					requestChanges: true,
+					comment: true,
+					inline: true,
+					reply: true,
+					resolve: true,
+					unresolve: true,
+					dismiss: true,
+				});
+				assert.equal(read.threads[0].viewerCanReply, true);
+				const result = await manager.writePullRequestReview({ ...enterpriseSubmit, comments: [inline] });
+				assert.ok(result.ok && result.status === 'submitted');
+				assert.equal(result.snapshot, undefined);
+				assert.ok(calls.some(c => c.path === `/api/v3/repositories/10/compare/${base}...${head}`));
+				const posted = await manager.writePullRequestReview(enterpriseReply);
+				assert.ok(posted.ok && posted.status === 'replied');
+				assert.equal(mutations(calls)[1].path, '/api/v3/repositories/10/pulls/5/comments/4904610438/replies');
+				assert.equal(mutations(calls).length, 2);
+				for (const call of calls.filter(c => c.query.includes('__type('))) {
+					assert.ok((call.query.match(/\bfields\b/g) ?? []).length <= 2);
+				}
+			},
+			'',
+			call => (call.query.includes('mutation SubmitReview') ? submitted(1) : undefined),
+		);
+	});
+
+	const inlineSubmit = { ...enterpriseSubmit, comments: [inline] };
+	const unresolveThread = { ...resolveThread, action: 'unresolve' } as const;
+	const dismissReview = { ...dismiss, ...installation };
+	for (const [missing, key, write] of [
+		['addPullRequestReview', 'comment', enterpriseSubmit],
+		['submit.event', 'comment', enterpriseSubmit],
+		['submit.body', 'comment', enterpriseSubmit],
+		['submit.pullRequestId', 'comment', enterpriseSubmit],
+		['review.comments', 'comment', enterpriseSubmit],
+		['review.pullRequest', 'dismiss', dismissReview],
+		['APPROVE', 'approve', { ...enterpriseSubmit, event: 'approve' }],
+		['COMMENT', 'comment', enterpriseSubmit],
+		['baseRefOid', 'inline', inlineSubmit],
+		['inline.path', 'inline', inlineSubmit],
+		['inline.line', 'inline', inlineSubmit],
+		['inline.side', 'inline', inlineSubmit],
+		['inline.startLine', 'inline', inlineSubmit],
+		['inline.startSide', 'inline', inlineSubmit],
+		['inline.body', 'inline', inlineSubmit],
+		['replyTo', 'reply', enterpriseReply],
+		['thread.pullRequest', 'reply', enterpriseReply],
+		['thread.comments', 'resolve', resolveThread],
+		['resolve.threadId', 'resolve', resolveThread],
+		['unresolve.threadId', 'unresolve', unresolveThread],
+		['viewerCanUnresolve', 'unresolve', unresolveThread],
+		['dismiss.message', 'dismiss', dismissReview],
+		['dismiss.pullRequestReviewId', 'dismiss', dismissReview],
+		['commitOID', 'comment', enterpriseSubmit],
+		['threads', 'inline', inlineSubmit],
+		['databaseId', 'inline', inlineSubmit],
+		['fullDatabaseId', 'reply', enterpriseReply],
+		['viewerCanReply', 'reply', enterpriseReply],
+		['viewerCanResolve', 'resolve', resolveThread],
+		['resolveReviewThread', 'resolve', resolveThread],
+		['unresolveReviewThread', 'unresolve', unresolveThread],
+		['dismissPullRequestReview', 'dismiss', dismissReview],
+		['viewerPermission', 'dismiss', dismissReview],
+		['viewerDidAuthor', 'approve', { ...enterpriseSubmit, event: 'approve' }],
+		['REQUEST_CHANGES', 'requestChanges', { ...enterpriseSubmit, event: 'request-changes' }],
+	] as const) {
+		test(`isolates missing ${missing}`, async () => {
+			await enterpriseFixture(async (manager, calls) => {
+				const read = await manager.getPullRequestReviews(enterpriseTarget);
+				assert.ok(read.ok);
+				assert.equal(read.supportedActions?.[key], false);
+				assert.equal(
+					read.supportedActions?.[key === 'resolve' || key === 'reply' ? 'comment' : 'resolve'],
+					true,
+				);
+				assert.deepEqual(await manager.writePullRequestReview(write), unsupported);
+				assert.equal(mutations(calls).length, 0);
+			}, missing);
+		});
+	}
+
+	test('retries only reads for a broken optional resolver and omits unavailable coordinates', async () => {
+		await enterpriseFixture(
+			async (manager, calls) => {
+				const read = await manager.getPullRequestReviews(enterpriseTarget);
+				assert.ok(read.ok);
+				assert.equal(read.supportedActions?.resolve, false);
+				assert.equal(read.threads[0].viewerCanResolve, false);
+				assert.equal(read.threads[0].viewerCanReply, true);
+				assert.equal(
+					calls.some(c => c.query.includes('items: reviewThreads') && c.query.includes('startLine')),
+					false,
+				);
+				assert.deepEqual(await manager.writePullRequestReview(resolveThread), unsupported);
+				assert.equal(mutations(calls).length, 0);
+			},
+			'startLine',
+			call =>
+				call.query.includes('viewerCanResolve')
+					? {
+							errors: [
+								{
+									message: 'broken resolver',
+									path: call.query.includes('ReviewTarget')
+										? ['entity', 'viewerCanResolve']
+										: ['node', 'items', 'nodes', 0, 'viewerCanResolve'],
+								},
+							],
+						}
+					: undefined,
+		);
+	});
+
+	test('does not send an unproven reply or fall back from repository ID comparison', async () => {
+		await enterpriseFixture(
+			async (manager, calls) => {
+				const read = await manager.getPullRequestReviews(enterpriseTarget);
+				assert.ok(read.ok);
+				assert.equal(read.supportedActions?.reply, false);
+				assert.equal(read.supportedActions?.inline, false);
+				assert.deepEqual(await manager.writePullRequestReview(enterpriseReply), unsupported);
+				assert.deepEqual(
+					await manager.writePullRequestReview({ ...enterpriseSubmit, comments: [inline] }),
+					unsupported,
+				);
+				assert.equal(mutations(calls).length, 0);
+				assert.ok((await manager.writePullRequestReview(enterpriseSubmit)).ok);
+			},
+			'',
+			call =>
+				call.path.startsWith('/api/v3/') ? Response.json({ message: 'Not found' }, { status: 404 }) : undefined,
+		);
+	});
+
+	test('rejects stale connections, accounts and origins before dispatch', async () => {
+		await enterpriseFixture(async (manager, calls) => {
+			for (const [changes, reason] of [
+				[{ domain: 'https://api.github.com' }, 'invalid-input'],
+				[{ domain: 'https://ghe.example.test' }, 'no-connection'],
+				[{ connectionId: 'wrong' }, 'no-connection'],
+				[{ expectedLogin: 'wrong' }, 'account-mismatch'],
+			] as const) {
+				assert.deepEqual(await manager.writePullRequestReview({ ...enterpriseSubmit, ...changes }), {
+					ok: false,
+					reason: reason,
+				});
+			}
+			assert.equal(mutations(calls).length, 0);
+		});
+		for (const change of [{ url: pr.url }, { id: 'other' }]) {
+			await enterpriseFixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(enterpriseSubmit), {
+						ok: false,
+						reason: 'not-found',
+					});
+					assert.equal(mutations(calls).length, 0);
+				},
+				'',
+				call =>
+					call.query.includes('query ReviewTarget')
+						? targetData({ url: enterpriseUrl, ...change })
+						: undefined,
+			);
+		}
+	});
+
+	test('checks credential changes before dispatch and suppresses stale snapshots afterwards', async () => {
+		for (const phase of ['target', 'mutation']) {
+			let change: () => Promise<boolean>;
+			await enterpriseFixture(
+				async (manager, calls, replace) => {
+					change = replace;
+					const result = await manager.writePullRequestReview(enterpriseSubmit);
+					if (phase === 'target') {
+						assert.deepEqual(result, { ok: false, reason: 'no-connection' });
+						assert.equal(mutations(calls).length, 0);
+					} else {
+						assert.ok(result.ok && result.credentialChanged);
+						assert.equal(result.snapshot, undefined);
+						assert.equal(mutations(calls).length, 1);
+					}
+				},
+				'',
+				async call => {
+					if (phase === 'target' ? call.query.startsWith('query ReviewTarget') : call.mutation) {
+						await change();
+					}
+					return undefined;
+				},
+			);
+		}
+	});
+
+	test('retains the confirmed receipt after a failed REST capability read-back', async () => {
+		await enterpriseFixture(
+			async (manager, calls) => {
+				const result = await manager.writePullRequestReview({ ...enterpriseSubmit, event: 'approve' });
+				assert.ok(result.ok && result.status === 'submitted');
+				assert.equal(result.snapshot?.supportedActions?.reply, false);
+				assert.equal(mutations(calls).length, 1);
+			},
+			'',
+			call => {
+				if (call.mutation) return submitted(0, 'APPROVED');
+				if (call.path === '/api/v3/repositories/10') {
+					return Response.json({ message: 'Unauthorized' }, { status: 401 });
+				}
+				return call.query.includes('items: reviewThreads') ? items(pr.id, []) : undefined;
+			},
+		);
+	});
+
+	test('rejects a replaced root after checking the repository ID route', async () => {
+		let reads = 0;
+		await enterpriseFixture(
+			async (manager, calls) => {
+				assert.deepEqual(await manager.writePullRequestReview(enterpriseReply), {
+					ok: false,
+					reason: 'not-found',
+				});
+				assert.equal(reads, 2);
+				assert.equal(mutations(calls).length, 0);
+			},
+			'',
+			call => {
+				if (!call.query.startsWith('query ReviewTarget') || ++reads !== 2) return undefined;
+
+				const changed = { ...thread, comments: page([{ ...root, id: 'other', url: enterpriseUrl }]) };
+				return targetData({ url: enterpriseUrl }, entity(changed));
+			},
+		);
+	});
+
+	test('isolates identical GitHub.com and GHES pull requests on the same manager', async () => {
+		await enterpriseFixture(async (manager, calls) => {
+			const cloud = await manager.getPullRequestReviews(target);
+			const cloudCalls = calls.splice(0);
+			assert.ok(cloudCalls.length > 0);
+			for (const call of cloudCalls) {
+				assert.equal(call.origin, 'https://api.github.com');
+				assert.equal(call.path, '/graphql');
+				assert.match(call.auth ?? '', /token-cloud$/);
+				assert.ok(!call.query.includes('__type('));
+			}
+			const server = await manager.getPullRequestReviews(enterpriseTarget);
+			assert.ok(cloud.ok && server.ok);
+			assert.equal('supportedActions' in cloud, false);
+			assert.equal(cloud.pullRequest.url, pr.url);
+			assert.equal(server.pullRequest.url, enterpriseUrl);
+			assert.ok(server.supportedActions?.reply);
+
+			assert.ok(calls.filter(call => call.query.includes('__type(')).every(call => call.origin === domain));
+		});
+	});
+
+	test('isolates writes to identical pull requests on two GHES installations', async () => {
+		await enterpriseFixture(async (manager, calls, _replace, store) => {
+			await store('token-other', otherDomain, 'other');
+			const other = await manager.writePullRequestReview({
+				...enterpriseSubmit,
+				domain: otherDomain,
+				connectionId: 'other',
+			});
+			assert.ok(other.ok && other.status === 'submitted');
+			assert.equal(mutations(calls).length, 1);
+			for (const call of calls.splice(0)) {
+				assert.equal(call.origin, otherDomain);
+				assert.match(call.auth ?? '', /token-other$/);
+				assert.equal(call.redirect, 'error');
+			}
+
+			const selected = await manager.writePullRequestReview(enterpriseSubmit);
+			assert.ok(selected.ok && selected.status === 'submitted');
+			assert.equal(mutations(calls).length, 1);
+		});
+	});
+
+	for (const field of [
+		'line',
+		'startLine',
+		'originalLine',
+		'originalStartLine',
+		'diffSide',
+		'startDiffSide',
+		'isOutdated',
+	]) {
+		test(`reads threads without ${field}`, async () => {
+			await enterpriseFixture(async (manager, calls) => {
+				const result = await manager.getPullRequestReviews(enterpriseTarget);
+				assert.ok(result.ok && result.supportedActions);
+				assert.ok(Object.values(result.supportedActions).every(Boolean));
+				assert.equal(result.threads.length, 1);
+				const selection = calls.find(call => call.query.includes('items: reviewThreads'))?.query;
+				assert.ok(selection);
+				assert.ok(!selection.split(/\W+/).includes(field));
+			}, `thread.${field}`);
+		});
+	}
+
+	for (const mode of ['error', 'null']) {
+		test(`keeps a minimal conversation with ${mode} introspection`, async () => {
+			await enterpriseFixture(
+				async (manager, calls) => {
+					const result = await manager.getPullRequestReviews(enterpriseTarget);
+					assert.ok(result.ok && result.supportedActions);
+					assert.ok(Object.values(result.supportedActions).every(value => !value));
+					assert.equal(result.threads[0].comments[0].id, root.id);
+					assert.equal(result.reviews[0].id, review.id);
+					assert.deepEqual(await manager.writePullRequestReview(enterpriseSubmit), unsupported);
+					assert.equal(mutations(calls).length, 0);
+				},
+				'',
+				call => {
+					if (!call.query.includes('__type(')) return undefined;
+					return mode === 'error'
+						? { errors: [{ type: 'INTROSPECTION_LIMIT_EXCEEDED', message: 'Limit exceeded' }] }
+						: {
+								data: {
+									mutation: null,
+									pr: null,
+									submit: null,
+									inline: null,
+									event: null,
+									repository: null,
+									comment: null,
+									resolve: null,
+									unresolve: null,
+									thread: null,
+									review: null,
+									dismiss: null,
+								},
+							};
+				},
+			);
+		});
+	}
+
+	for (const [type, reason] of [
+		['RATE_LIMITED', 'rate-limit'],
+		['FORBIDDEN', 'forbidden'],
+	] as const) {
+		test(`preserves ${type} during schema discovery`, async () => {
+			await enterpriseFixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.getPullRequestReviews(enterpriseTarget), {
+						ok: false,
+						reason: reason,
+					});
+					assert.equal(mutations(calls).length, 0);
+				},
+				'',
+				call =>
+					call.query.includes('query ReviewOperations')
+						? { errors: [{ message: 'Denied', type: type }] }
+						: undefined,
+			);
+		});
+	}
+
+	for (const failure of ['HTTP 502', 'network error']) {
+		const failDiscovery = () => {
+			if (failure === 'network error') throw new TypeError('Network error');
+			return Response.json({ message: 'Bad gateway' }, { status: 502 });
+		};
+
+		test(`propagates ${failure} during schema discovery on read`, async () => {
+			await enterpriseFixture(
+				async manager => {
+					assert.deepEqual(await manager.getPullRequestReviews(enterpriseTarget), {
+						ok: false,
+						reason: 'unknown',
+					});
+				},
+				'',
+				call => (call.query.includes('query ReviewEntities') ? failDiscovery() : undefined),
+			);
+		});
+
+		test(`rejects writes before dispatch on ${failure} during schema discovery`, async () => {
+			await enterpriseFixture(
+				async (manager, calls) => {
+					for (const input of [enterpriseSubmit, resolveThread]) {
+						assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: 'unknown' });
+					}
+					assert.equal(mutations(calls).length, 0);
+				},
+				'',
+				call => (call.query.includes('query ReviewOperations') ? failDiscovery() : undefined),
+			);
+		});
+
+		test(`keeps only the receipt on ${failure} during read-back discovery`, async () => {
+			let dispatched = false;
+			await enterpriseFixture(
+				async (manager, calls) => {
+					const result = await manager.writePullRequestReview({ ...enterpriseSubmit, event: 'approve' });
+					assert.ok(result.ok && result.status === 'submitted');
+					assert.equal(result.reviewId, review.id);
+					assert.equal(result.snapshot, undefined);
+					assert.equal(mutations(calls).length, 1);
+				},
+				'',
+				call => {
+					if (call.mutation) {
+						dispatched = true;
+						return submitted(0, 'APPROVED');
+					}
+					if (dispatched && call.query.includes('query ReviewObjects')) return failDiscovery();
+					return call.query.includes('items: reviewThreads') ? items(pr.id, []) : undefined;
+				},
+			);
+		});
+	}
+
+	test('keeps submissions available when only thread input discovery fails', async () => {
+		await enterpriseFixture(
+			async (manager, calls) => {
+				const read = await manager.getPullRequestReviews(enterpriseTarget);
+				assert.ok(read.ok && read.supportedActions);
+				assert.equal(read.supportedActions.comment, true);
+				assert.equal(read.supportedActions.resolve, false);
+				assert.equal(read.supportedActions.reply, false);
+				assert.deepEqual(await manager.writePullRequestReview(resolveThread), unsupported);
+				assert.equal(mutations(calls).length, 0);
+			},
+			'',
+			call =>
+				call.query.includes('query ReviewObjects')
+					? { errors: [{ message: 'Introspection disabled' }] }
+					: undefined,
+		);
+	});
+
+	test('propagates authentication failure during introspection', async () => {
+		await enterpriseFixture(
+			async (manager, calls) => {
+				assert.deepEqual(await manager.writePullRequestReview(enterpriseSubmit), {
+					ok: false,
+					reason: 'no-connection',
+				});
+				assert.equal(mutations(calls).length, 0);
+			},
+			'',
+			call =>
+				call.query.includes('query ReviewEntities')
+					? Response.json({ message: 'Bad credentials' }, { status: 401 })
+					: undefined,
+		);
+	});
+
+	test('rechecks temporarily unavailable REST controls on the next read', async () => {
+		let offline = true;
+		await enterpriseFixture(
+			async manager => {
+				const first = await manager.getPullRequestReviews(enterpriseTarget);
+				assert.ok(first.ok && first.supportedActions);
+				assert.equal(first.supportedActions.reply, false);
+				assert.equal(first.supportedActions.inline, false);
+				assert.equal(first.supportedActions.comment, true);
+				offline = false;
+				const second = await manager.getPullRequestReviews(enterpriseTarget);
+				assert.ok(second.ok && second.supportedActions?.reply && second.supportedActions.inline);
+			},
+			'',
+			call =>
+				offline && call.path.startsWith('/api/v3/')
+					? Response.json({ message: 'Busy' }, { status: 429 })
+					: undefined,
+		);
+	});
+
+	test('retains the required error following a failed optional resolver', async () => {
+		await enterpriseFixture(
+			async (manager, calls) => {
+				assert.deepEqual(await manager.writePullRequestReview(resolveThread), {
+					ok: false,
+					reason: 'not-found',
+				});
+				assert.equal(mutations(calls).length, 0);
+			},
+			'',
+			call =>
+				call.query.includes('query ReviewTarget')
+					? {
+							errors: [
+								{ message: 'Unavailable', path: ['node', 'viewerDidAuthor'] },
+								{ message: 'Gone', type: 'NOT_FOUND', path: ['entity'] },
+							],
+						}
+					: undefined,
+		);
+	});
+
+	const rootPath = '/api/v3/repositories/10/pulls/comments/4904610438';
+	for (const path of ['/api/v3/repositories/10', rootPath]) {
+		test(`rejects a node mismatch at ${path}`, async () => {
+			await enterpriseFixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(enterpriseReply), unsupported);
+					assert.ok(calls.some(c => c.path === path));
+					assert.equal(mutations(calls).length, 0);
+				},
+				'',
+				call => (call.path === path ? { node_id: 'wrong' } : undefined),
+			);
+		});
+	}
+
+	for (const [status, message, reason] of [
+		[404, 'Missing', 'unsupported'],
+		[403, 'Rate limit exceeded', 'rate-limit'],
+		[429, 'Busy', 'rate-limit'],
+		[403, 'Denied', 'forbidden'],
+		[500, 'Unavailable', 'unknown'],
+		[0, 'Network error', 'unknown'],
+	] as const) {
+		test(`classifies a failed reply preflight: ${message}`, async () => {
+			await enterpriseFixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(enterpriseReply), {
+						ok: false,
+						reason: reason,
+					});
+					assert.equal(mutations(calls).length, 0);
+				},
+				'',
+				call => {
+					if (call.path !== (status === 429 ? '/api/v3/repositories/10' : rootPath)) return undefined;
+					if (!status) throw new TypeError(message);
+					return Response.json({ message: message }, { status: status });
+				},
+			);
+		});
+	}
+
+	for (const [status, reason] of [
+		[404, 'not-found'],
+		[410, 'not-found'],
+		[405, 'unsupported'],
+		[501, 'unsupported'],
+	] as const) {
+		test(`classifies ${status} after both reply preflights without replay`, async () => {
+			await enterpriseFixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(enterpriseReply), {
+						ok: false,
+						reason: reason,
+					});
+					assert.deepEqual(
+						calls.filter(call => !call.query).map(call => call.path),
+						[
+							'/api/v3/repositories/10',
+							rootPath,
+							'/api/v3/repositories/10/pulls/5/comments/4904610438/replies',
+						],
+					);
+					assert.equal(mutations(calls).length, 1);
+				},
+				'',
+				call => (call.mutation ? Response.json({ message: 'Rejected' }, { status: status }) : undefined),
+			);
+		});
+	}
+
+	test('checks and replies to a databaseId root across a base branch change', async () => {
+		let reads = 0;
+		await enterpriseFixture(
+			async (manager, calls) => {
+				const result = await manager.writePullRequestReview(enterpriseReply);
+				assert.ok(result.ok && result.status === 'replied');
+				assert.equal(reads, 2);
+				assert.ok(calls.some(c => c.path === '/api/v3/repositories/10/pulls/comments/77'));
+				assert.equal(mutations(calls)[0].path, '/api/v3/repositories/10/pulls/5/comments/77/replies');
+			},
+			'',
+			call => {
+				if (call.query.includes('query ReviewObjects')) {
+					return {
+						data: {
+							repository: { fields: [{ name: 'databaseId' }] },
+							comment: { fields: [{ name: 'replyTo' }, { name: 'databaseId' }] },
+						},
+					};
+				}
+				if (call.query.startsWith('query ReviewTarget') && call.variables.entityId) {
+					assert.match(call.query, /nodes\s*\{\s*id databaseId/);
+					const row = entity({
+						...thread,
+						comments: page([{ ...root, url: enterpriseUrl, fullDatabaseId: undefined, databaseId: 77 }]),
+					});
+					return targetData({ url: enterpriseUrl, baseRefName: ++reads === 1 ? 'main' : 'other' }, row);
+				}
+				if (call.path === '/api/v3/repositories/10/pulls/comments/77') return { node_id: root.id };
+				if (call.mutation) return { node_id: 'reply', in_reply_to_id: 77, pull_request_review_id: 1 };
+				return undefined;
+			},
+		);
+	});
+
+	test('confirms resolution, reopening and dismissal on the installation', async () => {
+		let resolved = false;
+		let dismissed = false;
+		await enterpriseFixture(
+			async (manager, calls) => {
+				for (const action of [resolveThread, unresolveThread, dismissReview]) {
+					const result = await manager.writePullRequestReview(action);
+					assert.ok(result.ok && result.snapshot);
+					assert.equal(result.snapshot.pullRequest.domain, domain);
+					assert.equal(result.snapshot.threads[0].isResolved, action.action === 'resolve');
+					assert.equal(
+						result.snapshot.reviews[0].state,
+						action.action === 'dismiss' ? 'dismissed' : 'approved',
+					);
+				}
+				assert.equal(mutations(calls).length, 3);
+			},
+			'',
+			call => {
+				const row = {
+					...thread,
+					isResolved: resolved,
+					viewerCanResolve: !resolved,
+					viewerCanUnresolve: resolved,
+					comments: page([{ ...root, url: enterpriseUrl }]),
+				};
+				if (call.query.includes('mutation ChangeReviewThread')) {
+					resolved = !call.query.includes('unresolveReviewThread');
+					return { data: { change: { thread: { id: thread.id, isResolved: resolved } } } };
+				}
+
+				if (call.query.includes('mutation DismissReview')) {
+					dismissed = true;
+				}
+				if (call.query.startsWith('query ReviewTarget') && call.variables.entityId === thread.id) {
+					return targetData({ url: enterpriseUrl }, entity(row));
+				}
+				if (call.query.includes('items: reviewThreads')) return items(pr.id, [row]);
+				if (dismissed && call.query.includes('items: reviews')) {
+					return items(pr.id, [{ ...review, url: enterpriseUrl, state: 'DISMISSED' }]);
+				}
+				return undefined;
+			},
+		);
+	});
+	test('never follows a redirect or replays an uncertain mutation', async () => {
+		await enterpriseFixture(
+			async (manager, calls) => {
+				assert.deepEqual(await manager.writePullRequestReview(enterpriseSubmit), {
+					ok: false,
+					reason: 'outcome-unknown',
+				});
+				assert.equal(mutations(calls).length, 1);
+			},
+			'',
+			call => (call.mutation ? Response.redirect('https://api.github.com/graphql', 307) : undefined),
+		);
+	});
+
+	test('honors policy refusals without replay', async () => {
+		await enterpriseFixture(
+			async (manager, calls) => {
+				assert.deepEqual(await manager.writePullRequestReview({ ...dismiss, ...installation }), {
+					ok: false,
+					reason: 'forbidden',
+				});
+				assert.equal(mutations(calls).length, 1);
+			},
+			'',
+			call => (call.mutation ? { errors: [{ type: 'FORBIDDEN', message: 'Policy denied' }] } : undefined),
 		);
 	});
 });

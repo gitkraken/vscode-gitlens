@@ -2764,18 +2764,25 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 	async getPullRequestReviews(options: PullRequestReviewsOptions): Promise<PullRequestReviewsResult> {
 		if (options == null) return { ok: false, reason: 'invalid-input' };
-		if (options.providerId !== GitCloudHostIntegrationId.GitHub) return { ok: false, reason: 'unsupported' };
+		if (options.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && options.domain == null) {
+			return { ok: false, reason: 'unsupported' };
+		}
 
 		const input = { ...options };
 		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
 		return connection.ok
-			? connection.integration.getPullRequestReviews(input.connectionId, input, input.expectedLogin)
+			? connection.integration.getPullRequestReviews(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
+					installationOrigin: connection.installationOrigin,
+				})
 			: connection;
 	}
 
 	async writePullRequestReview(options: PullRequestReviewWriteOptions): Promise<PullRequestReviewWriteResult> {
 		if (options == null) return { ok: false, reason: 'invalid-input' };
-		if (options.providerId !== GitCloudHostIntegrationId.GitHub) return { ok: false, reason: 'unsupported' };
+		if (options.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && options.domain == null) {
+			return { ok: false, reason: 'unsupported' };
+		}
 
 		const input = { ...options };
 		if (input.action === 'submit' && Array.isArray(input.comments)) {
@@ -2784,7 +2791,10 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
 		return connection.ok
-			? connection.integration.writePullRequestReview(input.connectionId, input, input.expectedLogin)
+			? connection.integration.writePullRequestReview(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
+					installationOrigin: connection.installationOrigin,
+				})
 			: connection;
 	}
 
