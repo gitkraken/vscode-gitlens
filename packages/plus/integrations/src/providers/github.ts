@@ -13,6 +13,12 @@ import type {
 	PullRequestReviewRequestsResult,
 	PullRequestReviewRequestWriteResult,
 } from '@gitlens/git-github/api/pullRequestReviewRequests.js';
+import type {
+	GitHubPullRequestReviewWrite,
+	PullRequestReviewFailure,
+	PullRequestReviewsResult,
+	PullRequestReviewWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviews.js';
 import { gitHubPullRequestRelationshipQualifiers } from '@gitlens/git-github/api/pullRequestSearchQuery.js';
 import type {
 	GitHubPullRequestCreateTarget,
@@ -438,12 +444,53 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		);
 	}
 
+	async getPullRequestReviews(
+		connectionId: string,
+		input: GitHubPullRequestWriteTarget,
+		expectedLogin: string,
+	): Promise<PullRequestReviewsResult> {
+		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
+		return this.withReviewSession(connectionId, 'read', { expectedLogin: expectedLogin }, (api, token, options) =>
+			api.getPullRequestReviews(this, token, input, options.onUnauthorized),
+		);
+	}
+
+	async writePullRequestReview(
+		connectionId: string,
+		input: GitHubPullRequestReviewWrite,
+		expectedLogin: string,
+	): Promise<PullRequestReviewWriteResult> {
+		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
+		const result = await this.withReviewSession(
+			connectionId,
+			'write',
+			{ expectedLogin: expectedLogin },
+			(api, token, options) =>
+				api.writePullRequestReview(this, token, input, options.isSessionCurrent, options.onUnauthorized),
+		);
+		if (result.ok || result.reason === 'outcome-unknown') {
+			this.ctx.cache.deletePullRequests(undefined);
+		}
+
+		if (result.ok && result.credentialChanged) {
+			delete result.snapshot;
+		}
+
+		return result;
+	}
+
 	async getPullRequestReviewRequests(
 		connectionId: string,
 		input: GitHubPullRequestWriteTarget,
 		scope: { expectedLogin: string; installationOrigin?: string },
 	): Promise<PullRequestReviewRequestsResult> {
-		return this.withReviewRequestSession(connectionId, 'read', scope, (api, token, options) =>
+		return this.withReviewSession(connectionId, 'read', scope, (api, token, options) =>
 			api.getPullRequestReviewRequests(this, token, input, options.onUnauthorized, options.baseUrl),
 		);
 	}
@@ -453,7 +500,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		input: GitHubPullRequestReviewRequestOptionsQuery,
 		scope: { expectedLogin: string; installationOrigin?: string },
 	): Promise<PullRequestReviewRequestOptionsResult> {
-		return this.withReviewRequestSession(connectionId, 'read', scope, (api, token, options) =>
+		return this.withReviewSession(connectionId, 'read', scope, (api, token, options) =>
 			api.listPullRequestReviewRequestOptions(
 				this,
 				token,
@@ -474,7 +521,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			return { ok: false, reason: 'unsupported' };
 		}
 
-		const result = await this.withReviewRequestSession(connectionId, 'write', scope, (api, token, options) =>
+		const result = await this.withReviewSession(connectionId, 'write', scope, (api, token, options) =>
 			api.writePullRequestReviewRequests(this, token, input, options.isSessionCurrent, options.onUnauthorized),
 		);
 		if (result.ok || result.reason === 'outcome-unknown') {
@@ -486,18 +533,20 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			: result;
 	}
 
-	private async withReviewRequestSession<T extends { ok: true } | PullRequestReviewRequestFailure>(
+	private async withReviewSession<
+		T extends { ok: true } | PullRequestReviewRequestFailure | PullRequestReviewFailure,
+	>(
 		connectionId: string,
 		operation: 'read' | 'write',
 		{ expectedLogin, installationOrigin }: { expectedLogin: string; installationOrigin?: string },
 		run: PullRequestWriteRun<T>,
-	): Promise<T | PullRequestReviewRequestFailure> {
+	): Promise<T | PullRequestWriteFailure | { ok: false; reason: 'account-mismatch' }> {
 		if (typeof expectedLogin !== 'string' || !expectedLogin) return { ok: false, reason: 'invalid-input' };
 		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && installationOrigin == null) {
 			return { ok: false, reason: 'no-connection' };
 		}
 
-		return this.withPullRequestWriteSession<T | PullRequestReviewRequestFailure>(
+		return this.withPullRequestWriteSession<T | { ok: false; reason: 'account-mismatch' }>(
 			connectionId,
 			operation,
 			{
@@ -510,7 +559,9 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		);
 	}
 
-	private async withPullRequestWriteSession<T extends { ok: true } | PullRequestReviewRequestFailure>(
+	private async withPullRequestWriteSession<
+		T extends { ok: true } | PullRequestReviewRequestFailure | PullRequestReviewFailure,
+	>(
 		connectionId: string,
 		operation: 'read' | 'write',
 		{
