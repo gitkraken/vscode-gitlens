@@ -3,6 +3,7 @@ import { RequestError } from '@octokit/request-error';
 import type { RequestParameters } from '@octokit/types';
 import { getAliasErrorVerdict } from './aliasedQuery.js';
 import type { GraphqlRequest } from './enterprisePullRequestMergePolicy.js';
+import { isGitHubWriteUrlOnInstallation } from './issueWrites.js';
 import { decodeOpaqueCursor, encodeOpaqueCursor } from './opaqueCursor.js';
 import type {
 	GitHubPullRequestWriteTarget,
@@ -52,6 +53,7 @@ export type PullRequestReviewRequestsResult =
 			reviewRequests: PullRequestReviewRequests;
 			/** `undefined` when GitHub does not report the viewer's permission. */
 			canRequestReviews: boolean | undefined;
+			requestReviewsUnavailable?: 'unsupported' | 'forbidden';
 	  }
 	| PullRequestReviewRequestFailure;
 
@@ -113,6 +115,7 @@ export type PullRequestReviewRequestWriteResult =
 	| PullRequestReviewRequestFailure;
 
 export type ReviewRequestTransport = {
+	origin?: string;
 	graphql: <T>(query: string, variables: RequestParameters, intent?: 'mutation') => Promise<T | undefined>;
 	/** A read that must not report the credential as rejected after a confirmed write. */
 	readBack: GraphqlRequest;
@@ -132,6 +135,7 @@ type ReviewTarget = {
 	repository: RepositoryNode & { owner: ReviewOwner };
 	node: PullRequestNode;
 	repositoryDatabaseId: string | undefined;
+	canRerequest: boolean;
 	author: string | null;
 	users: ({ id: string; login: string } | null)[];
 	teams: ({ id: string; slug: string } | null)[];
@@ -286,11 +290,111 @@ function isComplete<T>(values: (T | undefined)[]): values is T[] {
 	return values.every(value => value !== undefined);
 }
 
+async function readReviewSchema(graphql: GraphqlRequest) {
+	type Field = { name: string };
+	const schema = await graphql<{
+		repository?: { fields?: Field[] };
+		mutation?: { fields?: Field[] };
+		input?: { inputFields?: Field[] };
+	}>(
+		`
+			query PullRequestReviewSchema {
+				repository: __type(name: "Repository") {
+					fields {
+						name
+					}
+				}
+				mutation: __type(name: "Mutation") {
+					fields {
+						name
+					}
+				}
+				input: __type(name: "RerequestReviewsInput") {
+					inputFields {
+						name
+					}
+				}
+			}
+		`,
+		{},
+	);
+	return {
+		databaseId: schema?.repository?.fields?.some(field => field.name === 'fullDatabaseId') === true,
+		rerequest:
+			schema?.mutation?.fields?.some(field => field.name === 'rerequestReviews') === true &&
+			['pullRequestId', 'userIds', 'teamIds'].every(name =>
+				schema?.input?.inputFields?.some(field => field.name === name),
+			),
+	};
+}
+
+function missingRoute(ex: unknown): boolean {
+	return (
+		pullRequestWriteFailure(ex).reason === 'not-found' ||
+		(ex instanceof RequestError && (ex.status === 405 || ex.status === 501))
+	);
+}
+
+async function enterpriseReviewRefusal(
+	target: ReviewTarget,
+	transport: ReviewRequestTransport,
+): Promise<'unsupported' | 'forbidden' | undefined> {
+	if (target.repository.viewerPermission === 'READ') return 'forbidden';
+	if (!target.canRerequest || target.repositoryDatabaseId == null) return 'unsupported';
+	if (!['ADMIN', 'MAINTAIN', 'WRITE', 'TRIAGE'].includes(target.repository.viewerPermission ?? '')) {
+		return 'forbidden';
+	}
+
+	try {
+		const { headers, data } = await transport.rest<unknown>(
+			'GET /repositories/{repository_id}/pulls/{pull_number}/requested_reviewers',
+			{ repository_id: target.repositoryDatabaseId, pull_number: target.node.number },
+		);
+		const allow = typeof headers.allow === 'string' ? headers.allow.split(',').map(method => method.trim()) : [];
+		if (
+			!isRecord(data) ||
+			!Array.isArray(data.users) ||
+			!Array.isArray(data.teams) ||
+			!allow.includes('POST') ||
+			!allow.includes('DELETE')
+		) {
+			return 'unsupported';
+		}
+
+		if (target.repository.owner.__typename === 'Organization') {
+			const teams = await transport.rest<unknown>('GET /repositories/{repository_id}/teams', {
+				repository_id: target.repositoryDatabaseId,
+				per_page: 1,
+				page: 1,
+			});
+			if (!Array.isArray(teams.data)) return 'unsupported';
+		}
+		return undefined;
+	} catch (ex) {
+		if (missingRoute(ex)) return 'unsupported';
+		if (pullRequestWriteFailure(ex).reason === 'forbidden') return 'forbidden';
+
+		throw ex;
+	}
+}
+
 async function resolveReviewTarget(
 	input: GitHubPullRequestWriteTarget,
-	graphql: GraphqlRequest,
+	{ graphql, origin }: Pick<ReviewRequestTransport, 'graphql' | 'origin'>,
 	recipients?: Recipients & { reviews: boolean },
+	userOptions = false,
 ): Promise<ReviewTarget | PullRequestWriteFailure> {
+	const schema =
+		origin == null
+			? { databaseId: true, rerequest: true }
+			: userOptions
+				? { databaseId: false, rerequest: false }
+				: await readReviewSchema(graphql).catch((ex: unknown) => {
+						const failure = pullRequestWriteFailure(ex);
+						if (failure.reason === 'rate-limit' || failure.reason === 'no-connection') throw ex;
+
+						return { databaseId: false, rerequest: false };
+					});
 	const users = recipients?.users ?? [];
 	const teams = recipients?.teams ?? [];
 	const variables: Record<string, string> = {
@@ -319,7 +423,7 @@ async function resolveReviewTarget(
 		: '';
 	const query = `query PullRequestReviewRequestTarget($owner: String!, $repo: String!, $expectedNodeId: ID!${declarations.map(d => `, ${d}`).join('')}) {
 		repository(owner: $owner, name: $repo, followRenames: false) {
-			${repositoryFields} fullDatabaseId
+			${repositoryFields} ${schema.databaseId ? 'fullDatabaseId' : ''}
 			owner { __typename login ${teamFields ? `... on Organization { ${teamFields} }` : ''} }
 		}
 		node(id: $expectedNodeId) {
@@ -365,7 +469,7 @@ async function resolveReviewTarget(
 
 	const repository = result?.repository;
 	const node = result?.node;
-	if (repository == null || !isCanonicalPullRequest(input, repository, node)) {
+	if (repository == null || !isCanonicalPullRequest(input, repository, node, origin)) {
 		return { ok: false, reason: 'not-found' };
 	}
 
@@ -410,8 +514,11 @@ async function resolveReviewTarget(
 		ok: true,
 		repository: repository,
 		node: node,
+		canRerequest: schema.rerequest,
 		repositoryDatabaseId:
-			typeof fullDatabaseId === 'string' && databaseIdPattern.test(fullDatabaseId) ? fullDatabaseId : undefined,
+			schema.databaseId && typeof fullDatabaseId === 'string' && databaseIdPattern.test(fullDatabaseId)
+				? fullDatabaseId
+				: undefined,
 		author: author,
 		users: resolvedUsers,
 		teams: resolvedTeams,
@@ -429,7 +536,7 @@ function getRecipientRejections(
 	const rejected: PullRequestReviewRecipientRejection[] = [];
 	for (const [index, login] of recipients.users.entries()) {
 		const user = target.users[index];
-		if (user == null) {
+		if (user == null || user.login.toLowerCase() !== login.toLowerCase()) {
 			rejected.push({ kind: 'user', login: login, reason: 'not-found' });
 		} else if (action !== 'remove' && user.login.toLowerCase() === author) {
 			rejected.push({ kind: 'user', login: user.login, reason: 'author' });
@@ -443,7 +550,7 @@ function getRecipientRejections(
 
 	for (const [index, slug] of recipients.teams.entries()) {
 		const team = target.teams[index];
-		if (team == null) {
+		if (team == null || team.slug.toLowerCase() !== slug.toLowerCase()) {
 			rejected.push({ kind: 'team', slug: slug, reason: 'not-found' });
 		} else {
 			resolved.teams.push(team.slug);
@@ -465,6 +572,7 @@ function getStateRefusal(target: ReviewTarget): PullRequestWriteFailure['reason'
 async function readReviewRequests(
 	target: { nodeId: string; repositoryId: string; number: number },
 	graphql: GraphqlRequest,
+	origin?: string,
 ): Promise<{ node: PullRequestNode; reviewRequests: PullRequestReviewRequests } | undefined> {
 	type Response = { node: (PullRequestNode & { __typename: string; reviewRequests?: unknown }) | null };
 	const reviewRequests: PullRequestReviewRequests = { users: [], teams: [], others: 0 };
@@ -494,6 +602,7 @@ async function readReviewRequests(
 			node.id !== target.nodeId ||
 			node.number !== target.number ||
 			node.repository?.id !== target.repositoryId ||
+			!isGitHubWriteUrlOnInstallation(node.url, origin) ||
 			requests == null
 		) {
 			return undefined;
@@ -515,25 +624,31 @@ async function readReviewRequests(
 
 export async function getGitHubPullRequestReviewRequests(
 	input: GitHubPullRequestWriteTarget,
-	graphql: GraphqlRequest,
+	request: GraphqlRequest | ReviewRequestTransport,
 ): Promise<PullRequestReviewRequestsResult> {
 	if (!isValidTarget(input)) return { ok: false, reason: 'invalid-input' };
 
+	const transport = typeof request === 'function' ? undefined : request;
+	const graphql = typeof request === 'function' ? request : request.graphql;
+	const origin = transport?.origin;
 	try {
-		const target = await resolveReviewTarget(input, graphql);
+		const target = await resolveReviewTarget(input, { graphql: graphql, origin: origin });
 		if (!target.ok) return target;
 
 		const read = await readReviewRequests(
 			{ nodeId: target.node.id, repositoryId: target.repository.id, number: target.node.number },
 			graphql,
+			origin,
 		);
 		if (read == null) return { ok: false, reason: 'unknown' };
 
+		const unavailable = transport?.origin == null ? undefined : await enterpriseReviewRefusal(target, transport);
 		return {
 			ok: true,
-			pullRequest: toSnapshot(read.node),
+			pullRequest: toSnapshot(read.node, origin),
 			reviewRequests: read.reviewRequests,
-			canRequestReviews: canRequestReviews(target.repository, read.node),
+			canRequestReviews: unavailable == null ? canRequestReviews(target.repository, read.node) : false,
+			...(unavailable != null && { requestReviewsUnavailable: unavailable }),
 		};
 	} catch (ex) {
 		return pullRequestWriteFailure(ex);
@@ -590,7 +705,7 @@ function isValidOptionsQuery(input: GitHubPullRequestReviewRequestOptionsQuery):
 
 export async function listGitHubPullRequestReviewRequestOptions(
 	input: GitHubPullRequestReviewRequestOptionsQuery,
-	transport: Pick<ReviewRequestTransport, 'graphql' | 'rest'>,
+	transport: Pick<ReviewRequestTransport, 'graphql' | 'rest' | 'origin'>,
 	account: string,
 ): Promise<PullRequestReviewRequestOptionsResult> {
 	if (!isValidOptionsQuery(input)) return { ok: false, reason: 'invalid-input' };
@@ -601,13 +716,18 @@ export async function listGitHubPullRequestReviewRequestOptions(
 	if (input.cursor != null && cursor == null) return { ok: false, reason: 'invalid-input' };
 
 	try {
-		const target = await resolveReviewTarget(input, transport.graphql);
+		const target = await resolveReviewTarget(input, transport, undefined, input.kind === 'user');
 		if (!target.ok) return target;
 
 		const { repository, node } = target;
 		if (repository.viewerPermission === 'READ') return { ok: false, reason: 'forbidden' };
 
-		const binding = { v: 1, n: node.id, a: account, q: query } as const;
+		const binding = {
+			v: 1,
+			n: node.id,
+			a: transport.origin == null ? account : JSON.stringify([transport.origin, account]),
+			q: query,
+		} as const;
 		if (
 			cursor != null &&
 			(cursor.k !== input.kind || cursor.n !== binding.n || cursor.a !== binding.a || cursor.q !== binding.q)
@@ -615,7 +735,7 @@ export async function listGitHubPullRequestReviewRequestOptions(
 			return { ok: false, reason: 'invalid-input' };
 		}
 
-		const pullRequest = toSnapshot(node);
+		const pullRequest = toSnapshot(node, transport.origin);
 		if (input.kind === 'user') {
 			// SEE: https://docs.github.com/en/rest/collaborators/collaborators#list-repository-collaborators (write access)
 			const permission = repository.viewerPermission;
@@ -656,7 +776,22 @@ export async function listGitHubPullRequestReviewRequestOptions(
 			return { ok: true, kind: 'team', pullRequest: pullRequest, teams: [], coverage: 'not-applicable' };
 		}
 
-		const page = await listTeams(target, transport.rest, query, limit, cursor?.k === 'team' ? cursor : undefined);
+		if (transport.origin != null && target.repositoryDatabaseId == null) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
+		const page = await listTeams(
+			target,
+			transport.rest,
+			query,
+			limit,
+			cursor?.k === 'team' ? cursor : undefined,
+		).catch((ex: unknown) => {
+			if (transport.origin != null && missingRoute(ex)) return null;
+
+			throw ex;
+		});
+		if (page === null) return { ok: false, reason: 'unsupported' };
 		if (page == null) return { ok: false, reason: 'unknown' };
 
 		return {
@@ -812,6 +947,18 @@ function isConfirmed(
 	);
 }
 
+function confirmsRecipientIds(
+	action: GitHubPullRequestReviewRequestWrite['action'],
+	sent: ResolvedRecipients,
+	read: PullRequestReviewRequests,
+): boolean {
+	const present = action !== 'remove';
+	return (
+		sent.userIds.every(id => read.users.some(user => user.id === id) === present) &&
+		sent.teamIds.every(id => read.teams.some(team => team.id === id) === present)
+	);
+}
+
 function dispatchFailure(ex: unknown, sent: Recipients, author: string | undefined): PullRequestReviewRequestFailure {
 	if (ex instanceof RequestError && ex.status === 422) {
 		const message = ex.message;
@@ -913,7 +1060,7 @@ export async function writeGitHubPullRequestReviewRequests(
 	let target: ReviewTarget | PullRequestWriteFailure;
 	let sent: ResolvedRecipients;
 	try {
-		target = await resolveReviewTarget(input, transport.graphql, {
+		target = await resolveReviewTarget(input, transport, {
 			...recipients,
 			reviews: action === 're-request',
 		});
@@ -921,6 +1068,19 @@ export async function writeGitHubPullRequestReviewRequests(
 
 		const refusal = getStateRefusal(target);
 		if (refusal != null) return { ok: false, reason: refusal };
+		if (transport.origin != null) {
+			const unavailable = await enterpriseReviewRefusal(target, transport);
+			if (unavailable != null) return { ok: false, reason: unavailable };
+
+			const current = await readReviewRequests(
+				{ nodeId: target.node.id, repositoryId: target.repository.id, number: target.node.number },
+				transport.graphql,
+				transport.origin,
+			);
+			if (current == null) return { ok: false, reason: 'unknown' };
+			if (current.node.state !== 'OPEN') return { ok: false, reason: 'blocked' };
+		}
+
 		if (action !== 're-request' && target.repositoryDatabaseId == null) return { ok: false, reason: 'unknown' };
 
 		const { resolved, rejected } = getRecipientRejections(target, recipients, action);
@@ -937,7 +1097,8 @@ export async function writeGitHubPullRequestReviewRequests(
 	try {
 		receipt = await dispatch(action, target, sent, transport);
 	} catch (ex) {
-		return dispatchFailure(ex, sent, target.author ?? undefined);
+		const failure = dispatchFailure(ex, sent, target.author ?? undefined);
+		if (transport.origin == null || failure.reason !== 'outcome-unknown') return failure;
 	}
 
 	const { node, repository } = target;
@@ -955,11 +1116,23 @@ export async function writeGitHubPullRequestReviewRequests(
 	const read = await readReviewRequests(
 		{ nodeId: node.id, repositoryId: repository.id, number: node.number },
 		transport.readBack,
+		transport.origin,
 	)
-		.then(result => result && { pullRequest: toSnapshot(result.node), reviewRequests: result.reviewRequests })
+		.then(
+			result =>
+				result && {
+					pullRequest: toSnapshot(result.node, transport.origin),
+					reviewRequests: result.reviewRequests,
+				},
+		)
 		.catch(() => undefined);
-	const readConfirms = read != null && isConfirmed(action, sent, toPendingSets(read.reviewRequests));
-	if (!confirmedByReceipt && !readConfirms) return { ok: false, reason: 'outcome-unknown' };
+	const readConfirms =
+		read != null &&
+		isConfirmed(action, sent, toPendingSets(read.reviewRequests)) &&
+		(transport.origin == null || confirmsRecipientIds(action, sent, read.reviewRequests));
+	if ((transport.origin != null || !confirmedByReceipt) && !readConfirms) {
+		return { ok: false, reason: 'outcome-unknown' };
+	}
 
 	return {
 		ok: true,

@@ -444,7 +444,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		scope: { expectedLogin: string; installationOrigin?: string },
 	): Promise<PullRequestReviewRequestsResult> {
 		return this.withReviewRequestSession(connectionId, 'read', scope, (api, token, options) =>
-			api.getPullRequestReviewRequests(this, token, input, options.onUnauthorized),
+			api.getPullRequestReviewRequests(this, token, input, options.onUnauthorized, options.baseUrl),
 		);
 	}
 
@@ -460,6 +460,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 				input,
 				`${connectionId}:${scope.expectedLogin.toLowerCase()}`,
 				options.onUnauthorized,
+				options.baseUrl,
 			),
 		);
 	}
@@ -470,10 +471,19 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		scope: { expectedLogin: string; installationOrigin?: string },
 	): Promise<PullRequestReviewRequestWriteResult> {
 		const result = await this.withReviewRequestSession(connectionId, 'write', scope, (api, token, options) =>
-			api.writePullRequestReviewRequests(this, token, input, options.isSessionCurrent, options.onUnauthorized),
+			api.writePullRequestReviewRequests(
+				this,
+				token,
+				input,
+				options.isSessionCurrent,
+				options.onUnauthorized,
+				options.baseUrl,
+			),
 		);
 		if (result.ok || result.reason === 'outcome-unknown') {
-			this.ctx.cache.deletePullRequests(undefined);
+			this.ctx.cache.deletePullRequests(
+				scope.installationOrigin == null ? undefined : { id: this.id, domain: scope.installationOrigin },
+			);
 		}
 
 		return result.ok && result.credentialChanged
@@ -487,7 +497,6 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		{ expectedLogin, installationOrigin }: { expectedLogin: string; installationOrigin?: string },
 		run: PullRequestWriteRun<T>,
 	): Promise<T | PullRequestReviewRequestFailure> {
-		if (installationOrigin != null) return { ok: false, reason: 'unsupported' };
 		if (typeof expectedLogin !== 'string' || !expectedLogin) return { ok: false, reason: 'invalid-input' };
 
 		return this.withPullRequestWriteSession<T | PullRequestReviewRequestFailure>(
@@ -495,6 +504,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			operation,
 			{
 				expectedLogin: expectedLogin,
+				installationOrigin: installationOrigin,
 				flagCredentialChange: true,
 				accountMismatch: { ok: false, reason: 'account-mismatch' },
 			},

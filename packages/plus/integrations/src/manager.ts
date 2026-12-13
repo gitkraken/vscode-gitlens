@@ -221,12 +221,7 @@ export type PullRequestWriteOptions = PullRequestWriteConnection & GitHubPullReq
 export type PullRequestWriteTargetOptions = PullRequestWriteConnection & GitHubPullRequestWriteTarget;
 export type PullRequestCreateCapabilityOptions = PullRequestWriteConnection & GitHubPullRequestCreateTarget;
 
-type PullRequestReviewRequestConnection = WriteConnection & {
-	/** GitHub.com only: a GitHub Enterprise Server connection answers `unsupported`. */
-	domain?: string;
-	/** The login the selected credential must authenticate as; another login answers `account-mismatch`. */
-	expectedLogin: string;
-};
+type PullRequestReviewRequestConnection = PullRequestWriteConnection & { expectedLogin: string };
 
 export type PullRequestReviewRequestsOptions = PullRequestReviewRequestConnection & GitHubPullRequestWriteTarget;
 export type PullRequestReviewRequestOptionsQuery = PullRequestReviewRequestConnection &

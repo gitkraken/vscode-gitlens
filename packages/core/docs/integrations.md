@@ -1911,20 +1911,29 @@ pull request attached to the queue entry. If the selected credential changes whi
 a write, a confirmed result still carries its status and adds `credentialChanged: true`. Use that
 status to refresh by origin and read the snapshot under the current credential.
 
-### GitHub.com pull request review requests
+### GitHub and GitHub Enterprise Server pull request review requests
 
-Three methods manage who is asked to review a GitHub.com pull request. Each one takes the same target as
-`resolvePullRequestWriteTarget` (`providerId: 'github'`, `connectionId`, `owner`, `repo`, `number` and
-`expectedNodeId`), and `expectedLogin` is required. Core checks the selected credential's live login and
-answers `account-mismatch` when it differs. A GitHub Enterprise Server connection answers `unsupported`
-before any request. A successful read or options page carries the canonical pull request snapshot. A
-successful write carries `snapshot` only when an independent read shows the change.
-`resolvePullRequestWriteTarget` reports `capabilities.requestReviews`. It is `true` on GitHub.com when the
-repository is writable, the pull request is open, and the viewer has the triage role or higher. It is
-`false` when the repository is not writable, the pull request is not open, the viewer is a reader, or on GitHub
-Enterprise Server. It is `undefined` only when none of those apply and GitHub does not report the viewer's permission;
-`canRequestReviews` follows the same rule. It is a role hint, not a promise: the token's scopes or
-fine-grained permissions can still refuse the write (see the permissions table below). The field is
+Use the same target as `resolvePullRequestWriteTarget` and supply `expectedLogin` on both hosts.
+Core checks the selected credential's live login and answers `account-mismatch` when it differs.
+For GitHub Enterprise Server, supply `providerId: 'cloud-github-enterprise'` and the installation origin in
+`domain`. The origin also scopes snapshots, option cursors and follow-up reads.
+
+**Enterprise Server compatibility.** Pending requests and user options use GraphQL even when writes are
+unavailable. Organization team options require `Repository.fullDatabaseId` and the teams endpoint by
+repository ID. A personal repository still returns `not-applicable`. Core checks the installation schema
+and the selected repository on each operation. All three writes require a usable `fullDatabaseId`,
+`rerequestReviews` with user and team IDs, and a successful GET on the requested reviewers route by ID
+whose `Allow` header explicitly includes POST and DELETE. Organization repositories also require the
+teams route by ID. A successful GET alone gives no evidence that either write is supported.
+When these requirements are missing, writes return `unsupported`. Core never substitutes a repository
+name or replaces the list. The [3.20 public schema](https://docs.github.com/en/enterprise-server@3.20/graphql/overview/public-schema)
+lacks both the repository field and the mutation.
+
+`resolvePullRequestWriteTarget` reports `capabilities.requestReviews`. The pending request read reports
+`canRequestReviews` and can include `requestReviewsUnavailable` on Enterprise Server to distinguish
+`unsupported` from `forbidden`. An open pull request, a writable repository and at least triage access
+are required. An unknown viewer permission yields `undefined` on GitHub.com and prevents Enterprise Server
+writes. The token's scopes or fine-grained permissions can still refuse the write. The field is
 optional so that hosts which build this shape themselves, such as test doubles, keep compiling. The three
 methods are required members of `IntegrationManager`; a host that implements the interface itself instead
 of using `createIntegrationManager` must add them.
@@ -1987,7 +1996,7 @@ would refuse or silently ignore answer `invalid-recipient` with `recipients` bef
 
 `request` sends one `POST /repositories/{id}/pulls/{number}/requested_reviewers` and `remove` one `DELETE` to
 the same path, where `id` is the repository's database ID (`fullDatabaseId`) from the first read. GitHub
-does not document this ID route; Core verified live that it answers like the owner and name route. A rename, or another
+does not document this ID route; Core verified live on GitHub.com that it answers like the owner and name route. A rename, or another
 repository taking the name, between the read and the write therefore cannot redirect the write. Both send
 only the named recipients, so requests added by others are kept, even if they arrive between the read and
 the write. `re-request` sends GraphQL `rerequestReviews` with the resolved node IDs. Core answers `unknown`
@@ -2004,7 +2013,11 @@ does not say which one it refused. Other failures are `forbidden`, `rate-limit`,
 `invalid-input` (any other `422`), and `blocked` when the pull request is not open or the repository is
 archived or locked. A reader gets `forbidden` before the write.
 
-GitHub's receipt for the same pull request confirms a write when it lists every requested or re-requested
+On Enterprise Server, a fresh read must confirm the change, including after a lost response. If team
+assignment substitutes members or the read cannot confirm every change, Core returns `outcome-unknown`
+without retrying.
+
+On GitHub.com, the receipt for the same pull request confirms a write when it lists every requested or re-requested
 user as pending, or every removed recipient as absent. A requested team is confirmed by the receipt alone,
 since GitHub refuses an invalid REST team with a `422` and code review assignment can replace the team with
 members. A re-requested team must appear in the receipt. A receipt with a malformed entry, or a re-request

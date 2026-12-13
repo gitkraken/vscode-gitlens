@@ -1,6 +1,7 @@
 import type { GraphqlRequest } from './enterprisePullRequestMergePolicy.js';
 
 export type PullRequestDraftSchema = {
+	reviewRequests?: boolean;
 	create: boolean;
 	markReady: boolean;
 	convertToDraft: boolean;
@@ -11,6 +12,7 @@ export type PullRequestDraftSchema = {
 };
 
 export const gitHubDraftSchema: PullRequestDraftSchema = {
+	reviewRequests: true,
 	create: true,
 	markReady: true,
 	convertToDraft: true,
@@ -95,6 +97,8 @@ export async function readEnterpriseDraftSchema(graphql: GraphqlRequest): Promis
 	const has = (members: Member[] | null | undefined, ...names: string[]) =>
 		names.every(name => members?.some(member => member?.name === name) === true);
 	return {
+		reviewRequests:
+			has(repositoryFields, 'fullDatabaseId') && has(mutation, 'rerequestReviews') && has(pr, 'reviewRequests'),
 		create: has(operations.create?.inputFields, 'draft') && has(pr, 'isDraft'),
 		markReady:
 			has(mutation, 'markPullRequestReadyForReview') && has(operations.ready?.inputFields, 'pullRequestId'),
