@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com pull request reviews and review threads (plus/integrations) ([#6328](https://github.com/gitkraken/vscode-gitlens/issues/6328))
+  - `getPullRequestReviews` reads submitted reviews, published threads and viewer capabilities for the selected connection and pull request
+  - `writePullRequestReview` submits an approval, change request or comment with optional inline threads on the reviewed commit. It also replies to threads, resolves or reopens them and dismisses submitted reviews
+  - Inline anchors are checked against the reviewed diff. Receipts identify the affected review, thread or reply, and only a confirming read supplies a snapshot
+
 ## [0.78.0] - 2026-12-13
 
 ### Added

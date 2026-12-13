@@ -469,7 +469,7 @@ function authorOf(actor: ActivityActorNode | undefined): { author?: PullRequestA
 	};
 }
 
-function fromGitHubReviewState(state: string): 'approved' | 'changes-requested' | 'commented' | 'dismissed' {
+export function fromGitHubReviewState(state: string): 'approved' | 'changes-requested' | 'commented' | 'dismissed' {
 	switch (state) {
 		case 'APPROVED':
 			return 'approved';

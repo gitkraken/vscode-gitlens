@@ -6,6 +6,10 @@ import type {
 	PullRequestReviewRequestWriteResult,
 } from '@gitlens/git-github/api/pullRequestReviewRequests.js';
 import type {
+	PullRequestReviewsResult,
+	PullRequestReviewWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviews.js';
+import type {
 	PullRequestCreateCapabilityResult,
 	PullRequestWriteResult,
 	PullRequestWriteTargetResult,
@@ -83,6 +87,8 @@ import type {
 	PullRequestReviewRequestOptionsQuery,
 	PullRequestReviewRequestsOptions,
 	PullRequestReviewRequestWriteOptions,
+	PullRequestReviewsOptions,
+	PullRequestReviewWriteOptions,
 	PullRequestSweepOptions,
 	PullRequestWriteOptions,
 	PullRequestWriteTargetOptions,
@@ -2753,6 +2759,32 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 					expectedLogin: input.expectedLogin,
 					installationOrigin: connection.installationOrigin,
 				})
+			: connection;
+	}
+
+	async getPullRequestReviews(options: PullRequestReviewsOptions): Promise<PullRequestReviewsResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+		if (options.providerId !== GitCloudHostIntegrationId.GitHub) return { ok: false, reason: 'unsupported' };
+
+		const input = { ...options };
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
+		return connection.ok
+			? connection.integration.getPullRequestReviews(input.connectionId, input, input.expectedLogin)
+			: connection;
+	}
+
+	async writePullRequestReview(options: PullRequestReviewWriteOptions): Promise<PullRequestReviewWriteResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+		if (options.providerId !== GitCloudHostIntegrationId.GitHub) return { ok: false, reason: 'unsupported' };
+
+		const input = { ...options };
+		if (input.action === 'submit' && Array.isArray(input.comments)) {
+			input.comments = Array.from(input.comments, comment => ({ ...comment }));
+		}
+
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
+		return connection.ok
+			? connection.integration.writePullRequestReview(input.connectionId, input, input.expectedLogin)
 			: connection;
 	}
 
