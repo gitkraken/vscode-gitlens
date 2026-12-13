@@ -449,6 +449,10 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		input: GitHubPullRequestWriteTarget,
 		expectedLogin: string,
 	): Promise<PullRequestReviewsResult> {
+		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
 		return this.withReviewSession(connectionId, 'read', { expectedLogin: expectedLogin }, (api, token, options) =>
 			api.getPullRequestReviews(this, token, input, options.onUnauthorized),
 		);
@@ -459,6 +463,10 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		input: GitHubPullRequestReviewWrite,
 		expectedLogin: string,
 	): Promise<PullRequestReviewWriteResult> {
+		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
 		const result = await this.withReviewSession(
 			connectionId,
 			'write',

@@ -2056,10 +2056,13 @@ A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` 
   commit SHA and `viewerCanDismiss`. The author or commit can be missing. States are `approved`,
   `changes-requested`, `commented` and `dismissed`. GitHub exposes no per-review dismissal flag. Core estimates
   it from review state and repository write access. Unknown permission yields `undefined`. Branch protection
-  and rulesets can still prevent dismissal.
+  and rulesets can still prevent dismissal. A REST reply creates a `commented` review with an empty body.
+  Core keeps it so consumers can link the reply by `reviewId`. Inline-only submissions can also have an
+  empty body, so check the linked comments before hiding an empty review.
 - `threads` lists review threads with node ID, resolution, outdated status, current and original line numbers,
   diff sides, path and published comments. A comment's `reviewId` links to its review when available.
-  An outdated line may have only its original coordinates. Use `viewerCanResolve`, `viewerCanUnresolve` and
+  Single-line threads have null `startSide`, `startLine` and `originalStartLine`. An outdated line may have
+  only its original coordinates. Use `viewerCanResolve`, `viewerCanUnresolve` and
   `viewerCanReply` as hints. GitHub makes the final access decision.
 - `viewerHasPendingReview` blocks submission and replies. Ask the viewer to finish or discard that review on
   GitHub first. Core never publishes or discards drafts. `capabilities.comment`, `capabilities.approve` and
@@ -2071,8 +2074,9 @@ Pages can reflect concurrent edits. General conversation comments still come fro
 whose timeline previews omit thread controls. Pending reviewer assignments use `getPullRequestReviewRequests`.
 
 Pass the same target to `writePullRequestReview(options: PullRequestReviewWriteOptions)` with one action.
-Core checks the open state and repository availability again. For an existing thread or review it checks
-the node type, exact ID and parent pull request before dispatch.
+All actions require a writable repository. Core requires an open pull request for submission and dismissal.
+On a closed or merged pull request, Core still allows replies, resolution and reopening when the thread's
+viewer flags permit them. Core checks the node type, exact ID and parent pull request before dispatch.
 
 | Action                   | Additional input                                                                                             | Successful receipt                                           |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
@@ -2085,10 +2089,12 @@ A change request requires a body. A comment needs a body or inline comments. Sub
 as a comment review with one entry in `comments`. Each entry needs `body`, exact repository-relative `path`,
 one-based `line` and `side` (`LEFT` for deletions, `RIGHT` for additions or context). For a range, provide
 both `startLine` and `startSide` on the same side and in the same hunk, starting before the end line.
-Core compares immutable base and head SHAs by repository ID. Missing patches, including binary files or
-files beyond GitHub's 300-file comparison limit, and unverifiable lines fail closed as `invalid-anchor`
-with the zero-based `commentIndex`. Replying to a published thread uses its root comment ID, even when
-the thread's original line has moved.
+Core compares immutable base and head SHAs by repository ID. An incorrect anchor returns `invalid-anchor` with
+the zero-based `commentIndex`. The same failure includes `unverifiable: true` when GitHub omits the patch
+or the path is missing from a comparison at GitHub's 300-file limit. Tell the viewer that the diff is
+unavailable in that case. The paginated pull request file list can change between pages and cannot be
+pinned to the approved SHA. Neither failure sends a mutation. Replying to a published thread uses its root
+comment ID, even when the thread's original line has moved.
 
 Core rechecks the target after diff validation. A changed head returns `head-changed` and a changed
 base during validation returns `base-changed`. Refresh and seek confirmation for the new diff.
@@ -2110,6 +2116,9 @@ target state for resolution and dismissal. A matching body alone cannot identify
 On `outcome-unknown`, reconcile by reading before offering another attempt. Never automatically resend.
 Other failures include `pending-review`, `account-mismatch`, `no-connection`, `invalid-input`, `blocked`,
 `forbidden`, `not-found`, `rate-limit` and `unknown`. GitHub can hide inaccessible resources behind a 404.
+After local validation, `invalid-input` can mean GitHub rejected the request, for example when a force-push
+removed the reviewed commit or GitHub rejected an inline anchor. Refresh the pull request and diff before
+asking the viewer to confirm another attempt.
 
 **Token permissions.** The table uses the corresponding REST permissions for GraphQL where available.
 Thread resolution has no REST equivalent. Its write permission is an estimate. Check GitHub's returned

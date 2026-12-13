@@ -45,7 +45,7 @@ export type GitHubPullRequestReviewWrite = GitHubPullRequestWriteTarget &
 	);
 export type PullRequestReviewFailure =
 	| { ok: false; reason: PullRequestWriteFailure['reason'] | 'account-mismatch' | 'pending-review' }
-	| { ok: false; reason: 'invalid-anchor'; commentIndex: number };
+	| { ok: false; reason: 'invalid-anchor'; commentIndex: number; unverifiable?: true };
 export type PullRequestSubmittedReview = {
 	id: string;
 	url: string;
@@ -147,7 +147,7 @@ const threadFields = `
 	comments(first: 20) { nodes { ${commentFields} } ${pageFields} }
 `;
 const reviewFields = 'id state url author {login} body commit {oid} submittedAt';
-const unknownOutcome = { ok: false, reason: 'outcome-unknown' } as const;
+const unknownOutcome = Object.freeze({ ok: false, reason: 'outcome-unknown' } as const);
 
 async function readTarget(
 	input: GitHubPullRequestWriteTarget,
@@ -214,7 +214,7 @@ async function readTarget(
 		node: node,
 		entity: entity,
 		pending: node.pending.nodes.some(r => r.viewerDidAuthor),
-		writable: node.state === 'OPEN' && isRepositoryWritable(repository),
+		writable: isRepositoryWritable(repository),
 	};
 }
 
@@ -266,12 +266,26 @@ async function collect<T>(
 function canDismiss(review: ReviewNode, target: Target): boolean | undefined {
 	return (
 		target.writable &&
+		target.node.state === 'OPEN' &&
 		(review.state === 'APPROVED' || review.state === 'CHANGES_REQUESTED') &&
 		hasWritePermission(target.repository)
 	);
 }
 
-async function readThread(thread: ThreadNode, graphql: GraphqlRequest): Promise<PullRequestReviewThread | undefined> {
+function canAddressReply(root: CommentNode | undefined, repositoryId: string): root is CommentNode {
+	return (
+		root?.replyTo === null &&
+		Boolean(root.publishedAt) &&
+		/^\d+$/.test(root.fullDatabaseId) &&
+		/^\d+$/.test(repositoryId)
+	);
+}
+
+async function readThread(
+	thread: ThreadNode,
+	graphql: GraphqlRequest,
+	target: Target,
+): Promise<PullRequestReviewThread | undefined> {
 	const nodes = await collect<CommentNode>(
 		graphql,
 		thread.id,
@@ -300,7 +314,22 @@ async function readThread(thread: ThreadNode, graphql: GraphqlRequest): Promise<
 	if (!comments.length) return undefined;
 
 	const { diffSide, startDiffSide, ...rest } = thread;
-	return { ...rest, side: diffSide, startSide: startDiffSide, comments: comments };
+	const published = target.writable && nodes[0]?.state === 'SUBMITTED';
+	return {
+		...rest,
+		side: diffSide,
+		startSide: startDiffSide,
+		startLine: startDiffSide == null ? null : thread.startLine,
+		originalStartLine: startDiffSide == null ? null : thread.originalStartLine,
+		viewerCanReply:
+			published &&
+			!target.pending &&
+			thread.viewerCanReply &&
+			canAddressReply(nodes[0], target.repository.fullDatabaseId),
+		viewerCanResolve: published && !thread.isResolved && thread.viewerCanResolve,
+		viewerCanUnresolve: published && thread.isResolved && thread.viewerCanUnresolve,
+		comments: comments,
+	};
 }
 
 export async function getGitHubPullRequestReviews(
@@ -345,13 +374,13 @@ export async function getGitHubPullRequestReviews(
 			'reviewThreads',
 			threadFields,
 		)) {
-			const row = await readThread(thread, graphql);
+			const row = await readThread(thread, graphql, target);
 			if (row) {
 				threads.push(row);
 			}
 		}
 
-		const comment = writable && !pending;
+		const comment = writable && node.state === 'OPEN' && !pending;
 		return {
 			ok: true,
 			pullRequest: toSnapshot(node),
@@ -409,7 +438,9 @@ function validWrite(input: GitHubPullRequestReviewWrite): boolean {
 
 function checkTarget(input: GitHubPullRequestReviewWrite, target: Target): PullRequestReviewFailure | undefined {
 	const { entity, node } = target;
-	if (!target.writable) return { ok: false, reason: 'blocked' };
+	if (!target.writable || ((input.action === 'submit' || input.action === 'dismiss') && node.state !== 'OPEN')) {
+		return { ok: false, reason: 'blocked' };
+	}
 	if ((input.action === 'submit' || input.action === 'reply') && target.pending) {
 		return { ok: false, reason: 'pending-review' };
 	}
@@ -503,7 +534,7 @@ async function submit(
 	}));
 	const data = await transport.graphql<{
 		addPullRequestReview: {
-			pullRequestReview: ReviewNode & {
+			pullRequestReview: Pick<ReviewNode, 'id' | 'state' | 'commit'> & {
 				pullRequest: { id: string; headRefOid: string };
 				comments: { totalCount: number };
 			};
@@ -557,12 +588,7 @@ async function dispatch(
 	if (input.action === 'submit') return submit(input, node.id, transport);
 	if (input.action === 'reply') {
 		const root = entity && 'comments' in entity ? entity.comments.nodes[0] : undefined;
-		if (
-			root?.replyTo !== null ||
-			!root.publishedAt ||
-			!/^\d+$/.test(root.fullDatabaseId) ||
-			!/^\d+$/.test(repository.fullDatabaseId)
-		) {
+		if (!canAddressReply(root, repository.fullDatabaseId)) {
 			return { ok: false, reason: 'blocked' };
 		}
 

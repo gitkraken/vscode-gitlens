@@ -2,6 +2,8 @@ import { diffHunkRegex } from '@gitlens/git/parsers/diffParser.js';
 import type { ReviewRequestTransport } from './pullRequestReviewRequests.js';
 import type { PullRequestReviewFailure, PullRequestReviewInlineComment } from './pullRequestReviews.js';
 
+const comparisonFileLimit = 300;
+
 function validLine(line: number): boolean {
 	return Number.isInteger(line) && line > 0 && line <= 2147483647;
 }
@@ -80,8 +82,12 @@ export async function validateReviewAnchors(
 	if (data.base_commit?.sha !== base || !Array.isArray(data.files)) return { ok: false, reason: 'unknown' };
 
 	for (const [index, comment] of comments.entries()) {
-		const patch = data.files.find(file => file.filename === comment.path)?.patch;
-		if (!patch || !containsAnchor(patch, comment)) {
+		const file = data.files.find(item => item.filename === comment.path);
+		if (file == null ? data.files.length >= comparisonFileLimit : !file.patch) {
+			return { ok: false, reason: 'invalid-anchor', commentIndex: index, unverifiable: true };
+		}
+
+		if (!file?.patch || !containsAnchor(file.patch, comment)) {
 			return { ok: false, reason: 'invalid-anchor', commentIndex: index };
 		}
 	}

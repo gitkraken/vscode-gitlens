@@ -56,9 +56,9 @@ export type {
 	PullRequestCreateCapabilityOptions,
 	PullRequestReviewRequestOptionsQuery,
 	PullRequestReviewRequestsOptions,
+	PullRequestReviewRequestWriteOptions,
 	PullRequestReviewsOptions,
 	PullRequestReviewWriteOptions,
-	PullRequestReviewRequestWriteOptions,
 	PullRequestSweepOptions,
 	PullRequestWriteOptions,
 	PullRequestWriteTargetOptions,
@@ -277,14 +277,14 @@ export type {
 	PullRequestReviewUser,
 } from '@gitlens/git-github/api/pullRequestReviewRequests.js';
 export type {
-	PullRequestReviewsResult,
-	PullRequestReviewWriteResult,
 	PullRequestReviewFailure,
 	PullRequestReviewInlineComment,
-	PullRequestSubmittedReview,
+	PullRequestReviewsResult,
+	PullRequestReviewsSnapshot,
 	PullRequestReviewThread,
 	PullRequestReviewThreadComment,
-	PullRequestReviewsSnapshot,
+	PullRequestReviewWriteResult,
+	PullRequestSubmittedReview,
 } from '@gitlens/git-github/api/pullRequestReviews.js';
 
 /**
