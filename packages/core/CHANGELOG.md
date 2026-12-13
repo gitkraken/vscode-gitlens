@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-13
+
+### Added
+
+- Adds read-only GitHub Enterprise Server support for pull request review requests (plus/integrations) ([#6640](https://github.com/gitkraken/vscode-gitlens/pull/6640)):
+  - `getPullRequestReviewRequests` reads pending requests for the selected installation and account. The optional `requestReviewsUnavailable` field distinguishes an unsupported operation from a known permission refusal
+  - `listPullRequestReviewRequestOptions` pages eligible users. Organization team options require `Repository.fullDatabaseId` and the repository teams endpoint by ID
+  - `writePullRequestReviewRequests` continues to return `unsupported` on GitHub Enterprise Server
+
 ## [0.77.0] - 2026-12-12
 
 ### Added
@@ -1800,7 +1809,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.77.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.78.0...core
+[0.78.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.77.0...releases/core/v0.78.0
 [0.77.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.76.0...releases/core/v0.77.0
 [0.76.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.75.0...releases/core/v0.76.0
 [0.75.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.2...releases/core/v0.75.0
