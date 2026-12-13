@@ -6,11 +6,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-13
+
 ### Added
 
 - Adds GitHub Enterprise Server pull request reviews and review threads (plus/integrations) ([#6650](https://github.com/gitkraken/vscode-gitlens/issues/6650))
   - `getPullRequestReviews` reports `supportedActions` for the selected installation. Pass its full origin as `domain` to both review methods
   - `writePullRequestReview` supports review decisions, inline comments, replies, thread resolution and reopening, and dismissal where available. Core checks repository and root comment IDs on the selected installation before each reply. Live verification covered GHES 3.16.1
+  - GitHub Enterprise Server connections no longer answer `unsupported` to both methods before any request. Hosts that relied on that refusal must check the provider themselves, and should read `supportedActions` from each snapshot before offering an action
 
 ## [0.79.0] - 2026-12-13
 
@@ -1825,7 +1828,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.79.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.80.0...core
+[0.80.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.79.0...releases/core/v0.80.0
 [0.79.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.78.0...releases/core/v0.79.0
 [0.78.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.77.0...releases/core/v0.78.0
 [0.77.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.76.0...releases/core/v0.77.0
