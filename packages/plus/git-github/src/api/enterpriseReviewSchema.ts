@@ -35,6 +35,8 @@ function names(fields: Members | undefined): Set<string> {
 }
 
 function unavailableSchema(ex: unknown): undefined {
+	if (!(ex instanceof GraphqlResponseError)) throw ex;
+
 	const { reason } = pullRequestWriteFailure(ex);
 	if (reason === 'rate-limit' || reason === 'no-connection' || reason === 'forbidden') throw ex;
 

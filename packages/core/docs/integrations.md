@@ -2080,10 +2080,11 @@ individual controls without hiding the conversation. Without a diff side the lin
 Treat a thread with unavailable outdated status as outdated. For REST operations Core uses positive numeric
 IDs from `fullDatabaseId` or `databaseId`. Inline submission requires a successful comparison by repository ID.
 
-Treat `inline` and `reply` as hints for this pull request at the time of the read. A failed REST probe can
-temporarily turn either flag off. Refresh before deciding which controls to show. Never cache these flags
-across pull requests or for the whole installation. If an introspection query fails, Core omits the optional
-fields and actions that depend on it. Authentication and rate-limit errors still propagate from discovery.
+Treat every `supportedActions` flag as a hint for this pull request at the time of the read. Never cache
+these flags across reads. A failed REST probe can temporarily turn off `inline` or `reply`. If GraphQL
+rejects an introspection query, Core omits the optional fields and actions that depend on it. Transport,
+authentication, permission and rate-limit errors during discovery fail the read or prevent dispatch.
+If discovery fails during confirmation, Core returns the mutation receipt without a snapshot.
 
 On every GHES version, Core checks the REST repository by numeric ID against its GraphQL node ID. Before
 posting a reply it also fetches the root comment by numeric ID, matches its node ID and rechecks the thread

@@ -131,15 +131,16 @@ async function fixture(
 		manager: ReturnType<typeof createIntegrationService>,
 		calls: Request[],
 		replace: () => Promise<boolean>,
+		store: (token: string, origin: string, connectionId: string) => Promise<boolean>,
 	) => Promise<void>,
 	override?: (call: Request) => object | undefined | Promise<object | undefined>,
 	domain?: string,
 ) {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
-	const store = (token: string, origin?: string) =>
+	const store = (token: string, origin?: string, connectionId = target.connectionId) =>
 		configured.storeSession(origin ? GitSelfManagedHostIntegrationId.CloudGitHubEnterprise : target.providerId, {
-			id: target.connectionId,
+			id: connectionId,
 			accessToken: token,
 			account: { id: 'viewer', label: 'Viewer' },
 			scopes: ['repo'],
@@ -188,7 +189,7 @@ async function fixture(
 	runtime.http.fetchMutation = (url, init) => handle(url, init, true);
 	const manager = createIntegrationService(runtime);
 	try {
-		await run(manager, calls, () => store('changed', domain));
+		await run(manager, calls, () => store('changed', domain), store);
 		for (const call of calls) {
 			if (domain) {
 				assert.equal(call.origin, domain);
@@ -867,6 +868,7 @@ suite('IntegrationManager GitHub pull request reviews', () => {
 });
 
 const domain = 'https://ghe.example.test:8443';
+const otherDomain = 'https://other.example.test';
 const installation = { providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise, domain: domain };
 const enterpriseTarget = { ...target, ...installation };
 const enterpriseSubmit = { ...submit, ...installation };
@@ -883,18 +885,18 @@ function enterpriseFixture(run: Parameters<typeof fixture>[0], missing = '', ove
 			.map(name => ({ name: name }));
 	const fields = (scope: string, values: string) => ({ fields: members(scope, values) });
 	const input = (scope: string, values: string) => ({ inputFields: members(scope, values) });
-	const published = { ...root, url: enterpriseUrl };
-	const row = { ...thread, comments: page([published]) };
-	const decision = { ...review, url: enterpriseUrl };
 	return fixture(
 		run,
 		async call => {
-			if (call.origin !== domain) return undefined;
+			if (call.origin !== domain && call.origin !== otherDomain) return undefined;
 
 			const result = await override?.(call);
 			if (result) return result;
 
 			const { query, path, variables } = call;
+			const url = pr.url.replace('https://github.com', call.origin);
+			const row = { ...thread, comments: page([{ ...root, url: url }]) };
+			const decision = { ...review, url: url };
 			if (query.includes('query ReviewOperations')) {
 				return {
 					data: {
@@ -933,7 +935,7 @@ function enterpriseFixture(run: Parameters<typeof fixture>[0], missing = '', ove
 			}
 			if (query.startsWith('query ReviewTarget')) {
 				const response = targetData(
-					{ url: enterpriseUrl },
+					{ url: url },
 					variables.entityId === review.id ? entity(decision) : entity(row),
 				);
 				return {
@@ -1234,6 +1236,28 @@ suite('IntegrationManager GitHub Enterprise Server reviews', () => {
 		});
 	});
 
+	test('isolates writes to identical pull requests on two GHES installations', async () => {
+		await enterpriseFixture(async (manager, calls, _replace, store) => {
+			await store('token-other', otherDomain, 'other');
+			const other = await manager.writePullRequestReview({
+				...enterpriseSubmit,
+				domain: otherDomain,
+				connectionId: 'other',
+			});
+			assert.ok(other.ok && other.status === 'submitted');
+			assert.equal(mutations(calls).length, 1);
+			for (const call of calls.splice(0)) {
+				assert.equal(call.origin, otherDomain);
+				assert.match(call.auth ?? '', /token-other$/);
+				assert.equal(call.redirect, 'error');
+			}
+
+			const selected = await manager.writePullRequestReview(enterpriseSubmit);
+			assert.ok(selected.ok && selected.status === 'submitted');
+			assert.equal(mutations(calls).length, 1);
+		});
+	});
+
 	for (const field of [
 		'line',
 		'startLine',
@@ -1312,6 +1336,61 @@ suite('IntegrationManager GitHub Enterprise Server reviews', () => {
 					call.query.includes('query ReviewOperations')
 						? { errors: [{ message: 'Denied', type: type }] }
 						: undefined,
+			);
+		});
+	}
+
+	for (const failure of ['HTTP 502', 'network error']) {
+		const failDiscovery = () => {
+			if (failure === 'network error') throw new TypeError('Network error');
+			return Response.json({ message: 'Bad gateway' }, { status: 502 });
+		};
+
+		test(`propagates ${failure} during schema discovery on read`, async () => {
+			await enterpriseFixture(
+				async manager => {
+					assert.deepEqual(await manager.getPullRequestReviews(enterpriseTarget), {
+						ok: false,
+						reason: 'unknown',
+					});
+				},
+				'',
+				call => (call.query.includes('query ReviewEntities') ? failDiscovery() : undefined),
+			);
+		});
+
+		test(`rejects writes before dispatch on ${failure} during schema discovery`, async () => {
+			await enterpriseFixture(
+				async (manager, calls) => {
+					for (const input of [enterpriseSubmit, resolveThread]) {
+						assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: 'unknown' });
+					}
+					assert.equal(mutations(calls).length, 0);
+				},
+				'',
+				call => (call.query.includes('query ReviewOperations') ? failDiscovery() : undefined),
+			);
+		});
+
+		test(`keeps only the receipt on ${failure} during read-back discovery`, async () => {
+			let dispatched = false;
+			await enterpriseFixture(
+				async (manager, calls) => {
+					const result = await manager.writePullRequestReview({ ...enterpriseSubmit, event: 'approve' });
+					assert.ok(result.ok && result.status === 'submitted');
+					assert.equal(result.reviewId, review.id);
+					assert.equal(result.snapshot, undefined);
+					assert.equal(mutations(calls).length, 1);
+				},
+				'',
+				call => {
+					if (call.mutation) {
+						dispatched = true;
+						return submitted(0, 'APPROVED');
+					}
+					if (dispatched && call.query.includes('query ReviewObjects')) return failDiscovery();
+					return call.query.includes('items: reviewThreads') ? items(pr.id, []) : undefined;
+				},
 			);
 		});
 	}
