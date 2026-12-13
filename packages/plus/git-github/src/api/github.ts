@@ -3957,10 +3957,14 @@ export class GitHubApi {
 		token: GitHubTokenInfo,
 		input: GitHubPullRequestWriteTarget,
 		onUnauthorized: () => void,
+		baseUrl?: string,
 	): Promise<PullRequestReviewRequestsResult> {
+		if (provider.id !== 'github' && baseUrl == null) return { ok: false, reason: 'no-connection' };
+
 		return getGitHubPullRequestReviewRequests(
 			input,
-			this.reviewRequestTransport(provider, token, onUnauthorized, () => Promise.resolve(true)).graphql,
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
+			baseUrl == null ? undefined : new URL(baseUrl).origin,
 		);
 	}
 
@@ -3970,11 +3974,15 @@ export class GitHubApi {
 		input: GitHubPullRequestReviewRequestOptionsQuery,
 		account: string,
 		onUnauthorized: () => void,
+		baseUrl?: string,
 	): Promise<PullRequestReviewRequestOptionsResult> {
+		if (provider.id !== 'github' && baseUrl == null) return { ok: false, reason: 'no-connection' };
+
 		return listGitHubPullRequestReviewRequestOptions(
 			input,
-			this.reviewRequestTransport(provider, token, onUnauthorized, () => Promise.resolve(true)),
+			this.reviewRequestTransport(provider, token, onUnauthorized, () => Promise.resolve(true), baseUrl),
 			account,
+			baseUrl == null ? undefined : new URL(baseUrl).origin,
 		);
 	}
 
@@ -3985,6 +3993,8 @@ export class GitHubApi {
 		isSessionCurrent: () => Promise<boolean>,
 		onUnauthorized: () => void,
 	): Promise<PullRequestReviewRequestWriteResult> {
+		if (provider.id !== 'github') return { ok: false, reason: 'unsupported' };
+
 		return writeGitHubPullRequestReviewRequests(
 			input,
 			this.reviewRequestTransport(provider, token, onUnauthorized, isSessionCurrent),
@@ -3996,10 +4006,11 @@ export class GitHubApi {
 		token: GitHubTokenInfo,
 		onUnauthorized: () => void,
 		isSessionCurrent: () => Promise<boolean>,
+		baseUrl?: string,
 	): ReviewRequestTransport {
 		return {
 			graphql: (query, variables, intent) =>
-				this.writeGraphql(provider, token, query, variables, onUnauthorized, undefined, intent),
+				this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl, intent),
 			readBack: (query, variables) => this.writeGraphql(provider, token, query, variables),
 			rest: async (route, params) => {
 				const read = route.startsWith('GET ');
@@ -4010,7 +4021,9 @@ export class GitHubApi {
 					() =>
 						this.getDefaults(token.accessToken, request)(route, {
 							...params,
-							headers: { 'x-github-next-global-id': '1' },
+							...(baseUrl == null
+								? { headers: { 'x-github-next-global-id': '1' } }
+								: { baseUrl: baseUrl }),
 							request: { redirect: 'error', ...(fetch != null && { fetch: fetch }) },
 						}),
 					read,

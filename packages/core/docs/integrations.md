@@ -1911,13 +1911,26 @@ pull request attached to the queue entry. If the selected credential changes whi
 a write, a confirmed result still carries its status and adds `credentialChanged: true`. Use that
 status to refresh by origin and read the snapshot under the current credential.
 
-### GitHub.com pull request review requests
+### GitHub and GitHub Enterprise Server pull request review requests
 
-Three methods manage who is asked to review a GitHub.com pull request. Each one takes the same target as
-`resolvePullRequestWriteTarget` (`providerId: 'github'`, `connectionId`, `owner`, `repo`, `number` and
-`expectedNodeId`), and `expectedLogin` is required. Core checks the selected credential's live login and
-answers `account-mismatch` when it differs. A GitHub Enterprise Server connection answers `unsupported`
-before any request. A successful read or options page carries the canonical pull request snapshot. A
+**Enterprise Server support is read-only.** Use the same target as `resolvePullRequestWriteTarget` with
+`providerId: 'cloud-github-enterprise'`, the installation origin in `domain`, and the selected connection's
+`expectedLogin`. Pending requests and user options use GraphQL without schema introspection.
+Team options on a personal repository return `not-applicable`. For organizations, Core reads
+`Repository.fullDatabaseId` by canonical node ID and uses only `GET /repositories/{id}/teams`.
+A missing field or unavailable route returns `unsupported`. The
+[3.20 public schema](https://docs.github.com/en/enterprise-server@3.20/graphql/overview/public-schema)
+lacks both the repository field and `rerequestReviews`.
+
+Both `capabilities.requestReviews` and `canRequestReviews` are always false on Enterprise Server.
+The pending request read reports `requestReviewsUnavailable: 'unsupported'` unless the viewer has
+`READ` permission, which reports `'forbidden'`. All three write actions return `unsupported` before
+any network request. A successful read does not establish support for incremental writes.
+
+**GitHub.com.** All three methods use `providerId: 'github'`, `connectionId`, `owner`, `repo`,
+`number`, `expectedNodeId` and `expectedLogin`. On both hosts, reads check the live login and
+return `account-mismatch` on a mismatch. GitHub.com writes also check the live login.
+A successful read or options page carries the canonical pull request snapshot. A
 successful write carries `snapshot` only when an independent read shows the change.
 `resolvePullRequestWriteTarget` reports `capabilities.requestReviews`. It is `true` on GitHub.com when the
 repository is writable, the pull request is open, and the viewer has the triage role or higher. It is
@@ -1955,7 +1968,7 @@ by slug and name across pages. A personal repository answers an empty page with 
 Options are the candidates the viewer can see, not a promise that GitHub accepts them, and a missing option
 is a coverage limit, not a refusal. A page with a missing or malformed entry, or that reports another page
 without its cursor, answers `unknown` rather than a shorter list. A `cursor` appears only when another page
-exists. It is bound to the pull request node, the connection and login, the kind and the query. Any other
+exists. It is bound to the installation, pull request node, connection and login, kind and query. Any other
 combination answers `invalid-input`.
 
 GitHub checks each operation against the token separately. GitHub documents fine-grained permissions only for
@@ -1976,7 +1989,7 @@ So a token that can request reviews can still fail to list teams. GitHub answers
 a resource the token cannot see, so a `not-found` from the target read or the team options can also mean
 missing access rather than a missing pull request or repository.
 
-**Writes.** Recipients are deduplicated case-insensitively (up to 100 of each kind), and at least one is
+**GitHub.com writes.** Recipients are deduplicated case-insensitively (up to 100 of each kind), and at least one is
 required. Core first reads the target and resolves every user and team, for every action. Recipients GitHub
 would refuse or silently ignore answer `invalid-recipient` with `recipients` before any write:
 

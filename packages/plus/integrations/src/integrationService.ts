@@ -2756,21 +2756,13 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			: connection;
 	}
 
-	private getGitHubReviewRequestConnection(
-		input: PullRequestReviewRequestsOptions,
-	): ReturnType<IntegrationService['getGitHubWriteConnection']> {
-		return input.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise
-			? Promise.resolve({ ok: false, reason: 'unsupported' })
-			: this.getGitHubWriteConnection(input, 'pull-request');
-	}
-
 	async getPullRequestReviewRequests(
 		options: PullRequestReviewRequestsOptions,
 	): Promise<PullRequestReviewRequestsResult> {
 		if (options == null) return { ok: false, reason: 'invalid-input' };
 
 		const input = { ...options };
-		const connection = await this.getGitHubReviewRequestConnection(input);
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
 		return connection.ok
 			? connection.integration.getPullRequestReviewRequests(input.connectionId, input, {
 					expectedLogin: input.expectedLogin,
@@ -2785,7 +2777,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		if (options == null) return { ok: false, reason: 'invalid-input' };
 
 		const input = { ...options };
-		const connection = await this.getGitHubReviewRequestConnection(input);
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
 		return connection.ok
 			? connection.integration.listPullRequestReviewRequestOptions(input.connectionId, input, {
 					expectedLogin: input.expectedLogin,
@@ -2799,8 +2791,12 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	): Promise<PullRequestReviewRequestWriteResult> {
 		if (options == null) return { ok: false, reason: 'invalid-input' };
 
+		if (options.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
 		const input = { ...options };
-		const connection = await this.getGitHubReviewRequestConnection(input);
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
 		return connection.ok
 			? connection.integration.writePullRequestReviewRequests(input.connectionId, input, {
 					expectedLogin: input.expectedLogin,

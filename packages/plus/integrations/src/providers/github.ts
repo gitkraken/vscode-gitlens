@@ -444,7 +444,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		scope: { expectedLogin: string; installationOrigin?: string },
 	): Promise<PullRequestReviewRequestsResult> {
 		return this.withReviewRequestSession(connectionId, 'read', scope, (api, token, options) =>
-			api.getPullRequestReviewRequests(this, token, input, options.onUnauthorized),
+			api.getPullRequestReviewRequests(this, token, input, options.onUnauthorized, options.baseUrl),
 		);
 	}
 
@@ -460,6 +460,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 				input,
 				`${connectionId}:${scope.expectedLogin.toLowerCase()}`,
 				options.onUnauthorized,
+				options.baseUrl,
 			),
 		);
 	}
@@ -469,6 +470,10 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		input: GitHubPullRequestReviewRequestWrite,
 		scope: { expectedLogin: string; installationOrigin?: string },
 	): Promise<PullRequestReviewRequestWriteResult> {
+		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise || scope.installationOrigin != null) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
 		const result = await this.withReviewRequestSession(connectionId, 'write', scope, (api, token, options) =>
 			api.writePullRequestReviewRequests(this, token, input, options.isSessionCurrent, options.onUnauthorized),
 		);
@@ -487,14 +492,17 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		{ expectedLogin, installationOrigin }: { expectedLogin: string; installationOrigin?: string },
 		run: PullRequestWriteRun<T>,
 	): Promise<T | PullRequestReviewRequestFailure> {
-		if (installationOrigin != null) return { ok: false, reason: 'unsupported' };
 		if (typeof expectedLogin !== 'string' || !expectedLogin) return { ok: false, reason: 'invalid-input' };
+		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && installationOrigin == null) {
+			return { ok: false, reason: 'no-connection' };
+		}
 
 		return this.withPullRequestWriteSession<T | PullRequestReviewRequestFailure>(
 			connectionId,
 			operation,
 			{
 				expectedLogin: expectedLogin,
+				installationOrigin: installationOrigin,
 				flagCredentialChange: true,
 				accountMismatch: { ok: false, reason: 'account-mismatch' },
 			},
