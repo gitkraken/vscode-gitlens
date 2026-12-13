@@ -301,7 +301,7 @@ export function pullRequestWriteFailure(
 	return phase != null && failure.reason === 'unknown' ? { ok: false, reason: 'outcome-unknown' } : failure;
 }
 
-function hasWritePermission(repository: RepositoryNode): boolean | undefined {
+export function hasWritePermission(repository: RepositoryNode): boolean | undefined {
 	const { viewerPermission } = repository;
 	return viewerPermission == null
 		? undefined

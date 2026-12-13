@@ -57,6 +57,8 @@ export type {
 	PullRequestReviewRequestOptionsQuery,
 	PullRequestReviewRequestsOptions,
 	PullRequestReviewRequestWriteOptions,
+	PullRequestReviewsOptions,
+	PullRequestReviewWriteOptions,
 	PullRequestSweepOptions,
 	PullRequestWriteOptions,
 	PullRequestWriteTargetOptions,
@@ -274,6 +276,16 @@ export type {
 	PullRequestReviewTeam,
 	PullRequestReviewUser,
 } from '@gitlens/git-github/api/pullRequestReviewRequests.js';
+export type {
+	PullRequestReviewFailure,
+	PullRequestReviewInlineComment,
+	PullRequestReviewsResult,
+	PullRequestReviewsSnapshot,
+	PullRequestReviewThread,
+	PullRequestReviewThreadComment,
+	PullRequestReviewWriteResult,
+	PullRequestSubmittedReview,
+} from '@gitlens/git-github/api/pullRequestReviews.js';
 
 /**
  * Construct an `@gitlens/integrations` manager bound to the supplied runtime.

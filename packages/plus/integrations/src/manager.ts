@@ -8,6 +8,11 @@ import type {
 	PullRequestReviewRequestWriteResult,
 } from '@gitlens/git-github/api/pullRequestReviewRequests.js';
 import type {
+	GitHubPullRequestReviewWrite,
+	PullRequestReviewsResult,
+	PullRequestReviewWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviews.js';
+import type {
 	GitHubPullRequestCreateTarget,
 	GitHubPullRequestWrite,
 	GitHubPullRequestWriteTarget,
@@ -224,6 +229,8 @@ export type PullRequestCreateCapabilityOptions = PullRequestWriteConnection & Gi
 type PullRequestReviewRequestConnection = PullRequestWriteConnection & { expectedLogin: string };
 
 export type PullRequestReviewRequestsOptions = PullRequestReviewRequestConnection & GitHubPullRequestWriteTarget;
+export type PullRequestReviewsOptions = PullRequestReviewRequestsOptions;
+export type PullRequestReviewWriteOptions = PullRequestReviewRequestConnection & GitHubPullRequestReviewWrite;
 export type PullRequestReviewRequestOptionsQuery = PullRequestReviewRequestConnection &
 	GitHubPullRequestReviewRequestOptionsQuery;
 export type PullRequestReviewRequestWriteOptions = PullRequestReviewRequestConnection &
@@ -1491,6 +1498,8 @@ export interface IntegrationManager {
 		options: PullRequestCreateCapabilityOptions,
 	): Promise<PullRequestCreateCapabilityResult>;
 	writePullRequest(options: PullRequestWriteOptions): Promise<PullRequestWriteResult>;
+	getPullRequestReviews(options: PullRequestReviewsOptions): Promise<PullRequestReviewsResult>;
+	writePullRequestReview(options: PullRequestReviewWriteOptions): Promise<PullRequestReviewWriteResult>;
 	getPullRequestReviewRequests(options: PullRequestReviewRequestsOptions): Promise<PullRequestReviewRequestsResult>;
 	listPullRequestReviewRequestOptions(
 		options: PullRequestReviewRequestOptionsQuery,

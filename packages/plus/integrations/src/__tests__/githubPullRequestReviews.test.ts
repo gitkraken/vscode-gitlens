@@ -1,0 +1,856 @@
+import * as assert from 'node:assert/strict';
+import { suite, test } from 'mocha';
+import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
+import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
+import { createIntegrationService } from '../integrationService.js';
+import { createFakeRuntime } from './fakeRuntime.js';
+
+const target = {
+	providerId: GitCloudHostIntegrationId.GitHub,
+	connectionId: 'selected',
+	expectedLogin: 'Viewer',
+	owner: 'org',
+	repo: 'repo',
+	number: 5,
+	expectedNodeId: 'PR_5',
+};
+const head = 'b'.repeat(40);
+const base = 'a'.repeat(40);
+const inline = { path: 'src/file.ts', line: 4, side: 'RIGHT', body: 'Change this' } as const;
+const submit = { ...target, action: 'submit', expectedHeadSha: head, event: 'comment', body: 'Feedback' } as const;
+const reply = { ...target, action: 'reply', threadId: 'Thread', body: 'Answer' } as const;
+const dismiss = { ...target, action: 'dismiss', reviewId: 'Review', message: 'Fixed' } as const;
+const identity = { id: 'Repo', owner: { login: 'Org' }, name: 'Repo' };
+const pr = {
+	__typename: 'PullRequest',
+	repository: identity,
+	id: 'PR_5',
+	number: 5,
+	url: 'https://github.com/Org/Repo/pull/5',
+	title: 'Title',
+	body: 'Description',
+	state: 'OPEN',
+	baseRefName: 'main',
+	baseRefOid: base,
+	headRefOid: head,
+	isDraft: false,
+	viewerDidAuthor: false,
+	pending: { nodes: [] },
+};
+const review = {
+	id: 'Review',
+	state: 'APPROVED',
+	author: { login: 'Viewer' },
+	url: pr.url,
+	body: 'Feedback',
+	submittedAt: '2026-01-01T00:00:00Z',
+	commit: { oid: head },
+};
+const root = {
+	id: 'Comment',
+	fullDatabaseId: '4904610438',
+	replyTo: null,
+	state: 'SUBMITTED',
+	publishedAt: review.submittedAt,
+	body: 'Root',
+	url: pr.url,
+	author: review.author,
+	pullRequestReview: { id: review.id },
+};
+const page = (nodes: (object | null)[], next?: string) => ({
+	nodes: nodes,
+	pageInfo: { hasNextPage: next != null, endCursor: next ?? null },
+});
+const thread = {
+	id: 'Thread',
+	path: inline.path,
+	line: 4,
+	originalLine: 4,
+	startLine: null,
+	startDiffSide: null,
+	originalStartLine: null,
+	diffSide: 'RIGHT',
+	isResolved: false,
+	isOutdated: false,
+	viewerCanReply: true,
+	viewerCanResolve: true,
+	viewerCanUnresolve: false,
+	comments: page([root]),
+};
+const patch = '@@ -1,3 +1,4 @@\n context\n-old\n+new\n+added\n context\n@@ -12 +13 @@\n-old2\n+new2';
+const comparison = { base_commit: { sha: base }, files: [{ filename: inline.path, patch: patch }] };
+const submitted = (count = 0, state = 'COMMENTED', sha = head) => ({
+	data: {
+		addPullRequestReview: {
+			pullRequestReview: {
+				...review,
+				state: state,
+				pullRequest: { id: pr.id, headRefOid: sha },
+				comments: { totalCount: count },
+			},
+		},
+	},
+});
+type Request = {
+	query: string;
+	variables: Record<string, unknown>;
+	path: string;
+	auth: string | null;
+	mutation: boolean;
+	redirect?: RequestInit['redirect'];
+};
+function targetData(changes: object = {}, entity?: object, permission: string | null = 'WRITE') {
+	return {
+		data: {
+			repository: {
+				...identity,
+				fullDatabaseId: '10',
+				viewerPermission: permission,
+				isArchived: false,
+				isDisabled: false,
+				isLocked: false,
+			},
+			node: { ...pr, ...changes },
+			entity: entity,
+		},
+	};
+}
+function entity(row: typeof thread | typeof review, prId = pr.id) {
+	return {
+		...row,
+		__typename: 'state' in row ? 'PullRequestReview' : 'PullRequestReviewThread',
+		pullRequest: { id: prId },
+	};
+}
+function items(id: string, nodes: (object | null)[], next?: string) {
+	return { data: { node: { id: id, items: page(nodes, next) } } };
+}
+async function fixture(
+	run: (
+		manager: ReturnType<typeof createIntegrationService>,
+		calls: Request[],
+		replace: () => Promise<boolean>,
+	) => Promise<void>,
+	override?: (call: Request) => object | undefined | Promise<object | undefined>,
+) {
+	const runtime = createFakeRuntime();
+	const configured = new ConfiguredIntegrationService(runtime);
+	const store = (token: string) =>
+		configured.storeSession(target.providerId, {
+			id: target.connectionId,
+			accessToken: token,
+			account: { id: 'viewer', label: 'Viewer' },
+			scopes: ['repo'],
+			cloud: true,
+			type: 'oauth',
+			domain: 'github.com',
+		});
+	await store('token-selected');
+	const calls: Request[] = [];
+	const handle = async (url: string | URL, init: RequestInit = {}, mutation = false) => {
+		const parsed =
+			typeof init.body === 'string'
+				? (JSON.parse(init.body) as { query?: string; variables?: Record<string, unknown> })
+				: {};
+		const query = parsed.query ?? '';
+		const call: Request = {
+			query: query,
+			variables: parsed.variables ?? parsed,
+			path: new URL(url).pathname,
+			auth: new Headers(init.headers).get('authorization'),
+			mutation: mutation,
+			redirect: init.redirect,
+		};
+		calls.push(call);
+		const result = await override?.(call);
+		if (result) return result instanceof Response ? result : Response.json(result);
+		if (query.startsWith('query WriteViewer')) return Response.json({ data: { viewer: { login: 'viewer' } } });
+		if (query.startsWith('query ReviewTarget')) {
+			return Response.json(
+				targetData({}, call.variables.entityId === 'Review' ? entity(review) : entity(thread)),
+			);
+		}
+		if (query.startsWith('query ReviewPage')) {
+			return Response.json(items(pr.id, query.includes('items: reviews(') ? [review] : [thread]));
+		}
+		if (call.path.includes('/compare/')) return Response.json(comparison);
+		if (query.startsWith('mutation SubmitReview')) return Response.json(submitted());
+
+		throw new Error('Unplanned call');
+	};
+	runtime.http.fetch = (url, init) => handle(url, init);
+	runtime.http.fetchMutation = (url, init) => handle(url, init, true);
+	const manager = createIntegrationService(runtime);
+	try {
+		await run(manager, calls, () => store('changed'));
+		for (const call of calls) {
+			assert.match(call.auth ?? '', /token-selected$/);
+			if (call.mutation) {
+				assert.equal(call.redirect, 'error');
+			}
+			if (call.query.startsWith('mutation') || call.path.endsWith('/replies')) {
+				assert.equal(call.mutation, true);
+			}
+		}
+	} finally {
+		manager.dispose();
+		configured.dispose();
+	}
+}
+const mutations = (calls: Request[]) => calls.filter(call => call.mutation);
+suite('IntegrationManager GitHub pull request reviews', () => {
+	test('reads every review, thread and nested comment page, excluding pending content', async () => {
+		await fixture(
+			async (manager, calls) => {
+				const result = await manager.getPullRequestReviews(target);
+				assert.ok(result.ok);
+				assert.equal(result.viewerHasPendingReview, true);
+				assert.equal(result.threads[0].viewerCanReply, false);
+				assert.deepEqual(result.capabilities, { approve: false, requestChanges: false, comment: false });
+				assert.deepEqual(
+					result.reviews.map(r => [r.id, r.state, r.commitSha, r.viewerCanDismiss]),
+					[
+						['Review', 'approved', head, true],
+						['R2', 'dismissed', head, false],
+					],
+				);
+				assert.deepEqual(
+					result.threads.map(t => [t.id, t.isOutdated, t.comments.map(c => c.id)]),
+					[
+						['Thread', true, ['Comment', 'Reply']],
+						['T2', false, ['Comment']],
+					],
+				);
+				assert.equal(mutations(calls).length, 0);
+			},
+			({ query, variables }) => {
+				if (query.includes('ReviewTarget')) {
+					return targetData({ pending: { nodes: [{ viewerDidAuthor: true }] } });
+				}
+				if (query.includes('items: reviews(')) {
+					return variables.cursor
+						? items(pr.id, [{ ...review, id: 'R2', state: 'DISMISSED' }])
+						: items(pr.id, [review, { ...review, state: 'PENDING' }], 'reviews');
+				}
+				if (query.includes('items: reviewThreads(')) {
+					return variables.cursor
+						? items(pr.id, [{ ...thread, id: 'T2' }])
+						: items(
+								pr.id,
+								[{ ...thread, isOutdated: true, line: null, comments: page([root], 'comments') }],
+								'threads',
+							);
+				}
+				if (variables.id === 'Thread' && variables.cursor === 'comments') {
+					return items('Thread', [
+						{ ...root, id: 'Reply' },
+						{ ...root, state: 'PENDING' },
+					]);
+				}
+
+				return undefined;
+			},
+		);
+	});
+	test('rejects repeated cursors instead of exposing a partial snapshot', async () => {
+		await fixture(
+			async manager =>
+				assert.deepEqual(await manager.getPullRequestReviews(target), { ok: false, reason: 'unknown' }),
+			({ query }) => (query.includes('ReviewPage') ? items(pr.id, [], 'loop') : undefined),
+		);
+	});
+	test('binds the login, connection, installation and canonical PR before dispatch', async () => {
+		await fixture(async (manager, calls) => {
+			const enterprise = { ...submit, providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise };
+			assert.deepEqual(await manager.writePullRequestReview(enterprise), { ok: false, reason: 'unsupported' });
+			assert.deepEqual(await manager.getPullRequestReviews(enterprise), { ok: false, reason: 'unsupported' });
+			assert.equal(calls.length, 0);
+			for (const [input, reason] of [
+				[{ connectionId: 'other' }, 'no-connection'],
+				[{ expectedLogin: 'other' }, 'account-mismatch'],
+				[{ domain: 'https://elsewhere.test' }, 'invalid-input'],
+				[{ number: 6 }, 'not-found'],
+				[{ owner: 'elsewhere' }, 'not-found'],
+			] as const) {
+				assert.deepEqual(await manager.writePullRequestReview({ ...submit, ...input }), {
+					ok: false,
+					reason: reason,
+				});
+			}
+			assert.equal(mutations(calls).length, 0);
+		});
+	});
+	test('refuses another PR’s thread or review, including a matching node type', async () => {
+		for (const input of [reply, dismiss]) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: 'not-found' });
+					assert.equal(mutations(calls).length, 0);
+				},
+				({ query }) =>
+					query.includes('ReviewTarget')
+						? targetData({}, entity(input === reply ? thread : review, 'other'))
+						: undefined,
+			);
+		}
+	});
+	test('rejects missing review text, missing SHA and blank messages', async () => {
+		await fixture(async (manager, calls) => {
+			for (const input of [
+				{ ...submit, body: '' },
+				{ ...submit, event: 'request-changes' as const, body: undefined, comments: [inline] },
+				{ ...submit, expectedHeadSha: '' },
+				{ ...reply, body: ' ' },
+				{ ...dismiss, message: '' },
+			]) {
+				assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: 'invalid-input' });
+			}
+			assert.equal(mutations(calls).length, 0);
+		});
+	});
+	test('blocks stale, closed, self-review and pending-review submissions', async () => {
+		for (const [change, input, reason] of [
+			[{ headRefOid: base }, submit, 'head-changed'],
+			[{ state: 'CLOSED' }, submit, 'blocked'],
+			[{ viewerDidAuthor: true }, { ...submit, event: 'approve' }, 'forbidden'],
+			[{ viewerDidAuthor: true }, { ...submit, event: 'request-changes' }, 'forbidden'],
+			[{ pending: { nodes: [{ viewerDidAuthor: true }] } }, submit, 'pending-review'],
+			[{ pending: { nodes: [{ viewerDidAuthor: true }] } }, reply, 'pending-review'],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 0);
+				},
+				({ query }) => (query.includes('ReviewTarget') ? targetData(change, entity(thread)) : undefined),
+			);
+		}
+	});
+	test('checks permissions and current thread state', async () => {
+		for (const [input, row, reason] of [
+			[reply, { ...thread, viewerCanReply: false }, 'forbidden'],
+			[{ ...reply, action: 'resolve' }, { ...thread, viewerCanResolve: false }, 'forbidden'],
+			[{ ...reply, action: 'unresolve' }, thread, 'blocked'],
+			[dismiss, review, 'forbidden'],
+			[dismiss, { ...review, state: 'COMMENTED' }, 'blocked'],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 0);
+				},
+				({ query }) => (query.includes('ReviewTarget') ? targetData({}, entity(row), 'READ') : undefined),
+			);
+		}
+	});
+	test('identifies an invalid path, side, line or range by zero-based index', async () => {
+		await fixture(async (manager, calls) => {
+			for (const anchor of [
+				{ path: 'missing' },
+				{ line: 0 },
+				{ line: 7 },
+				{ side: 'LEFT', line: 1 },
+				{ startLine: 2 },
+				{ startSide: 'LEFT', startLine: 2 },
+				{ startSide: 'RIGHT', startLine: 2, line: 13 },
+				{ startSide: 'RIGHT', startLine: 4 },
+			] as const) {
+				assert.deepEqual(
+					await manager.writePullRequestReview({ ...submit, comments: [inline, { ...inline, ...anchor }] }),
+					{ ok: false, reason: 'invalid-anchor', commentIndex: 1 },
+				);
+			}
+			assert.equal(mutations(calls).length, 0);
+		});
+	});
+	test('distinguishes omitted patches and missing files at the comparison limit from invalid lines', async () => {
+		for (const files of [
+			[{ filename: inline.path }],
+			Array.from({ length: 300 }, (_, i) => ({ filename: String(i) })),
+		]) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview({ ...submit, comments: [inline] }), {
+						ok: false,
+						reason: 'invalid-anchor',
+						commentIndex: 0,
+						unverifiable: true,
+					});
+					assert.equal(mutations(calls).length, 0);
+				},
+				({ path }) => (path.includes('/compare/') ? { ...comparison, files: files } : undefined),
+			);
+		}
+	});
+	test('withholds the snapshot if inline threads have not appeared yet', async () => {
+		await fixture(
+			async manager => {
+				const result = await manager.writePullRequestReview({
+					...submit,
+					event: 'approve',
+					comments: [inline],
+				});
+				assert.ok(result.ok);
+				assert.equal(result.snapshot, undefined);
+			},
+			({ query, mutation }) => {
+				if (mutation) return submitted(1, 'APPROVED');
+				return query.includes('items: reviewThreads(') ? items(pr.id, []) : undefined;
+			},
+		);
+	});
+	test('rechecks head, base and state after comparing immutable commits', async () => {
+		for (const [changed, reason] of [
+			[{ headRefOid: base }, 'head-changed'],
+			[{ baseRefOid: head }, 'base-changed'],
+			[{ state: 'MERGED' }, 'blocked'],
+		] as const) {
+			let compared = false;
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview({ ...submit, comments: [inline] }), {
+						ok: false,
+						reason: reason,
+					});
+					assert.equal(mutations(calls).length, 0);
+				},
+				({ path, query }) => {
+					if (path === `/repositories/10/compare/${base}...${head}`) {
+						compared = true;
+					}
+					return compared && query.includes('ReviewTarget') ? targetData(changed) : undefined;
+				},
+			);
+		}
+	});
+	test('sends one atomic review, preserving the approved range, deletion and SHA despite caller edits', async () => {
+		const comments = [
+			{ ...inline, startLine: 2, startSide: 'RIGHT' as const },
+			{ ...inline, line: 2, side: 'LEFT' as const },
+		];
+		const expected = structuredClone(comments);
+		await fixture(
+			async (manager, calls) => {
+				const writing = manager.writePullRequestReview({ ...submit, comments: comments });
+				comments.reverse();
+				const result = await writing;
+				assert.ok(result.ok && result.status === 'submitted');
+				assert.equal(result.commitSha, head);
+				assert.equal(result.headChanged, true);
+				assert.equal(mutations(calls).length, 1);
+				assert.deepEqual(mutations(calls)[0].variables.input, {
+					pullRequestId: pr.id,
+					event: 'COMMENT',
+					commitOID: head,
+					body: submit.body,
+					threads: expected,
+				});
+			},
+			({ mutation }) => (mutation ? submitted(2, 'COMMENTED', base) : undefined),
+		);
+	});
+	test('submits each event and confirms a snapshot only for a matching read-back', async () => {
+		for (const [event, wire, state] of [
+			['approve', 'APPROVE', 'APPROVED'],
+			['request-changes', 'REQUEST_CHANGES', 'CHANGES_REQUESTED'],
+			['comment', 'COMMENT', 'COMMENTED'],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					const result = await manager.writePullRequestReview({ ...submit, event: event });
+					assert.ok(result.ok && result.status === 'submitted');
+					assert.equal(result.reviewId, 'Review');
+					assert.equal(result.snapshot?.reviews[0].id, 'Review');
+					assert.equal(mutations(calls).length, 1);
+					assert.deepEqual(mutations(calls)[0].variables.input, {
+						pullRequestId: pr.id,
+						event: wire,
+						commitOID: head,
+						body: submit.body,
+					});
+				},
+				({ query, mutation }) => {
+					if (mutation) return submitted(0, state);
+					if (query.includes('items: reviewThreads(')) return items(pr.id, []);
+					return query.includes('items: reviews(') ? items(pr.id, [{ ...review, state: state }]) : undefined;
+				},
+			);
+		}
+	});
+	test('posts replies to the numeric root, including on an outdated thread', async () => {
+		await fixture(
+			async (manager, calls) => {
+				const result = await manager.writePullRequestReview(reply);
+				assert.ok(result.ok && result.status === 'replied');
+				assert.equal(result.commentId, 'Reply');
+				assert.equal(result.snapshot, undefined);
+				assert.equal(mutations(calls).length, 1);
+				assert.equal(mutations(calls)[0].path, '/repositories/10/pulls/5/comments/4904610438/replies');
+				assert.deepEqual(mutations(calls)[0].variables, { body: reply.body });
+			},
+			({ query, mutation }) => {
+				if (query.includes('ReviewTarget')) return targetData({}, entity({ ...thread, isOutdated: true }));
+				return mutation
+					? { node_id: 'Reply', in_reply_to_id: 4904610438, pull_request_review_id: 55 }
+					: undefined;
+			},
+		);
+	});
+	test('resolves and reopens by thread ID, with a matching read-back', async () => {
+		for (const resolve of [true, false]) {
+			await fixture(
+				async (manager, calls) => {
+					const result = await manager.writePullRequestReview({
+						...target,
+						threadId: 'Thread',
+						action: resolve ? 'resolve' : 'unresolve',
+					});
+					assert.ok(result.ok && result.status === (resolve ? 'resolved' : 'unresolved'));
+					assert.equal(result.snapshot?.threads[0].isResolved, resolve);
+					assert.equal(mutations(calls).length, 1);
+					assert.ok(
+						mutations(calls)[0].query.includes(
+							resolve ? 'change: resolveReviewThread' : 'change: unresolveReviewThread',
+						),
+					);
+					assert.deepEqual(mutations(calls)[0].variables.input, { threadId: 'Thread' });
+				},
+				({ query, mutation }) => {
+					if (query.includes('ReviewTarget')) {
+						return targetData(
+							{},
+							entity({ ...thread, isResolved: !resolve, viewerCanUnresolve: !resolve }),
+						);
+					}
+					if (mutation) return { data: { change: { thread: { id: 'Thread', isResolved: resolve } } } };
+					return query.includes('items: reviewThreads(')
+						? items(pr.id, [{ ...thread, isResolved: resolve }])
+						: undefined;
+				},
+			);
+		}
+	});
+	test('dismisses by ID and reconciles a lost dismissal response', async () => {
+		for (const lost of [true, false]) {
+			await fixture(
+				async (manager, calls) => {
+					const result = await manager.writePullRequestReview(dismiss);
+					assert.ok(result.ok && result.status === 'dismissed');
+					assert.equal(result.snapshot?.reviews[0].state, 'dismissed');
+					assert.equal(mutations(calls).length, 1);
+					assert.deepEqual(mutations(calls)[0].variables.input, {
+						pullRequestReviewId: 'Review',
+						message: 'Fixed',
+					});
+				},
+				({ query, mutation }) => {
+					if (mutation) {
+						if (lost) throw new Error('lost');
+						return {
+							data: {
+								dismissPullRequestReview: { pullRequestReview: { id: 'Review', state: 'DISMISSED' } },
+							},
+						};
+					}
+					return query.includes('items: reviews(')
+						? items(pr.id, [{ ...review, state: 'DISMISSED' }])
+						: undefined;
+				},
+			);
+		}
+	});
+	test('distinguishes branch policy, rate limiting, pending races and uncertain results without retry', async () => {
+		for (const [input, response, reason] of [
+			[dismiss, { errors: [{ type: 'FORBIDDEN', message: 'Protected branch' }] }, 'forbidden'],
+			[submit, { errors: [{ type: 'RATE_LIMITED', message: 'Limit' }] }, 'rate-limit'],
+			[
+				submit,
+				{
+					errors: [
+						{ type: 'UNPROCESSABLE', message: 'User can only have one pending review per pull request' },
+					],
+				},
+				'pending-review',
+			],
+			[submit, Response.json({ message: 'Lost' }, { status: 503 }), 'outcome-unknown'],
+			[submit, { data: { addPullRequestReview: null } }, 'outcome-unknown'],
+			[submit, submitted(0, 'PENDING'), 'outcome-unknown'],
+			[reply, undefined, 'outcome-unknown'],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 1);
+					if (reason === 'outcome-unknown') {
+						assert.ok(calls.at(-1)?.query.includes('ReviewPage'));
+					}
+				},
+				({ mutation }) => {
+					if (!mutation) return undefined;
+					if (!response) throw new Error('connection lost');
+
+					return response;
+				},
+			);
+		}
+	});
+	test('keeps the receipt when the read-back fails, lags, or the credential changes', async () => {
+		for (const mode of ['failure', 'lag', 'changed']) {
+			let change: () => Promise<boolean>;
+			await fixture(
+				async (manager, calls, replace) => {
+					change = replace;
+					const result = await manager.writePullRequestReview(submit);
+					assert.ok(result.ok);
+					assert.equal(result.snapshot, undefined);
+					assert.equal(result.credentialChanged, mode === 'changed' ? true : undefined);
+					assert.equal(mutations(calls).length, 1);
+				},
+				async ({ query, mutation }) => {
+					if (mutation && mode === 'changed') {
+						await change();
+					}
+					if (query.includes('items: reviews(')) {
+						return mode === 'failure'
+							? Response.json({ message: 'Bad credentials' }, { status: 401 })
+							: items(pr.id, []);
+					}
+
+					return undefined;
+				},
+			);
+		}
+	});
+	test('on closed and merged pull requests only thread actions remain available', async () => {
+		for (const state of ['CLOSED', 'MERGED']) {
+			await fixture(
+				async (manager, calls) => {
+					const result = await manager.getPullRequestReviews(target);
+					assert.ok(result.ok);
+					assert.deepEqual(result.capabilities, { approve: false, requestChanges: false, comment: false });
+					assert.equal(result.reviews[0].viewerCanDismiss, false);
+					assert.equal(result.threads[0].viewerCanReply, true);
+					assert.equal(result.threads[0].viewerCanResolve, true);
+					for (const input of [submit, dismiss]) {
+						assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: 'blocked' });
+					}
+					assert.equal(mutations(calls).length, 0);
+					const posted = await manager.writePullRequestReview(reply);
+					assert.ok(posted.ok && posted.status === 'replied');
+					assert.equal(mutations(calls).length, 1);
+				},
+				({ query, mutation, variables }) => {
+					if (query.includes('ReviewTarget')) {
+						return targetData(
+							{ state: state },
+							variables.entityId === 'Review' ? entity(review) : entity(thread),
+						);
+					}
+					if (mutation) return { node_id: 'Reply', in_reply_to_id: 4904610438, pull_request_review_id: 55 };
+					return undefined;
+				},
+			);
+		}
+	});
+	test('a read-only repository disables thread actions even with positive viewer flags', async () => {
+		await fixture(
+			async (manager, calls) => {
+				const result = await manager.getPullRequestReviews(target);
+				assert.ok(result.ok);
+				assert.equal(result.threads[0].viewerCanReply, false);
+				assert.equal(result.threads[0].viewerCanResolve, false);
+				assert.equal(result.threads[1].viewerCanUnresolve, false);
+				assert.deepEqual(await manager.writePullRequestReview(reply), { ok: false, reason: 'blocked' });
+				assert.equal(mutations(calls).length, 0);
+			},
+			({ query }) => {
+				if (query.includes('items: reviewThreads(')) {
+					return items(pr.id, [thread, { ...thread, id: 'T2', isResolved: true, viewerCanUnresolve: true }]);
+				}
+				if (!query.includes('ReviewTarget')) return undefined;
+
+				const response = targetData({}, entity(thread));
+				response.data.repository.isArchived = true;
+				return response;
+			},
+		);
+	});
+	test('clears single-line start coordinates and preserves multiline ranges', async () => {
+		await fixture(
+			async manager => {
+				const result = await manager.getPullRequestReviews(target);
+				assert.ok(result.ok);
+				assert.deepEqual(
+					result.threads.map(t => [t.startLine, t.originalStartLine, t.startSide]),
+					[
+						[null, null, null],
+						[2, 1, 'RIGHT'],
+					],
+				);
+			},
+			({ query }) =>
+				query.includes('items: reviewThreads(')
+					? items(pr.id, [
+							{ ...thread, startLine: 4, originalStartLine: 4 },
+							{ ...thread, id: 'T2', startLine: 2, originalStartLine: 1, startDiffSide: 'RIGHT' },
+						])
+					: undefined,
+		);
+	});
+	test('keeps an unknown dismissal permission distinct from a denial', async () => {
+		await fixture(
+			async manager => {
+				const result = await manager.getPullRequestReviews(target);
+				assert.ok(result.ok);
+				assert.equal(result.reviews[0].viewerCanDismiss, undefined);
+			},
+			({ query }) => (query.includes('ReviewTarget') ? targetData({}, undefined, null) : undefined),
+		);
+	});
+	test('rejects a thread ID passed as a review even on the right pull request', async () => {
+		await fixture(async (manager, calls) => {
+			assert.deepEqual(await manager.writePullRequestReview({ ...dismiss, reviewId: thread.id }), {
+				ok: false,
+				reason: 'not-found',
+			});
+			assert.equal(mutations(calls).length, 0);
+		});
+	});
+	test('fails the whole read on a null node in a later page', async () => {
+		await fixture(
+			async manager => {
+				assert.deepEqual(await manager.getPullRequestReviews(target), { ok: false, reason: 'unknown' });
+			},
+			({ query, variables }) =>
+				query.includes('items: reviews(')
+					? variables.cursor
+						? items(pr.id, [null])
+						: items(pr.id, [review], 'next')
+					: undefined,
+		);
+	});
+	test('a REST reply rejected by a concurrent pending review is never resent', async () => {
+		await fixture(
+			async (manager, calls) => {
+				assert.deepEqual(await manager.writePullRequestReview(reply), { ok: false, reason: 'pending-review' });
+				assert.equal(mutations(calls).length, 1);
+			},
+			({ mutation }) =>
+				mutation
+					? Response.json(
+							{
+								message: 'Validation Failed',
+								errors: [
+									{
+										resource: 'PullRequestReview',
+										code: 'custom',
+										field: 'user_id',
+										message: 'user_id can only have one pending review per pull request',
+									},
+								],
+							},
+							{ status: 422 },
+						)
+					: undefined,
+		);
+	});
+	test('partial GraphQL data overrides a clean refusal and triggers reconciliation', async () => {
+		await fixture(
+			async (manager, calls) => {
+				assert.deepEqual(await manager.writePullRequestReview(submit), {
+					ok: false,
+					reason: 'outcome-unknown',
+				});
+				assert.equal(mutations(calls).length, 1);
+				assert.ok(calls.at(-1)?.query.includes('ReviewPage'));
+			},
+			({ mutation }) =>
+				mutation
+					? {
+							data: { addPullRequestReview: { pullRequestReview: { id: 'Review', comments: null } } },
+							errors: [{ type: 'FORBIDDEN', message: 'Cannot read comments' }],
+						}
+					: undefined,
+		);
+	});
+	test('a mutation 401 does not retry with a refreshed credential', async () => {
+		await fixture(
+			async (manager, calls) => {
+				assert.deepEqual(await manager.writePullRequestReview(submit), { ok: false, reason: 'no-connection' });
+				assert.equal(mutations(calls).length, 1);
+			},
+			({ mutation }) => (mutation ? Response.json({ message: 'Bad credentials' }, { status: 401 }) : undefined),
+		);
+	});
+	test('reconciles lost resolve and reopen responses on a merged pull request', async () => {
+		for (const resolve of [true, false]) {
+			let resolved = !resolve;
+			await fixture(
+				async (manager, calls) => {
+					const before = await manager.getPullRequestReviews(target);
+					assert.ok(before.ok);
+					assert.equal(before.threads[0].viewerCanResolve, resolve);
+					assert.equal(before.threads[0].viewerCanUnresolve, !resolve);
+					const result = await manager.writePullRequestReview({
+						...target,
+						threadId: thread.id,
+						action: resolve ? 'resolve' : 'unresolve',
+					});
+					assert.ok(result.ok && result.status === (resolve ? 'resolved' : 'unresolved'));
+					assert.equal(result.snapshot?.threads[0].isResolved, resolve);
+					assert.equal(mutations(calls).length, 1);
+				},
+				({ query, mutation }) => {
+					const current = {
+						...thread,
+						isResolved: resolved,
+						viewerCanResolve: !resolved,
+						viewerCanUnresolve: resolved,
+					};
+					if (query.includes('ReviewTarget')) return targetData({ state: 'MERGED' }, entity(current));
+					if (mutation) {
+						resolved = resolve;
+						throw new Error('lost response');
+					}
+					return query.includes('items: reviewThreads(') ? items(pr.id, [current]) : undefined;
+				},
+			);
+		}
+	});
+	test('reports a head change first seen during the independent read', async () => {
+		let sent = false;
+		await fixture(
+			async manager => {
+				const result = await manager.writePullRequestReview({ ...submit, event: 'approve' });
+				assert.ok(result.ok && result.status === 'submitted');
+				assert.equal(result.headChanged, true);
+				assert.equal(result.commitSha, head);
+				assert.equal(result.snapshot?.pullRequest.headSha, base);
+			},
+			({ query, mutation }) => {
+				if (mutation) {
+					sent = true;
+					return submitted(0, 'APPROVED');
+				}
+				if (sent && query.includes('ReviewTarget')) return targetData({ headRefOid: base });
+				return query.includes('items: reviewThreads(') ? items(pr.id, []) : undefined;
+			},
+		);
+	});
+	test('refuses dispatch when the credential changes during the final target read', async () => {
+		let change: () => Promise<boolean>;
+		await fixture(
+			async (manager, calls, replace) => {
+				change = replace;
+				assert.deepEqual(await manager.writePullRequestReview(submit), { ok: false, reason: 'no-connection' });
+				assert.equal(mutations(calls).length, 0);
+			},
+			async ({ query }) => {
+				if (query.includes('ReviewTarget')) {
+					await change();
+				}
+				return undefined;
+			},
+		);
+	});
+});

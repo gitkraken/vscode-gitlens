@@ -2039,6 +2039,107 @@ triage. GitHub enforces its own rule when it receives the write. See
 [repository roles](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization) and
 [team review assignment](https://docs.github.com/en/organizations/organizing-members-into-teams/managing-code-review-settings-for-your-team).
 
+### GitHub.com pull request reviews and threads
+
+Import the types from `@gitkraken/core-gitlens/plus/integrations/index.js`. Call
+`getPullRequestReviews(options: PullRequestReviewsOptions)` on the integration manager with
+`providerId: 'github'`, `connectionId`, `expectedLogin`, `owner`, `repo`, `number` and the pull request's
+`expectedNodeId` from `resolvePullRequestWriteTarget`. Both review methods check the live viewer, installation
+and canonical repository and pull request. Other providers, including GitHub Enterprise Server, return
+`unsupported` before any network request.
+
+A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` with these fields.
+
+- `pullRequest` is the current write target. Capture its `headSha` **when reviewing the diff**. Keep the SHA,
+  identity, event, body and all inline anchors together through confirmation.
+- `reviews` lists submitted reviews with node ID, URL, author login, body, submission time, state, reviewed
+  commit SHA and `viewerCanDismiss`. The author or commit can be missing. States are `approved`,
+  `changes-requested`, `commented` and `dismissed`. GitHub exposes no per-review dismissal flag. Core estimates
+  it from review state and repository write access. Unknown permission yields `undefined`. Branch protection
+  and rulesets can still prevent dismissal. A REST reply creates a `commented` review with an empty body.
+  Core keeps it so consumers can link the reply by `reviewId`. Inline-only submissions can also have an
+  empty body, so check the linked comments before hiding an empty review.
+- `threads` lists review threads with node ID, resolution, outdated status, current and original line numbers,
+  diff sides, path and published comments. A comment's `reviewId` links to its review when available.
+  Single-line threads have null `startSide`, `startLine` and `originalStartLine`. An outdated line may have
+  only its original coordinates. Use `viewerCanResolve`, `viewerCanUnresolve` and
+  `viewerCanReply` as hints. GitHub makes the final access decision.
+- `viewerHasPendingReview` blocks submission and replies. Ask the viewer to finish or discard that review on
+  GitHub first. Core never publishes or discards drafts. `capabilities.comment`, `capabilities.approve` and
+  `capabilities.requestChanges` reflect that check, repository availability and open state. The author can
+  only comment.
+
+Core follows all GraphQL pages of reviews, threads and nested comments. A page failure fails the read.
+Pages can reflect concurrent edits. General conversation comments still come from `getPullRequestActivity`,
+whose timeline previews omit thread controls. Pending reviewer assignments use `getPullRequestReviewRequests`.
+
+Pass the same target to `writePullRequestReview(options: PullRequestReviewWriteOptions)` with one action.
+All actions require a writable repository. Core requires an open pull request for submission and dismissal.
+On a closed or merged pull request, Core still allows replies, resolution and reopening when the thread's
+viewer flags permit them. Core checks the node type, exact ID and parent pull request before dispatch.
+
+| Action                   | Additional input                                                                                             | Successful receipt                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| `submit`                 | `event` of `approve`, `request-changes` or `comment`, full `expectedHeadSha`, optional `body` and `comments` | `submitted`, `reviewId`, `commitSha`, optional `headChanged` |
+| `reply`                  | `threadId`, nonblank `body`                                                                                  | `replied`, `threadId`, `commentId`                           |
+| `resolve` or `unresolve` | `threadId`                                                                                                   | `resolved` or `unresolved`, `threadId`                       |
+| `dismiss`                | `reviewId` for an approval or change request and nonblank `message`                                          | `dismissed`, `reviewId`                                      |
+
+A change request requires a body. A comment needs a body or inline comments. Submit a single inline comment
+as a comment review with one entry in `comments`. Each entry needs `body`, exact repository-relative `path`,
+one-based `line` and `side` (`LEFT` for deletions, `RIGHT` for additions or context). For a range, provide
+both `startLine` and `startSide` on the same side and in the same hunk, starting before the end line.
+Core compares immutable base and head SHAs by repository ID. An incorrect anchor returns `invalid-anchor` with
+the zero-based `commentIndex`. The same failure includes `unverifiable: true` when GitHub omits the patch
+or the path is missing from a comparison at GitHub's 300-file limit. Tell the viewer that the diff is
+unavailable in that case. The paginated pull request file list can change between pages and cannot be
+pinned to the approved SHA. Neither failure sends a mutation. Replying to a published thread uses its root
+comment ID, even when the thread's original line has moved.
+
+Core rechecks the target after diff validation. A changed head returns `head-changed` and a changed
+base during validation returns `base-changed`. Refresh and seek confirmation for the new diff.
+GitHub accepts an older `commitOID` and offers no conditional review submission against the current head.
+A push between the final check and submission can therefore leave a published review on the previous commit.
+The receipt confirms the reviewed SHA and inline comment count. `headChanged: true` means the receipt or the
+independent read observed another head. False describes only those observations. An absent value means
+no head observation was available. Never infer approval of a newer commit from this receipt.
+
+Each action sends one mutation through the host's `fetchMutation` when supplied, with redirects and retries
+disabled. A review and all its inline threads travel together. REST replies target the numeric root because
+GraphQL comment mutations can silently append to a pending review. GitHub rejected the REST reply and the
+explicit review submission in that race during fixture testing.
+
+`PullRequestReviewWriteResult` includes `snapshot` only after a separate read confirms the change. A
+confirmed receipt survives failed or lagging reads. If the credential changed, `credentialChanged: true`
+suppresses the snapshot. Refresh under the current credential. After a lost response Core checks the
+target state for resolution and dismissal. A matching body alone cannot identify a submission or reply.
+On `outcome-unknown`, reconcile by reading before offering another attempt. Never automatically resend.
+Other failures include `pending-review`, `account-mismatch`, `no-connection`, `invalid-input`, `blocked`,
+`forbidden`, `not-found`, `rate-limit` and `unknown`. GitHub can hide inaccessible resources behind a 404.
+After local validation, `invalid-input` can mean GitHub rejected the request, for example when a force-push
+removed the reviewed commit or GitHub rejected an inline anchor. Refresh the pull request and diff before
+asking the viewer to confirm another attempt.
+
+**Token permissions.** The table uses the corresponding REST permissions for GraphQL where available.
+Thread resolution has no REST equivalent. Its write permission is an estimate. Check GitHub's returned
+viewer flags and handle refusals. Inline validation also requires access to repository contents.
+
+| Operation                           | GitHub call                                                           | Classic PAT or OAuth                            | Fine-grained PAT                |
+| ----------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
+| Read reviews and threads            | GraphQL `reviews`, `reviewThreads`, `comments`                        | `repo` for private repositories                 | Pull requests read              |
+| Validate inline anchors             | REST `GET /repositories/{id}/compare/{base}...{head}`                 | `repo` for private repositories                 | Contents read                   |
+| Submit review with optional threads | GraphQL `addPullRequestReview`                                        | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Reply                               | REST `POST /repositories/{id}/pulls/{number}/comments/{root}/replies` | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Resolve or reopen                   | GraphQL `resolveReviewThread`, `unresolveReviewThread`                | `repo` or `public_repo` for public repositories | Pull requests write (estimated) |
+| Dismiss                             | GraphQL `dismissPullRequestReview`                                    | `repo` or `public_repo` for public repositories | Pull requests write             |
+
+See [GraphQL pull requests](https://docs.github.com/en/graphql/reference/pulls),
+[reviews](https://docs.github.com/en/rest/pulls/reviews),
+[review comments](https://docs.github.com/en/rest/pulls/comments),
+[commit comparisons](https://docs.github.com/en/rest/commits/commits#compare-two-commits),
+[dismissal rules](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/dismissing-a-pull-request-review)
+and [OAuth scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps).
+
 ## 5. Paging
 
 Two mechanisms live behind one shape, and they are **not** interchangeable:
