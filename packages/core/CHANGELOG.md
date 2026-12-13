@@ -6,11 +6,15 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-13
+
 ### Added
 
 - Adds GitHub Enterprise Server pull request reviews and review threads (plus/integrations) ([#6650](https://github.com/gitkraken/vscode-gitlens/issues/6650))
   - `getPullRequestReviews` reports `supportedActions` for the selected installation. Pass its full origin as `domain` to both review methods
   - `writePullRequestReview` supports review decisions, inline comments, replies, thread resolution and reopening, and dismissal where available. Core checks repository and root comment IDs on the selected installation before each reply. Live verification covered GHES 3.16.1
+  - With the installation origin in `domain`, both methods now send requests to GitHub Enterprise Server. Omitting `domain` still answers `unsupported` without a request. Hosts that relied on the earlier refusal for every GHES connection must check the provider themselves, and should read `supportedActions` from each snapshot before offering an action
+  - Direct importers of `@gitkraken/core-gitlens/plus/git-github/api/pullRequestReviews.js` must pass a `ReviewRequestTransport` to `getGitHubPullRequestReviews`, which took a GraphQL callback in 0.79.0. The `IntegrationManager` signatures are unchanged
 
 ## [0.79.0] - 2026-12-13
 
@@ -1825,7 +1829,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.79.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.80.0...core
+[0.80.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.79.0...releases/core/v0.80.0
 [0.79.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.78.0...releases/core/v0.79.0
 [0.78.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.77.0...releases/core/v0.78.0
 [0.77.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.76.0...releases/core/v0.77.0
