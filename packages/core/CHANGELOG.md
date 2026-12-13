@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-13
+
+### Added
+
+- Adds read-only GitHub Enterprise Server support for pull request review requests (plus/integrations) ([#6640](https://github.com/gitkraken/vscode-gitlens/pull/6640)):
+  - `getPullRequestReviewRequests` reads pending requests for the selected installation and account. The optional `requestReviewsUnavailable` field distinguishes an unsupported operation from a known permission refusal
+  - `listPullRequestReviewRequestOptions` pages eligible users. Organization team options require `Repository.fullDatabaseId` and the repository teams endpoint by ID
+  - `writePullRequestReviewRequests` continues to return `unsupported` on GitHub Enterprise Server
+
 ## [0.77.0] - 2026-12-12
 
 ### Added
