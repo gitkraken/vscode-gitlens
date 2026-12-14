@@ -135,6 +135,7 @@ export interface TextDescriptor extends DescriptorBase {
 	 * Date-format fields derive their moment.js token set from `preview.type` instead.
 	 */
 	tokens?: boolean | 'hover' | 'file' | 'branch-name';
+	multiline?: boolean;
 }
 
 export interface NumberDescriptor extends DescriptorBase {

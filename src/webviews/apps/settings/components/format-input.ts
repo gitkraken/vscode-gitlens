@@ -4,6 +4,7 @@ import * as l10n from '@vscode/l10n';
 import { css, html, LitElement, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
+import { isMac } from '@env/platform.js';
 import { focusOutline } from '@gitlens/components/components/styles/lit/a11y.css.js';
 import { boxSizingBase, linkBase } from '@gitlens/components/components/styles/lit/base.css.js';
 import { localizedContent } from '@gitlens/components/localizedContent.js';
@@ -60,10 +61,6 @@ const typeaheadRegex = /\$\{([A-Za-z]*)$/;
  * A text input for format strings with a live example line, a context-aware
  * `${token}` insert menu, an inline `${` typeahead, and a builder for the
  * modifier grammar (`${'prefix'token|width?-'suffix'}`).
- *
- * Editing is drafted locally and committed when focus leaves the component or
- * on Enter — moving focus to the token menu does NOT commit (parity with the
- * legacy popup, which suppressed blur). The example reacts to the draft.
  */
 @customElement('gl-format-input')
 export class GlFormatInput extends SignalWatcher(LitElement) {
@@ -100,7 +97,8 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 				position: relative;
 			}
 
-			input {
+			input,
+			textarea {
 				width: 100%;
 				padding-block: 0.7rem;
 				padding-inline: 0.9rem 3rem;
@@ -117,11 +115,20 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 				padding-inline: 3rem 0.9rem;
 			}
 
-			input:focus {
+			textarea {
+				display: block;
+				min-block-size: 7rem;
+				field-sizing: content;
+				resize: vertical;
+			}
+
+			input:focus,
+			textarea:focus {
 				${focusOutline}
 			}
 
-			input::placeholder {
+			input::placeholder,
+			textarea::placeholder {
 				color: var(--vscode-input-placeholderForeground);
 			}
 
@@ -131,6 +138,10 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 				inset-inline-end: 0.4rem;
 				display: inline-flex;
 				align-items: center;
+			}
+
+			.field--multiline .controls {
+				inset-block: 0.3rem auto;
 			}
 
 			/* gl-popover slots the trigger into a block context, so blockify it to its own height instead of the inline line-box height */
@@ -344,8 +355,8 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 	@property({ type: Boolean })
 	disabled: boolean = false;
 
-	@query('input#input')
-	private _input!: HTMLInputElement;
+	@query('#input')
+	private _input!: HTMLInputElement | HTMLTextAreaElement;
 
 	/** Local draft while the user is editing; undefined renders the config value. */
 	@state()
@@ -542,34 +553,44 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 	}
 
 	private handleInput(e: Event): void {
-		this._draft = (e.target as HTMLInputElement).value;
+		this._draft = (e.target as HTMLInputElement | HTMLTextAreaElement).value;
 		this.updateSuggestions();
 	}
 
 	private handleKeyDown(e: KeyboardEvent): void {
+		const multiline = this.descriptor.multiline === true;
+		if (multiline && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+			e.preventDefault();
+			this._closeSuggestions();
+			this.commit();
+			return;
+		}
+
 		if (this._suggestOpen) {
 			const suggestions = this.suggestions;
+			const index = this._autocomplete?.selectedIndex ?? -1;
 			switch (e.key) {
 				case 'ArrowDown':
+					if (multiline && index < 0) return;
+
 					e.preventDefault();
 					this._autocomplete?.selectNext();
 					return;
 				case 'ArrowUp':
+					if (multiline && index < 0) return;
+
 					e.preventDefault();
 					this._autocomplete?.selectPrevious();
 					return;
 				case 'Enter':
 				case 'Tab': {
-					const index = this._autocomplete?.selectedIndex ?? -1;
 					if (index >= 0 && suggestions.length) {
 						e.preventDefault();
 						this.acceptSuggestion(suggestions[index].token);
 						return;
 					}
 
-					// No option highlighted: Enter applies the format (the open palette must not swallow
-					// it); Tab falls through so focus leaves and handleFocusOut commits.
-					if (e.key === 'Enter') {
+					if (e.key === 'Enter' && !multiline) {
 						e.preventDefault();
 						this._closeSuggestions();
 						this.commit();
@@ -585,7 +606,7 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 			return;
 		}
 
-		if (e.key === 'Enter') {
+		if (e.key === 'Enter' && !multiline) {
 			this.commit();
 		} else if (e.key === 'Escape' && this._draft !== undefined) {
 			this._draft = undefined;
@@ -819,46 +840,66 @@ export class GlFormatInput extends SignalWatcher(LitElement) {
 		this._activeIndex = 0;
 	}
 
+	private get applyHint(): string {
+		if (!this.descriptor.multiline) return l10n.t('Unsaved — press Enter to apply');
+
+		return isMac ? l10n.t('Unsaved — press ⌘Enter to apply') : l10n.t('Unsaved — press Ctrl+Enter to apply');
+	}
+
 	override render(): unknown {
 		const d = this.descriptor;
 		const mode = this.tokenMode;
 		const dirty = this._draft !== undefined;
-		// Any field with a token set exposes the palette combobox (date included)
 		const typeahead = mode != null;
+		const activeDescendant =
+			typeahead && this._suggestOpen && this.suggestions.length > 0
+				? this._autocomplete?.getActiveDescendant()
+				: undefined;
 
 		return html`<label class="label" for="input">
 				${d.label}${
-					dirty
-						? html`<span class="label__dirty" aria-live="polite"
-								>${l10n.t('Unsaved — press Enter to apply')}</span
-							>`
-						: nothing
+					dirty ? html`<span class="label__dirty" aria-live="polite">${this.applyHint}</span>` : nothing
 				}
 			</label>
 			<div class="field-wrap">
-				<div class="field" @focusout=${this.handleFocusOut}>
-					<input
-						id="input"
-						type="text"
-						dir="ltr"
-						spellcheck="false"
-						role=${ifDefined(typeahead ? 'combobox' : undefined)}
-						aria-expanded=${ifDefined(typeahead ? String(this._suggestOpen) : undefined)}
-						aria-controls=${ifDefined(typeahead ? 'token-suggestions' : undefined)}
-						aria-autocomplete=${ifDefined(typeahead ? 'list' : undefined)}
-						aria-activedescendant=${ifDefined(
-							typeahead && this._suggestOpen && this.suggestions.length > 0
-								? this._autocomplete?.getActiveDescendant()
-								: undefined,
-						)}
-						.value=${this.value}
-						placeholder=${ifDefined(d.placeholder)}
-						?disabled=${this.disabled}
-						@input=${this.handleInput}
-						@keydown=${this.handleKeyDown}
-						@focus=${this.updateSuggestions}
-						@click=${this.updateSuggestions}
-					/>
+				<div class=${d.multiline ? 'field field--multiline' : 'field'} @focusout=${this.handleFocusOut}>
+					${
+						d.multiline
+							? html`<textarea
+									id="input"
+									rows="4"
+									dir="ltr"
+									spellcheck="false"
+									aria-controls=${ifDefined(typeahead ? 'token-suggestions' : undefined)}
+									aria-autocomplete=${ifDefined(typeahead ? 'list' : undefined)}
+									aria-activedescendant=${ifDefined(activeDescendant)}
+									.value=${this.value}
+									placeholder=${ifDefined(d.placeholder)}
+									?disabled=${this.disabled}
+									@input=${this.handleInput}
+									@keydown=${this.handleKeyDown}
+									@focus=${this.updateSuggestions}
+									@click=${this.updateSuggestions}
+								></textarea>`
+							: html`<input
+									id="input"
+									type="text"
+									dir="ltr"
+									spellcheck="false"
+									role=${ifDefined(typeahead ? 'combobox' : undefined)}
+									aria-expanded=${ifDefined(typeahead ? String(this._suggestOpen) : undefined)}
+									aria-controls=${ifDefined(typeahead ? 'token-suggestions' : undefined)}
+									aria-autocomplete=${ifDefined(typeahead ? 'list' : undefined)}
+									aria-activedescendant=${ifDefined(activeDescendant)}
+									.value=${this.value}
+									placeholder=${ifDefined(d.placeholder)}
+									?disabled=${this.disabled}
+									@input=${this.handleInput}
+									@keydown=${this.handleKeyDown}
+									@focus=${this.updateSuggestions}
+									@click=${this.updateSuggestions}
+								/>`
+					}
 					${mode != null ? html`<div class="controls">${this.renderTokenMenu(mode)}</div>` : nothing}
 				</div>
 				<gl-autocomplete
