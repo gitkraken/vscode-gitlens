@@ -97,6 +97,43 @@ The browser summary is a comparison-ready CI artifact, not an absolute cross-mac
 five-run open-to-visible measurement is too noisy for a defensible 3% gate, so compare candidate and baseline
 runs from the same controlled runner; do not pin a local workstation result as a universal threshold.
 
+### Shared VS Code instances and `serial` mode
+
+Each Playwright worker (4 in CI, 8 locally) launches one editor in the worker-scoped `vscode` fixture
+(`tests/e2e/baseTest.ts`) and keeps it for every test that worker runs; its profile and extensions folder are
+created at launch and deleted at teardown, and the `setup` repository is created at launch. Which tests share an
+instance follows from `fullyParallel: true` in the config and from the worker fixtures a test resolves:
+
+- **Across files.** Tests with the same worker fixtures can run on the same worker, so one instance can serve
+  several files. Plain `test` from `baseTest.ts` (default `vscodeOptions`, which open the GitLens checkout itself)
+  is one such set, `mcpTest` from `fixtures/mcp.ts` is another. A spec that overrides `vscodeOptions` through
+  `base.extend` gets its own worker, so its instance serves only that file (or that describe, when a file has
+  several).
+- **Within a file.** Without `test.describe.configure`, each test is scheduled on its own: it may run on another
+  worker, launching another editor, and in any order. `mode: 'default'` or `mode: 'serial'` turns the file or
+  describe into one group that runs in order on one worker.
+- **After a failure** Playwright replaces the worker, so the next test and any retry get a fresh editor and a
+  freshly created `setup` repository.
+
+A shared instance carries open editors and views, settings changed at runtime, the workspace repository's git
+state, GitLens' host state (a graph's worktree scope survives `resetUI()`, see `graphScopingReload.test.ts`) and,
+for `mcpTest`, the GK CLI install and IPC discovery. `resetUI()` only closes editors, notifications, the panel and
+the sidebars; restore anything else a test changes in its own `afterEach`.
+
+Pick the mode by what the tests need from each other:
+
+- `mode: 'serial'` when a test depends on what an earlier one did or left: an ordered journey, or a premise the
+  first test proves (`graphScopingReload.test.ts`, `mcpCliChannel.test.ts`). Signed-in specs are serial too, with
+  `retries: 0` (see below). A failure skips the rest of the group (listed as not run in the CI summary) and a
+  retry reruns the whole group.
+- `mode: 'default'` for independent tests that should still run in order on one instance (`cloudPatches.test.ts`,
+  `subscriptionGates.test.ts`). A failure skips nothing and each test retries on its own, so prefer it to `serial`
+  whenever the tests don't depend on each other.
+- No mode only for tests that need nothing from each other and can afford an editor launch each.
+- Never set `serial` at file level over describes with different worker fixtures: a retry runs the whole group in
+  one worker, which Playwright rejects with "inconsistent test.use() options", so retries never run (#6248).
+  Configure each describe instead, as `graphPin.test.ts` does.
+
 ### Graph bundle budget
 
 Production bundle bytes are independently enforced against `scripts/performance/graph-bundle-baseline.json`
