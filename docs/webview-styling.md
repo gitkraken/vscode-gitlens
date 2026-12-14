@@ -2,6 +2,8 @@
 
 Reference for authoring CSS in the GitLens webviews (`src/webviews/apps/`). Covers the foundations every webview shares — the `rem` base, custom-property prefix conventions, and the GitLens design tokens — plus the elevation system (stacking + shadows).
 
+For what GitLens UI should look and sound like, and which rules apply where, see [`DESIGN.md`](../DESIGN.md). This doc is the reference for the values.
+
 Webview CSS lives in two forms: `.scss` files and Lit `css` template strings inside `.ts` components. The same tokens and conventions apply to both.
 
 > Shared tokens are defined on `:root` in [`shared/styles/tokens.scss`](../src/webviews/apps/shared/styles/tokens.scss) and inherit through shadow DOM into Lit components.
@@ -14,23 +16,25 @@ The root sets `font-size: 62.5%`, so **`1rem = 10px`**. Multiply any `rem` by 10
 
 `em` does **not** follow this rule — it's relative to the local `font-size`.
 
-The 62.5% base is set in `shared/base.scss`, `shared/styles/normalize.scss`, and each app's entry SCSS (9 sites total).
+The 62.5% base is set in `shared/base.scss`, `shared/styles/details-base.scss`, and the entry SCSS of the settings, welcome, rebase, timeline and allowed signers apps (7 sites total).
 
 ### Custom-property prefixes
 
-The prefix signals ownership and intent. Four namespaces, kept separate **by design**:
+The prefix signals ownership and intent. Three namespaces, kept separate **by design**:
 
-| Prefix       | Owner        | Use                                                                                                                                |
-| ------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `--gl-*`     | GitLens      | The standard prefix and the namespace to grow — shared GitLens primitives plus component-scoped props (e.g. `--button-padding`).   |
-| `--vscode-*` | VS Code      | Theme variables; the basis for theme-reactive color and font. **Use directly — don't wrap or alias them.**                         |
-| `--gk-*`     | _deprecated_ | Left over from a removed library; not for new code. A few (`--gk-action-radius` in `properties.scss`) still linger as legacy debt. |
+| Prefix       | Owner        | Use                                                                                                                              |
+| ------------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `--gl-*`     | GitLens      | The standard prefix and the namespace to grow — shared GitLens primitives plus component-scoped props (e.g. `--button-padding`). |
+| `--vscode-*` | VS Code      | Theme variables; the basis for theme-reactive color and font. **Use directly — don't wrap or alias them.**                       |
+| `--gk-*`     | _deprecated_ | Left over from a removed library; not for new code. None remain in `src/` or `packages/`.                                        |
 
 When you need a token VS Code doesn't provide, **derive it from `--vscode-*`** via `color-mix()` or relative color syntax — never hardcode a hex. This keeps the extension responsive to theme changes.
 
+Color tokens are not covered here yet. The `--gl-color-*` roles (surface, border, divider, feedback, action) are defined in [`colors.scss`](../src/webviews/apps/shared/styles/colors.scss), whose header states the rules for adding one; the older `--color-*` layer is in [`theme.scss`](../src/webviews/apps/shared/styles/theme.scss).
+
 ## GitLens tokens (`--gl-*`)
 
-Defined in [`tokens.scss`](../src/webviews/apps/shared/styles/tokens.scss). Typography, radius, spacing, and border width each have a scale that bridges to VS Code's own design tokens; motion (duration/easing) still has none (see [What has no scale yet](#what-has-no-scale-yet)).
+Defined in [`tokens.scss`](../src/webviews/apps/shared/styles/tokens.scss). Typography, radius, spacing, and border width each have a scale that bridges to VS Code's own design tokens; motion (duration/easing) has a bespoke scale, because VS Code has no motion tokens to bridge.
 
 ### Typography
 
@@ -48,7 +52,7 @@ Defined in [`tokens.scss`](../src/webviews/apps/shared/styles/tokens.scss). Typo
 
 The weight tokens bridge to `--vscode-fontWeight-regular` / `-semiBold` (1.129+). VS Code's ramp has only these two steps, so other weights in use (500, 700) are bespoke and stay literal.
 
-`--gl-view-header-text-transform` (default `uppercase`) is the casing for GitLens headers that imitate VS Code's native view/section headers (`gl-webview-pane` titles, graph sidebar/overview group headers). Under Modern UI it switches to `capitalize`, matching native headers, unless the user opts back into uppercase (`data-modern-ui-uppercase-view-headers`). Use it instead of a hardcoded `text-transform: uppercase` on such headers.
+`--gl-view-header-text-transform` (default `uppercase`) is the casing for GitLens headers that imitate VS Code's native view/section headers (`webview-pane` titles, graph sidebar/overview group headers). Under Modern UI it switches to `capitalize`, matching native headers, unless the user opts back into uppercase (`data-modern-ui-uppercase-view-headers`). Use it instead of a hardcoded `text-transform: uppercase` on such headers.
 
 Under Modern UI those headers also take native header typography: `--gl-view-header-font-size` (`--gl-font-md`, 12px) and `--gl-view-header-font-weight` (semibold), plus `--gl-view-header-letter-spacing: normal` whenever they're capitalized. These three are defined only under `body[data-modern-ui]`, so consume them with the header's classic value as the fallback, e.g. `font-size: var(--gl-view-header-font-size, var(--gl-font-sm))`, which keeps the classic look when Modern UI is off.
 
@@ -92,14 +96,28 @@ Bridges to `--vscode-strokeThickness` (1.110+), with a `rem` fallback.
 | `--gl-input-border-radius`                 | `var(--gl-radius-sm)` | text-entry control radius (inputs, textareas); aliases `--gl-radius-sm`                   |
 | `--gl-max-input`                           | 560px                 | AI / action input max-width                                                               |
 | `--gl-panel-padding-inline-start` / `-end` | 1.2rem                | detail-panel inline padding (hosts may override)                                          |
-| `--gitlens-gutter-width`                   | 20px                  | gutter width (in `properties.scss`)                                                       |
+| `--gitlens-gutter-width`                   | 20px                  | gutter width (in `theme.scss`)                                                            |
 | `--gl-dir`                                 | 1 / -1                | inline-direction multiplier for `translateX` offsets with no logical form; `-1` under RTL |
+
+### Motion
+
+Bespoke: VS Code has no motion tokens to bridge.
+
+| Token                               | Value                                  | Use                                        |
+| ----------------------------------- | -------------------------------------- | ------------------------------------------ |
+| `--gl-duration-x-slow`              | 300ms                                  | deliberate / largest movement              |
+| `--gl-duration-slow`                | 250ms                                  |                                            |
+| `--gl-duration-medium`              | 200ms                                  | default, the most common transition        |
+| `--gl-duration-fast`                | 150ms                                  |                                            |
+| `--gl-duration-x-fast`              | 100ms                                  | snappy micro-feedback (hover, focus, tint) |
+| `--gl-ease-out` / `-in` / `-in-out` | `ease-out` / `ease-in` / `ease-in-out` | transition easing                          |
+| `--gl-ease-spin`                    | `cubic-bezier(0.53, 0.21, 0.29, 0.67)` | codicon/glicon spin timing                 |
+
+Long-running loop and effect timings (350ms and up: spinners, pulses, shimmers, scanners) stay literal. Their duration is intrinsic to the effect, not a UI-transition speed.
 
 ### What has no scale yet
 
-Radius and spacing now have scales (above) — use them instead of raw values. **Motion** (duration/easing) is the one that still has none, so it stays hardcoded. When adding these values:
-
-- **Match the surrounding component's existing values.** Don't invent a new step. (Spacing clusters around a ~2px step: 0.2 / 0.4 / 0.6 / 0.8 / 1.0 / 1.2rem.)
+Type larger than `--gl-font-lg` (page titles, empty states, gates) is intentional but has no tokens yet. Match the nearest existing use of the same kind; don't invent a new size.
 
 ## Elevation
 
@@ -244,7 +262,7 @@ A webview is RTL only when VS Code resolves an RTL display language (`env.langua
 
 ## Quick guardrails
 
-- **Radius/spacing:** use the `--gl-radius-*` / `--gl-space-*` scales; for values with no scale (e.g. motion), match neighboring values — don't invent steps.
+- **Radius/spacing/motion:** use the `--gl-radius-*` / `--gl-space-*` / `--gl-duration-*` scales. A hard-coded value in neighboring code is debt, not a value to match.
 - **Custom colors:** derive from `--vscode-*` (`color-mix()` / relative color) — don't hardcode hex.
 - **z-index past ~100:** tier token, `isolation: isolate`, or top layer — not a bigger number.
 - **Shadows:** never apply `--gl-shadow-*` raw — use the `elevated-surface` helper so the high-contrast border comes with it.
