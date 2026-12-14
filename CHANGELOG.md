@@ -57,6 +57,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Fixes _Copy Link to File_ and _Copy Link to Code_ failing on vscode.dev and github.dev, and copying a link to a file that doesn't exist for some file names ([#6136](https://github.com/gitkraken/vscode-gitlens/issues/6136)) &mdash; thanks to pcbeingused33 ([@pcbeingused33](https://github.com/pcbeingused33)) for the diagnosis
 - Fixes the _Commit Graph_ overview bar showing the merge target name and the HEAD icon in low contrast in light themes &mdash; they now use the same light-theme darkening as the graph's rows ([#6220](https://github.com/gitkraken/vscode-gitlens/issues/6220))
 - Fixes branch and tag names on a selected _Commit Graph_ row reading below 4.5:1 in light themes with a darker selection color, such as Solarized Light &mdash; names on a selected row are now darkened a little more, keeping their lane's hue ([#6222](https://github.com/gitkraken/vscode-gitlens/issues/6222))
 - Fixes the _Commit Graph_'s branches and tags popover on a row's _+N_ pill running off the bottom of the view when a commit has many branches or tags &mdash; the list now fits the view and scrolls ([#6224](https://github.com/gitkraken/vscode-gitlens/issues/6224))
