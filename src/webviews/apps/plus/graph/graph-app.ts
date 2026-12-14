@@ -185,6 +185,8 @@ const detailsAutoBottomMaxPx = 1600;
 const minimapDefaultPx = 40;
 const minimapMaxPct = 40;
 
+const pendingRevealTimeoutMs = 30_000;
+
 /** A typical OS double-click interval — how long sidebar interactions wait to see whether a second
  *  click lands. */
 const sidebarDblClickGraceMs = 300;
@@ -1078,11 +1080,31 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		void this.withDetailsPanel(panel => panel.openCompareMode(params), 'request-compare');
 	}
 
-	/** Routed from {@link GraphAppHost} when the extension pushes a selection — a host-initiated reveal
-	 *  (Show in Commit Graph, terminal links, deep links). The graph doesn't auto-scroll on a plain
-	 *  selection, so bring the revealed row into view. A landing: the user acted somewhere else entirely,
-	 *  so leaving an already-visible row where it sits would answer "which one?" with nothing. */
 	ensureRowVisible(sha: string): void {
+		this._pendingRevealSha = undefined;
+		if (this.isAccessGated) {
+			this._gatedPendingReveal = sha;
+			return;
+		}
+
+		void this.graph?.navigateToCommit(sha, { source: 'host', flash: true });
+	}
+
+	private _pendingRevealSha?: string;
+
+	private async revealPendingRow(sha: string): Promise<void> {
+		this._pendingRevealSha = sha;
+		const repositoryId = this.graphState.selectedRepository;
+		const superseded = (): boolean =>
+			this._pendingRevealSha !== sha || this.graphState.selectedRepository !== repositoryId;
+		const ready = (): boolean => this.graphState.loading !== true && this.graph != null && !this.isAccessGated;
+
+		await this.waitForState(() => superseded() || ready(), pendingRevealTimeoutMs);
+		if (superseded()) return;
+
+		this._pendingRevealSha = undefined;
+		if (!ready()) return;
+
 		void this.graph?.navigateToCommit(sha, { source: 'host', flash: true });
 	}
 
@@ -1204,6 +1226,8 @@ export class GraphApp extends SignalWatcher(LitElement) {
 	 *  `updated` hands it to `graphHeader`, which doesn't exist while a wall is up, so consuming it
 	 *  there would drop it and stamp `_lastSearchRequest` against ever re-running it (#5820). */
 	private _gatedSearchRequest?: SearchQuery;
+
+	private _gatedPendingReveal?: string;
 
 	/** Drives the welcome's live-sign-in copy variant: armed when the account wall clears live (a
 	 *  sign-in completed while the account screen was showing) with no parked task to run — a task
@@ -1691,6 +1715,12 @@ export class GraphApp extends SignalWatcher(LitElement) {
 				this._gatedSearchRequest = search;
 			}
 
+			const reveal = this.graphState.pendingReveal;
+			if (reveal != null) {
+				this.graphState.pendingReveal = undefined;
+				this._gatedPendingReveal = reveal;
+			}
+
 			// A sign-out or plan change interrupting a live task: capture it on the flip, before this
 			// render tears the details panel down. An explicit parked action wins over the ambient mode.
 			if (!this._wasAccessGated && this._gatedPendingAction == null) {
@@ -1742,6 +1772,12 @@ export class GraphApp extends SignalWatcher(LitElement) {
 			this._gatedSearchRequest = undefined;
 			if (parkedSearch != null && this.graphState.searchRequest == null) {
 				this.graphState.searchRequest = parkedSearch;
+			}
+
+			const parkedReveal = this._gatedPendingReveal;
+			this._gatedPendingReveal = undefined;
+			if (parkedReveal != null && this.graphState.pendingReveal == null) {
+				this.graphState.pendingReveal = parkedReveal;
 			}
 		}
 		this._wasAccessGated = gated;
@@ -1998,6 +2034,12 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		if (pendingCompare != null) {
 			this.graphState.pendingCompare = undefined;
 			void this.updateComplete.then(() => this.openCompareMode(pendingCompare));
+		}
+
+		const pendingReveal = this.graphState.pendingReveal;
+		if (pendingReveal != null) {
+			this.graphState.pendingReveal = undefined;
+			void this.revealPendingRow(pendingReveal);
 		}
 
 		if (
