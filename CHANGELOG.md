@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Adds right-to-left layout support to the GitLens webviews &mdash; the _Commit Graph_, _Inspect_, _Settings_, _Welcome_, _Visual File History_, _Interactive Rebase_ and the other webviews mirror when VS Code's display language is a right-to-left language GitLens is translated into
   - Keeps the _Commit Graph_'s rows, the _Visual File History_ chart and code left-to-right
   - Shows commit messages, branch names, file paths and other text you wrote in its own direction, in every display language
+- Adds a Hebrew translation, the first right-to-left language GitLens is translated into &mdash; install VS Code's Hebrew language pack and GitLens follows, with its webviews mirrored ([#6655](https://github.com/gitkraken/vscode-gitlens/issues/6655)) &mdash; thanks to [PR #5848](https://github.com/gitkraken/vscode-gitlens/pull/5848) by Y-Ploni ([@Y-PLONI](https://github.com/Y-PLONI))
 
 ### Changed
 
