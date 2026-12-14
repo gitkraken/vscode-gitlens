@@ -280,7 +280,13 @@ export class BlameIgnoreRevsFileBadRevisionError extends Error {
 	}
 }
 
-export type BranchErrorReason = 'alreadyExists' | 'notFullyMerged' | 'invalidName' | 'noRemoteReference' | 'other';
+export type BranchErrorReason =
+	| 'alreadyExists'
+	| 'notFullyMerged'
+	| 'invalidName'
+	| 'noRemoteReference'
+	| 'remoteChanged'
+	| 'other';
 type KnownBranchErrorAction =
 	| 'create'
 	| 'delete'
@@ -391,6 +397,11 @@ export class BranchError extends GitCommandError<BranchErrorDetails> {
 							"Unable to delete branch '{0}' because the remote reference does not exist",
 							branch,
 						);
+					case 'remoteChanged':
+						return l10n.t(
+							"Unable to delete branch '{0}' because the remote branch changed since it was last fetched",
+							branch,
+						);
 					default:
 						return l10n.t("Unable to delete branch '{0}'", branch);
 				}
@@ -483,6 +494,10 @@ function getMissingBranchErrorMessage(
 					return l10n.t('Unable to delete branch because the branch name is invalid');
 				case 'noRemoteReference':
 					return l10n.t('Unable to delete branch because the remote reference does not exist');
+				case 'remoteChanged':
+					return l10n.t(
+						'Unable to delete branch because the remote branch changed since it was last fetched',
+					);
 				default:
 					return l10n.t('Unable to delete branch');
 			}
@@ -2149,7 +2164,12 @@ export class WorktreeCreateError extends GitCommandError<WorktreeCreateErrorDeta
 	}
 }
 
-export type WorktreeDeleteErrorReason = 'defaultWorkingTree' | 'directoryNotEmpty' | 'locked' | 'uncommittedChanges';
+export type WorktreeDeleteErrorReason =
+	| 'defaultWorkingTree'
+	| 'directoryNotEmpty'
+	| 'locked'
+	| 'notAWorktree'
+	| 'uncommittedChanges';
 interface WorktreeDeleteErrorDetails {
 	reason?: WorktreeDeleteErrorReason;
 	/** The reason the worktree was locked, when known and provided by the locker */
@@ -2175,6 +2195,8 @@ export class WorktreeDeleteError extends GitCommandError<WorktreeDeleteErrorDeta
 				return l10n.t('Unable to delete worktree because the directory is not empty');
 			case 'locked':
 				return l10n.t('Unable to delete worktree because it is locked');
+			case 'notAWorktree':
+				return l10n.t('Unable to delete worktree because its folder is not a valid worktree');
 			case 'uncommittedChanges':
 				return l10n.t('Unable to delete worktree because there are uncommitted changes');
 			default:

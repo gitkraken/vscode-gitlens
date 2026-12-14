@@ -21,6 +21,7 @@ import {
 	getHeadSha,
 	makeTempDir,
 	mergeBranch,
+	revParse,
 } from './helpers.js';
 
 suite('BranchesSubProvider', () => {
@@ -687,6 +688,65 @@ suite('BranchesSubProvider — branch identity bookkeeping (end to end)', () => 
 		} finally {
 			stub.restore();
 		}
+	});
+});
+
+suite('BranchesSubProvider.deleteRemoteBranch — lease', () => {
+	let origin: TestRepo;
+	let clone: TestRepo;
+
+	function remoteSha(name: string): string {
+		return execFileSync('git', ['for-each-ref', '--format=%(objectname)', `refs/heads/${name}`], {
+			cwd: origin.path,
+			encoding: 'utf-8',
+		}).trim();
+	}
+
+	setup(() => {
+		origin = createTestRepo();
+		addCommit(origin.path, 'seed.txt', 'seed', 'Seed commit');
+		createBranch(origin.path, 'feature', { checkout: true });
+		addCommit(origin.path, 'feature.txt', 'one', 'Feature commit');
+		checkout(origin.path, 'main');
+		clone = cloneTestRepo(origin.path);
+	});
+
+	teardown(() => {
+		clone.cleanup();
+		origin.cleanup();
+	});
+
+	test('refuses when the remote branch moved since the expected sha, and leaves it in place', async () => {
+		const fetchedSha = revParse(clone.path, 'origin/feature');
+		checkout(origin.path, 'feature');
+		addCommit(origin.path, 'feature.txt', 'two', 'Pushed by someone else');
+		checkout(origin.path, 'main');
+		const movedSha = remoteSha('feature');
+		assert.notStrictEqual(movedSha, fetchedSha);
+
+		await assert.rejects(
+			clone.provider.branches.deleteRemoteBranch(clone.path, 'feature', 'origin', { expected: fetchedSha }),
+			(err: unknown) => BranchError.is(err, 'remoteChanged'),
+		);
+		assert.strictEqual(remoteSha('feature'), movedSha, 'a lost lease must not delete the remote branch');
+	});
+
+	test('deletes when the remote branch is still at the expected sha', async () => {
+		const fetchedSha = revParse(clone.path, 'origin/feature');
+
+		await clone.provider.branches.deleteRemoteBranch(clone.path, 'feature', 'origin', { expected: fetchedSha });
+
+		assert.strictEqual(remoteSha('feature'), '', 'the remote branch must be gone');
+	});
+
+	test('refuses when the remote branch is already gone', async () => {
+		const fetchedSha = revParse(clone.path, 'origin/feature');
+		execFileSync('git', ['branch', '-D', 'feature'], { cwd: origin.path, stdio: 'pipe' });
+
+		await assert.rejects(
+			clone.provider.branches.deleteRemoteBranch(clone.path, 'feature', 'origin', { expected: fetchedSha }),
+			(err: unknown) => BranchError.is(err, 'remoteChanged'),
+		);
 	});
 });
 

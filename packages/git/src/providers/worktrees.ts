@@ -60,7 +60,7 @@ export interface GitWorktreesSubProvider {
 	deleteWorktree(
 		repoPath: string,
 		path: string | Uri,
-		options?: { force?: boolean | 'locked' },
+		options?: { force?: boolean | 'locked'; noRemoveFallback?: boolean },
 		runOptions?: GitOperationRunOptions,
 	): Promise<void>;
 	/**

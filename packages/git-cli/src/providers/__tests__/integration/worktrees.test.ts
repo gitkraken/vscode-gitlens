@@ -1,12 +1,15 @@
 import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as sinon from 'sinon';
 import type { CachedGitTypes } from '@gitlens/git/cache.js';
+import { WorktreeDeleteError } from '@gitlens/git/errors.js';
 import type { RepositoryChange } from '@gitlens/git/models/repository.js';
+import type { GitRunOptions } from '@gitlens/git/run.types.js';
 import { normalizePath } from '@gitlens/utils/path.js';
 import { fileUri } from '@gitlens/utils/uri.js';
+import { GitError } from '../../../exec/git.js';
 import type { TestRepo } from './helpers.js';
 import { addWorktree, createBranch, createTestRepo, makeTempDir } from './helpers.js';
 
@@ -341,6 +344,114 @@ suite('WorktreesSubProvider mutations', () => {
 
 		const out = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: repo.path, encoding: 'utf8' });
 		assert.ok(!out.includes(worktreePath), 'the deleted worktree should no longer be listed');
+	});
+
+	test('deleteWorktree removes only the record of a missing worktree it names, without force', async () => {
+		const parent = makeTempDir('gitlens-worktree-orphans-');
+		const selected = join(parent, 'selected');
+		const other = join(parent, 'other');
+		try {
+			createBranch(repo.path, 'orphan-selected-target');
+			addWorktree(repo.path, selected, 'orphan-selected-target');
+			execFileSync('git', ['worktree', 'add', '--detach', other], { cwd: repo.path, stdio: 'pipe' });
+			execFileSync('git', ['commit', '--allow-empty', '-m', 'only in the other worktree'], {
+				cwd: other,
+				stdio: 'pipe',
+			});
+			rmSync(selected, { recursive: true, force: true });
+			rmSync(other, { recursive: true, force: true });
+
+			const prunable = (await repo.provider.worktrees.getWorktrees(repo.path, { force: true })).filter(
+				w => w.prunable,
+			);
+			assert.strictEqual(prunable.length, 2, 'both records should be listed as prunable');
+
+			await repo.provider.worktrees.deleteWorktree(repo.path, selected);
+
+			const out = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: repo.path, encoding: 'utf8' });
+			assert.ok(!out.includes('branch refs/heads/orphan-selected-target'), 'the named record should be gone');
+			assert.ok(/^detached$/m.test(out), 'the other missing worktree should keep its record');
+		} finally {
+			execFileSync('git', ['worktree', 'prune'], { cwd: repo.path, stdio: 'pipe' });
+			rmSync(parent, { recursive: true, force: true });
+		}
+	});
+
+	test('deleteWorktree refuses the record of a missing worktree that is locked', async () => {
+		const parent = makeTempDir('gitlens-worktree-locked-orphan-');
+		const path = join(parent, 'locked');
+		try {
+			createBranch(repo.path, 'orphan-locked-target');
+			addWorktree(repo.path, path, 'orphan-locked-target');
+			execFileSync('git', ['worktree', 'lock', path], { cwd: repo.path, stdio: 'pipe' });
+			rmSync(path, { recursive: true, force: true });
+
+			await assert.rejects(repo.provider.worktrees.deleteWorktree(repo.path, path), (err: unknown) =>
+				WorktreeDeleteError.is(err, 'locked'),
+			);
+
+			const out = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: repo.path, encoding: 'utf8' });
+			assert.ok(out.includes('branch refs/heads/orphan-locked-target'), 'the locked record should remain');
+		} finally {
+			execFileSync('git', ['worktree', 'unlock', path], { cwd: repo.path, stdio: 'pipe' });
+			execFileSync('git', ['worktree', 'prune'], { cwd: repo.path, stdio: 'pipe' });
+			rmSync(parent, { recursive: true, force: true });
+		}
+	});
+
+	test('deleteWorktree reports a notAWorktree error for a record whose folder exists without a .git file', async () => {
+		const parent = makeTempDir('gitlens-worktree-no-gitfile-');
+		const path = join(parent, 'folder');
+		try {
+			createBranch(repo.path, 'orphan-no-gitfile-target');
+			addWorktree(repo.path, path, 'orphan-no-gitfile-target');
+			rmSync(join(path, '.git'), { force: true });
+
+			await assert.rejects(repo.provider.worktrees.deleteWorktree(repo.path, path), (err: unknown) =>
+				WorktreeDeleteError.is(err, 'notAWorktree'),
+			);
+
+			const out = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: repo.path, encoding: 'utf8' });
+			assert.ok(out.includes('branch refs/heads/orphan-no-gitfile-target'), 'the record should remain');
+		} finally {
+			execFileSync('git', ['worktree', 'prune'], { cwd: repo.path, stdio: 'pipe' });
+			rmSync(parent, { recursive: true, force: true });
+		}
+	});
+
+	test('deleteWorktree with noRemoveFallback leaves a folder git could not empty, and only then', async () => {
+		const parent = makeTempDir('gitlens-worktree-not-empty-');
+		const kept = join(parent, 'kept');
+		const removed = join(parent, 'removed');
+		const real = repo.provider.git.run.bind(repo.provider.git);
+		const stub = sinon
+			.stub(repo.provider.git, 'run')
+			.callsFake(async (options: GitRunOptions, ...args: readonly (string | undefined)[]) => {
+				if (args[0] !== 'worktree' || args[1] !== 'remove') return real(options, ...args);
+
+				throw new GitError(new Error(`error: failed to delete '${args.at(-1)}': Directory not empty`));
+			});
+		try {
+			createBranch(repo.path, 'not-empty-kept-target');
+			createBranch(repo.path, 'not-empty-removed-target');
+			addWorktree(repo.path, kept, 'not-empty-kept-target');
+			addWorktree(repo.path, removed, 'not-empty-removed-target');
+			writeFileSync(join(kept, 'new.log'), 'written after the check');
+			writeFileSync(join(removed, 'new.log'), 'written after the check');
+
+			await assert.rejects(
+				repo.provider.worktrees.deleteWorktree(repo.path, kept, { noRemoveFallback: true }),
+				(err: unknown) => WorktreeDeleteError.is(err, 'directoryNotEmpty'),
+			);
+			assert.ok(existsSync(join(kept, 'new.log')), 'the leftover file must not be force-removed');
+
+			await repo.provider.worktrees.deleteWorktree(repo.path, removed);
+			assert.ok(!existsSync(removed), 'without the option the folder is removed by hand');
+		} finally {
+			stub.restore();
+			rmSync(parent, { recursive: true, force: true });
+			execFileSync('git', ['worktree', 'prune'], { cwd: repo.path, stdio: 'pipe' });
+		}
 	});
 
 	test('a cancelled createWorktree rejects as CancellationError, not WorktreeCreateError', async () => {

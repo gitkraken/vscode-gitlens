@@ -470,7 +470,7 @@ export class WorktreesGitSubProvider implements GitWorktreesSubProvider {
 	async deleteWorktree(
 		repoPath: string,
 		path: string | Uri,
-		options?: { force?: boolean | 'locked' },
+		options?: { force?: boolean | 'locked'; noRemoveFallback?: boolean },
 		runOptions?: GitOperationRunOptions,
 	): Promise<void> {
 		const scope = getScopedLogger();
@@ -522,7 +522,7 @@ export class WorktreesGitSubProvider implements GitWorktreesSubProvider {
 					),
 			);
 
-			if (gitError.details.reason === 'directoryNotEmpty') {
+			if (gitError.details.reason === 'directoryNotEmpty' && !options?.noRemoveFallback) {
 				scope?.warn(
 					`Failed to fully delete worktree '${pathStr}' because it is not empty. Attempting to delete it manually.`,
 				);
