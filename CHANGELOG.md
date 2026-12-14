@@ -57,6 +57,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Fixes the _Commit Graph_'s branches and tags popover on a row's _+N_ pill running off the bottom of the view when a commit has many branches or tags &mdash; the list now fits the view and scrolls ([#6224](https://github.com/gitkraken/vscode-gitlens/issues/6224))
 - Fixes _Line History_ and _Show Commits in View_ including the next line when a selection ends at the start of a line ([#6317](https://github.com/gitkraken/vscode-gitlens/issues/6317))
 - Fixes editing a multi-line tooltip or hover format on the GitLens Settings page removing its line breaks &mdash; these formats now edit in a multi-line field; press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>Cmd</kbd>+<kbd>Enter</kbd> on macOS) or leave the field to apply ([#6232](https://github.com/gitkraken/vscode-gitlens/issues/6232))
 - Fixes _Show in Commit Graph_ selecting the commit's row while the details show _Working Changes_, and not scrolling to an older commit, when the _Commit Graph_ has to open or switch repositories ([#6225](https://github.com/gitkraken/vscode-gitlens/issues/6225))

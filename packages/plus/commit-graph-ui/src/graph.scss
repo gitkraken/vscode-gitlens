@@ -4534,7 +4534,11 @@ gl-commit-graph {
 		gap: 0.2rem;
 		min-width: 14rem;
 		max-width: 36rem;
+		min-height: 0;
 		padding: 0.2rem;
+		overflow-y: auto;
+		scrollbar-color: var(--gl-graph-scrollbar-background) transparent;
+		scrollbar-width: thin;
 	}
 
 	// Each popover ref is an outlined chip identical to the inline branch pill (same border via
