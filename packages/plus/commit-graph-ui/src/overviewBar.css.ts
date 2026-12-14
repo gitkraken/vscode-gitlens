@@ -266,6 +266,8 @@ export const overviewBarStyles: CSSResult = css`
 	}
 
 	.pill__leg {
+		--_leg-cap: var(--gl-graph-on-background-max-lightness, 1);
+
 		display: inline-flex;
 		gap: 0.2rem;
 		align-items: center;
@@ -286,18 +288,27 @@ export const overviewBarStyles: CSSResult = css`
 		background: color-mix(in srgb, currentcolor 20%, transparent);
 	}
 
-	/* Kind colors follow the graph's own row-marker-role vocabulary: HEAD green, upstream the deeper green of
-	   the same family (same branch, elsewhere), merge-target purple. */
 	.pill__leg--head {
-		color: var(--gl-row-marker-head);
+		--_leg-color: var(--gl-row-marker-head);
+		/* KEEP: looser cap - HEAD is an icon (3:1) and must stay lighter than the upstream green. */
+		--_leg-cap: calc(var(--gl-graph-on-background-max-lightness, 1) + 0.05);
 	}
 
 	.pill__leg--upstream {
-		color: var(--gl-row-marker-upstream);
+		--_leg-color: var(--gl-row-marker-upstream);
 	}
 
 	.pill__leg--target {
-		color: var(--gl-row-marker-target);
+		--_leg-color: var(--gl-row-marker-target);
+	}
+
+	.pill__leg--head,
+	.pill__leg--upstream,
+	.pill__leg--target {
+		color: oklab(
+			from var(--_leg-color) min(l, var(--_leg-cap)) calc(a * min(1, var(--_leg-cap) / l))
+				calc(b * min(1, var(--_leg-cap) / l))
+		);
 	}
 
 	/* The upstream and merge-target legs name their ref (e.g. origin, main) - ellipsize if long. */
