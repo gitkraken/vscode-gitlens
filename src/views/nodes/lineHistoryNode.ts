@@ -17,7 +17,7 @@ import type { GitUri } from '../../git/gitUri.js';
 import type { RepositoryChangeEvent, RepositoryWorkingTreeChangeEvent } from '../../git/models/repository.js';
 import { getBranchAheadRange } from '../../git/utils/-webview/branch.utils.js';
 import { getStatusFilePseudoCommits } from '../../git/utils/-webview/statusFile.utils.js';
-import { selectionToDiffRange } from '../../system/-webview/vscode/range.js';
+import { getEffectiveSelection, selectionToDiffRange } from '../../system/-webview/vscode/range.js';
 import { gate } from '../../system/decorators/gate.js';
 import type { FileHistoryView } from '../fileHistoryView.js';
 import type { LineHistoryView } from '../lineHistoryView.js';
@@ -76,15 +76,20 @@ export class LineHistoryNode
 
 		const { sha } = this.uri;
 		const selection = this.selection;
+		const effectiveSelection = getEffectiveSelection(selection);
 
 		const svc = this.view.container.git.getRepositoryService(this.uri.repoPath);
 		const range = this.branch != null ? await getBranchAheadRange(svc, this.branch) : undefined;
 		const [logResult, blameResult, getBranchAndTagTipsResult, unpublishedCommitsResult] = await Promise.allSettled([
-			this.getLog(selection),
+			this.getLog(effectiveSelection),
 			sha == null || isUncommitted(sha)
 				? this.editorContents
-					? this.view.container.git.getBlameForRangeContents(this.uri, selection, this.editorContents)
-					: this.view.container.git.getBlameForRange(this.uri, selection)
+					? this.view.container.git.getBlameForRangeContents(
+							this.uri,
+							effectiveSelection,
+							this.editorContents,
+						)
+					: this.view.container.git.getBlameForRange(this.uri, effectiveSelection)
 				: undefined,
 			svc.getBranchesAndTagsTipsLookup(this.branch?.name),
 			range ? svc.commits.getLogShas(range, { limit: 0 }) : undefined,
@@ -191,9 +196,8 @@ export class LineHistoryNode
 
 	@memoize()
 	get lines(): string {
-		return this.selection.isSingleLine
-			? `:${this.selection.start.line + 1}`
-			: `:${this.selection.start.line + 1}-${this.selection.end.line + 1}`;
+		const { start, end } = getEffectiveSelection(this.selection);
+		return start.line === end.line ? `:${start.line + 1}` : `:${start.line + 1}-${end.line + 1}`;
 	}
 
 	@trace()
@@ -251,7 +255,7 @@ export class LineHistoryNode
 				all: false,
 				isFolder: false,
 				limit: this.limit ?? this.view.config.pageItemLimit,
-				range: selectionToDiffRange(selection ?? this.selection),
+				range: selectionToDiffRange(selection ?? getEffectiveSelection(this.selection)),
 				renames: false,
 			});
 

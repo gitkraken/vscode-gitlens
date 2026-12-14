@@ -1,5 +1,5 @@
 import type { Range, TextEditor } from 'vscode';
-import { Selection } from 'vscode';
+import { Position, Selection } from 'vscode';
 import type { LineRange } from '@gitlens/git/models/lineRange.js';
 import type { DiffRange } from '@gitlens/git/providers/types.js';
 
@@ -44,6 +44,14 @@ export function resolveDiffRange(
 	if (range !== undefined) return range;
 
 	return editor != null ? selectionToDiffRange(editor.selection) : null;
+}
+
+export function getEffectiveSelection(selection: Selection): Selection {
+	const { start, end } = selection;
+	if (selection.isEmpty || end.character !== 0 || end.line <= start.line) return selection;
+
+	const effectiveEnd = new Position(end.line - 1, Number.MAX_SAFE_INTEGER);
+	return selection.isReversed ? new Selection(effectiveEnd, start) : new Selection(start, effectiveEnd);
 }
 
 export function selectionToDiffRange(selection: Selection | undefined): DiffRange {

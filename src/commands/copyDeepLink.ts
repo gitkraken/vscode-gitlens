@@ -14,6 +14,7 @@ import { showReferencePicker2 } from '../quickpicks/referencePicker.js';
 import { showRemotePicker } from '../quickpicks/remotePicker.js';
 import { getBestRepositoryOrShowPicker } from '../quickpicks/repositoryPicker.js';
 import { command } from '../system/-webview/command.js';
+import { getEffectiveSelection } from '../system/-webview/vscode/range.js';
 import { DeepLinkType, refTypeToDeepLinkType } from '../uris/deepLinks/deepLink.js';
 import { ActiveEditorCommand } from './commandBase.js';
 import { getCommandUri } from './commandBase.utils.js';
@@ -197,9 +198,9 @@ export class CopyFileDeepLinkCommand extends ActiveEditorCommand {
 			if (isCommandContextEditorLine(context) && context.line != null) {
 				lines = [context.line + 1];
 			} else if (context.editor?.selection != null && !context.editor.selection.isEmpty) {
-				const { start, end } = context.editor.selection;
+				const { start, end } = getEffectiveSelection(context.editor.selection);
 				const startLine = start.line + 1;
-				const endLine = end.character === 0 ? end.line : end.line + 1;
+				const endLine = end.line + 1;
 				lines = startLine === endLine ? [startLine] : [startLine, endLine];
 			}
 
