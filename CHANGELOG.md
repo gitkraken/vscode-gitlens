@@ -57,6 +57,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Fixes branch and tag names on a selected _Commit Graph_ row reading below 4.5:1 in light themes with a darker selection color, such as Solarized Light &mdash; names on a selected row are now darkened a little more, keeping their lane's hue ([#6222](https://github.com/gitkraken/vscode-gitlens/issues/6222))
 - Fixes the _Commit Graph_'s branches and tags popover on a row's _+N_ pill running off the bottom of the view when a commit has many branches or tags &mdash; the list now fits the view and scrolls ([#6224](https://github.com/gitkraken/vscode-gitlens/issues/6224))
 - Fixes _Line History_ and _Show Commits in View_ including the next line when a selection ends at the start of a line ([#6317](https://github.com/gitkraken/vscode-gitlens/issues/6317))
 - Fixes editing a multi-line tooltip or hover format on the GitLens Settings page removing its line breaks &mdash; these formats now edit in a multi-line field; press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>Cmd</kbd>+<kbd>Enter</kbd> on macOS) or leave the field to apply ([#6232](https://github.com/gitkraken/vscode-gitlens/issues/6232))
