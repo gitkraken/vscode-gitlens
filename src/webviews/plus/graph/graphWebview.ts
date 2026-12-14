@@ -5538,6 +5538,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			searchAutocompleteOnFocus: configuration.get('graph.searchAutocompleteOnFocus'),
 			shortcuts: shortcutsEnabled ? shortcutOverrides : { '*': false },
 			showAgentAttribution: configuration.get('graph.showAgentAttribution'),
+			showCommitMessageBody: configuration.get('graph.showCommitMessageBody'),
 			showGhostRefsOnRowHover: configuration.get('graph.showGhostRefsOnRowHover'),
 			showRemoteNamesOnRefs: configuration.get('graph.showRemoteNames'),
 			showWorktreeWipStats: configuration.get('graph.showWorktreeWipStats'),

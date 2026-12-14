@@ -3172,6 +3172,7 @@ or
   'context.config.shortcuts.enabled': boolean,
   [`context.config.shortcuts.overrides.${string}`]: string,
   'context.config.showAgentAttribution': boolean,
+  'context.config.showCommitMessageBody': boolean,
   'context.config.showGhostRefsOnRowHover': boolean,
   'context.config.showRemoteNames': boolean,
   'context.config.showUpstreamStatus': boolean,

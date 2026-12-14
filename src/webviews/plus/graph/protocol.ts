@@ -966,6 +966,7 @@ export interface GraphComponentConfig {
 	 *  webview only ever has one thing to apply. */
 	shortcuts?: GraphShortcutOverrides;
 	showAgentAttribution?: boolean;
+	showCommitMessageBody?: boolean;
 	showGhostRefsOnRowHover?: boolean;
 	showRemoteNamesOnRefs?: boolean;
 	showWorktreeWipStats?: boolean;

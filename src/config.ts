@@ -524,6 +524,7 @@ export interface GraphConfig {
 		readonly overrides: Record<string, string | string[] | false>;
 	};
 	readonly showAgentAttribution: boolean;
+	readonly showCommitMessageBody: boolean;
 	readonly showGhostRefsOnRowHover: boolean;
 	readonly showRemoteNames: boolean;
 	readonly showUpstreamStatus: boolean;
