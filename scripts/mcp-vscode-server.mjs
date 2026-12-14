@@ -71,6 +71,8 @@ function loadAgentConfig(extensionPath) {
 // =============================================================================
 const vscodePaths = {
 	stable: [
+		'/Applications/Visual Studio Code.app/Contents/MacOS/Code',
+		`${os.homedir()}/Applications/Visual Studio Code.app/Contents/MacOS/Code`,
 		'/Applications/Visual Studio Code.app/Contents/MacOS/Electron',
 		`${os.homedir()}/Applications/Visual Studio Code.app/Contents/MacOS/Electron`,
 		'/usr/share/code/code',
@@ -78,6 +80,8 @@ const vscodePaths = {
 		'/snap/code/current/usr/share/code/code',
 	],
 	insiders: [
+		'/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Code - Insiders',
+		`${os.homedir()}/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Code - Insiders`,
 		'/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Electron',
 		`${os.homedir()}/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Electron`,
 		'/usr/share/code-insiders/code-insiders',
