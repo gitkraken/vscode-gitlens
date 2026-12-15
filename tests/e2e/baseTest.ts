@@ -1,7 +1,7 @@
 /* oxlint-disable no-empty-pattern */
 import type { ChildProcess } from 'node:child_process';
 import { execSync, spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { chmod, cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,6 +56,25 @@ async function waitForGitLensActivation(evaluate: VSCodeEvaluator['evaluate'], t
 	}
 	const detail = lastError instanceof Error ? lastError.message : '';
 	throw new Error(`GitLens did not activate within ${timeout}ms${detail ? `: ${detail}` : ''}`);
+}
+
+async function assertGitLensUnderTest(evaluate: VSCodeEvaluator['evaluate'], extensionPath: string): Promise<void> {
+	const loaded = await evaluate((vscode, id) => {
+		const extension = vscode.extensions.getExtension(id);
+		return extension != null
+			? { path: extension.extensionPath, version: String(extension.packageJSON.version) }
+			: undefined;
+	}, gitlensExtensionId);
+
+	const normalize = (p: string) => {
+		const resolved = existsSync(p) ? realpathSync(p) : path.resolve(p);
+		return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+	};
+	if (loaded == null || normalize(loaded.path) !== normalize(extensionPath)) {
+		throw new Error(
+			`The editor activated ${loaded != null ? `GitLens ${loaded.version} from ${loaded.path}` : 'no GitLens'}, not the build under test in ${extensionPath}`,
+		);
+	}
 }
 
 /**
@@ -623,6 +642,7 @@ export const test = base.extend<BaseFixtures, WorkerFixtures>({
 				// Gate on the extension host (editor-agnostic) so this works on VS Code as well as
 				// forks like Cursor whose customized UI has no standard activity bar to key off of.
 				await waitForGitLensActivation(evaluate);
+				await assertGitLensUnderTest(evaluate, extensionPath);
 
 				// Fail fast (with a clear message) on a login-walled fork whose workbench is unreachable on a
 				// fresh profile (Cursor's or Kiro's sign-in wall) instead of letting every UI spec burn its

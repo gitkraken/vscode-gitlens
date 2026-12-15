@@ -264,65 +264,146 @@ jobs:
             - name: Build (production with DEBUG for simulator)
               run: pnpm run bundle:e2e
 
-            # Provisions a VS Code-compatible editor binary for forks and exposes its path via the
-            # editor's env var (matrix.editor.envVar), which the Playwright project reads. VS Code
-            # itself is downloaded by the harness, so no path is emitted for it.
-            - name: Provision editor
+            - name: Stamp the bundle under test
               run: |
-                  set -euo pipefail
-                  id="${{ matrix.editor.id }}"
-                  exe=""
-                  case "$id" in
+                  node scripts/e2eBuildStamp.mjs write out/e2e-build.json
+                  echo "GL_E2E_BUILD_STAMP=$PWD/out/e2e-build.json" >> "$GITHUB_ENV"
+
+            # KEEP: the servers' answers reach the shell as environment variables only, never as ${{ }} in a script
+            - name: Resolve the latest editor build
+              id: editor-build
+              env:
+                  EDITOR_ID: ${{ matrix.editor.id }}
+              run: |
+                  set -uo pipefail
+                  case "$EDITOR_ID" in
                     vscode)
-                      : # Harness downloads VS Code via @vscode/test-electron
+                      ref=$(curl -fsSL --retry 2 --max-time 30 "https://update.code.visualstudio.com/api/releases/stable?released=true" | jq -r '.[0] // empty') || ref=""
+                      dir=".vscode-test"
                       ;;
                     windsurf)
-                      url=$(curl -fsSL "https://windsurf-stable.codeium.com/api/update/linux-x64/stable/latest" | jq -r '.url')
-                      echo "Downloading Windsurf: $url"
-                      curl -fsSL "$url" -o /tmp/windsurf.tar.gz
-                      mkdir -p /tmp/windsurf && tar -xzf /tmp/windsurf.tar.gz -C /tmp/windsurf
+                      ref=$(curl -fsSL --retry 2 --max-time 30 "https://windsurf-stable.codeium.com/api/update/linux-x64/stable/latest" | jq -r '.url // empty') || ref=""
+                      ;;
+                    kiro)
+                      ref=$(curl -fsSL --retry 2 --max-time 30 "https://prod.download.desktop.kiro.dev/stable/metadata-linux-x64-stable.json" | jq -r '.releases[].updateTo.url | select(endswith(".tar.gz"))' | head -n1) || ref=""
+                      ;;
+                    cursor)
+                      ref=$(curl -fsSL --retry 2 --max-time 30 "https://www.cursor.com/api/download?platform=linux-x64&releaseTrack=stable" | jq -r '.downloadUrl // empty') || ref=""
+                      ;;
+                    positron)
+                      # SEE: Positron ships no GitHub release assets (https://github.com/posit-dev/positron/releases); its CDN does
+                      ref=$(curl -fsSL --retry 2 --max-time 30 "https://cdn.posit.co/positron/releases/deb/x86_64/releases.json" | jq -r '.url // empty') || ref=""
+                      ;;
+                    *)
+                      echo "::error::Unknown editor id '$EDITOR_ID'"; exit 1
+                      ;;
+                  esac
+                  if [ "$EDITOR_ID" != "vscode" ]; then
+                    dir="$HOME/.cache/gl-e2e-editors/$EDITOR_ID"
+                  fi
+                  if [ -z "$ref" ]; then
+                    echo "::warning::Could not resolve the latest $EDITOR_ID build; a cached build will be used"
+                    build="unresolved"
+                  elif [ "$EDITOR_ID" = "vscode" ]; then
+                    build="$ref"
+                  else
+                    build=$(printf '%s' "$ref" | sha256sum | cut -c1-16)
+                  fi
+                  echo "Latest $EDITOR_ID build: ${ref:-unknown}"
+                  {
+                    echo "ref=$ref"
+                    echo "dir=$dir"
+                    echo "key=e2e-editor-$EDITOR_ID-$RUNNER_OS-$RUNNER_ARCH-$build"
+                  } >> "$GITHUB_OUTPUT"
+
+            - name: Restore the cached editor build
+              id: editor-cache
+              uses: actions/cache/restore@v6
+              with:
+                  path: ${{ steps.editor-build.outputs.dir }}
+                  key: ${{ steps.editor-build.outputs.key }}
+                  restore-keys: e2e-editor-${{ matrix.editor.id }}-${{ runner.os }}-${{ runner.arch }}-
+
+            - name: Provision editor
+              id: editor-provision
+              env:
+                  EDITOR_ID: ${{ matrix.editor.id }}
+                  EDITOR_REF: ${{ steps.editor-build.outputs.ref }}
+                  EDITOR_DIR: ${{ steps.editor-build.outputs.dir }}
+                  EDITOR_ENV_VAR: ${{ matrix.editor.envVar }}
+              run: |
+                  set -euo pipefail
+                  if [ "$EDITOR_ID" = "vscode" ]; then
+                    node scripts/e2eProvisionVSCode.mjs "$EDITOR_REF"
+                    exit 0
+                  fi
+
+                  fresh=false
+                  archive="$EDITOR_DIR/archive"
+                  mkdir -p "$EDITOR_DIR"
+                  cached_url=$(cat "$EDITOR_DIR/url" 2>/dev/null || true)
+                  if [ -n "$EDITOR_REF" ] && [ -f "$archive" ] && [ "$cached_url" = "$EDITOR_REF" ]; then
+                    echo "Using the cached $EDITOR_ID build: $EDITOR_REF"
+                    fresh=true
+                  elif [ -n "$EDITOR_REF" ] && curl -fsSL --retry 3 "$EDITOR_REF" -o "$archive.part"; then
+                    echo "Downloaded $EDITOR_ID: $EDITOR_REF"
+                    mv "$archive.part" "$archive"
+                    printf '%s' "$EDITOR_REF" > "$EDITOR_DIR/url"
+                    fresh=true
+                  elif [ -f "$archive" ]; then
+                    rm -f "$archive.part"
+                    if [ -n "$EDITOR_REF" ]; then
+                      reason="downloading $EDITOR_REF failed"
+                    else
+                      reason="the update server did not return the latest build"
+                    fi
+                    note="$EDITOR_ID from the CI cache ($cached_url): $reason"
+                    echo "::warning title=E2E editor from cache::$note"
+                    printf '> [!WARNING]\n> %s\n\n' "$note" >> "$GITHUB_STEP_SUMMARY"
+                  else
+                    echo "::error title=E2E editor unavailable::No $EDITOR_ID to test with: ${EDITOR_REF:-the update server did not return the latest build}${EDITOR_REF:+ could not be downloaded}, and the CI cache holds no earlier build"
+                    exit 1
+                  fi
+                  echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
+
+                  exe=""
+                  case "$EDITOR_ID" in
+                    windsurf)
+                      mkdir -p /tmp/windsurf && tar -xzf "$archive" -C /tmp/windsurf
                       # Windsurf's Electron binary is named after its codename (devin-desktop)
                       exe=$(find /tmp/windsurf -maxdepth 2 -type f \( -name devin-desktop -o -name windsurf \) | head -n1)
                       ;;
                     kiro)
-                      url=$(curl -fsSL "https://prod.download.desktop.kiro.dev/stable/metadata-linux-x64-stable.json" | jq -r '.releases[].updateTo.url | select(endswith(".tar.gz"))' | head -n1)
-                      echo "Downloading Kiro: $url"
-                      curl -fsSL "$url" -o /tmp/kiro.tar.gz
-                      mkdir -p /tmp/kiro && tar -xzf /tmp/kiro.tar.gz -C /tmp/kiro
+                      mkdir -p /tmp/kiro && tar -xzf "$archive" -C /tmp/kiro
                       exe=$(find /tmp/kiro -maxdepth 2 -type f -name kiro | head -n1)
                       ;;
                     cursor)
-                      url=$(curl -fsSL "https://www.cursor.com/api/download?platform=linux-x64&releaseTrack=stable" | jq -r '.downloadUrl')
-                      echo "Downloading Cursor: $url"
-                      curl -fsSL "$url" -o /tmp/cursor.AppImage
+                      cp "$archive" /tmp/cursor.AppImage
                       chmod +x /tmp/cursor.AppImage
                       ( cd /tmp && ./cursor.AppImage --appimage-extract >/dev/null )
                       exe=$(find /tmp/squashfs-root -type f -path '*/usr/share/cursor/cursor' | head -n1)
                       [ -z "$exe" ] && exe=$(find /tmp/squashfs-root -maxdepth 2 -type f -name cursor | head -n1)
                       ;;
                     positron)
-                      # Positron ships no GitHub release assets; binaries live on Posit's CDN.
-                      # releases.json carries the current version's direct .deb URL (no version hardcode).
-                      url=$(curl -fsSL "https://cdn.posit.co/positron/releases/deb/x86_64/releases.json" | jq -r '.url')
-                      echo "Downloading Positron: $url"
-                      curl -fsSL "$url" -o /tmp/positron.deb
-                      mkdir -p /tmp/positron && dpkg-deb -x /tmp/positron.deb /tmp/positron
+                      mkdir -p /tmp/positron && dpkg-deb -x "$archive" /tmp/positron
                       # Electron binary is /usr/share/positron/positron (code-oss layout); the bin/ wrapper is deeper
                       exe=$(find /tmp/positron/usr/share -maxdepth 2 -type f -name positron | head -n1)
                       ;;
-                    *)
-                      echo "::error::Unknown editor id '$id'"; exit 1
-                      ;;
                   esac
-                  if [ "$id" != "vscode" ]; then
-                    if [ -z "$exe" ] || [ ! -f "$exe" ]; then
-                      echo "::error::Could not resolve $id executable"; exit 1
-                    fi
-                    chmod +x "$exe"
-                    echo "Resolved $id executable: $exe"
-                    # Expose the path via the editor's env var so the Playwright project picks it up.
-                    echo "${{ matrix.editor.envVar }}=$exe" >> "$GITHUB_ENV"
+                  if [ -z "$exe" ] || [ ! -f "$exe" ]; then
+                    echo "::error::Could not resolve $EDITOR_ID executable"; exit 1
                   fi
+                  chmod +x "$exe"
+                  echo "Resolved $EDITOR_ID executable: $exe"
+                  echo "$EDITOR_ENV_VAR=$exe" >> "$GITHUB_ENV"
+
+            # KEEP: a separate step, not actions/cache's post step, so a build that downloaded is cached even when tests fail
+            - name: Cache the editor build
+              if: ${{ steps.editor-provision.outputs.fresh == 'true' && steps.editor-cache.outputs.cache-hit != 'true' }}
+              uses: actions/cache/save@v6
+              with:
+                  path: ${{ steps.editor-build.outputs.dir }}
+                  key: ${{ steps.editor-build.outputs.key }}
 
             # Invoke Playwright directly via `pnpm exec` — `pnpm run test:e2e -- --project=<id>`
             # keeps the literal `--`, which Playwright treats as a positional filter (not the
@@ -344,9 +425,11 @@ jobs:
                   --project=${{ matrix.editor.id }} --workers=${{ matrix.editor.ciWorkers || 4 }}
                   --grep-invert @signed-in
 
-            - name: Self-test the E2E summary
+            - name: Self-test the E2E scripts
               if: ${{ !cancelled() && matrix.editor.id == 'vscode' }}
-              run: node --test scripts/__tests__/e2eSummary.test.mjs
+              run: >
+                  node --test scripts/__tests__/e2eSummary.test.mjs scripts/__tests__/e2eBuildStamp.test.mjs
+                  scripts/__tests__/e2eProvisionVSCode.test.mjs
 
             - name: Summarize E2E results
               if: ${{ !cancelled() }}
@@ -455,6 +538,41 @@ jobs:
 
             - name: Build (production with DEBUG for simulator)
               run: pnpm run bundle:e2e
+
+            - name: Stamp the bundle under test
+              run: |
+                  node scripts/e2eBuildStamp.mjs write out/e2e-build.json
+                  echo "GL_E2E_BUILD_STAMP=$PWD/out/e2e-build.json" >> "$GITHUB_ENV"
+
+            # KEEP: this job holds secrets — it runs a cached VS Code only when the checksum-verified download fails
+            - name: Resolve the latest VS Code build
+              id: editor-build
+              run: |
+                  set -uo pipefail
+                  ref=$(curl -fsSL --retry 2 --max-time 30 "https://update.code.visualstudio.com/api/releases/stable?released=true" | jq -r '.[0] // empty') || ref=""
+                  echo "Latest VS Code build: ${ref:-unknown}"
+                  echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+            - name: Download VS Code
+              id: editor-download
+              continue-on-error: true
+              env:
+                  EDITOR_REF: ${{ steps.editor-build.outputs.ref }}
+              run: node scripts/e2eProvisionVSCode.mjs "$EDITOR_REF"
+
+            - name: Restore the cached VS Code build
+              if: ${{ steps.editor-download.outcome == 'failure' }}
+              uses: actions/cache/restore@v6
+              with:
+                  path: .vscode-test
+                  key: e2e-editor-vscode-${{ runner.os }}-${{ runner.arch }}-fallback
+                  restore-keys: e2e-editor-vscode-${{ runner.os }}-${{ runner.arch }}-
+
+            - name: Provision VS Code from the cache
+              if: ${{ steps.editor-download.outcome == 'failure' }}
+              env:
+                  EDITOR_REF: ${{ steps.editor-build.outputs.ref }}
+              run: node scripts/e2eProvisionVSCode.mjs "$EDITOR_REF"
 
             # The scan below fails the job when a credential reaches the e2e output — check it still works first
             - name: Self-test the secret scan

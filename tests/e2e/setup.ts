@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import path from 'node:path';
 import * as process from 'node:process';
 import type { FullConfig } from '@playwright/test';
@@ -6,8 +6,16 @@ import { downloadAndUnzipVSCode } from '@vscode/test-electron';
 
 // oxlint-disable-next-line import/no-default-export
 export default async (config: FullConfig): Promise<void> => {
-	// Build the E2E runner (required for VS Code extension host)
 	const rootDir = path.resolve(__dirname, '../..');
+
+	const buildStamp = process.env.GL_E2E_BUILD_STAMP;
+	if (buildStamp) {
+		execFileSync(process.execPath, [path.join(rootDir, 'scripts', 'e2eBuildStamp.mjs'), 'verify', buildStamp], {
+			cwd: rootDir,
+			stdio: 'inherit',
+		});
+	}
+
 	execSync('pnpm run build:e2e-runner', { cwd: rootDir, stdio: 'inherit' });
 
 	// Pre-download VS Code only if a selected project needs it — i.e. one whose editor binary path is
