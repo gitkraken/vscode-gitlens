@@ -119,6 +119,10 @@ function lineHistorySubjects(file: string, line: number): string[] {
 	return gitLines('log', `-L${line},${line}:${file}`, '--no-patch', '--format=%s');
 }
 
+function lineRangeHistorySubjects(file: string, startLine: number, endLine: number): string[] {
+	return gitLines('log', `-L${startLine},${endLine}:${file}`, '--no-patch', '--format=%s');
+}
+
 function sha(subject: string): string {
 	const found = gitLines('log', '--all', '--format=%H %s').filter(l => l.slice(41) === subject);
 	if (found.length !== 1) throw new Error(`Expected one commit with subject "${subject}", found ${found.length}`);
@@ -231,5 +235,39 @@ test.describe('File History and Line History', () => {
 		expect(lineExpected).toEqual(['Change separator file', 'Add separator file']);
 		const lineTree = await showLineHistory(vscode, separatorFile, 2);
 		await expect.poll(() => rowMessages(lineTree), { timeout: viewTimeout }).toEqual(lineExpected);
+	});
+
+	test('Line History follows a selection end that moves between the start of its last line and later in it', async ({
+		vscode,
+	}) => {
+		const line6 = lineRangeHistorySubjects(historyFile, 6, 6);
+		const lines6to7 = lineRangeHistorySubjects(historyFile, 6, 7);
+		expect(line6).toEqual(['Add history fixture']);
+		expect(lines6to7).toEqual(['Change line 7', 'Add history fixture']);
+
+		// KEEP: start on line 3, whose history differs, so each step below waits for a real refresh
+		const tree = await showLineHistory(vscode, historyFile, 3);
+		await expect
+			.poll(() => rowMessages(tree), { timeout: viewTimeout })
+			.toEqual(lineHistorySubjects(historyFile, 3));
+
+		await vscode.gitlens.selectInActiveEditor(5, 0, 6, 0);
+		expect(await vscode.gitlens.getActiveSelection()).toEqual({ anchor: [5, 0], active: [6, 0] });
+		await expect.poll(() => rowMessages(tree), { timeout: viewTimeout }).toEqual(line6);
+
+		await vscode.page.keyboard.press('Shift+ArrowRight');
+		await vscode.page.keyboard.press('Shift+ArrowRight');
+		expect(await vscode.gitlens.getActiveSelection()).toEqual({ anchor: [5, 0], active: [6, 2] });
+		await expect.poll(() => rowMessages(tree), { timeout: viewTimeout }).toEqual(lines6to7);
+
+		await vscode.page.keyboard.press('Shift+Home');
+		expect(await vscode.gitlens.getActiveSelection()).toEqual({ anchor: [5, 0], active: [6, 0] });
+		await expect.poll(() => rowMessages(tree), { timeout: viewTimeout }).toEqual(line6);
+
+		await vscode.page.keyboard.press('Shift+End');
+		const { active } = await vscode.gitlens.getActiveSelection();
+		expect(active[0]).toBe(6);
+		expect(active[1]).toBeGreaterThan(0);
+		await expect.poll(() => rowMessages(tree), { timeout: viewTimeout }).toEqual(lines6to7);
 	});
 });

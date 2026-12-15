@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import { Selection } from 'vscode';
-import { getEffectiveSelection } from '../vscode/range.js';
+import { getEffectiveSelection, hasSameEffectiveLines } from '../vscode/range.js';
 
 suite('getEffectiveSelection', () => {
 	function lines(selection: Selection): [number, number] {
@@ -41,5 +41,39 @@ suite('getEffectiveSelection', () => {
 	test('applying it twice gives the same result', () => {
 		const once = getEffectiveSelection(new Selection(1, 0, 4, 0));
 		assert.strictEqual(getEffectiveSelection(once), once);
+	});
+});
+
+suite('hasSameEffectiveLines', () => {
+	test('an end that moves from the start of its last line into the line is different', () => {
+		assert.strictEqual(hasSameEffectiveLines(new Selection(5, 0, 6, 0), new Selection(5, 0, 6, 2)), false);
+	});
+
+	test('an end that moves from within its last line back to the start of it is different', () => {
+		assert.strictEqual(hasSameEffectiveLines(new Selection(5, 0, 6, 2), new Selection(5, 0, 6, 0)), false);
+	});
+
+	test('an end that moves within its last line past the start is the same', () => {
+		assert.strictEqual(hasSameEffectiveLines(new Selection(5, 0, 6, 2), new Selection(5, 0, 6, 5)), true);
+	});
+
+	test('a cursor that moves within a line is the same', () => {
+		assert.strictEqual(hasSameEffectiveLines(new Selection(3, 1, 3, 1), new Selection(3, 6, 3, 6)), true);
+	});
+
+	test('a cursor that moves to another line is different', () => {
+		assert.strictEqual(hasSameEffectiveLines(new Selection(3, 1, 3, 1), new Selection(4, 1, 4, 1)), false);
+	});
+
+	test('a reversed selection whose active end moves from the start of its last line into the line is different', () => {
+		assert.strictEqual(hasSameEffectiveLines(new Selection(6, 0, 5, 0), new Selection(6, 2, 5, 0)), false);
+	});
+
+	test('a reversed selection whose active end moves within its first line is the same', () => {
+		assert.strictEqual(hasSameEffectiveLines(new Selection(6, 3, 5, 1), new Selection(6, 3, 5, 4)), true);
+	});
+
+	test('a selection that grows to another line is different', () => {
+		assert.strictEqual(hasSameEffectiveLines(new Selection(5, 0, 6, 2), new Selection(5, 0, 7, 2)), false);
 	});
 });

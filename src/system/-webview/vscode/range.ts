@@ -54,6 +54,12 @@ export function getEffectiveSelection(selection: Selection): Selection {
 	return selection.isReversed ? new Selection(effectiveEnd, start) : new Selection(start, effectiveEnd);
 }
 
+export function hasSameEffectiveLines(a: Selection, b: Selection): boolean {
+	const { start: aStart, end: aEnd } = getEffectiveSelection(a);
+	const { start: bStart, end: bEnd } = getEffectiveSelection(b);
+	return aStart.line === bStart.line && aEnd.line === bEnd.line;
+}
+
 export function selectionToDiffRange(selection: Selection | undefined): DiffRange {
 	if (selection == null) return { startLine: 1, startCharacter: 1, endLine: 1, endCharacter: 1, active: 'start' };
 
