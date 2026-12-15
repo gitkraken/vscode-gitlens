@@ -1656,15 +1656,16 @@ server.tool(
 					launchArgs.push(`--extensionTestsPath=${runnerPath}`);
 				}
 			}
+			launchArgs.push(workspace);
 			if (process.platform === 'darwin') {
 				// KEEP: Playwright adds these only for its bundled Electron; without them a covered window stops rendering
+				// KEEP: after the workspace, so VS Code's argv parser can't take the path as a bare switch's value
 				launchArgs.push(
 					'--disable-backgrounding-occluded-windows',
 					'--disable-renderer-backgrounding',
 					'--disable-background-timer-throttling',
 				);
 			}
-			launchArgs.push(workspace);
 
 			const display = ensureDisplay(args.screen_resolution);
 
