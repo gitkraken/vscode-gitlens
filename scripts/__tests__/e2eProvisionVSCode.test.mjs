@@ -76,6 +76,23 @@ test('falls back to the cache without trying a download when the latest version 
 		assert.match(result.reason ?? '', /update server did not return/);
 	}));
 
+test('from the cache, uses the newest cached build without trying a download, even of the latest version', () =>
+	withCache(async cachePath => {
+		await addBuild(cachePath, 'vscode-linux-x64-1.120.0');
+		await addBuild(cachePath, 'vscode-linux-x64-1.121.0');
+		let called = false;
+		const result = await provision({
+			latest: '1.121.0',
+			cachePath: cachePath,
+			download: async () => {
+				called = true;
+			},
+			fromCache: true,
+		});
+		assert.equal(called, false);
+		assert.deepEqual(result, { version: '1.121.0', fresh: false, reason: 'downloading VS Code 1.121.0 failed' });
+	}));
+
 test('fails with both reasons when nothing is cached', () =>
 	withCache(async cachePath => {
 		await addBuild(cachePath, 'vscode-linux-x64-1.120.0', false);
@@ -158,4 +175,18 @@ test('nothing to test with fails and pins nothing', () =>
 	withCache(async cachePath => {
 		const result = await runMain(cachePath, [''], async () => {});
 		assert.deepEqual(result, { code: 1, env: '', output: '', summary: '' });
+	}));
+
+test('--from-cache pins the cached build, is not fresh and notes it in the summary', () =>
+	withCache(async cachePath => {
+		await addBuild(cachePath, 'vscode-linux-x64-1.121.0');
+		const result = await runMain(cachePath, ['1.121.0', '--from-cache'], () =>
+			Promise.reject(new Error('the download must not be tried')),
+		);
+		assert.deepEqual(result, {
+			code: 0,
+			env: 'VSCODE_VERSION=1.121.0\n',
+			output: 'fresh=false\n',
+			summary: '> [!WARNING]\n> VS Code 1.121.0 from the CI cache: downloading VS Code 1.121.0 failed\n\n',
+		});
 	}));

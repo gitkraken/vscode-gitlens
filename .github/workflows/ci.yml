@@ -345,7 +345,7 @@ jobs:
                   if [ -n "$EDITOR_REF" ] && [ -f "$archive" ] && [ "$cached_url" = "$EDITOR_REF" ]; then
                     echo "Using the cached $EDITOR_ID build: $EDITOR_REF"
                     fresh=true
-                  elif [ -n "$EDITOR_REF" ] && curl -fsSL --retry 3 "$EDITOR_REF" -o "$archive.part"; then
+                  elif [ -n "$EDITOR_REF" ] && curl -fsSL --connect-timeout 30 --speed-limit 1048576 --speed-time 30 --max-time 300 --retry 2 --retry-max-time 300 "$EDITOR_REF" -o "$archive.part"; then
                     echo "Downloaded $EDITOR_ID: $EDITOR_REF"
                     mv "$archive.part" "$archive"
                     printf '%s' "$EDITOR_REF" > "$EDITOR_DIR/url"
@@ -572,7 +572,7 @@ jobs:
               if: ${{ steps.editor-download.outcome == 'failure' }}
               env:
                   EDITOR_REF: ${{ steps.editor-build.outputs.ref }}
-              run: node scripts/e2eProvisionVSCode.mjs "$EDITOR_REF"
+              run: node scripts/e2eProvisionVSCode.mjs "$EDITOR_REF" --from-cache
 
             # The scan below fails the job when a credential reaches the e2e output — check it still works first
             - name: Self-test the secret scan

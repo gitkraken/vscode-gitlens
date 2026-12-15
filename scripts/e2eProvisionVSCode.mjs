@@ -43,20 +43,22 @@ export function cachedBuilds(cachePath) {
 }
 
 /**
- * @param {{ latest: string | undefined; cachePath: string; download: (version: string) => Promise<unknown> }} options
+ * @param {{ latest: string | undefined; cachePath: string; download: (version: string) => Promise<unknown>; fromCache?: boolean }} options
  * @returns {Promise<Provisioned>}
  */
-export async function provision({ latest, cachePath, download }) {
+export async function provision({ latest, cachePath, download, fromCache = false }) {
 	let reason;
-	if (latest) {
+	if (!latest) {
+		reason = 'the update server did not return the latest stable version';
+	} else if (fromCache) {
+		reason = `downloading VS Code ${latest} failed`;
+	} else {
 		try {
 			await download(latest);
 			return { version: latest, fresh: true };
 		} catch (ex) {
 			reason = `downloading VS Code ${latest} failed (${ex instanceof Error ? ex.message : String(ex)})`;
 		}
-	} else {
-		reason = 'the update server did not return the latest stable version';
 	}
 
 	const [cached] = cachedBuilds(cachePath);
@@ -85,6 +87,7 @@ export function pruneOtherBuilds(cachePath, version) {
  * @returns {Promise<number>}
  */
 export async function main(argv, env, options = {}) {
+	const fromCache = argv.includes('--from-cache');
 	const latest = argv[0] || undefined;
 	const cachePath = options.cachePath ?? path.resolve('.vscode-test');
 	const download =
@@ -100,6 +103,7 @@ export async function main(argv, env, options = {}) {
 			latest: latest,
 			cachePath: cachePath,
 			download: version => download(version, cachePath),
+			fromCache: fromCache,
 		});
 	} catch (ex) {
 		console.log(`::error title=E2E editor unavailable::${ex instanceof Error ? ex.message : String(ex)}`);
