@@ -4,11 +4,59 @@ import { formatHex, getCssVariable, parseColor } from '@gitlens/utils/color.js';
 export function applyGraphThemeVariables(isLight: boolean, isHighContrast: boolean): boolean {
 	const root = document.documentElement.style;
 
-	// The two theme-KIND switches: no `--vscode-*` variable carries them, so they can't be static CSS.
 	root.setProperty('--gl-graph-contrast-outline-width', isHighContrast ? '1px' : '0px');
 	root.setProperty('--gl-graph-operation-ready-foreground', isLight ? '#fff' : '#06150a');
 
-	return applyLanePalette(getComputedStyle(document.documentElement));
+	const computed = getComputedStyle(document.documentElement);
+	applyOnSelectionForeground(root, computed, '--gl-graph-on-selection-foreground', 'active');
+	applyOnSelectionForeground(root, computed, '--gl-graph-on-selection-inactive-foreground', 'inactive');
+
+	return applyLanePalette(computed);
+}
+
+function applyOnSelectionForeground(
+	root: CSSStyleDeclaration,
+	computed: CSSStyleDeclaration,
+	token: string,
+	state: 'active' | 'inactive',
+): void {
+	const color = resolveOnSelectionForeground({
+		background: getCssVariable('--vscode-editor-background', computed),
+		foreground: getCssVariable('--vscode-foreground', computed),
+		selectionBackground: getCssVariable(`--vscode-list-${state}SelectionBackground`, computed),
+		selectionForeground: getCssVariable(`--vscode-list-${state}SelectionForeground`, computed),
+	});
+
+	if (color != null) {
+		root.setProperty(token, color);
+	} else {
+		root.removeProperty(token);
+	}
+}
+
+export function resolveOnSelectionForeground(colors: {
+	background: string;
+	foreground: string;
+	selectionBackground: string;
+	selectionForeground: string;
+}): string | undefined {
+	const background = parseColor(colors.background);
+	const foreground = parseColor(colors.foreground);
+	const selectionBackground = parseColor(colors.selectionBackground);
+	const selectionForeground = parseColor(colors.selectionForeground);
+	if (background == null || foreground == null || selectionBackground == null || selectionForeground == null) {
+		return undefined;
+	}
+
+	const surface = selectionBackground.makeOpaque(background);
+	const normalText = foreground.makeOpaque(surface);
+	const selectionText = selectionForeground.makeOpaque(surface);
+
+	const isPolarityFlipped =
+		foreground.makeOpaque(background).isLighterThan(background) !== selectionText.isLighterThan(surface);
+	const readsBetter = surface.getContrastRatio(selectionText) > surface.getContrastRatio(normalText);
+
+	return isPolarityFlipped && readsBetter ? colors.selectionForeground : undefined;
 }
 
 // The 10 lane colors VS Code exposes as `--vscode-gitlens-graphLaneNColor` (from the

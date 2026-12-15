@@ -568,6 +568,13 @@ text at the lane's own colour, so a host with a light theme should set it.
 `--gl-graph-on-selection-max-lightness` caps the same text on a selected row, whose background can be darker than
 the editor's. The lower of the two caps applies there. GitLens uses `0.44` on light themes. Unset, it is `1`.
 
+`--gl-graph-on-selection-foreground` and `--gl-graph-on-selection-inactive-foreground` draw a selected row's text and
+icons (message, ref pills, author, date, SHA, changes, and row actions) in one colour. Set the first for the focused
+selection and the second for the unfocused one, and only when the theme's usual text and the lane colours aren't
+readable on that selection's background, such as a dark selection in a light theme. Both are unset by default, which
+keeps the usual colours. HEAD and upstream pills, an expanded pill, and the refs popover have their own backgrounds, so
+they never use it.
+
 Lane colours aren't tokens: the graph derives each lane's tints and on-lane text colour in script, and the engine
 holds one palette for the whole page. Set it with `setGraphLanePalette(colors)` from `localization.js`, one colour per
 lane in order (repeating past the last). Each entry is any CSS colour (`#336699`, `rgb(51 102 153)`, `rebeccapurple`,

@@ -45,19 +45,19 @@ gl-commit-graph {
 	// Agent indicator phase color. Tokens come from theme.scss, keeping this aligned with the tree
 	// decoration and status pill.
 	.gl-graph__row-action.agent-indicator--needs-input {
-		color: var(--gl-agent-waiting-color);
+		color: var(--row-on-selection, var(--gl-agent-waiting-color));
 	}
 
 	.gl-graph__row-action.agent-indicator--working {
-		color: var(--gl-agent-working-color);
+		color: var(--row-on-selection, var(--gl-agent-working-color));
 	}
 
 	.gl-graph__row-action.agent-indicator--idle {
-		color: var(--gl-agent-idle-color);
+		color: var(--row-on-selection, var(--gl-agent-idle-color));
 	}
 
 	.gl-graph__row-action.agent-indicator--ended {
-		color: var(--gl-agent-ended-color);
+		color: var(--row-on-selection, var(--gl-agent-ended-color));
 	}
 
 	// The mark IS the phase signal on an agent button, so it takes the phase color from the button
@@ -112,7 +112,7 @@ gl-commit-graph {
 			var(--gl-ai-accent-3)
 		);
 		background-clip: text;
-		-webkit-text-fill-color: transparent;
+		-webkit-text-fill-color: var(--row-on-selection, transparent);
 	}
 }
 
