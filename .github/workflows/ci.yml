@@ -57,6 +57,9 @@ jobs:
             - name: Build (production)
               run: pnpm run bundle:stats
 
+            - name: Check extension bundles load
+              run: pnpm run check:bundles
+
             # The production build above emits the authoritative webpack stats. Reuse them here so the
             # bundle budget doesn't compile the webviews a second time.
             - name: Check graph production bundle size

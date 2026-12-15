@@ -134,6 +134,14 @@ Pick the mode by what the tests need from each other:
   one worker, which Playwright rejects with "inconsistent test.use() options", so retries never run (#6248).
   Configure each describe instead, as `graphPin.test.ts` does.
 
+### Extension bundle load check
+
+`pnpm run check:bundles` loads the built desktop and web bundles with a stand-in `vscode`, and fails if either throws
+before `activate` is reached. The unit and E2E tests only run on desktop, so this is the only CI check that evaluates
+the web bundle. CI runs it after `bundle:stats`; run it yourself after `pnpm run bundle` when you change
+`src/extension.ts`, `src/container.ts`, `src/env/` or what they import. It doesn't activate the extension, so web
+behavior still needs a check in VS Code for the Web (`pnpm run web`).
+
 ### Graph bundle budget
 
 Production bundle bytes are independently enforced against `scripts/performance/graph-bundle-baseline.json`
