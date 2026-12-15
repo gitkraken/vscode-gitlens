@@ -273,11 +273,14 @@ export interface AppState extends State {
 	/**
 	 * Decode a single loaded row's reachability (the branches/tags it's reachable from) on demand from
 	 * the accumulated, host-owned reachability table. Rows carry only a compact `reachabilityIndex`;
-	 * decoded sets are cached by index and shared across pages and consumers. Returns undefined for
-	 * rows with no reachability. Used by the selection→details flow and the timeline's branch
-	 * attribution.
+	 * decoded sets are cached by index and shared across pages and consumers. Returns an empty set
+	 * (known-empty) for rows without an index once a table is present, and undefined when no table has
+	 * been received (unknown — see {@link hasReachability}). Used by the selection→details flow and
+	 * the timeline's branch attribution.
 	 */
 	getRowReachability(row: NonNullable<State['rows']>[number]): GitCommitReachability | undefined;
+
+	readonly hasReachability: boolean;
 }
 
 export const graphStateContext = createContext<AppState>('graph-state-context');

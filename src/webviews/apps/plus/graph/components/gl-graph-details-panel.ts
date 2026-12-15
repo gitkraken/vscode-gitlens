@@ -2326,6 +2326,13 @@ export class GlGraphDetailsPanel extends SignalWatcher(LitElement) {
 					commitLite: this.commitLite,
 				});
 			}
+		} else if (
+			changedProperties.has('graphReachability') &&
+			this.graphReachability != null &&
+			this.sha != null &&
+			this.repoPath != null
+		) {
+			this._actions?.adoptLateGraphReachability(this.sha, this.repoPath, this.graphReachability);
 		}
 
 		if (this._graphState != null) {

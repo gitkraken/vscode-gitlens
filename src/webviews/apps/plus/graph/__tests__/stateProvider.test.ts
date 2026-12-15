@@ -1,8 +1,9 @@
 import * as assert from 'assert';
 import type { includeNoRefsKey } from '@gitkraken/commit-graph-ui/contracts/state.js';
 import { createWipRowId } from '@gitkraken/commit-graph/wip/identity.js';
-import type { GitGraphRow } from '@gitlens/git/models/graph.js';
+import type { GitGraphRow, GraphReachabilityTable } from '@gitlens/git/models/graph.js';
 import { uncommitted } from '@gitlens/git/models/revision.js';
+import { createReachabilityTableBuilder } from '@gitlens/git/utils/reachability.utils.js';
 import type {
 	GraphIncludeOnlyRef,
 	GraphIncludeOnlyRefs,
@@ -2374,5 +2375,52 @@ suite('GraphStateProvider updateState — same-family rebind vs cross-family swi
 
 		assert.strictEqual(priv(t)._pendingPerspective, undefined);
 		assert.strictEqual(t.worktreePerspective, undefined);
+	});
+});
+
+suite('GraphStateProvider row reachability', () => {
+	function createProvider(table: GraphReachabilityTable | undefined): GraphStateProvider {
+		const provider = Object.create(GraphStateProvider.prototype) as GraphStateProvider;
+		const fields = provider as unknown as Record<string, unknown>;
+		fields._reachabilityTable = table;
+		fields._reachabilityCache = new Map();
+		return provider;
+	}
+
+	function createTable(): { table: GraphReachabilityTable; index: number } {
+		const builder = createReachabilityTableBuilder();
+		const index = builder.intern([{ refType: 'branch', name: 'main', remote: false, current: true }])!;
+		return { table: builder.build()!, index: index };
+	}
+
+	const rowWith = (reachabilityIndex?: number) =>
+		({ sha: 'a'.repeat(40), contexts: { reachabilityIndex: reachabilityIndex } }) as unknown as GitGraphRow;
+
+	test('with no table reachability is unknown', () => {
+		const provider = createProvider(undefined);
+
+		assert.strictEqual(provider.hasReachability, false);
+		assert.strictEqual(provider.getRowReachability(rowWith(0)), undefined);
+		assert.strictEqual(provider.getRowReachability(rowWith()), undefined);
+	});
+
+	test('with a table, a row without an index is known-empty', () => {
+		const provider = createProvider(createTable().table);
+
+		assert.strictEqual(provider.hasReachability, true);
+		const empty = provider.getRowReachability(rowWith());
+		assert.deepStrictEqual(empty, { partial: true, refs: [] });
+		assert.strictEqual(provider.getRowReachability(rowWith()), empty, 'the empty set is shared');
+	});
+
+	test('with a table, a row with an index decodes its refs', () => {
+		const { table, index } = createTable();
+		const provider = createProvider(table);
+
+		const reachability = provider.getRowReachability(rowWith(index));
+		assert.deepStrictEqual(
+			reachability?.refs.map(r => r.name),
+			['main'],
+		);
 	});
 });

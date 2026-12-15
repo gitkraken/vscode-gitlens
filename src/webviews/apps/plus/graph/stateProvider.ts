@@ -314,6 +314,8 @@ function captureLastKnownWorkDirStats(map: State['wipStateById']): void {
 	}
 }
 
+const emptyReachability: GitCommitReachability = { partial: true, refs: [] };
+
 export class GraphStateProvider implements Disposable {
 	/** The app state this provider mirrors — seeded from the bootstrap context, then updated by the
 	 *  RPC pushes and rows-channel deliveries below. */
@@ -2206,13 +2208,18 @@ export class GraphStateProvider implements Disposable {
 	 *  Shared across pages and consumers; reset by `resetReachabilityCache` on a new table generation. */
 	private readonly _reachabilityCache = new Map<number, GitCommitReachability>();
 
+	get hasReachability(): boolean {
+		return this._reachabilityTable != null;
+	}
+
 	/**
 	 * Decodes a single row's `reachability` on demand from the host-owned, accumulated
 	 * `reachabilityTable` (rows carry only a `contexts.reachabilityIndex`, never per-row ref arrays).
 	 * The table is append-only across pagination within a graph session — an index, once assigned,
 	 * always means the same set — so decoded sets are cached by index and shared across every page and
 	 * consumer (selection details, timeline branch attribution). Decoding only happens for rows a
-	 * consumer actually inspects. Returns undefined when the row has no reachability.
+	 * consumer actually inspects. Returns undefined when no table has been received (reachability is
+	 * unknown), and an empty set when the table is present but the row has no index (known-empty).
 	 *
 	 * The returned object is shared (one per distinct set, cached) — consumers MUST treat `refs` as
 	 * read-only (filter/map, never sort/splice in place), or they corrupt the set for every other row
@@ -2223,7 +2230,7 @@ export class GraphStateProvider implements Disposable {
 		if (table == null) return undefined;
 
 		const index = row.contexts?.reachabilityIndex;
-		if (index == null) return undefined;
+		if (index == null) return emptyReachability;
 
 		let reachability = this._reachabilityCache.get(index);
 		if (reachability == null) {

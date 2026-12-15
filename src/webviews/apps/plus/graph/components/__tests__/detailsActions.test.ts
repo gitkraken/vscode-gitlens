@@ -827,6 +827,27 @@ suite('DetailsActions', () => {
 		assert.strictEqual(state.reachabilityState.get(), 'loaded');
 	});
 
+	test('reachability arriving after the commit was opened replaces an unknown one, but not a loaded one', async () => {
+		const state = createDetailsState();
+		const actions = new DetailsActions(state, createServices(), createResources());
+		actions.graphState = { hasReachability: false } as unknown as AppState;
+		const late = { partial: true, refs: [{ name: 'main', refType: 'branch' }] } as any;
+		const later = { partial: true, refs: [{ name: 'other', refType: 'branch' }] } as any;
+
+		await actions.fetchDetails('c1', '/repo');
+		assert.strictEqual(state.reachabilityState.get(), 'unavailable');
+
+		actions.adoptLateGraphReachability('c2', '/repo', late);
+		assert.strictEqual(state.reachabilityState.get(), 'unavailable', 'another commit must not seed this one');
+
+		actions.adoptLateGraphReachability('c1', '/repo', late);
+		assert.strictEqual(state.reachability.get(), late);
+		assert.strictEqual(state.reachabilityState.get(), 'loaded');
+
+		actions.adoptLateGraphReachability('c1', '/repo', later);
+		assert.strictEqual(state.reachability.get(), late);
+	});
+
 	test('resetRepoScopedStateOnSwitch clears when the fetched repo differs', async () => {
 		const state = createDetailsState();
 		const actions = new DetailsActions(state, createServices(), createResources());
@@ -2080,5 +2101,47 @@ suite('mapRewrittenCommit', () => {
 		actions.applyPushedWip(wipOn(3, 'feature/b', "y'"));
 		await new Promise<void>(resolve => setTimeout(resolve, 0));
 		assert.deepStrictEqual(asked, ['y'], 'an amend on feature/b is one');
+	});
+});
+
+suite('DetailsActions — graph-seeded reachability', () => {
+	const found = { partial: true, refs: [{ name: 'main', refType: 'branch' }] } as any;
+
+	function createActions(hasReachability: boolean | undefined) {
+		const state = createDetailsState();
+		const actions = new DetailsActions(state, createServices(), createResources());
+		if (hasReachability != null) {
+			actions.graphState = { hasReachability: hasReachability } as unknown as AppState;
+		}
+		return { state: state, actions: actions };
+	}
+
+	test('a defined reachability is set and loaded, including an empty set', async () => {
+		const { state, actions } = createActions(true);
+
+		await actions.fetchDetails('c1', '/repo1', found);
+		assert.strictEqual(state.reachability.get(), found);
+		assert.strictEqual(state.reachabilityState.get(), 'loaded');
+
+		const empty = { partial: true, refs: [] };
+		await actions.fetchDetails('c2', '/repo1', empty);
+		assert.strictEqual(state.reachability.get(), empty);
+		assert.strictEqual(state.reachabilityState.get(), 'loaded');
+	});
+
+	test('an undefined reachability with no table is unavailable', async () => {
+		const { state, actions } = createActions(false);
+
+		await actions.fetchDetails('c1', '/repo1');
+		assert.strictEqual(state.reachability.get(), undefined);
+		assert.strictEqual(state.reachabilityState.get(), 'unavailable');
+	});
+
+	test('an undefined reachability with a table is idle', async () => {
+		const { state, actions } = createActions(true);
+
+		await actions.fetchDetails('c1', '/repo1');
+		assert.strictEqual(state.reachability.get(), undefined);
+		assert.strictEqual(state.reachabilityState.get(), 'idle');
 	});
 });
