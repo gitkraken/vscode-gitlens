@@ -5113,7 +5113,8 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	): Promise<{ refs: GraphIncludeOnlyRefs; continuation?: Promise<GraphIncludeOnlyRefs | undefined> }> {
 		this.cancelOperation('computeIncludedRefs');
 
-		if (graph == null) {
+		// KEEP: GitHub-backed refs carry no ids, so an id-keyed include set would hide every row but HEAD's
+		if (graph == null || this.repository?.virtual) {
 			this._includedRefTipShas = undefined;
 			return { refs: {} };
 		}
