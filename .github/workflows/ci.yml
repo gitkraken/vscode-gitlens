@@ -338,59 +338,71 @@ jobs:
                     exit 0
                   fi
 
+                  exe=""
+                  extract() {
+                    exe=""
+                    rm -rf "/tmp/$EDITOR_ID" /tmp/squashfs-root /tmp/cursor.AppImage
+                    mkdir -p "/tmp/$EDITOR_ID"
+                    case "$EDITOR_ID" in
+                      windsurf)
+                        tar -xzf "$1" -C /tmp/windsurf || return 1
+                        # Windsurf's Electron binary is named after its codename (devin-desktop)
+                        exe=$(find /tmp/windsurf -maxdepth 2 -type f \( -name devin-desktop -o -name windsurf \) | head -n1) || true
+                        ;;
+                      kiro)
+                        tar -xzf "$1" -C /tmp/kiro || return 1
+                        exe=$(find /tmp/kiro -maxdepth 2 -type f -name kiro | head -n1) || true
+                        ;;
+                      cursor)
+                        cp "$1" /tmp/cursor.AppImage && chmod +x /tmp/cursor.AppImage || return 1
+                        ( cd /tmp && ./cursor.AppImage --appimage-extract >/dev/null ) || return 1
+                        exe=$(find /tmp/squashfs-root -type f -path '*/usr/share/cursor/cursor' | head -n1) || true
+                        [ -n "$exe" ] || exe=$(find /tmp/squashfs-root -maxdepth 2 -type f -name cursor | head -n1) || true
+                        ;;
+                      positron)
+                        dpkg-deb -x "$1" /tmp/positron || return 1
+                        # Electron binary is /usr/share/positron/positron (code-oss layout); the bin/ wrapper is deeper
+                        exe=$(find /tmp/positron/usr/share -maxdepth 2 -type f -name positron | head -n1) || true
+                        ;;
+                    esac
+                    if [ -n "$exe" ] && [ -f "$exe" ]; then return 0; fi
+                    exe=""
+                    return 1
+                  }
+
                   fresh=false
+                  reason=""
                   archive="$EDITOR_DIR/archive"
                   mkdir -p "$EDITOR_DIR"
                   cached_url=$(cat "$EDITOR_DIR/url" 2>/dev/null || true)
-                  if [ -n "$EDITOR_REF" ] && [ -f "$archive" ] && [ "$cached_url" = "$EDITOR_REF" ]; then
+                  if [ -z "$EDITOR_REF" ]; then
+                    reason="the update server did not return the latest build"
+                  elif [ -f "$archive" ] && [ "$cached_url" = "$EDITOR_REF" ]; then
                     echo "Using the cached $EDITOR_ID build: $EDITOR_REF"
                     fresh=true
-                  elif [ -n "$EDITOR_REF" ] && curl -fsSL --connect-timeout 30 --speed-limit 1048576 --speed-time 30 --max-time 300 --retry 2 --retry-max-time 300 "$EDITOR_REF" -o "$archive.part"; then
+                  elif ! curl -fsSL --connect-timeout 30 --speed-limit 1048576 --speed-time 30 --max-time 300 --retry 2 --retry-max-time 300 "$EDITOR_REF" -o "$archive.part"; then
+                    reason="downloading $EDITOR_REF failed"
+                  elif ! extract "$archive.part"; then
+                    reason="the download of $EDITOR_REF holds no $EDITOR_ID executable"
+                  else
                     echo "Downloaded $EDITOR_ID: $EDITOR_REF"
                     mv "$archive.part" "$archive"
                     printf '%s' "$EDITOR_REF" > "$EDITOR_DIR/url"
                     fresh=true
-                  elif [ -f "$archive" ]; then
-                    rm -f "$archive.part"
-                    if [ -n "$EDITOR_REF" ]; then
-                      reason="downloading $EDITOR_REF failed"
-                    else
-                      reason="the update server did not return the latest build"
+                  fi
+                  rm -f "$archive.part"
+                  if [ -n "$reason" ]; then
+                    if [ ! -f "$archive" ]; then
+                      echo "::error title=E2E editor unavailable::No $EDITOR_ID to test with: $reason, and the CI cache holds no earlier build"
+                      exit 1
                     fi
                     note="$EDITOR_ID from the CI cache ($cached_url): $reason"
                     echo "::warning title=E2E editor from cache::$note"
                     printf '> [!WARNING]\n> %s\n\n' "$note" >> "$GITHUB_STEP_SUMMARY"
-                  else
-                    echo "::error title=E2E editor unavailable::No $EDITOR_ID to test with: ${EDITOR_REF:-the update server did not return the latest build}${EDITOR_REF:+ could not be downloaded}, and the CI cache holds no earlier build"
-                    exit 1
                   fi
                   echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
 
-                  exe=""
-                  case "$EDITOR_ID" in
-                    windsurf)
-                      mkdir -p /tmp/windsurf && tar -xzf "$archive" -C /tmp/windsurf
-                      # Windsurf's Electron binary is named after its codename (devin-desktop)
-                      exe=$(find /tmp/windsurf -maxdepth 2 -type f \( -name devin-desktop -o -name windsurf \) | head -n1)
-                      ;;
-                    kiro)
-                      mkdir -p /tmp/kiro && tar -xzf "$archive" -C /tmp/kiro
-                      exe=$(find /tmp/kiro -maxdepth 2 -type f -name kiro | head -n1)
-                      ;;
-                    cursor)
-                      cp "$archive" /tmp/cursor.AppImage
-                      chmod +x /tmp/cursor.AppImage
-                      ( cd /tmp && ./cursor.AppImage --appimage-extract >/dev/null )
-                      exe=$(find /tmp/squashfs-root -type f -path '*/usr/share/cursor/cursor' | head -n1)
-                      [ -z "$exe" ] && exe=$(find /tmp/squashfs-root -maxdepth 2 -type f -name cursor | head -n1)
-                      ;;
-                    positron)
-                      mkdir -p /tmp/positron && dpkg-deb -x "$archive" /tmp/positron
-                      # Electron binary is /usr/share/positron/positron (code-oss layout); the bin/ wrapper is deeper
-                      exe=$(find /tmp/positron/usr/share -maxdepth 2 -type f -name positron | head -n1)
-                      ;;
-                  esac
-                  if [ -z "$exe" ] || [ ! -f "$exe" ]; then
+                  if [ -z "$exe" ] && ! extract "$archive"; then
                     echo "::error::Could not resolve $EDITOR_ID executable"; exit 1
                   fi
                   chmod +x "$exe"
