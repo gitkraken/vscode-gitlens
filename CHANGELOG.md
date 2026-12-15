@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [19.8.0] - 2026-12-15
+
 ### Added
 
 - Adds agent attribution &mdash; see which AI agent authored or assisted with each commit, recognized from the commit's author, committer and `Co-authored-by` trailers
@@ -7858,7 +7860,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release but still heavily a work in progress.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/v19.7.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/v19.8.0...HEAD
+[19.8.0]: https://github.com/gitkraken/vscode-gitlens/compare/v19.7.0...gitkraken:v19.8.0
 [19.7.0]: https://github.com/gitkraken/vscode-gitlens/compare/v19.6.1...gitkraken:v19.7.0
 [19.6.1]: https://github.com/gitkraken/vscode-gitlens/compare/v19.6.0...gitkraken:v19.6.1
 [19.6.0]: https://github.com/gitkraken/vscode-gitlens/compare/v19.5.0...gitkraken:v19.6.0
