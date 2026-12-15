@@ -20,10 +20,6 @@ export const overviewBarStyles: CSSResult = css`
 		min-width: 0;
 		overflow: auto hidden;
 		scrollbar-width: none;
-
-		/* Names this scroller as a timeline so the edge fades below bind their opacity to its scroll progress.
-		   Physical 'x', not logical 'inline': a linear-gradient direction can't be expressed logically, so the
-		   fades are physical anyway and a logical axis here would desync from them. */
 		scroll-timeline: --bar-scroll x;
 	}
 
@@ -67,17 +63,25 @@ export const overviewBarStyles: CSSResult = css`
 	}
 
 	.bar.is-overflowing::before {
-		left: 0;
-		margin-right: calc(-1 * var(--_fade-width));
+		inset-inline-start: 0;
+		margin-inline-end: calc(-1 * var(--_fade-width));
 		background: linear-gradient(to right, var(--_fade));
 		animation-name: scroll-fade-in;
 	}
 
 	.bar.is-overflowing::after {
-		right: 0;
-		margin-left: calc(-1 * var(--_fade-width));
+		inset-inline-end: 0;
+		margin-inline-start: calc(-1 * var(--_fade-width));
 		background: linear-gradient(to left, var(--_fade));
 		animation-name: scroll-fade-out;
+	}
+
+	:host(:dir(rtl)) .bar.is-overflowing::before {
+		background: linear-gradient(to left, var(--_fade));
+	}
+
+	:host(:dir(rtl)) .bar.is-overflowing::after {
+		background: linear-gradient(to right, var(--_fade));
 	}
 
 	/* Same names as the commit-message scroller's fades (shadow-scoped, so no collision): '-in' appears once
@@ -262,6 +266,8 @@ export const overviewBarStyles: CSSResult = css`
 	}
 
 	.pill__leg {
+		--_leg-cap: var(--gl-graph-on-background-max-lightness, 1);
+
 		display: inline-flex;
 		gap: 0.2rem;
 		align-items: center;
@@ -282,18 +288,27 @@ export const overviewBarStyles: CSSResult = css`
 		background: color-mix(in srgb, currentcolor 20%, transparent);
 	}
 
-	/* Kind colors follow the graph's own row-marker-role vocabulary: HEAD green, upstream the deeper green of
-	   the same family (same branch, elsewhere), merge-target purple. */
 	.pill__leg--head {
-		color: var(--gl-row-marker-head);
+		--_leg-color: var(--gl-row-marker-head);
+		/* KEEP: looser cap - HEAD is an icon (3:1) and must stay lighter than the upstream green. */
+		--_leg-cap: calc(var(--gl-graph-on-background-max-lightness, 1) + 0.05);
 	}
 
 	.pill__leg--upstream {
-		color: var(--gl-row-marker-upstream);
+		--_leg-color: var(--gl-row-marker-upstream);
 	}
 
 	.pill__leg--target {
-		color: var(--gl-row-marker-target);
+		--_leg-color: var(--gl-row-marker-target);
+	}
+
+	.pill__leg--head,
+	.pill__leg--upstream,
+	.pill__leg--target {
+		color: oklab(
+			from var(--_leg-color) min(l, var(--_leg-cap)) calc(a * min(1, var(--_leg-cap) / l))
+				calc(b * min(1, var(--_leg-cap) / l))
+		);
 	}
 
 	/* The upstream and merge-target legs name their ref (e.g. origin, main) - ellipsize if long. */

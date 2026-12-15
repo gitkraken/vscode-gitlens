@@ -58,7 +58,7 @@ export class GlBranchName extends LitElement {
 
 		.icon {
 			align-self: center;
-			margin-right: 0.3rem;
+			margin-inline-end: 0.3rem;
 		}
 
 		.label {
@@ -77,7 +77,7 @@ export class GlBranchName extends LitElement {
 		.chevron {
 			flex-shrink: 0;
 			align-self: center;
-			margin-left: var(--gl-space-2);
+			margin-inline-start: var(--gl-space-2);
 		}
 	`;
 
@@ -139,7 +139,7 @@ export class GlBranchName extends LitElement {
 	override render(): unknown {
 		const icon = this.icon ?? (this.worktree ? 'gl-worktree' : 'git-branch');
 		return html`<code-icon class="icon" icon="${icon}" size="${this.size}"></code-icon
-			><span class="label">${this.name ?? '<missing>'}</span>${
+			><span class="label" dir="auto">${this.name ?? '<missing>'}</span>${
 				this.chevron ? html`<code-icon class="chevron" icon="chevron-down" size="12"></code-icon>` : nothing
 			}`;
 	}

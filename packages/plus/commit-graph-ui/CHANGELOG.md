@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- `gl-graph-overview-bar` follows a right-to-left `dir` &mdash; its pills, edge fades, wheel pan and arrow keys mirror; the graph itself still expects `dir="ltr"`
+
 ### Changed
 
 - `themes/vscode.css` colours the keycaps in tooltips from VS Code's keybinding label colours

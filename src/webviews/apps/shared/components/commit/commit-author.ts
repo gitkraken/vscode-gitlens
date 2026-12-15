@@ -99,7 +99,7 @@ export class GlCommitAuthor extends LitElement {
 		}
 
 		gl-signature-badge {
-			margin-left: var(--gl-space-4);
+			margin-inline-start: var(--gl-space-4);
 			vertical-align: middle;
 		}
 
@@ -188,7 +188,18 @@ export class GlCommitAuthor extends LitElement {
 			text-overflow: ellipsis;
 			font-weight: 500;
 			color: var(--vscode-foreground);
+			text-align: match-parent;
+			text-align: -webkit-match-parent;
 			white-space: nowrap;
+		}
+
+		.author-name-text > [dir]:dir(rtl),
+		:host(:dir(rtl)) .author-name-text > [dir] {
+			display: inline-block;
+			max-width: 100%;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			vertical-align: text-bottom;
 		}
 
 		.author-email {
@@ -236,7 +247,7 @@ export class GlCommitAuthor extends LitElement {
 
 		.thumb-overlay {
 			position: absolute;
-			right: -2px;
+			inset-inline-end: -2px;
 			bottom: -2px;
 			width: 45%;
 			height: 45%;
@@ -418,10 +429,10 @@ export class GlCommitAuthor extends LitElement {
 							: nothing
 					}
 					<div class="author-details">
-						<div class="author-name-text">${this.name}</div>
+						<div class="author-name-text" dir="auto">${this.name}</div>
 						${
 							this.email
-								? html`<span class="author-email"
+								? html`<span class="author-email" dir="ltr"
 										><a href="mailto:${this.email}">${this.email}</a></span
 									>`
 								: nothing
@@ -442,12 +453,12 @@ export class GlCommitAuthor extends LitElement {
 								}
 								<div class="author-details">
 									<div class="author-name-text">
-										${this.committerName}
+										<span dir="auto">${this.committerName}</span>
 										<span class="committer-label">${l10n.t('(committer)')}</span>
 									</div>
 									${
 										this.committerEmail
-											? html`<span class="author-email"
+											? html`<span class="author-email" dir="ltr"
 													><a href="mailto:${this.committerEmail}"
 														>${this.committerEmail}</a
 													></span
@@ -508,10 +519,10 @@ export class GlCommitAuthor extends LitElement {
 					><span class="avatar">${this.renderAvatar()}</span>${
 						this.layout === 'stacked'
 							? html`<span class="name-group"
-									><span class="name">${this.name}${this.renderSignatureBadge()}</span
-									>${dateLabel ? html`<span class="date">${dateLabel}</span>` : nothing}</span
+									><span class="name" dir="auto">${this.name}${this.renderSignatureBadge()}</span
+									>${dateLabel ? html`<span class="date"><span dir="auto">${dateLabel}</span></span>` : nothing}</span
 								>`
-							: html`<span class="name">${this.name}</span>${this.renderSignatureBadge()}`
+							: html`<span class="name" dir="auto">${this.name}</span>${this.renderSignatureBadge()}`
 					}</span
 				>
 				<div slot="content">${this.renderPopoverContent()}</div>

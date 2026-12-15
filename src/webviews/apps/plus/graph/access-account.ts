@@ -889,6 +889,10 @@ export class GlGraphAccessAccount extends SignalWatcher(LitElement) {
 				animation: pro-strip-tab-fill 5s linear forwards;
 			}
 
+			:host(:dir(rtl)) .pro-strip__tab[aria-pressed='true']::after {
+				transform-origin: right;
+			}
+
 			.pro-strip__tab:focus-visible {
 				outline: var(--gl-border-width) solid var(--gl-color-border-focus);
 				outline-offset: 2px;
@@ -1344,7 +1348,7 @@ export class GlGraphAccessAccount extends SignalWatcher(LitElement) {
 	/** The queued-task receipt — see `.promise`. Uses `localizedContent` (not `l10n.t` arguments) so
 	 *  the ref or path can carry its own styling inside the translated sentence. */
 	private renderPromise(promise: NonNullable<GraphIntentCopy['promise']>): unknown {
-		const token = (value: string) => html`<span class="promise__subject">${value}</span>`;
+		const token = (value: string) => html`<span class="promise__subject" dir="auto">${value}</span>`;
 		// Only include the keys the message actually has — `localizedContent` warns on an unused
 		// value even when it's `undefined` (it checks `Object.keys(values)`, not nullishness).
 		const values: Record<string, unknown> = {};

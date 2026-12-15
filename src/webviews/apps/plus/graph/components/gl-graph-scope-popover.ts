@@ -9,6 +9,7 @@ import { when } from 'lit/directives/when.js';
 import type { GlPopover } from '@gitlens/components/components/overlays/popover.js';
 import type { HierarchicalItem } from '@gitlens/utils/array.js';
 import { makeHierarchical } from '@gitlens/utils/array.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import type { GraphBranchesVisibility } from '../../../../../config.js';
 import type { RepositoryShape } from '../../../../../git/models/repositoryShape.js';
 import type { GraphServices } from '../../../../plus/graph/graphService.js';
@@ -248,12 +249,12 @@ export class GlGraphScopePopover extends SignalWatcher(LitElement) {
 		return html`<gl-popover
 			class="popover mode-popover"
 			appearance="menu"
-			placement="right-start"
+			placement="inline-end-start"
 			trigger="click"
 			?arrow=${false}
 			.distance=${4}
 			auto-size-vertical
-			resize="bottom right"
+			resize="bottom horizontal"
 			@gl-popover-show=${this.handleModePopoverShow}
 			@gl-popover-hide=${this.handleModePopoverHide}
 		>
@@ -264,7 +265,7 @@ export class GlGraphScopePopover extends SignalWatcher(LitElement) {
 					aria-label=${tooltip}
 				>
 					<code-icon class="mode-chip__icon" icon=${icon}></code-icon>
-					<span class="mode-chip__label">${label}</span>
+					<span class="mode-chip__label" dir="auto">${label}</span>
 					<code-icon class="mode-chip__chevron" icon="chevron-down" aria-hidden="true"></code-icon>
 					${when(
 						filtered,
@@ -461,7 +462,7 @@ export class GlGraphScopePopover extends SignalWatcher(LitElement) {
 			<span class="mode-menu-item__label">${label}</span>
 			${
 				description != null
-					? html`<gl-tooltip placement="right" content=${description}>
+					? html`<gl-tooltip placement="inline-end" content=${description}>
 							<code-icon class="mode-menu-item__info" icon="info"></code-icon>
 						</gl-tooltip>`
 					: nothing
@@ -554,7 +555,7 @@ export class GlGraphScopePopover extends SignalWatcher(LitElement) {
 								${l10n.t('Stack #{0}', origin.number)}</span
 							>`
 						: origin?.kind === 'pullRequest'
-							? html`<span class="mode-menu-item__branch">#${origin.number}</span>`
+							? html`<span class="mode-menu-item__branch"><span dir="ltr">#${origin.number}</span></span>`
 							: nothing
 				}
 				<code-icon
@@ -888,16 +889,15 @@ export class GlGraphScopePopover extends SignalWatcher(LitElement) {
 		const active = (this.renderRoot as ShadowRoot).activeElement as HTMLElement | null;
 		const onFocusBranchRow = active?.classList.contains('mode-menu-item--focus') ?? false;
 
-		// Left/Right on the Focus Branch row toggles the pane; right-expand also hands focus
-		// to the tree-view (its filter input, or the scrollable fallback).
-		if (key === 'ArrowRight' && onFocusBranchRow && !this._focusBranchExpanded) {
+		const rtl = isRtl(this);
+		if (key === (rtl ? 'ArrowLeft' : 'ArrowRight') && onFocusBranchRow && !this._focusBranchExpanded) {
 			e.preventDefault();
 			e.stopPropagation();
 			this._focusBranchExpanded = true;
 			void this.updateComplete.then(() => this.focusTreeView());
 			return;
 		}
-		if (key === 'ArrowLeft' && onFocusBranchRow && this._focusBranchExpanded) {
+		if (key === (rtl ? 'ArrowRight' : 'ArrowLeft') && onFocusBranchRow && this._focusBranchExpanded) {
 			e.preventDefault();
 			e.stopPropagation();
 			this._focusBranchExpanded = false;

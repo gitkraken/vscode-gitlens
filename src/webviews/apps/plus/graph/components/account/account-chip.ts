@@ -118,7 +118,7 @@ export class GlAccountChip extends SignalWatcher(LitElement) {
 			}
 
 			.chip {
-				padding-right: var(--gl-space-6);
+				padding-inline-end: var(--gl-space-6);
 				font-size: var(--gl-font-sm);
 				font-weight: var(--gl-font-weight-regular);
 				line-height: 2rem;
@@ -221,11 +221,15 @@ export class GlAccountChip extends SignalWatcher(LitElement) {
    box as the tier text. Without it the chip centers over the full bled height while the tier
    text centers above the bottom padding, and the two labels sit a pixel apart. */
 				padding: 0 var(--gl-space-4) var(--gl-space-2);
-				margin: 0 calc(var(--gl-space-4) * -1) calc(var(--gl-space-2) * -1) var(--gl-space-4);
+				margin-block: 0 calc(var(--gl-space-2) * -1);
+				margin-inline: var(--gl-space-4) calc(var(--gl-space-4) * -1);
 				font-weight: 500;
 				color: var(--vscode-descriptionForeground);
 				background-color: color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
-				border-radius: 0 var(--gl-radius-xs) var(--gl-radius-xs) 0;
+				border-start-start-radius: 0;
+				border-start-end-radius: var(--gl-radius-xs);
+				border-end-start-radius: 0;
+				border-end-end-radius: var(--gl-radius-xs);
 			}
 
 			/* Trial countdown, alongside the pills rather than inside one — see renderPlanTitle. Sits a step
@@ -322,7 +326,7 @@ export class GlAccountChip extends SignalWatcher(LitElement) {
 				justify-content: center;
 				width: 2.4rem;
 				height: 2.4rem;
-				margin-right: var(--gl-space-6);
+				margin-inline-end: var(--gl-space-6);
 				font-size: var(--gl-font-micro);
 				font-weight: var(--gl-font-weight-semibold);
 				line-height: 2.4rem;
@@ -356,7 +360,7 @@ export class GlAccountChip extends SignalWatcher(LitElement) {
 				display: inline-flex;
 				gap: 0.2em;
 				align-items: center;
-				margin-left: var(--gl-space-4);
+				margin-inline-start: var(--gl-space-4);
 				white-space: nowrap;
 			}
 
@@ -692,8 +696,8 @@ background-color: var(--gl-rollup-raised); */
 					}</span
 				>
 				<span class="details"
-					><p class="details__title">${this.accountName}</p>
-					<p class="details__subtitle">${this.accountEmail}</p></span
+					><p class="details__title" dir="auto">${this.accountName}</p>
+					<p class="details__subtitle" dir="ltr">${this.accountEmail}</p></span
 				>
 				${this.renderUpgradeButton(sub?.activeOrganization?.id)}
 			</span>
@@ -702,7 +706,7 @@ background-color: var(--gl-rollup-raised); */
 				() =>
 					html`<span class="row">
 						<span class="row__media"><code-icon icon="organization" size="20"></code-icon></span>
-						<span class="details"><p class="details__title">${organization}</p></span>
+						<span class="details"><p class="details__title" dir="auto">${organization}</p></span>
 						<div class="details__button">
 							<gl-button
 								appearance="toolbar"

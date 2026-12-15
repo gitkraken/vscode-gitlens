@@ -341,7 +341,7 @@ export class GlDetailsResolveModePanel extends LitElement {
 				padding: var(--gl-space-8) var(--gl-space-12) var(--gl-space-6);
 				font: inherit;
 				color: var(--vscode-descriptionForeground);
-				text-align: left;
+				text-align: start;
 				cursor: pointer;
 				background: var(--gl-color-surface-aside);
 				border: none;
@@ -353,7 +353,7 @@ export class GlDetailsResolveModePanel extends LitElement {
 			}
 
 			.resolve-section__head[aria-expanded='false'] .resolve-section__chevron {
-				transform: rotate(-90deg);
+				transform: rotate(calc(var(--gl-dir) * -90deg));
 			}
 
 			.resolve-section__status {
@@ -410,6 +410,8 @@ export class GlDetailsResolveModePanel extends LitElement {
 				overflow: hidden;
 				text-overflow: ellipsis;
 				font-weight: var(--gl-font-weight-semibold);
+				text-align: match-parent;
+				text-align: -webkit-match-parent;
 				white-space: nowrap;
 			}
 
@@ -450,9 +452,10 @@ export class GlDetailsResolveModePanel extends LitElement {
 				display: flex;
 				flex-direction: column;
 				gap: var(--gl-space-4);
-				padding-left: var(--gl-space-8);
-				margin: var(--gl-space-6) 0 var(--gl-space-2) var(--gl-space-6);
-				border-left: var(--gl-border-width) solid var(--gl-color-divider-base);
+				padding-inline-start: var(--gl-space-8);
+				margin-block: var(--gl-space-6) var(--gl-space-2);
+				margin-inline: var(--gl-space-6) 0;
+				border-inline-start: var(--gl-border-width) solid var(--gl-color-divider-base);
 			}
 
 			.resolve-file__side {
@@ -476,6 +479,8 @@ export class GlDetailsResolveModePanel extends LitElement {
 				overflow: hidden;
 				text-overflow: ellipsis;
 				font-weight: var(--gl-font-weight-semibold);
+				text-align: match-parent;
+				text-align: -webkit-match-parent;
 				white-space: nowrap;
 			}
 
@@ -486,7 +491,7 @@ export class GlDetailsResolveModePanel extends LitElement {
 
 			.resolve-file__view-label,
 			.resolve-file__action-label {
-				margin-left: 0.3rem;
+				margin-inline-start: 0.3rem;
 			}
 
 			/* Ready-state action zone: the Refine gate on top, then either the Apply row (Apply posture)
@@ -1541,7 +1546,7 @@ export class GlDetailsResolveModePanel extends LitElement {
 					<code-icon icon=${display.icon} size="11"></code-icon
 					><span class="resolve-file__badge-text">${display.label}</span>
 				</span>
-				<span class="resolve-file__path">${r.filePath}</span>
+				<span class="resolve-file__path" dir="auto">${r.filePath}</span>
 				${renderConfidence(confidenceLevel(r.confidence))}
 				${
 					canViewDiff
@@ -1724,7 +1729,7 @@ export class GlDetailsResolveModePanel extends LitElement {
 					<code-icon icon="arrow-swap" size="11"></code-icon
 					><span class="resolve-file__badge-text">${l10n.t('Both renamed')}</span>
 				</span>
-				<span class="resolve-file__path">${renameOf}</span>
+				<span class="resolve-file__path" dir="auto">${renameOf}</span>
 			</div>
 			<p class="resolve-file__reasoning">
 				${l10n.t('“{file}” was renamed differently on each side', { file: renameOf })}
@@ -1741,7 +1746,7 @@ export class GlDetailsResolveModePanel extends LitElement {
 		const side: ConflictSide = entry.canStageCurrent ? 'current' : 'incoming';
 		return html`<div class="resolve-file__side">
 			<span class="resolve-file__side-tag">${side === 'current' ? l10n.t('Current') : l10n.t('Incoming')}</span>
-			<span class="resolve-file__side-path">${entry.filePath}</span>
+			<span class="resolve-file__side-path" dir="auto">${entry.filePath}</span>
 			${status != null ? this.renderTakeSideButton(entry.filePath, side, status, staging) : nothing}
 			<gl-tooltip content=${l10n.t('Open in the merge editor')}>
 				<gl-button
@@ -1768,7 +1773,7 @@ export class GlDetailsResolveModePanel extends LitElement {
 					<code-icon icon=${badge.icon} size="11"></code-icon
 					><span class="resolve-file__badge-text">${badge.label}</span>
 				</span>
-				<span class="resolve-file__path">${s.filePath}</span>
+				<span class="resolve-file__path" dir="auto">${s.filePath}</span>
 				${this.renderFallbackActions(s)}
 			</div>
 			<p class="resolve-file__reasoning">${message}</p>
@@ -1793,7 +1798,7 @@ export class GlDetailsResolveModePanel extends LitElement {
 							>`
 						: nothing
 				}
-				<span class="resolve-file__path">${e.filePath}</span>
+				<span class="resolve-file__path" dir="auto">${e.filePath}</span>
 				${this.renderFallbackActions(e)}
 			</div>
 			${e.message != null ? html`<p class="resolve-file__reasoning resolve-file__error">${e.message}</p>` : nothing}

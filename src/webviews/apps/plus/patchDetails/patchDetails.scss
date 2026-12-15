@@ -85,7 +85,7 @@ gl-popover[appearance='menu'] menu-list {
 	}
 
 	&__sha {
-		margin: 0 0.5rem 0 0.25rem;
+		margin-inline: 0.25rem 0.5rem;
 	}
 
 	&__authors {
@@ -106,7 +106,7 @@ gl-popover[appearance='menu'] menu-list {
 	font-weight: var(--gl-font-weight-semibold);
 
 	&__badge {
-		float: right;
+		float: inline-end;
 	}
 }
 
@@ -127,7 +127,7 @@ gl-popover[appearance='menu'] menu-list {
 	}
 
 	:first-child {
-		margin-right: auto;
+		margin-inline-end: auto;
 	}
 }
 
@@ -166,6 +166,7 @@ gl-popover[appearance='menu'] menu-list {
 		background: var(--vscode-input-background);
 		border: var(--gl-border-width) solid var(--vscode-input-border, transparent);
 		border-radius: var(--gl-input-border-radius);
+		unicode-bidi: plaintext;
 
 		&::placeholder {
 			color: var(--vscode-input-placeholderForeground);
@@ -206,8 +207,8 @@ gl-popover[appearance='menu'] menu-list {
 
 		&-icon {
 			position: absolute;
+			inset-inline-start: 0;
 			top: 0;
-			left: 0;
 			display: flex;
 			align-items: center;
 			justify-content: center;
@@ -219,8 +220,8 @@ gl-popover[appearance='menu'] menu-list {
 
 		&-caret {
 			position: absolute;
+			inset-inline-end: 0;
 			top: 0;
-			right: 0;
 			display: flex;
 			align-items: center;
 			justify-content: center;
@@ -233,15 +234,14 @@ gl-popover[appearance='menu'] menu-list {
 
 	&__select &__control {
 		box-sizing: border-box;
-		padding-right: var(--gl-space-24);
-		padding-left: var(--gl-space-24);
+		padding-inline: var(--gl-space-24);
 		appearance: none;
 	}
 
 	&__menu {
 		position: absolute;
+		inset-inline-end: 0;
 		top: 0.8rem;
-		right: 0;
 	}
 
 	&--group {
@@ -297,7 +297,7 @@ textarea.message-input__control {
 
 		gl-button::part(base) {
 			padding-block: var(--gl-space-4);
-			padding-right: 0;
+			padding-inline-end: 0;
 		}
 
 		gl-button code-icon {
@@ -333,10 +333,10 @@ textarea.message-input__control {
 	line-height: 1.2;
 	color: var(--gl-color-feedback-danger-fg);
 	background-color: var(--gl-color-feedback-danger-bg);
-	border-left: 0.3rem solid var(--gl-color-feedback-danger-border);
+	border-inline-start: 0.3rem solid var(--gl-color-feedback-danger-border);
 
 	code-icon {
-		margin-right: var(--gl-space-4);
+		margin-inline-end: var(--gl-space-4);
 		vertical-align: baseline;
 	}
 
@@ -344,7 +344,7 @@ textarea.message-input__control {
 		margin: 0;
 		font-size: var(--gl-font-md);
 		line-height: 1.2;
-		text-align: left;
+		text-align: start;
 	}
 }
 

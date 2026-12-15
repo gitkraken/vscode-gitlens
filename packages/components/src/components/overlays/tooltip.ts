@@ -1,11 +1,12 @@
 import type { CSSResultGroup } from 'lit';
 import { css, html, LitElement } from 'lit';
 import { property, state } from 'lit/decorators.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import { customElementIfFree } from '../../customElementIfFree.js';
 import { elevatedSurface } from '../styles/lit/elevation.css.js';
-import { renderOverlayContent } from './overlays.utils.js';
+import type { OverlayPlacement } from './overlays.utils.js';
+import { renderOverlayContent, resolvePlacement } from './overlays.utils.js';
 import { popupStyles } from './popup.css.js';
-import type { Placement } from './popup.js';
 import { PopupController } from './popup.js';
 
 let _tooltipIdCounter = 0;
@@ -83,7 +84,7 @@ export class GlTooltip extends LitElement {
 	content?: string;
 
 	@property({ reflect: true })
-	placement: Placement = 'bottom';
+	placement: OverlayPlacement = 'bottom';
 
 	@property({ type: Boolean })
 	disabled: boolean = false;
@@ -101,7 +102,7 @@ export class GlTooltip extends LitElement {
 	hideOnClick?: boolean;
 
 	private readonly popup = new PopupController(this, () => ({
-		placement: this.placement,
+		placement: resolvePlacement(this.placement, () => isRtl(this)),
 		distance: this.distance,
 		skidding: 0,
 		arrow: true,

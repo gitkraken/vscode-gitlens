@@ -15,7 +15,7 @@ export class MenuItem extends LitElement {
 				font-family: inherit;
 				line-height: 2.2rem;
 				color: var(--vscode-menu-foreground);
-				text-align: left;
+				text-align: start;
 				cursor: pointer;
 				background-color: var(--vscode-menu-background);
 				border: none;

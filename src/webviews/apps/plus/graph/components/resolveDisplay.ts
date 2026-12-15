@@ -85,7 +85,7 @@ export function renderReasoning(
 	const cls = expanded ? 'resolve-file__reasoning' : 'resolve-file__reasoning resolve-file__reasoning--clamped';
 
 	return html`<div class="resolve-file__reason">
-		<p id=${id} class=${cls} data-reasoning=${key}>${reasoning}</p>
+		<p id=${id} class=${cls} data-reasoning=${key} dir="auto">${reasoning}</p>
 		${
 			expanded || overflowing
 				? html`<button
@@ -372,7 +372,7 @@ export const resolveDisplayStyles = css`
 		flex-direction: column;
 		gap: var(--gl-space-2);
 		/* Room for the marker, which sits outside the content box in a flex-column list */
-		padding-left: var(--gl-space-16);
+		padding-inline-start: var(--gl-space-16);
 		margin: var(--gl-space-4) 0 0;
 		list-style: disc;
 	}

@@ -1025,9 +1025,9 @@ export class GlDetailsComposeModePanel extends LitElement {
 						<span slot="anchor" class="compose-commit__message-content"
 							>${this.renderCommitMessageInline(commit.message)}</span
 						>
-						<gl-markdown slot="content" .markdown=${commit.message}></gl-markdown>
+						<gl-markdown slot="content" auto-direction .markdown=${commit.message}></gl-markdown>
 					</gl-popover>
-					<gl-tooltip placement="left">
+					<gl-tooltip placement="inline-start">
 						<gl-button
 							class="compose-commit__action compose-commit__action--regen"
 							appearance="toolbar"
@@ -1052,12 +1052,14 @@ export class GlDetailsComposeModePanel extends LitElement {
 					${formatPlural(l10n.t('{count, plural, one{{count} file} other{{count} files}}'), {
 						count: commit.files.length,
 					})}
-					<span class="compose-commit__additions">+${getNumericFormat()(commit.additions)}</span>
-					<span class="compose-commit__deletions">&minus;${getNumericFormat()(commit.deletions)}</span>
+					<span class="compose-commit__additions" dir="ltr">+${getNumericFormat()(commit.additions)}</span>
+					<span class="compose-commit__deletions" dir="ltr"
+						>&minus;${getNumericFormat()(commit.deletions)}</span
+					>
 				</span>
 			</div>
 			<div class="compose-commit__actions">
-				<gl-tooltip placement="left">
+				<gl-tooltip placement="inline-start">
 					<gl-button
 						class="compose-commit__check ${
 							isChecked ? 'compose-commit__check--on' : 'compose-commit__check--off'
@@ -1124,13 +1126,13 @@ export class GlDetailsComposeModePanel extends LitElement {
 			><div class="compose-base">
 				<span class="compose-base__marker" aria-hidden="true">&#9675;</span>
 				<div class="compose-base__body">
-					<span class="compose-base__headline">${headline}</span>
+					<span class="compose-base__headline" dir="auto">${headline}</span>
 					<span class="compose-base__meta">
-						<span class="compose-base__sha">${shortSha}</span>
+						<span class="compose-base__sha" dir="ltr">${shortSha}</span>
 						${
 							base.author
 								? html`<span class="compose-base__dot" aria-hidden="true">·</span>
-										<span class="compose-base__author">${base.author}</span>`
+										<span class="compose-base__author" dir="auto">${base.author}</span>`
 								: nothing
 						}
 						${

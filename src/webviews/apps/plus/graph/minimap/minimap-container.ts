@@ -50,8 +50,8 @@ export class GlGraphMinimapContainer extends GlElement {
 
 		.minimap-settings-wrapper {
 			position: absolute;
+			inset-inline-end: 0.125rem;
 			top: 0.5rem;
-			right: 0.125rem;
 			z-index: 2;
 			display: flex;
 			flex-direction: column;
@@ -116,8 +116,7 @@ export class GlGraphMinimapContainer extends GlElement {
 			display: inline-block;
 			width: 1rem;
 			height: 1rem;
-			margin-right: var(--gl-space-10);
-			margin-left: 0.3rem;
+			margin-inline: 0.3rem var(--gl-space-10);
 			border-radius: 0.125rem;
 			transform: scale(1.6);
 		}
@@ -390,7 +389,7 @@ export class GlGraphMinimapContainer extends GlElement {
 									<span class="minimap-datatype__label">
 										${l10n.t('Lines Changed')}
 										<gl-tooltip
-											placement="right"
+											placement="inline-end"
 											content=${l10n.t("Visualizes the volume of additions and deletions per day. Computing this requires reading each commit's diff stats and can take a while on large repos.")}
 										>
 											<code-icon class="minimap-datatype__info" icon="info"></code-icon>
@@ -474,7 +473,7 @@ export class GlGraphMinimapContainer extends GlElement {
 				</gl-popover>
 				${
 					this.zoomed
-						? html`<gl-tooltip placement="left" content=${l10n.t('Exit Zoom')}>
+						? html`<gl-tooltip placement="inline-start" content=${l10n.t('Exit Zoom')}>
 								<button
 									type="button"
 									class="minimap-settings__trigger"
@@ -485,7 +484,7 @@ export class GlGraphMinimapContainer extends GlElement {
 								</button>
 							</gl-tooltip>`
 						: this.scopeWindow != null
-							? html`<gl-tooltip placement="left" content=${l10n.t('Zoom to Focus')}>
+							? html`<gl-tooltip placement="inline-start" content=${l10n.t('Zoom to Focus')}>
 									<button
 										type="button"
 										class="minimap-settings__trigger"

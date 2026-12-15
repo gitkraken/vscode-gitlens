@@ -16,7 +16,8 @@ export const autoFetchRowStyles = css`
 		gap: var(--gl-space-4);
 		align-items: center;
 		min-height: 2.4rem;
-		padding: 0 var(--gl-space-4) 0 var(--gl-space-8);
+		padding-block: 0;
+		padding-inline: var(--gl-space-8) var(--gl-space-4);
 	}
 
 	.footer__row gl-checkbox {
@@ -52,7 +53,8 @@ export const autoFetchRowStyles = css`
 	}
 
 	.footer__hint {
-		padding: 0 var(--gl-space-8) var(--gl-space-4) 2.6rem;
+		padding-block: 0 var(--gl-space-4);
+		padding-inline: 2.6rem var(--gl-space-8);
 		font-size: var(--gl-font-sm);
 		color: var(--vscode-descriptionForeground);
 	}

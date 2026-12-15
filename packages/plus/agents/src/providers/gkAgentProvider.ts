@@ -3002,7 +3002,13 @@ export class GkAgentProvider implements AgentSessionProvider {
 		// first discovery and synthesized, unresolvable permission asks. Fetched once per poll (not per
 		// row); the host caches the underlying `claude agents --json` invocation behind a short TTL, so
 		// this doesn't spawn a process per session.
-		const liveSessions = await this.callbacks.getLiveAgentSessions?.();
+		const hasClaudeRecord = sessions.some(
+			s =>
+				Boolean(s.sessionId) &&
+				(s.providerId ?? claudeCodeCapabilities.hookClientId) === claudeCodeCapabilities.hookClientId &&
+				s.status !== 'archived',
+		);
+		const liveSessions = hasClaudeRecord ? await this.callbacks.getLiveAgentSessions?.() : undefined;
 
 		let changed = false;
 		const discoveredByAgent = new Map<string, number>();

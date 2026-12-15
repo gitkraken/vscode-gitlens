@@ -58,7 +58,18 @@ export const commitPopoverStyles = css`
 		text-overflow: ellipsis;
 		font-weight: 500;
 		color: var(--vscode-foreground);
+		text-align: match-parent;
+		text-align: -webkit-match-parent;
 		white-space: nowrap;
+	}
+
+	.commit-popover-content__name > [dir]:dir(rtl),
+	:host(:dir(rtl)) .commit-popover-content__name > [dir] {
+		display: inline-block;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		vertical-align: text-bottom;
 	}
 
 	.commit-popover-content__email {
@@ -157,10 +168,10 @@ export function renderCommitPopoverContent(
 						: nothing
 				}
 				<div class="commit-popover-content__details">
-					<span class="commit-popover-content__name">${author.name}</span>
+					<span class="commit-popover-content__name" dir="auto">${author.name}</span>
 					${
 						author.email
-							? html`<span class="commit-popover-content__email"
+							? html`<span class="commit-popover-content__email" dir="ltr"
 									><a href="mailto:${author.email}">${author.email}</a></span
 								>`
 							: nothing
@@ -184,14 +195,14 @@ export function renderCommitPopoverContent(
 							}
 							<div class="commit-popover-content__details">
 								<span class="commit-popover-content__name"
-									>${committer.name || committer.email}
+									><span dir="auto">${committer.name || committer.email}</span>
 									<span class="commit-popover-content__committer-label"
 										>${l10n.t('(committer)')}</span
 									></span
 								>
 								${
 									committer.email
-										? html`<span class="commit-popover-content__email"
+										? html`<span class="commit-popover-content__email" dir="ltr"
 												><a href="mailto:${committer.email}">${committer.email}</a></span
 											>`
 										: nothing
@@ -211,7 +222,7 @@ export function renderCommitPopoverContent(
 		${
 			shortSha
 				? html`<span class="commit-popover-content__sha"
-						><code-icon icon="git-commit"></code-icon>${shortSha}</span
+						><code-icon icon="git-commit"></code-icon><span dir="ltr">${shortSha}</span></span
 					>`
 				: nothing
 		}
@@ -223,6 +234,6 @@ export function renderCommitPopoverContent(
 					></gl-signature-details>`
 				: nothing
 		}
-		${fullMessage ? html`<div class="commit-popover-content__message">${fullMessage}</div>` : nothing}
+		${fullMessage ? html`<div class="commit-popover-content__message" dir="auto">${fullMessage}</div>` : nothing}
 	</div>`;
 }

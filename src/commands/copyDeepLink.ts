@@ -5,7 +5,7 @@ import type { GitRemote } from '@gitlens/git/models/remote.js';
 import { getBranchNameAndRemote } from '@gitlens/git/utils/branch.utils.js';
 import { createReference } from '@gitlens/git/utils/reference.utils.js';
 import { Logger } from '@gitlens/utils/logger.js';
-import { normalizePath } from '@gitlens/utils/path.js';
+import { isAbsolute, normalizePath } from '@gitlens/utils/path.js';
 import type { StoredNamedRef } from '../constants.storage.js';
 import type { Container } from '../container.js';
 import { GitUri } from '../git/gitUri.js';
@@ -14,6 +14,7 @@ import { showReferencePicker2 } from '../quickpicks/referencePicker.js';
 import { showRemotePicker } from '../quickpicks/remotePicker.js';
 import { getBestRepositoryOrShowPicker } from '../quickpicks/repositoryPicker.js';
 import { command } from '../system/-webview/command.js';
+import { getEffectiveSelection } from '../system/-webview/vscode/range.js';
 import { DeepLinkType, refTypeToDeepLinkType } from '../uris/deepLinks/deepLink.js';
 import { ActiveEditorCommand } from './commandBase.js';
 import { getCommandUri } from './commandBase.utils.js';
@@ -197,9 +198,9 @@ export class CopyFileDeepLinkCommand extends ActiveEditorCommand {
 			if (isCommandContextEditorLine(context) && context.line != null) {
 				lines = [context.line + 1];
 			} else if (context.editor?.selection != null && !context.editor.selection.isEmpty) {
-				const { start, end } = context.editor.selection;
+				const { start, end } = getEffectiveSelection(context.editor.selection);
 				const startLine = start.line + 1;
-				const endLine = end.character === 0 ? end.line : end.line + 1;
+				const endLine = end.line + 1;
 				lines = startLine === endLine ? [startLine] : [startLine, endLine];
 			}
 
@@ -223,28 +224,24 @@ export class CopyFileDeepLinkCommand extends ActiveEditorCommand {
 
 			repoPath ??= gitUri.repoPath;
 
-			filePath ??= gitUri?.fsPath;
+			if (repoPath == null) return;
 
 			if (args?.chooseRef !== true && ref == null && repoPath != null && gitUri?.sha != null) {
 				ref = createReference(gitUri.sha, repoPath, { refType: 'revision' });
 			}
 
-			if (repoPath == null || filePath == null) return;
-
 			repoPath = normalizePath(repoPath);
-			filePath = normalizePath(filePath);
 
-			if (!filePath.startsWith(repoPath)) {
-				Logger.error(
-					`CopyFileDeepLinkCommand: File path ${filePath} is not contained in repo path ${repoPath}`,
-				);
+			if (filePath == null) {
+				filePath = normalizePath(this.container.git.getRelativePath(gitUri, repoPath));
+				if (filePath === '..' || filePath.startsWith('../') || isAbsolute(filePath)) {
+					Logger.error(
+						`CopyFileDeepLinkCommand: File path ${gitUri.fsPath} is not contained in repo path ${repoPath}`,
+					);
 
-				void showGenericErrorMessage(l10n.t('Unable to copy file link'));
-			}
-
-			filePath = filePath.substring(repoPath.length + 1);
-			if (filePath.startsWith('/')) {
-				filePath = filePath.substring(1);
+					void showGenericErrorMessage(l10n.t('Unable to copy file link'));
+					return;
+				}
 			}
 		}
 

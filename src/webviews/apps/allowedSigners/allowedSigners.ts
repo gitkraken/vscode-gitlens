@@ -285,8 +285,8 @@ export class GlAllowedSignersApp extends SignalWatcherWebviewApp {
 										'Build an {file} file so Git can verify SSH-signed commits. Verified signers appear as “Signed & Verified” in GitLens.',
 									),
 							{
-								file: html`<code>allowed_signers</code>`,
-								repository: html`<strong>${s.repoName.get()}</strong>`,
+								file: html`<code dir="ltr">allowed_signers</code>`,
+								repository: html`<strong dir="auto">${s.repoName.get()}</strong>`,
 							},
 						)}
 					</p>
@@ -364,7 +364,13 @@ export class GlAllowedSignersApp extends SignalWatcherWebviewApp {
 				<div class="field">
 					<label for="path">${l10n.t('File location')}</label>
 					<div class="path-row">
-						<input id="path" type="text" .value=${s.targetPath.get()} @change=${this.onPathChange} />
+						<input
+							id="path"
+							type="text"
+							dir="ltr"
+							.value=${s.targetPath.get()}
+							@change=${this.onPathChange}
+						/>
 						<gl-button appearance="secondary" ?disabled=${!hasNodeHost} @click=${this.onBrowse}>
 							${l10n.t('Browse…')}
 						</gl-button>
@@ -372,7 +378,7 @@ export class GlAllowedSignersApp extends SignalWatcherWebviewApp {
 				</div>
 
 				<gl-checkbox .checked=${s.setConfig.get()} @gl-change-value=${this.onSetConfigChange}>
-					${localizedContent(l10n.t('Point {setting} at this file'), { setting: html`<code>gpg.ssh.allowedSignersFile</code>` })}
+					${localizedContent(l10n.t('Point {setting} at this file'), { setting: html`<code dir="ltr">gpg.ssh.allowedSignersFile</code>` })}
 				</gl-checkbox>
 
 				${

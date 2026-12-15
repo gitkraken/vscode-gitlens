@@ -82,11 +82,11 @@ export class GlSettingsNav extends SignalWatcher(LitElement) {
 				font-family: var(--vscode-font-family);
 				font-size: 1.25rem;
 				color: var(--color-foreground);
-				text-align: left;
+				text-align: start;
 				cursor: pointer;
 				background: transparent;
 				border: none;
-				border-left: 2px solid transparent;
+				border-inline-start: 2px solid transparent;
 			}
 
 			.item:hover {
@@ -96,7 +96,7 @@ export class GlSettingsNav extends SignalWatcher(LitElement) {
 			.item[aria-selected='true'] {
 				color: var(--vscode-list-activeSelectionForeground);
 				background-color: var(--vscode-list-activeSelectionBackground);
-				border-left-color: var(--vscode-focusBorder, var(--vscode-button-background));
+				border-inline-start-color: var(--vscode-focusBorder, var(--vscode-button-background));
 			}
 
 			.item:focus-visible {
@@ -421,7 +421,11 @@ export class GlSettingsNav extends SignalWatcher(LitElement) {
 				query.includes(' ') || query.toLowerCase().startsWith('gitlens.') ? query : `gitlens.${query}`;
 			return html`${liveRegion}
 				<div class="empty">
-					<p>${l10n.t('No settings match “{query}”.', { query: query })}</p>
+					<p>
+						${localizedContent(l10n.t('No settings match “{query}”.'), {
+							query: html`<span dir="auto">${query}</span>`,
+						})}
+					</p>
 					<p>
 						${localizedContent(
 							l10n.t({

@@ -1589,7 +1589,7 @@ export class OperationsGitSubProvider implements GitOperationsSubProvider {
 	async revert(
 		repoPath: string,
 		refs: string[],
-		options?: { editMessage?: boolean; source?: unknown },
+		options?: { editMessage?: boolean; mainline?: number; source?: unknown },
 		runOptions?: GitOperationRunOptions,
 	): Promise<GitOperationResult> {
 		const scope = getScopedLogger();
@@ -1600,6 +1600,10 @@ export class OperationsGitSubProvider implements GitOperationsSubProvider {
 			args.push('--edit');
 		} else if (options?.editMessage === false) {
 			args.push('--no-edit');
+		}
+
+		if (options?.mainline != null) {
+			args.push('-m', String(options.mainline));
 		}
 
 		args.push(...refs);

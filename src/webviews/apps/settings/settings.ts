@@ -220,6 +220,10 @@ export class GlSettingsApp extends SignalWatcherWebviewApp {
 						agents.onAgentsChanged(list => {
 							s.agents.set(list);
 						}),
+					() =>
+						agents.onClaudeLiveListingChanged(state => {
+							s.claudeLiveListing.set(state);
+						}),
 					// The Notifications category (its visibility, the nav's unread count, and the inbox)
 					() =>
 						notifications.onNotificationsChanged(state => {

@@ -14,6 +14,7 @@ import { base64 } from '@gitlens/utils/base64.js';
 import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import { getNonce } from '@gitlens/utils/crypto.js';
 import { logName, trace } from '@gitlens/utils/decorators/log.js';
+import { getTextDirection } from '@gitlens/utils/locale.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { getScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import { maybeStopWatch, Stopwatch } from '@gitlens/utils/stopwatch.js';
@@ -989,7 +990,7 @@ export class WebviewController<
 }
 
 const htmlTokensRegex =
-	/#{(head|body|webviewId|webviewInstanceId|placement|hostEnvironment|cspSource|cspNonce|root|webroot|state|language|l10n)}/g;
+	/#{(head|body|webviewId|webviewInstanceId|placement|hostEnvironment|cspSource|cspNonce|root|webroot|state|language|direction|l10n)}/g;
 
 export function replaceWebviewHtmlTokens<SerializedState>(
 	html: string,
@@ -1010,6 +1011,9 @@ export function replaceWebviewHtmlTokens<SerializedState>(
 		switch (token) {
 			case 'language':
 				return encodeHtmlWeak(localization?.language ?? 'en');
+			case 'direction':
+				// KEEP: mirror only when GitLens has a catalog for the language; RTL layout around English strings reads worse than LTR
+				return localization?.bundle != null ? getTextDirection(localization.language) : 'ltr';
 			case 'l10n':
 				return base64(JSON.stringify(localization?.bundle ?? {}));
 			case 'head':

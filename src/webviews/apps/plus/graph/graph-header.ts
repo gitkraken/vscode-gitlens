@@ -18,6 +18,7 @@ import { getPullRequestDisplayStatus, getPullRequestNumberFromUrl } from '@gitle
 import { parseSearchQuery } from '@gitlens/git/utils/search.utils.js';
 import { debounce } from '@gitlens/utils/decorators/debounce.js';
 import type { Disposable } from '@gitlens/utils/disposable.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import type { OverlayEntry } from '@gitlens/utils/keys/keybinding.js';
 import type { KeymapDispatcher } from '@gitlens/utils/keys/keymapDispatcher.js';
 import { hasTruthyKeys } from '@gitlens/utils/object.js';
@@ -1231,7 +1232,7 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 										<code-icon icon="gl-scope"></code-icon>
 										<span class="scope-banner__text">
 											<span class="scope-banner__label">${l10n.t('Scoped to Worktree')}</span>
-											<span class="scope-banner__name">${name}</span>
+											<span class="scope-banner__name" dir="auto">${name}</span>
 										</span>
 									</div>`,
 							)}
@@ -1240,7 +1241,7 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 							${
 								homeName != null
 									? localizedContent(l10n.t('Returns to {home} {activeWorktree}'), {
-											home: html`<strong>${homeName}</strong>`,
+											home: html`<strong dir="auto">${homeName}</strong>`,
 											activeWorktree: html`<i>${l10n.t('(active worktree)')}</i>`,
 										})
 									: l10n.t('Returns to your active worktree')
@@ -1250,7 +1251,7 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 								perspective =>
 									html`<div class="scope-path">
 										<code-icon icon="folder"></code-icon>
-										<span>${perspective.path}</span>
+										<span dir="auto">${perspective.path}</span>
 									</div>`,
 							)}
 						</div>`,
@@ -1442,7 +1443,7 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 			}}
 		>
 			${this.renderHiddenRefIcon(ref)}
-			<span class="hidden-ref__label"
+			<span class="hidden-ref__label" dir="auto"
 				>${owner ? html`<span class="hidden-ref__owner">${owner}</span>` : nothing}${name}${
 					suffix ? html` <span class="hidden-ref__suffix">· ${suffix}</span>` : nothing
 				}</span
@@ -1585,7 +1586,11 @@ export class GlGraphHeader extends SignalWatcher(LitElement) {
 		const isBottom = previewLocation === 'bottom';
 		const baseLabel = this.detailsVisible ? l10n.t('Hide Details Panel') : l10n.t('Show Details Panel');
 		const altLabel =
-			altLocation === 'bottom' ? l10n.t('Show Details Panel on Bottom') : l10n.t('Show Details Panel on Right');
+			altLocation === 'bottom'
+				? l10n.t('Show Details Panel on Bottom')
+				: isRtl(this)
+					? l10n.t('Show Details Panel on Left')
+					: l10n.t('Show Details Panel on Right');
 		const tooltip = this._modifiers.altKey
 			? altLabel
 			: l10n.t('{0}\n[{1}] {2}', baseLabel, getAltKeySymbol(), altLabel);

@@ -148,6 +148,11 @@ export class GlDetailsAgentStatus extends LitElement {
  prompts) wraps inside a bounded box instead of escaping the narrow webview
  panel's right edge. */
 				--gl-tooltip-max-width: 28rem;
+				--card-gradient-to: to right;
+			}
+
+			:host(:dir(rtl)) {
+				--card-gradient-to: to left;
 			}
 
 			:host([hidden]) {
@@ -164,7 +169,8 @@ export class GlDetailsAgentStatus extends LitElement {
 				/* Tight bottom padding (vs. 0.6rem top) avoids a dead gap above the next
  section's intrinsic padding. Background inherits from the WIP details panel;
  the sticky heading paints its own opaque background to obscure scrolling cards. */
-				padding: 0.6rem var(--gl-panel-padding-right, 1rem) 0.3rem var(--gl-panel-padding-left, 1.2rem);
+				padding-block: 0.6rem 0.3rem;
+				padding-inline: var(--gl-panel-padding-inline-start, 1.2rem) var(--gl-panel-padding-inline-end, 1rem);
 			}
 
 			/* Divider between this section and the WIP section lives on the split-panel sash
@@ -190,15 +196,17 @@ margin + matching padding-top similarly covers the section's 'padding-top' zone.
 				display: flex;
 				gap: var(--gl-space-6);
 				align-items: center;
-				padding: 0.6rem var(--gl-panel-padding-right, 1rem) 0.2rem var(--gl-panel-padding-left, 1.2rem);
-				margin: -0.6rem calc(-1 * var(--gl-panel-padding-right, 1rem)) 0
-					calc(-1 * var(--gl-panel-padding-left, 1.2rem));
+				padding-block: 0.6rem 0.2rem;
+				padding-inline: var(--gl-panel-padding-inline-start, 1.2rem) var(--gl-panel-padding-inline-end, 1rem);
+				margin-block: -0.6rem 0;
+				margin-inline: calc(-1 * var(--gl-panel-padding-inline-start, 1.2rem))
+					calc(-1 * var(--gl-panel-padding-inline-end, 1rem));
 				font: inherit;
 				font-size: 0.85em;
 				font-weight: var(--gl-font-weight-semibold);
 				line-height: 1.2;
 				color: var(--vscode-descriptionForeground);
-				text-align: left;
+				text-align: start;
 				text-transform: uppercase;
 				letter-spacing: 0.04em;
 
@@ -219,7 +227,7 @@ margin + matching padding-top similarly covers the section's 'padding-top' zone.
 				padding: 0;
 				font: inherit;
 				color: inherit;
-				text-align: left;
+				text-align: start;
 				text-transform: inherit;
 				letter-spacing: inherit;
 				background: none;
@@ -265,6 +273,15 @@ margin + matching padding-top similarly covers the section's 'padding-top' zone.
 
 			.section__heading-chevron[data-expand='partial'] {
 				transform: rotate(45deg);
+			}
+
+			:host(:dir(rtl)) .section__heading-chevron,
+			:host(:dir(rtl)) .section__heading-chevron[data-expand='collapsed'] {
+				transform: rotateY(180deg);
+			}
+
+			:host(:dir(rtl)) .section__heading-chevron[data-expand='partial'] {
+				transform: rotateY(180deg) rotate(45deg);
 			}
 
 			/* No [data-expand='expanded'] rule — expanded uses the chevron-down glyph (set in
@@ -340,7 +357,7 @@ static Agents label. Live headings retain the normal foreground summary color. *
 				justify-content: center;
 				width: 1.4rem;
 				height: 1.4rem;
-				margin-left: -0.4rem;
+				margin-inline-start: -0.4rem;
 				font-size: 0.7em;
 				color: var(--vscode-foreground);
 				border: 2px solid var(--gl-metadata-bar-bg);
@@ -348,7 +365,7 @@ static Agents label. Live headings retain the normal foreground summary color. *
 			}
 
 			.section__cluster-dot:first-child {
-				margin-left: 0;
+				margin-inline-start: 0;
 			}
 
 			.section__cluster-dot--working {
@@ -403,7 +420,7 @@ static Agents label. Live headings retain the normal foreground summary color. *
 			}
 
 			.section__past-more {
-				margin-right: auto;
+				margin-inline-end: auto;
 				font-size: var(--gl-font-sm);
 			}
 
@@ -526,18 +543,18 @@ icon-circle in the rail) so each surfaces as actionable on its own. */
 				padding: var(--gl-space-6) var(--gl-space-8);
 				background-color: var(--vscode-editor-background);
 				border: var(--gl-border-width) solid var(--gl-metadata-bar-border);
-				border-left: 3px solid var(--card-accent, var(--gl-agent-idle-color));
+				border-inline-start: 3px solid var(--card-accent, var(--gl-agent-idle-color));
 				border-radius: var(--gl-radius-sm);
 				transition:
 					background var(--gl-duration-slow) ease,
-					border-left-color var(--gl-duration-slow) ease;
+					border-inline-start-color var(--gl-duration-slow) ease;
 			}
 
 			.card--needs-input {
 				--card-accent: var(--gl-agent-waiting-color);
 
 				background: linear-gradient(
-					to right,
+					var(--card-gradient-to),
 					color-mix(in srgb, var(--card-accent) 14%, var(--vscode-editor-background)),
 					color-mix(in srgb, var(--card-accent) 4%, var(--vscode-editor-background))
 				);
@@ -547,7 +564,7 @@ icon-circle in the rail) so each surfaces as actionable on its own. */
 				--card-accent: var(--gl-agent-working-color);
 
 				background: linear-gradient(
-					to right,
+					var(--card-gradient-to),
 					color-mix(in srgb, var(--card-accent) 14%, var(--vscode-editor-background)),
 					color-mix(in srgb, var(--card-accent) 4%, var(--vscode-editor-background))
 				);
@@ -562,7 +579,7 @@ icon-circle in the rail) so each surfaces as actionable on its own. */
 			.card--needs-input:hover,
 			.card--working:hover {
 				background: linear-gradient(
-					to right,
+					var(--card-gradient-to),
 					color-mix(in srgb, var(--card-accent) 14%, var(--vscode-list-hoverBackground)),
 					color-mix(in srgb, var(--card-accent) 4%, var(--vscode-list-hoverBackground))
 				);
@@ -659,6 +676,8 @@ distinguishable in FORM, not just color, and stay so with prefers-reduced-motion
 				overflow: hidden;
 				text-overflow: ellipsis;
 				font-weight: var(--gl-font-weight-semibold);
+				text-align: match-parent;
+				text-align: -webkit-match-parent;
 				white-space: nowrap;
 			}
 
@@ -1055,7 +1074,7 @@ pressure so narrowing the panel squeezes the caption, never the button. */
 				<div class="card__body">
 					<div class="card__title-row">
 						<gl-tooltip content=${session.displayName} placement="bottom">
-							<span class="card__name">${session.displayName}</span>
+							<span class="card__name" dir="auto">${session.displayName}</span>
 						</gl-tooltip>
 						${
 							elapsed != null
@@ -1091,7 +1110,7 @@ pressure so narrowing the panel squeezes the caption, never the button. */
 					${
 						session.lastPrompt
 							? html`<gl-tooltip content=${session.lastPrompt} placement="bottom">
-									<span class="card__prompt">${session.lastPrompt}</span>
+									<span class="card__prompt" dir="auto">${session.lastPrompt}</span>
 								</gl-tooltip>`
 							: nothing
 					}
@@ -1380,7 +1399,7 @@ pressure so narrowing the panel squeezes the caption, never the button. */
 					aria-hidden="true"
 				></gl-agent-mark>
 				<gl-tooltip content=${nameTooltip} placement="bottom">
-					<span class="section__hover-name">${session.displayName}</span>
+					<span class="section__hover-name" dir="auto">${session.displayName}</span>
 				</gl-tooltip>
 				<span class=${`section__hover-phase section__hover-phase--${category}`}>
 					${phaseLabel}${elapsed != null ? html` · <span class="agent-phase-elapsed">${elapsed}</span>` : ''}
@@ -1396,7 +1415,7 @@ pressure so narrowing the panel squeezes the caption, never the button. */
 		}
 		if (detail) {
 			return html`<gl-tooltip content=${detail} placement="bottom">
-				<span class="section__hover-detail">${detail}</span>
+				<span class="section__hover-detail" dir="auto">${detail}</span>
 			</gl-tooltip>`;
 		}
 		return nothing;
@@ -1452,7 +1471,7 @@ pressure so narrowing the panel squeezes the caption, never the button. */
 				<div class="card__body">
 					<div class="card__title-row">
 						<gl-tooltip content=${nameTooltip} placement="bottom">
-							<span class="card__name">${session.displayName}</span>
+							<span class="card__name" dir="auto">${session.displayName}</span>
 						</gl-tooltip>
 						${
 							phaseTooltip != null
@@ -1497,7 +1516,7 @@ pressure so narrowing the panel squeezes the caption, never the button. */
 					${
 						session.lastPrompt
 							? html`<gl-tooltip content=${session.lastPrompt} placement="bottom">
-									<span class="card__prompt">${session.lastPrompt}</span>
+									<span class="card__prompt" dir="auto">${session.lastPrompt}</span>
 								</gl-tooltip>`
 							: nothing
 					}
@@ -1622,7 +1641,7 @@ pressure so narrowing the panel squeezes the caption, never the button. */
 		if (!detailLine) return nothing;
 
 		return html`<gl-tooltip content=${detailLine} placement="bottom">
-			<span class="card__detail">${detailLine}</span>
+			<span class="card__detail" dir="auto">${detailLine}</span>
 		</gl-tooltip>`;
 	}
 

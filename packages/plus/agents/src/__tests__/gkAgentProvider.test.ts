@@ -22,6 +22,7 @@ interface MockCallbacks {
 	cliCalls: string[][];
 	/** Every `onSyncDiscrepancy` report, in order. */
 	syncDiscrepancies: SyncDiscrepancy[];
+	liveListingCalls: { count: number };
 }
 
 function createMockCallbacks(options?: {
@@ -48,6 +49,7 @@ function createMockCallbacks(options?: {
 	const publishedPaths: string[][] = [];
 	const cliCalls: string[][] = [];
 	const syncDiscrepancies: SyncDiscrepancy[] = [];
+	const liveListingCalls = { count: 0 };
 
 	const ipc: IpcRegistrar = {
 		port: options?.port ?? 1234,
@@ -80,7 +82,10 @@ function createMockCallbacks(options?: {
 			syncDiscrepancies.push(info);
 		},
 		getActivityDecayMs: options?.getActivityDecayMs,
-		getLiveAgentSessions: async () => new Map((options?.liveAgentSessions ?? []).map(e => [e.sessionId, e])),
+		getLiveAgentSessions: async () => {
+			liveListingCalls.count++;
+			return new Map((options?.liveAgentSessions ?? []).map(e => [e.sessionId, e]));
+		},
 	};
 
 	return {
@@ -89,6 +94,7 @@ function createMockCallbacks(options?: {
 		publishedPaths: publishedPaths,
 		cliCalls: cliCalls,
 		syncDiscrepancies: syncDiscrepancies,
+		liveListingCalls: liveListingCalls,
 	};
 }
 
@@ -3859,6 +3865,82 @@ suite('GkAgentProvider poll-discovered live rows', () => {
 				0,
 				'a terminal background state is not aliveness — the row must not be seeded',
 			);
+		} finally {
+			provider.dispose();
+		}
+	});
+
+	test('the live listing is not requested when no polled record is Claude’s', async () => {
+		const { callbacks, liveListingCalls } = createMockCallbacks({
+			cliResponse: JSON.stringify([sessionFileData('other-1', REPO, 'codex')]),
+		});
+		const provider = new GkAgentProvider(callbacks);
+		try {
+			provider.start([REPO]);
+			await flushMicrotasks();
+
+			assert.strictEqual(liveListingCalls.count, 0);
+		} finally {
+			provider.dispose();
+		}
+	});
+
+	test('the live listing is not requested when the poll returns no records', async () => {
+		const { callbacks, liveListingCalls } = createMockCallbacks({ cliResponse: '[]' });
+		const provider = new GkAgentProvider(callbacks);
+		try {
+			provider.start([REPO]);
+			await flushMicrotasks();
+
+			assert.strictEqual(liveListingCalls.count, 0);
+		} finally {
+			provider.dispose();
+		}
+	});
+
+	test('the live listing is not requested when the only Claude record is archived', async () => {
+		const { callbacks, liveListingCalls } = createMockCallbacks({
+			cliResponse: JSON.stringify([{ ...sessionFileData('arch-1', REPO), status: 'archived' }]),
+		});
+		const provider = new GkAgentProvider(callbacks);
+		try {
+			provider.start([REPO]);
+			await flushMicrotasks();
+
+			assert.strictEqual(liveListingCalls.count, 0);
+		} finally {
+			provider.dispose();
+		}
+	});
+
+	test('the live listing is requested when a Claude record has no providerId', async () => {
+		const { callbacks, liveListingCalls } = createMockCallbacks({
+			cliResponse: JSON.stringify([sessionFileData('claude-legacy', REPO)]),
+		});
+		const provider = new GkAgentProvider(callbacks);
+		try {
+			provider.start([REPO]);
+			await flushMicrotasks();
+
+			assert.strictEqual(liveListingCalls.count, 1);
+		} finally {
+			provider.dispose();
+		}
+	});
+
+	test('the live listing is requested when a Claude record is mixed with other agents', async () => {
+		const { callbacks, liveListingCalls } = createMockCallbacks({
+			cliResponse: JSON.stringify([
+				sessionFileData('other-2', REPO, 'codex'),
+				sessionFileData('claude-2', REPO, 'claude-code'),
+			]),
+		});
+		const provider = new GkAgentProvider(callbacks);
+		try {
+			provider.start([REPO]);
+			await flushMicrotasks();
+
+			assert.strictEqual(liveListingCalls.count, 1);
 		} finally {
 			provider.dispose();
 		}

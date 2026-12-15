@@ -282,11 +282,15 @@ export class GlSettingsDetail extends SignalWatcher(LitElement) {
 			return html`<section class="no-results" aria-labelledby="no-results-title">
 				<h2 class="no-results__title" id="no-results-title">
 					<code-icon icon="search" aria-hidden="true"></code-icon>
-					${l10n.t('No settings match “{query}”', { query: query })}
+					<span
+						>${localizedContent(l10n.t('No settings match “{query}”'), {
+							query: html`<span dir="auto">${query}</span>`,
+						})}</span
+					>
 				</h2>
 				<p>
 					${localizedContent(l10n.t('Check your spelling, or try a setting name like {setting}.'), {
-						setting: html`<code>gitlens.currentLine.format</code>`,
+						setting: html`<code dir="ltr">gitlens.currentLine.format</code>`,
 					})}
 				</p>
 				<p>
@@ -414,7 +418,7 @@ export class GlSettingsDetail extends SignalWatcher(LitElement) {
 												)}"
 												>${l10n.t('Settings UI')}</a
 											>`,
-											query: html`<code>${this.settingsSearch}</code>`,
+											query: html`<code dir="ltr">${this.settingsSearch}</code>`,
 										},
 									)}
 								</span>

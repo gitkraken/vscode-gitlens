@@ -63,7 +63,7 @@ export class GlGraphPreviewBanner extends SignalWatcher(LitElement) {
 			flex: none;
 			gap: var(--gl-space-4);
 			align-items: center;
-			margin-left: auto;
+			margin-inline-start: auto;
 		}
 
 		/* Same treatment as the health banner's action — the graph's banner buttons share one look. */

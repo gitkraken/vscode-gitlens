@@ -26,8 +26,8 @@ type MergeTargetPromise = Promise<OverviewBranchMergeTarget | undefined> | undef
 
 export const mergeTargetStyles = css`
 	.header__actions {
+		margin-inline-start: auto;
 		margin-top: var(--gl-space-4);
-		margin-left: auto;
 	}
 
 	.content {
@@ -54,6 +54,10 @@ export const mergeTargetStyles = css`
 	.chip.compact {
 		transform: scale(0.8);
 		transform-origin: left center;
+	}
+
+	:host(:dir(rtl)) .chip.compact {
+		transform-origin: right center;
 	}
 
 	.header__title > span {
@@ -130,8 +134,8 @@ export const mergeTargetStyles = css`
 	}
 
 	.status-indicator {
+		margin-inline-start: -0.5rem;
 		margin-top: var(--gl-space-8);
-		margin-left: -0.5rem;
 	}
 
 	.body {
@@ -198,7 +202,7 @@ export const mergeTargetStyles = css`
 	}
 
 	details[open] > summary {
-		margin-left: 0;
+		margin-inline-start: 0;
 		color: var(--vscode-textLink-foreground);
 		background: var(--vscode-sideBar-background);
 		border-radius: var(--gl-radius-sm) var(--gl-radius-sm) 0 0;
@@ -929,6 +933,8 @@ export class GlMergeTargetStatus extends LitElement {
 	}
 
 	private renderFile(path: string) {
-		return html`<span class="files__item"><code-icon icon="file"></code-icon> ${path}</span>`;
+		return html`<span class="files__item"
+			><code-icon icon="file"></code-icon> <span dir="auto">${path}</span></span
+		>`;
 	}
 }

@@ -284,6 +284,8 @@ export class VSCodePage {
 				const editor = await vscode.window.showTextDocument(uri, { preview: false });
 				editor.selection = new vscode.Selection(line, 0, line, 0);
 				editor.revealRange(new vscode.Range(line, 0, line, 0));
+				// KEEP: await a main-thread round trip so the selection echo lands before returning
+				await vscode.commands.getCommands();
 			},
 			file,
 			line,
@@ -297,11 +299,13 @@ export class VSCodePage {
 		endCharacter: number,
 	): Promise<void> {
 		await this.evaluate(
-			(vscode, startLine, startCharacter, endLine, endCharacter) => {
+			async (vscode, startLine, startCharacter, endLine, endCharacter) => {
 				const editor = vscode.window.activeTextEditor;
 				if (editor == null) throw new Error('No active editor');
 
 				editor.selection = new vscode.Selection(startLine, startCharacter, endLine, endCharacter);
+				// KEEP: await a main-thread round trip so the selection echo lands before returning
+				await vscode.commands.getCommands();
 			},
 			startLine,
 			startCharacter,

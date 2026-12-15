@@ -40,7 +40,7 @@ export const rollupSurfaceStyles: CSSResult = css`
 export const skeletonStyles: CSSResult = css`
 	@keyframes shimmer {
 		100% {
-			transform: translateX(100%);
+			transform: translateX(calc(100% * var(--gl-dir, 1)));
 		}
 	}
 
@@ -55,7 +55,17 @@ export const skeletonStyles: CSSResult = css`
 			var(--color-background--lighten-30) 60%,
 			transparent 100%
 		);
-		transform: translateX(-100%);
+		transform: translateX(calc(-100% * var(--gl-dir, 1)));
 		animation: shimmer 2s var(--gl-ease-in-out) infinite;
+	}
+
+	:host(:dir(rtl)) .skeleton::before {
+		background-image: linear-gradient(
+			to left,
+			transparent 0%,
+			var(--color-background--lighten-15) 20%,
+			var(--color-background--lighten-30) 60%,
+			transparent 100%
+		);
 	}
 `;

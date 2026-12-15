@@ -14,7 +14,8 @@ export const multiCommitPanelStyles = css`
 		align-items: center;
 		justify-content: space-between;
 		min-height: var(--gl-metadata-bar-min-height);
-		padding: 0 var(--gl-panel-padding-right, 1.2rem) 0 var(--gl-panel-padding-left, 1.2rem);
+		padding-block: 0;
+		padding-inline: var(--gl-panel-padding-inline-start, 1.2rem) var(--gl-panel-padding-inline-end, 1.2rem);
 		font-size: var(--gl-font-sm);
 		background-color: var(--gl-metadata-bar-bg);
 		border-top: var(--gl-border-width) solid var(--gl-color-divider-base);
@@ -160,9 +161,9 @@ export const multiCommitPanelStyles = css`
 
 	.compare-middle__count {
 		position: absolute;
-		right: 1.2rem;
+		inset-inline-end: 1.2rem;
 		max-width: calc(50% - 2.4rem);
-		padding-left: 0.5rem;
+		padding-inline-start: 0.5rem;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-size: var(--gl-font-sm);
@@ -220,8 +221,7 @@ export const multiCommitPanelStyles = css`
 		flex: 1;
 		flex-direction: column;
 		min-height: 12rem;
-		padding-right: var(--gl-space-6);
-		padding-left: var(--gl-space-6);
+		padding-inline: var(--gl-space-6);
 		overflow: hidden;
 	}
 

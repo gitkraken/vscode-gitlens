@@ -168,6 +168,7 @@ export class GlGraphMinimap extends GlElement {
 
 			position: absolute;
 			top: calc(100% + 4px);
+			/* stylelint-disable-next-line property-disallowed-list -- origin for the canvas-space translateX in repositionTooltip() */
 			left: 0;
 			z-index: 10;
 			display: flex;
@@ -1262,6 +1263,7 @@ export class GlGraphMinimap extends GlElement {
 				for (const m of sorted) {
 					const s = doc.createElement('span');
 					s.className = m.current ? 'branch current' : 'branch';
+					s.dir = 'auto';
 					s.textContent = m.name;
 					refs1.append(s);
 				}
@@ -1271,6 +1273,7 @@ export class GlGraphMinimap extends GlElement {
 				for (const m of worktrees) {
 					const s = doc.createElement('span');
 					s.className = 'worktree';
+					s.dir = 'auto';
 					s.textContent = m.name;
 					refs1.append(s);
 				}
@@ -1294,6 +1297,7 @@ export class GlGraphMinimap extends GlElement {
 				for (const m of sorted) {
 					const s = doc.createElement('span');
 					s.className = m.current ? 'remote current' : 'remote';
+					s.dir = 'auto';
 					s.textContent = m.name;
 					refs2.append(s);
 				}
@@ -1303,6 +1307,7 @@ export class GlGraphMinimap extends GlElement {
 				for (const m of tags) {
 					const s = doc.createElement('span');
 					s.className = 'tag';
+					s.dir = 'auto';
 					s.textContent = m.name;
 					refs2.append(s);
 				}

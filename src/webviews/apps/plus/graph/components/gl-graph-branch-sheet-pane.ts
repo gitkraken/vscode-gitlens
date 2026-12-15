@@ -598,7 +598,7 @@ export class GlGraphBranchSheetPane extends SignalWatcher(LitElement) {
 	private renderIdentity(ref: BranchSheetRef): TemplateResult {
 		const icon = ref.refType === 'tag' ? 'tag' : 'git-branch';
 		return html`<div class="identity">
-			<div class="identity__name"><code-icon icon=${icon}></code-icon><span>${ref.name}</span></div>
+			<div class="identity__name"><code-icon icon=${icon}></code-icon><span dir="auto">${ref.name}</span></div>
 			${
 				ref.sha != null
 					? html`<div class="identity__tip">
@@ -661,8 +661,8 @@ export class GlGraphBranchSheetPane extends SignalWatcher(LitElement) {
 	private renderTipLine(sha: string): TemplateResult {
 		return html`<span class="tip-line">
 			<code-icon icon="git-commit" size="12"></code-icon>
-			<span class="tip-line__sha">${sha.slice(0, 7)}</span>
-			${this._tipMessage != null ? html`<span class="tip-line__message">${this._tipMessage}</span>` : nothing}
+			<span class="tip-line__sha" dir="ltr">${sha.slice(0, 7)}</span>
+			${this._tipMessage != null ? html`<span class="tip-line__message" dir="auto">${this._tipMessage}</span>` : nothing}
 		</span>`;
 	}
 
@@ -1202,7 +1202,7 @@ export class GlGraphBranchSheetPane extends SignalWatcher(LitElement) {
 				class="relationship-card__token${muted ? ' relationship-card__token--muted' : ''}"
 				href=${href}
 				@click=${onlyTrustedCommandLinkClicks}
-				><span class="relationship-card__token-text">${text}</span
+				><span class="relationship-card__token-text" dir="auto">${text}</span
 				><code-icon class="relationship-card__token-icon" icon="pencil" size="12"></code-icon></a
 		></gl-tooltip>`;
 	}

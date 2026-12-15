@@ -248,7 +248,7 @@ export function formatCommitStats(
 
 	let result = fileStats.join(separator);
 	if (style === 'stats' && options?.color) {
-		result = /*html*/ `<span style="background-color:var(--vscode-textCodeBlock-background);border-radius:3px;">&nbsp;${result}&nbsp;&nbsp;</span> `;
+		result = /*html*/ `<span dir="ltr" style="background-color:var(--vscode-textCodeBlock-background);border-radius:3px;">&nbsp;${result}&nbsp;&nbsp;</span> `;
 	}
 	if (options?.addParenthesesToFileStats) {
 		result = `(${result})`;

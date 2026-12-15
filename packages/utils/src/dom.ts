@@ -147,6 +147,11 @@ export function isTextEntryTarget(event: Event): boolean {
 	});
 }
 
+export function isRtl(el?: Element): boolean {
+	const target = el ?? (typeof document !== 'undefined' ? document.documentElement : undefined);
+	return target != null && getComputedStyle(target).direction === 'rtl';
+}
+
 /** Parses a CSS duration and returns the number of milliseconds. */
 export function parseDuration(delay: number | string): number {
 	delay = delay.toString().toLowerCase();

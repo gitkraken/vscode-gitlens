@@ -83,6 +83,10 @@ export class CommitStats extends LitElement {
 			border-radius: var(--gl-radius-sm);
 		}
 
+		:host([appearance='pill']:dir(rtl)) {
+			padding: var(--commit-stats-pill-padding, 0 0.6rem 0 0.8rem);
+		}
+
 		.stat {
 			display: inline-flex;
 			flex-direction: row;
@@ -109,8 +113,11 @@ export class CommitStats extends LitElement {
 			color: var(--gl-stat-removed);
 		}
 
+		/* KEEP: a signed count reads sign-first in every language, so the label never mirrors */
 		.label {
 			user-select: none;
+			direction: ltr;
+			unicode-bidi: isolate;
 		}
 
 		/* In icons mode the icon renders INSIDE the label span, so it's inline-positioned - and neither

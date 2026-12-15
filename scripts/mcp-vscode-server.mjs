@@ -71,6 +71,8 @@ function loadAgentConfig(extensionPath) {
 // =============================================================================
 const vscodePaths = {
 	stable: [
+		'/Applications/Visual Studio Code.app/Contents/MacOS/Code',
+		`${os.homedir()}/Applications/Visual Studio Code.app/Contents/MacOS/Code`,
 		'/Applications/Visual Studio Code.app/Contents/MacOS/Electron',
 		`${os.homedir()}/Applications/Visual Studio Code.app/Contents/MacOS/Electron`,
 		'/usr/share/code/code',
@@ -78,6 +80,8 @@ const vscodePaths = {
 		'/snap/code/current/usr/share/code/code',
 	],
 	insiders: [
+		'/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Code - Insiders',
+		`${os.homedir()}/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Code - Insiders`,
 		'/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Electron',
 		`${os.homedir()}/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Electron`,
 		'/usr/share/code-insiders/code-insiders',
@@ -160,6 +164,41 @@ function ensureDisplay(screenResolution = '1920x1080x24') {
 	} catch {
 		return undefined;
 	}
+}
+
+function getFrontmostAppPid() {
+	if (process.platform !== 'darwin') return undefined;
+
+	try {
+		const out = execFileSync('lsappinfo', ['list'], { encoding: 'utf8' });
+		const marker = out.indexOf('(in front)');
+		if (marker === -1) return undefined;
+
+		const start = out.lastIndexOf('\n\n', marker);
+		const end = out.indexOf('\n\n', marker);
+		const block = out.slice(start === -1 ? 0 : start, end === -1 ? undefined : end);
+		const match = /pid = (\d+)/.exec(block);
+		return match ? Number(match[1]) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function activateAppByPid(pid) {
+	if (process.platform !== 'darwin') return;
+
+	try {
+		execFileSync(
+			'osascript',
+			[
+				'-l',
+				'JavaScript',
+				'-e',
+				`ObjC.import("AppKit"); const a = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${Number(pid)}); a.isNil() ? "gone" : String(a.activateWithOptions($.NSApplicationActivateIgnoringOtherApps))`,
+			],
+			{ stdio: 'pipe' },
+		);
+	} catch {}
 }
 
 // Descendant PIDs of an Electron main process — used to find crashpad/gsettings/helper
@@ -1415,7 +1454,7 @@ const server = new McpServer({
 // --- launch ------------------------------------------------------------------
 server.tool(
 	'launch',
-	'Launch VS Code with an extension loaded for inspection. Starts a persistent session.',
+	"Launch VS Code with an extension loaded for inspection. Starts a persistent session. On macOS the window opens on a display other than the cursor's without taking focus; set VSCODE_INSPECTOR_DISPLAY=cursor for the old behavior or a 1-based left-to-right display number to pin one.",
 	{
 		workspace_path: z.string().optional().describe('Path to open as workspace (default: extension root)'),
 		extension_path: z.string().optional().describe('Path to the extension to load (default: cwd)'),
@@ -1618,8 +1657,22 @@ server.tool(
 				}
 			}
 			launchArgs.push(workspace);
+			if (process.platform === 'darwin') {
+				// KEEP: Playwright adds these only for its bundled Electron; without them a covered window stops rendering
+				// KEEP: after the workspace, so VS Code's argv parser can't take the path as a bare switch's value
+				launchArgs.push(
+					'--disable-backgrounding-occluded-windows',
+					'--disable-renderer-backgrounding',
+					'--disable-background-timer-throttling',
+				);
+			}
 
 			const display = ensureDisplay(args.screen_resolution);
+
+			const displayEnv = (process.env.VSCODE_INSPECTOR_DISPLAY ?? '').trim().toLowerCase();
+			const displayIndex = /^[1-9]\d*$/.test(displayEnv) ? Number(displayEnv) : undefined;
+			const placeWindow = process.platform === 'darwin' && displayEnv !== 'cursor';
+			const previousFrontPid = placeWindow ? getFrontmostAppPid() : undefined;
 
 			electronApp = await _electron.launch({
 				executablePath: vscodePath,
@@ -1644,6 +1697,51 @@ server.tool(
 			});
 
 			page = await electronApp.firstWindow();
+
+			let windowNote;
+			if (placeWindow) {
+				try {
+					windowNote = await electronApp.evaluate(
+						({ BrowserWindow, screen }, { index }) => {
+							const win = BrowserWindow.getAllWindows()[0];
+							const displays = screen.getAllDisplays();
+							if (!win) return 'Window: not moved (no window)';
+							if (displays.length < 2) return 'Window: not moved (single display)';
+
+							let target;
+							if (index != null && index <= displays.length) {
+								target = [...displays].sort((a, b) => a.bounds.x - b.bounds.x)[index - 1];
+							} else {
+								const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+								const area = d => d.workArea.width * d.workArea.height;
+								target = displays
+									.filter(d => d.id !== cursorDisplay.id)
+									.sort((a, b) => area(b) - area(a))[0];
+							}
+							if (!target) return 'Window: not moved (no target display)';
+
+							const wa = target.workArea;
+							const current = win.getBounds();
+							const width = Math.min(current.width, wa.width);
+							const height = Math.min(current.height, wa.height);
+							win.setBounds({
+								x: Math.round(wa.x + (wa.width - width) / 2),
+								y: Math.round(wa.y + (wa.height - height) / 2),
+								width: width,
+								height: height,
+							});
+							return `Window: placed on display ${target.id} (unfocused)`;
+						},
+						{ index: displayIndex },
+					);
+
+					if (previousFrontPid != null && previousFrontPid !== electronApp.process().pid) {
+						activateAppByPid(previousFrontPid);
+					}
+				} catch (e) {
+					windowNote = `Window: placement failed (${e instanceof Error ? e.message : String(e)})`;
+				}
+			}
 
 			// Snapshot the launch window content size so cleanup() can restore it after any resize_window calls
 			try {
@@ -1679,6 +1777,7 @@ server.tool(
 			const parts = [`VS Code launched (${vscodePath}).`];
 			parts.push(`Workspace: ${workspace}`);
 			parts.push(`Extension: ${extensionPath}`);
+			if (windowNote) parts.push(windowNote);
 			if (evaluateFn) parts.push('Evaluator bridge: connected');
 			else
 				parts.push('Evaluator bridge: not available (use with_evaluator: true and ensure E2E runner is built)');

@@ -6,6 +6,7 @@ import type { TextEditor } from 'vscode';
 import { Selection, Uri } from 'vscode';
 import { createReference } from '@gitlens/git/utils/reference.utils.js';
 import type { Container } from '../../container.js';
+import { GitUri } from '../../git/gitUri.js';
 import type { CommandContext } from '../commandContext.js';
 import type { CopyFileDeepLinkCommandArgs } from '../copyDeepLink.js';
 import { CopyFileDeepLinkCommand } from '../copyDeepLink.js';
@@ -16,11 +17,16 @@ suite('CopyFileDeepLinkCommand', () => {
 	const remoteUrl = 'https://github.com/test/repo.git';
 	let copyFileDeepLinkUrl: sinon.SinonStub;
 	let command: CopyFileDeepLinkCommand;
+	let sandbox: sinon.SinonSandbox;
+	let getRelativePath: sinon.SinonStub;
 
 	setup(() => {
+		sandbox = sinon.createSandbox();
+		getRelativePath = sandbox.stub().returns('file.txt');
 		copyFileDeepLinkUrl = sinon.stub().resolves();
 		const container = {
 			git: {
+				getRelativePath: getRelativePath,
 				getRepositoryService: () => ({
 					remotes: {
 						getRemotes: () => Promise.resolve([{ name: 'origin', default: true, url: remoteUrl }]),
@@ -32,6 +38,10 @@ suite('CopyFileDeepLinkCommand', () => {
 		// KEEP: constructing the command would register a second instance of the running extension's command
 		command = Object.create(CopyFileDeepLinkCommand.prototype) as CopyFileDeepLinkCommand;
 		(command as unknown as { container: Container }).container = container;
+	});
+
+	teardown(() => {
+		sandbox.restore();
 	});
 
 	async function getLinesForContext(context: Partial<CommandContext>): Promise<number[] | undefined> {
@@ -126,5 +136,48 @@ suite('CopyFileDeepLinkCommand', () => {
 
 	test('a line from the gutter links to that line', async () => {
 		assert.deepStrictEqual(await getLinesForContext({ type: 'editorLine', line: 6 }), [7]);
+	});
+
+	suite('path derived from the editor uri', () => {
+		function executeForUri(gitUri: Partial<GitUri>): Promise<void> {
+			sandbox.stub(GitUri, 'fromUri').resolves({ sha: undefined, ...gitUri } as unknown as GitUri);
+			return command.execute(undefined, fileUri);
+		}
+
+		test('uses the provider-aware relative path for a virtual workspace repo', async () => {
+			const vfsRepoPath = 'vscode-vfs://github/owner/repo';
+			getRelativePath.returns('dir/Binary Files.txt');
+
+			await executeForUri({
+				repoPath: vfsRepoPath,
+				path: '/owner/repo/dir/Binary Files.txt',
+				fsPath: '/owner/repo/dir/Binary Files.txt',
+			});
+
+			assert.strictEqual(getRelativePath.callCount, 1);
+			assert.strictEqual(getRelativePath.firstCall.args[1], vfsRepoPath);
+			assert.strictEqual(copyFileDeepLinkUrl.callCount, 1);
+			assert.strictEqual(copyFileDeepLinkUrl.firstCall.args[0], vfsRepoPath);
+			assert.strictEqual(copyFileDeepLinkUrl.firstCall.args[1], 'dir/Binary Files.txt');
+		});
+
+		test('copies nothing when the file is outside the repo', async () => {
+			getRelativePath.returns('../other/file.txt');
+
+			await executeForUri({ repoPath: repoPath, path: '/test/other/file.txt', fsPath: '/test/other/file.txt' });
+
+			assert.strictEqual(copyFileDeepLinkUrl.callCount, 0);
+		});
+
+		test('keeps a relative filePath passed in the args without recomputing it', async () => {
+			sandbox
+				.stub(GitUri, 'fromUri')
+				.resolves({ repoPath: repoPath, path: fileUri.path, sha: undefined } as unknown as GitUri);
+
+			await command.execute(undefined, fileUri, { repoPath: repoPath, filePath: 'src/a.ts' });
+
+			assert.strictEqual(getRelativePath.callCount, 0);
+			assert.strictEqual(copyFileDeepLinkUrl.firstCall.args[1], 'src/a.ts');
+		});
 	});
 });

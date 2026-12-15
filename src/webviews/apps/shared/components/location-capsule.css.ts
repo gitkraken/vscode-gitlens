@@ -137,7 +137,8 @@ export const locationCapsuleStyles = css`
 		gap: 1.1rem;
 		justify-content: flex-start;
 		width: auto;
-		padding: 0 0.6rem 0 0.3rem;
+		padding-block: 0;
+		padding-inline: 0.3rem 0.6rem;
 	}
 
 	.provider__glyph {
@@ -167,6 +168,7 @@ export const locationCapsuleStyles = css`
 	.provider__dot,
 	.provider__warn {
 		position: absolute;
+		/* stylelint-disable-next-line property-disallowed-list -- sits in the icon mask's physical bottom-right cutout */
 		right: -0.15rem;
 		bottom: -0.15rem;
 		width: 0.7rem;
@@ -182,6 +184,7 @@ export const locationCapsuleStyles = css`
 
 	.provider__badge {
 		position: absolute;
+		/* stylelint-disable-next-line property-disallowed-list -- sits in the icon mask's physical bottom-right cutout */
 		right: -0.4rem;
 		bottom: -0.4rem;
 		display: flex;
@@ -210,7 +213,8 @@ export const locationCapsuleStyles = css`
 	.branch {
 		flex: 0 1 auto;
 		min-width: 0;
-		padding: 0 0.5rem 0 0.4rem;
+		padding-block: 0;
+		padding-inline: 0.4rem 0.5rem;
 		font-weight: var(--gl-font-weight-semibold);
 		color: var(--gl-color-action-quiet-fg);
 	}
@@ -271,8 +275,8 @@ export const locationCapsuleStyles = css`
 
 	.measure {
 		position: absolute;
+		inset-inline-start: 0;
 		top: 0;
-		left: 0;
 		visibility: hidden;
 		font-weight: var(--gl-font-weight-semibold);
 		white-space: pre;
@@ -332,7 +336,8 @@ export const locationCapsuleStyles = css`
 		display: flex;
 		gap: 0.5rem;
 		align-items: center;
-		padding: 0.6rem 0.8rem 0.2rem 3.1rem;
+		padding-block: 0.6rem 0.2rem;
+		padding-inline: 3.1rem 0.8rem;
 		color: var(--vscode-textLink-foreground);
 		text-decoration: none;
 	}
@@ -351,7 +356,8 @@ export const locationCapsuleStyles = css`
 	}
 
 	.repo-card__none {
-		padding: 0.2rem 0.8rem 0.2rem 3.1rem;
+		padding-block: 0.2rem;
+		padding-inline: 3.1rem 0.8rem;
 		margin: 0;
 	}
 

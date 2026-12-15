@@ -72,7 +72,8 @@ async function showComparison(vscode: VSCodeInstance, ref1: string, ref2: string
 
 	// Under a loaded run the workbench can restore the Explorer after the view was shown, leaving Search & Compare
 	// hidden — re-show it until the comparison's row is actually on screen
-	const comparison = treeItem(vscode, new RegExp(`^Comparing ${ref1} with ${ref2}`));
+	const comparisonName = new RegExp(`^Comparing ${ref1} with ${ref2}`);
+	const comparison = treeItem(vscode, comparisonName);
 	await expect(async () => {
 		await vscode.gitlens.showSearchAndCompareView();
 		await expect(comparison).toBeVisible({ timeout: MaxTimeout / 5 });
@@ -85,6 +86,9 @@ async function showComparison(vscode: VSCodeInstance, ref1: string, ref2: string
 			await section.click();
 		}
 	}
+
+	// KEEP: reveal can leave the new comparison collapsed — expand it explicitly
+	await expandItem(vscode, comparisonName);
 }
 
 /** A row by accessible name, or — with `level` — by depth and visible text, to tell the files node under Ahead/Behind from the comparison's own */

@@ -24,7 +24,7 @@ export class GlAvatarList extends LitElement {
 			}
 
 			.avatar-group > *:not(:first-child) {
-				margin-left: calc(var(--gl-avatar-size, 1.6rem) * -0.2);
+				margin-inline-start: calc(var(--gl-avatar-size, 1.6rem) * -0.2);
 			}
 
 			.avatar-group:focus-within > *,

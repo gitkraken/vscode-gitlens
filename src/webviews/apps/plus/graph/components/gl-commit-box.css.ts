@@ -141,7 +141,8 @@ export const commitBoxStyles = css`
 		max-width: none;
 		min-height: 6rem;
 		max-height: 12rem;
-		padding: 0.6rem 3rem 0.6rem 0.8rem;
+		padding-block: 0.6rem;
+		padding-inline: 0.8rem 3rem;
 		margin: 0;
 		scrollbar-gutter: stable;
 		font-family: inherit;
@@ -152,12 +153,13 @@ export const commitBoxStyles = css`
 		background: var(--vscode-input-background);
 		border: var(--gl-border-width) solid var(--vscode-input-border, transparent);
 		border-radius: var(--gl-input-border-radius);
-		transition: padding-right var(--gl-duration-medium) ease;
+		unicode-bidi: plaintext;
+		transition: padding-inline-end var(--gl-duration-medium) ease;
 		field-sizing: content;
 	}
 
 	.message:has(.textarea:not(:placeholder-shown)) .textarea {
-		padding-right: 3.8rem;
+		padding-inline-end: 3.8rem;
 	}
 
 	.textarea:focus {
@@ -195,14 +197,14 @@ export const commitBoxStyles = css`
 
 	.controls {
 		position: absolute;
+		inset-inline-end: 0.4rem;
 		top: 0.4rem;
-		right: 0.4rem;
 		display: flex;
 		flex-direction: column;
 		gap: var(--gl-space-2);
 		align-items: center;
 		pointer-events: none;
-		transition: right var(--gl-duration-medium) ease;
+		transition: inset-inline-end var(--gl-duration-medium) ease;
 	}
 
 	/* Mirror of the top controls, pinned to the bottom corner. Row layout so the char-count
@@ -218,7 +220,7 @@ export const commitBoxStyles = css`
 	   For now, we use :not(:placeholder-shown) as a heuristic (if there is content, there might be a scrollbar).
 	   Targets both the top and bottom controls (both carry the .controls class). */
 	.message:has(.textarea:not(:placeholder-shown)) .controls {
-		right: 1.2rem;
+		inset-inline-end: 1.2rem;
 	}
 
 	.char-count {

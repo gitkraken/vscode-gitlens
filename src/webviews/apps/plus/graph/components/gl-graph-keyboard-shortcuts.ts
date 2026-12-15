@@ -208,9 +208,16 @@ back below that cap when the dialog itself is height-capped by a short viewport.
 			.keys {
 				flex: 0 0 12.5rem;
 				width: 12.5rem;
-				padding-right: 1.1rem;
-				text-align: right;
+				padding-inline-end: 1.1rem;
+				text-align: end;
 				white-space: nowrap;
+			}
+
+			/* KEEP: key chords read left-to-right; under direction: ltr the padding and alignment swap to stay on the label's side */
+			:host(:dir(rtl)) .keys {
+				padding-inline: 1.1rem 0;
+				text-align: start;
+				direction: ltr;
 			}
 
 			.label {
@@ -283,7 +290,7 @@ qualifiers only. */
 			/* Pushed to the far end of the (otherwise centered) footrow — the auto margin absorbs the
 			free space on its left, leaving the other footrow entries centered among themselves. */
 			.footrow .customize {
-				margin-left: auto;
+				margin-inline-start: auto;
 				color: inherit;
 				text-decoration: underline;
 				text-underline-offset: 0.15rem;

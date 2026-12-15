@@ -275,8 +275,8 @@ export class GlTreemapChart extends LitElement {
 * currently editing a file. Disappears the moment any session's fileActivity lights up. */
 		.activity-hint {
 			position: absolute;
+			inset-inline-start: 50%;
 			top: 50%;
-			left: 50%;
 			display: flex;
 			gap: var(--gl-space-6);
 			align-items: center;
@@ -289,7 +289,7 @@ export class GlTreemapChart extends LitElement {
 			background: color-mix(in srgb, var(--vscode-editor-background) 80%, transparent);
 			border: var(--gl-border-width) solid var(--vscode-editorWidget-border, transparent);
 			border-radius: var(--gl-radius-sm);
-			transform: translate(-50%, -50%);
+			transform: translate(calc(var(--gl-dir) * -50%), -50%);
 		}
 
 		.tooltip {
@@ -340,9 +340,8 @@ export class GlTreemapChart extends LitElement {
 * the echo (z-index) so the broadcast copy never obscures it; clipped to the block. */
 		.activity-pulse-label {
 			position: absolute;
+			inset-inline: 0.4rem;
 			top: 0.2rem;
-			right: 0.4rem;
-			left: 0.4rem;
 			z-index: 1;
 			overflow: hidden;
 			text-overflow: ellipsis;
@@ -369,13 +368,13 @@ export class GlTreemapChart extends LitElement {
 * out). cubic-bezier front-loads the growth then eases out. */
 		.activity-pulse::after {
 			position: absolute;
+			inset-inline-start: 50%;
 			top: 50%;
-			left: 50%;
 			z-index: 0;
 			width: var(--echo-w, 100%);
 			height: var(--echo-h, 100%);
+			margin-inline-start: calc(var(--echo-w, 0px) / -2);
 			margin-top: calc(var(--echo-h, 0px) / -2);
-			margin-left: calc(var(--echo-w, 0px) / -2);
 			content: '';
 
 			/* Solid, same color as the block → at scale 1 it's seamless with the box, then a solid
@@ -877,6 +876,8 @@ export class GlTreemapChart extends LitElement {
 			canvas.height = targetH;
 		}
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.direction = 'ltr';
+		ctx.textAlign = 'left';
 
 		const zoomKey = this._zoomPath.map(n => n.path).join('/');
 		const cacheKey = `${zoomKey}::${this.mode}::${width}x${height}`;
@@ -1491,7 +1492,7 @@ export class GlTreemapChart extends LitElement {
 											'--pulse-period': `${livePulsePeriodMs}ms`,
 										})}
 									>
-										${p.big ? html`<span class="activity-pulse-label">${p.name}</span>` : nothing}
+										${p.big ? html`<span class="activity-pulse-label" dir="auto">${p.name}</span>` : nothing}
 									</div>`,
 							)}
 						</div>`

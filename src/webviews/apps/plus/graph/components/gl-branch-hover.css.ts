@@ -42,6 +42,8 @@ export const branchHoverStyles = css`
 		flex-grow: 1;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		text-align: match-parent;
+		text-align: -webkit-match-parent;
 		white-space: nowrap;
 	}
 
@@ -52,6 +54,15 @@ export const branchHoverStyles = css`
 	.name a {
 		color: inherit;
 		text-decoration: none;
+	}
+
+	.name a:dir(rtl),
+	:host(:dir(rtl)) .name a {
+		display: inline-block;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		vertical-align: text-bottom;
 	}
 
 	.name a:hover {

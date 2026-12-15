@@ -8,6 +8,7 @@ import { executeGitCommand } from '../git/actions.js';
 import { GitUri } from '../git/gitUri.js';
 import { showFileNotUnderSourceControlWarningMessage, showGenericErrorMessage } from '../messages.js';
 import { command } from '../system/-webview/command.js';
+import { getEffectiveSelection } from '../system/-webview/vscode/range.js';
 import { createMarkdownCommandLink } from '../system/commands.js';
 import { ActiveEditorCommand } from './commandBase.js';
 import { getCommandUri } from './commandBase.utils.js';
@@ -44,13 +45,14 @@ export class ShowCommitsInViewCommand extends ActiveEditorCommand {
 			if (editor != null) {
 				try {
 					// Check for any uncommitted changes in the range
+					const selection = getEffectiveSelection(editor.selection);
 					const blame = editor.document.isDirty
 						? await this.container.git.getBlameForRangeContents(
 								gitUri,
-								editor.selection,
+								selection,
 								editor.document.getText(),
 							)
-						: await this.container.git.getBlameForRange(gitUri, editor.selection);
+						: await this.container.git.getBlameForRange(gitUri, selection);
 					if (blame === undefined) {
 						return void showFileNotUnderSourceControlWarningMessage(l10n.t('Unable to find commits'));
 					}

@@ -125,8 +125,8 @@ export const featureGateBaseStyles = css`
 
 	.switch-actions {
 		position: absolute;
+		inset-inline-end: 0.6rem;
 		top: 0.1rem;
-		right: 0.6rem;
 		z-index: 1;
 
 		gl-button:not(:hover, :focus-within) {
@@ -209,9 +209,13 @@ export const featureGateContentStyles = css`
 		flex: none;
 		width: 3.2rem;
 		height: 3.2rem;
-		/* The logo renders a fixed 46px SVG; scale it from the top-left to fill the box. */
+		/* The logo renders a fixed 46px SVG; scale it from the top inline-start corner to fill the box. */
 		transform: scale(calc(32 / 46));
 		transform-origin: top left;
+	}
+
+	gitlens-logo-circle.feature__feature-icon:dir(rtl) {
+		transform-origin: top right;
 	}
 
 	.feature__title {

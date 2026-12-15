@@ -95,7 +95,7 @@ export class GlDragShiftOverlay extends LitElement {
 
 		return html`<div class="backdrop"></div>
 			<div class="hint">
-				${localizedContent(l10n.t('Hold {shift} to Resume Dragging'), { shift: html`<kbd>Shift</kbd>` })}
+				${localizedContent(l10n.t('Hold {shift} to Resume Dragging'), { shift: html`<kbd dir="ltr">Shift</kbd>` })}
 			</div>`;
 	}
 }

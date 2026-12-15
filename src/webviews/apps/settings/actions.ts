@@ -206,6 +206,14 @@ export class SettingsActions {
 			},
 			() => failed('agents'),
 		);
+		void agents.getClaudeLiveListingState().then(
+			state => {
+				if (current()) {
+					s.claudeLiveListing.set(state);
+				}
+			},
+			() => {},
+		);
 		void ai.getScopedModels().then(
 			scopedModels => {
 				if (current()) {
@@ -300,6 +308,26 @@ export class SettingsActions {
 		try {
 			const subscription = await this.services.subscription;
 			await subscription.refreshAiUsage();
+		} catch {}
+	}
+
+	async retryClaudeLiveListing(): Promise<boolean> {
+		try {
+			const agents = await this.services.agents;
+			const recovered = await agents.retryClaudeLiveListing();
+			void agents.getClaudeLiveListingState().then(
+				state => this.state.claudeLiveListing.set(state),
+				() => {},
+			);
+			return recovered;
+		} catch {
+			return false;
+		}
+	}
+
+	async openPrivacySecuritySettings(): Promise<void> {
+		try {
+			await (await this.services.agents).openPrivacySecuritySettings();
 		} catch {}
 	}
 

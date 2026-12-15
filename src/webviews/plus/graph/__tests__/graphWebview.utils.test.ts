@@ -1,6 +1,8 @@
 import * as assert from 'assert';
+import { GitBranch } from '@gitlens/git/models/branch.js';
 import type { StoredGraphColumn, StoredGraphExcludedRef, StoredGraphState } from '../../../../constants.storage.js';
 import {
+	buildBranchContextSuffix,
 	createDefaultLayoutSnapshot,
 	formatShortcutOverrideWarnings,
 	getDefaultLayoutSeeds,
@@ -235,6 +237,33 @@ suite('graphWebview.utils — formatShortcutOverrideWarnings', () => {
 		assert.deepStrictEqual(
 			formatShortcutOverrideWarnings({ 'panels.toggleMinimap': 'alt+KeyM', 'panels.*': false, '*': [] }),
 			[],
+		);
+	});
+});
+
+suite('graphWebview.utils — buildBranchContextSuffix', () => {
+	test('marks a starred local branch with +starred', () => {
+		const branch = new GitBranch('/r', 'refs/heads/feature', false, undefined, { disposition: 'starred' });
+		assert.strictEqual(buildBranchContextSuffix(branch, { isCheckedOut: false }), 'gitlens:branch+starred');
+	});
+
+	test('marks a starred remote branch with +starred', () => {
+		const branch = new GitBranch('/r', 'refs/remotes/origin/feature', false, undefined, { disposition: 'starred' });
+		assert.strictEqual(buildBranchContextSuffix(branch, { isCheckedOut: false }), 'gitlens:branch+remote+starred');
+	});
+
+	test('omits +starred for an unstarred or archived branch', () => {
+		const plain = new GitBranch('/r', 'refs/heads/feature', false, undefined, undefined);
+		const archived = new GitBranch('/r', 'refs/heads/old', false, undefined, { disposition: 'archived' });
+		assert.strictEqual(buildBranchContextSuffix(plain, { isCheckedOut: false }), 'gitlens:branch');
+		assert.strictEqual(buildBranchContextSuffix(archived, { isCheckedOut: false }), 'gitlens:branch');
+	});
+
+	test('places +starred after +checkedout and before +pinned, as the graph pills do', () => {
+		const branch = new GitBranch('/r', 'refs/heads/main', true, undefined, { disposition: 'starred' });
+		assert.strictEqual(
+			buildBranchContextSuffix(branch, { isCheckedOut: false, pinnedRefId: branch.id, hasRemotes: true }),
+			'gitlens:branch+current+checkedout+starred+pinned+remotes',
 		);
 	});
 });

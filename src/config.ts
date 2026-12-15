@@ -178,7 +178,8 @@ export type SuppressedMessages =
 	| 'suppressIntegrationRequestFailed500Warning'
 	| 'suppressIntegrationRequestTimedOutWarning'
 	| 'suppressBlameInvalidIgnoreRevsFileWarning'
-	| 'suppressBlameInvalidIgnoreRevsFileBadRevisionWarning';
+	| 'suppressBlameInvalidIgnoreRevsFileBadRevisionWarning'
+	| 'suppressClaudeLiveListingBlockedWarning';
 
 export type TagSorting = 'date:desc' | 'date:asc' | 'name:asc' | 'name:desc';
 
@@ -523,6 +524,7 @@ export interface GraphConfig {
 		readonly overrides: Record<string, string | string[] | false>;
 	};
 	readonly showAgentAttribution: boolean;
+	readonly showCommitMessageBody: boolean;
 	readonly showGhostRefsOnRowHover: boolean;
 	readonly showRemoteNames: boolean;
 	readonly showUpstreamStatus: boolean;

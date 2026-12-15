@@ -14,6 +14,7 @@ import { GitUri } from '../git/gitUri.js';
 import { showGenericErrorMessage } from '../messages.js';
 import { showReferencePicker } from '../quickpicks/referencePicker.js';
 import { command, executeCommand } from '../system/-webview/command.js';
+import { getEffectiveSelection } from '../system/-webview/vscode/range.js';
 import { StatusFileNode } from '../views/nodes/statusFileNode.js';
 import { ActiveEditorCommand } from './commandBase.js';
 import { getCommandUri } from './commandBase.utils.js';
@@ -127,13 +128,11 @@ export class OpenFileOnRemoteCommand extends ActiveEditorCommand {
 			let range: LineRange | undefined;
 			if (args.range) {
 				if (editor != null && areUrisEqual(editor.document.uri, uri)) {
-					const { start, end, isEmpty } = editor.selection;
-					// A selection that ends at the start of a line doesn't include that line, but a cursor there is on it
-					const endsBeforeLine = !isEmpty && end.character === 0;
+					const { start, end } = editor.selection;
 					range = {
 						startLine: start.line + 1,
 						startCharacter: start.character + 1,
-						endLine: end.line + (endsBeforeLine ? 0 : 1),
+						endLine: getEffectiveSelection(editor.selection).end.line + 1,
 						endCharacter: end.character + 1,
 					};
 				} else if (args.line != null) {

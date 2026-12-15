@@ -220,6 +220,10 @@ export class GlRebaseSummarySheet extends SheetWrapper(LitElement) {
 				box-shadow: inset 0.3rem 0 0 0 var(--step-accent);
 			}
 
+			:host(:dir(rtl)) .step__head {
+				box-shadow: inset -0.3rem 0 0 0 var(--step-accent);
+			}
+
 			/* The overview closes with its own border, so the first band doesn't need a top rule too. */
 			.steps > .step__head:first-child {
 				border-block-start: none;
@@ -262,6 +266,8 @@ export class GlRebaseSummarySheet extends SheetWrapper(LitElement) {
 				text-overflow: ellipsis;
 				font-size: var(--gl-font-sm);
 				color: var(--vscode-descriptionForeground);
+				text-align: match-parent;
+				text-align: -webkit-match-parent;
 				white-space: nowrap;
 			}
 
@@ -315,6 +321,8 @@ export class GlRebaseSummarySheet extends SheetWrapper(LitElement) {
 				overflow: hidden;
 				text-overflow: ellipsis;
 				font-weight: var(--gl-font-weight-semibold);
+				text-align: match-parent;
+				text-align: -webkit-match-parent;
 				white-space: nowrap;
 			}
 
@@ -586,7 +594,7 @@ export class GlRebaseSummarySheet extends SheetWrapper(LitElement) {
 					</span>
 					<span class="step__secondary">
 						${step.commit.sha ? html`<gl-commit-sha .sha=${step.commit.sha}></gl-commit-sha>` : nothing}
-						<span class="step__message" title=${step.commit.message ?? ''}>${messageLine}</span>
+						<span class="step__message" dir="auto" title=${step.commit.message ?? ''}>${messageLine}</span>
 					</span>
 				</span>
 				<span class="step__count">${getConflictedFilesLabel(step.files.length)}</span>
@@ -617,7 +625,7 @@ export class GlRebaseSummarySheet extends SheetWrapper(LitElement) {
 					<code-icon icon=${display.icon} size="11"></code-icon
 					><span class="resolve-file__badge-text">${display.label}</span>
 				</span>
-				<span class="resolve-file__path" title=${file.filePath}>${file.filePath}</span>
+				<span class="resolve-file__path" dir="auto" title=${file.filePath}>${file.filePath}</span>
 				${manual ? nothing : renderConfidence(confidenceLevel(file.confidence))}
 				${
 					file.virtualRef != null

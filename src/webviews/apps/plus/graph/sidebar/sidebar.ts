@@ -145,7 +145,7 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			color: var(--vscode-descriptionForeground);
 			background-color: var(--gl-color-surface-aside);
 			border-color: var(--gl-color-border-aside, transparent);
-			border-right: var(--gl-border-width) solid transparent;
+			border-inline-end: var(--gl-border-width) solid transparent;
 		}
 
 		gl-tooltip {
@@ -196,8 +196,8 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 
 		.indicator {
 			position: absolute;
+			inset-inline-start: 0;
 			top: 0;
-			left: 0;
 			width: 1px;
 			height: var(--indicator-height, 0);
 			pointer-events: none;
@@ -255,8 +255,8 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
    shown, so the two never double up. */
 		.display-mode-toggle .health-dot {
 			position: absolute;
+			inset-inline-end: 0.1rem;
 			top: 0.1rem;
-			right: 0.1rem;
 			width: 0.6rem;
 			height: 0.6rem;
 			pointer-events: none;
@@ -518,7 +518,7 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			data-roving-key="shortcuts"
 			aria-label=${l10n.t('Keyboard Shortcuts')}
 			tooltip=${l10n.t('Keyboard Shortcuts')}
-			tooltipPlacement="right"
+			tooltipPlacement="inline-end"
 			@click=${this.handleShowShortcuts}
 		>
 			<code-icon icon="keyboard"></code-icon>
@@ -547,7 +547,7 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 		>
 			${
 				showHint
-					? html`<gl-tooltip placement="right">
+					? html`<gl-tooltip placement="inline-end">
 							${this.renderDisplayModeButton(toggle, isActive, tooltip, undefined, showEvidenceDot)}
 							<div slot="content" class="toggle-tooltip">
 								${tooltip}
@@ -584,7 +584,7 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			aria-checked=${isActive ? 'true' : 'false'}
 			aria-label=${ariaLabel}
 			tooltip=${ifDefined(visibleTooltip)}
-			tooltipPlacement=${ifDefined(visibleTooltip != null ? 'right' : undefined)}
+			tooltipPlacement=${ifDefined(visibleTooltip != null ? 'inline-end' : undefined)}
 			@click=${() => this.handleDisplayModeToggle(toggle)}
 		>
 			<code-icon icon=${toggle.icon}></code-icon>
@@ -830,7 +830,7 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			class=${classMap({ 'item-indicator': true, 'group-end': icon.type === 'pullRequests' })}
 			key=${ifDefined(icon.onboardingKey)}
 		>
-			<gl-tooltip placement="right" content="${icon.tooltip}">
+			<gl-tooltip placement="inline-end" content="${icon.tooltip}">
 				<button
 					class=${classMap({
 						item: true,
@@ -893,7 +893,7 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			class="overflow-popover"
 			appearance="menu"
 			trigger="click focus"
-			placement="right-start"
+			placement="inline-end-start"
 			interactive
 			label=${l10n.t('More')}
 			.distance=${4}

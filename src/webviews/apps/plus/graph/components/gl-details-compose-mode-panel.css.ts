@@ -102,7 +102,7 @@ export const composeModePanelStyles = css`
 		display: inline-flex;
 		gap: var(--gl-space-6);
 		align-items: center;
-		margin-left: auto;
+		margin-inline-start: auto;
 		font-size: var(--gl-font-sm);
 		color: var(--vscode-descriptionForeground);
 	}
@@ -226,7 +226,7 @@ export const composeModePanelStyles = css`
 		align-items: flex-start;
 		padding: 0.5rem 1.2rem;
 		cursor: pointer;
-		border-left: 2px solid transparent;
+		border-inline-start: 2px solid transparent;
 		transition: background var(--gl-duration-x-fast);
 	}
 
@@ -234,8 +234,8 @@ export const composeModePanelStyles = css`
 	   positioned so it never shifts the row layout; only rendered while reorder is enabled. */
 	.compose-commit__grip {
 		position: absolute;
+		inset-inline-start: 0.2rem;
 		top: 0.7rem;
-		left: 0.2rem;
 		display: inline-flex;
 		align-items: center;
 		color: var(--vscode-descriptionForeground);
@@ -265,9 +265,8 @@ export const composeModePanelStyles = css`
 	   mirroring the rebase editor's reorder cue. */
 	.compose-commit--drag-over::before {
 		position: absolute;
+		inset-inline: 0;
 		top: 0;
-		right: 0;
-		left: 0;
 		z-index: 10;
 		height: 0.2rem;
 		pointer-events: none;
@@ -302,7 +301,7 @@ export const composeModePanelStyles = css`
 		   on both light and dark themes (the previous hardcoded rgba(86,156,214,0.08) was
 		   invisible on light themes and produced an unintended blue cast on non-default themes). */
 		background: var(--vscode-list-activeSelectionBackground);
-		border-left-color: var(--gl-agent-working-color);
+		border-inline-start-color: var(--gl-agent-working-color);
 	}
 
 	/* Dim the "held back" rows so the greyed row + empty checkmark both signal the row is being
@@ -381,7 +380,7 @@ export const composeModePanelStyles = css`
 	}
 
 	.compose-commit__message-body {
-		margin-left: var(--gl-space-8);
+		margin-inline-start: var(--gl-space-8);
 		color: color-mix(in srgb, var(--vscode-descriptionForeground) 75%, transparent);
 	}
 
@@ -515,6 +514,8 @@ export const composeModePanelStyles = css`
 		overflow: hidden;
 		text-overflow: ellipsis;
 		color: var(--vscode-foreground);
+		text-align: match-parent;
+		text-align: -webkit-match-parent;
 		white-space: nowrap;
 		opacity: 0.75;
 	}

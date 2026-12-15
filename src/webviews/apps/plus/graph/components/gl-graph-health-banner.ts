@@ -66,7 +66,7 @@ export class GlGraphHealthBanner extends SignalWatcher(LitElement) {
 			flex: none;
 			gap: var(--gl-space-4);
 			align-items: center;
-			margin-left: auto;
+			margin-inline-start: auto;
 		}
 
 		.strip__chip {

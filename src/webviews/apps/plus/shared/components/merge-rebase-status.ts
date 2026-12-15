@@ -60,7 +60,8 @@ export class GlMergeConflictWarning extends LitElement {
 				width: 100%;
 				max-width: 100%;
 				min-height: 2.4rem;
-				padding: 0.2rem 0.4rem 0.2rem 0.6rem;
+				padding-block: 0.2rem;
+				padding-inline: 0.6rem 0.4rem;
 				margin-block: 0;
 				container-type: inline-size;
 				color: #000;
@@ -197,7 +198,7 @@ export class GlMergeConflictWarning extends LitElement {
 				--button-border: color-mix(in srgb, currentColor 40%, transparent);
 				--button-compact-padding: 0.1rem var(--gl-space-8);
 
-				margin-right: var(--gl-space-2);
+				margin-inline-end: var(--gl-space-2);
 				font-weight: var(--gl-font-weight-semibold);
 				white-space: nowrap;
 			}
@@ -403,7 +404,7 @@ export class GlMergeConflictWarning extends LitElement {
 				><span slot="content"
 					>${this.getJumpLabel('paused-commit')}
 					<hr />
-					${parts.detail}${parts.subject ? html`<br />${parts.subject}` : nothing}</span
+					${parts.detail}${parts.subject ? html`<br /><span dir="auto">${parts.subject}</span>` : nothing}</span
 				></gl-tooltip
 			>`;
 		}

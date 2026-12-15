@@ -532,7 +532,8 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 
 		.meter-base {
 			position: absolute;
-			inset: 0 auto 0 0;
+			inset-block: 0;
+			inset-inline: 0 auto;
 			background: color-mix(in srgb, var(--vscode-descriptionForeground) 55%, transparent);
 			border-radius: var(--gl-radius-xs);
 		}
@@ -649,6 +650,8 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 			flex: none;
 			width: 17rem;
 			font-weight: 500;
+			text-align: match-parent;
+			text-align: -webkit-match-parent;
 		}
 
 		.ledger-row--setup .ledger-name {
@@ -1165,8 +1168,11 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		return html`<div class="meter" role="img" aria-label=${ariaValueText}>
 			<div class="meter-track">
 				<span class="meter-base" style=${cspStyleMap({ width: `${markPct}%` })}></span>
-				<span class="meter-over" style=${cspStyleMap({ left: `${markPct}%`, width: `${overPct}%` })}></span>
-				<span class="meter-mark" style=${cspStyleMap({ left: `${markPct}%` })}></span>
+				<span
+					class="meter-over"
+					style=${cspStyleMap({ insetInlineStart: `${markPct}%`, width: `${overPct}%` })}
+				></span>
+				<span class="meter-mark" style=${cspStyleMap({ insetInlineStart: `${markPct}%` })}></span>
 			</div>
 			<div class="meter-labels">
 				<span>${valueLabel}</span>
@@ -1218,7 +1224,7 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 	 *  ledger's status-aware `suggested`/`available` phrasing, which uses the identical card copy. */
 	private renderKeyedChangesPhrase(changes: LeverChanges) {
 		return localizedContent(changes.message, {
-			code: changes.code != null ? html`<code>${changes.code}</code>` : nothing,
+			code: changes.code != null ? html`<code dir="ltr">${changes.code}</code>` : nothing,
 		});
 	}
 
@@ -1299,11 +1305,11 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 			case 'userEnabled':
 				// Deliberately unscoped to "this repository" — the value may come from global Git config.
 				return localizedContent(l10n.t('Enabled via {key} in your Git config.'), {
-					key: html`<code>${configChange.key}</code>`,
+					key: html`<code dir="ltr">${configChange.key}</code>`,
 				});
 			default:
 				return localizedContent(l10n.t('Enabling would set {config} in the Git config for this repository.'), {
-					config: html`<code>${configChange.key} = ${configChange.value}</code>`,
+					config: html`<code dir="ltr">${configChange.key} = ${configChange.value}</code>`,
 				});
 		}
 	}
@@ -1336,13 +1342,13 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 				l10n.t(
 					'GitLens set {config} in the Git config for this repository. Undo restores the previous value and stops the monitor.',
 				),
-				{ config: html`<code>${key} = ${value}</code>` },
+				{ config: html`<code dir="ltr">${key} = ${value}</code>` },
 			);
 		}
 
 		return localizedContent(
 			l10n.t('GitLens set {config} in the Git config for this repository. Undo restores the previous value.'),
-			{ config: html`<code>${key} = ${value}</code>` },
+			{ config: html`<code dir="ltr">${key} = ${value}</code>` },
 		);
 	}
 
@@ -1680,7 +1686,7 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		return html`<div class="ledger-row ledger-row--setup" data-remote=${remote.name}>
 			<span class="ledger-twistie-spacer"></span>
 			<code-icon class="ledger-state" data-tone="warn" icon="warning"></code-icon>
-			<span class="ledger-name">${l10n.t('{0} · {1}', remote.name, remote.domain)}</span>
+			<span class="ledger-name" dir="auto">${l10n.t('{0} · {1}', remote.name, remote.domain)}</span>
 			<span class="ledger-status">${l10n.t('Not set up')}</span>
 			<span class="ledger-action"
 				><gl-button

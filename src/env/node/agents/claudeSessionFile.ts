@@ -1,10 +1,10 @@
 import { execFile } from 'child_process';
-import { readFile } from 'fs/promises';
+import { readFile, stat } from 'fs/promises';
 import { homedir } from 'os';
-import { join } from 'path';
+import { isAbsolute, join } from 'path';
 import * as process from 'process';
 import type { ProcessSpawner } from '@gitlens/utils/env/node/exec.js';
-import { findExecutable, runSpawn, spawnProcess } from '@gitlens/utils/env/node/exec.js';
+import { findExecutable, RunError, runSpawn, spawnProcess } from '@gitlens/utils/env/node/exec.js';
 import { isWindows } from '@gitlens/utils/env/node/platform.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { PromiseCache } from '@gitlens/utils/promiseCache.js';
@@ -99,7 +99,13 @@ const liveSessionsCacheTtlMs = 5000;
  *  misbehaving CLI can never stall a reconciliation poll. */
 const liveSessionsSpawnTimeoutMs = 5000;
 
-const liveSessionsCache = new PromiseCache<string, ReadonlyMap<string, LiveClaudeSession>>({
+export interface LiveClaudeSessionsResult {
+	sessions: ReadonlyMap<string, LiveClaudeSession>;
+	unanswered: boolean;
+	path: string | undefined;
+}
+
+const liveSessionsCache = new PromiseCache<string, LiveClaudeSessionsResult>({
 	createTTL: liveSessionsCacheTtlMs,
 });
 
@@ -111,19 +117,24 @@ const liveSessionsCache = new PromiseCache<string, ReadonlyMap<string, LiveClaud
  * which would additionally include durable ended-session history we don't want here.
  *
  * Fails soft, always: `claude` missing from PATH, a non-zero exit, a timed-out spawn, or
- * unparseable stdout all yield an empty map rather than throwing — a failure here must never
- * turn an actually-live session into an error, it just falls back to trusting the CLI's durable
- * record as-is.
+ * unparseable stdout all yield an empty `sessions` map rather than throwing — a failure here must
+ * never turn an actually-live session into an error, it just falls back to trusting the CLI's
+ * durable record as-is. Only a timed-out or signal-killed spawn sets `unanswered`.
  *
  * Cached for {@link liveSessionsCacheTtlMs} so a reconciliation burst doesn't re-spawn the process
  * per session. `command` and `timeoutMs` are overridable for tests (point `command` at a fixture
  * script; shrink `timeoutMs` to keep a timeout test fast).
  */
-export function getLiveClaudeSessions(
+export async function getLiveClaudeSessions(
 	command = 'claude',
 	timeoutMs = liveSessionsSpawnTimeoutMs,
-): Promise<ReadonlyMap<string, LiveClaudeSession>> {
-	return liveSessionsCache.getOrCreate(`${command} ${timeoutMs}`, () => queryLiveClaudeSessions(command, timeoutMs));
+): Promise<LiveClaudeSessionsResult> {
+	const key = `${command} ${timeoutMs}`;
+	const result = await liveSessionsCache.getOrCreate(key, () => queryLiveClaudeSessions(command, timeoutMs));
+	if (result.unanswered) {
+		liveSessionsCache.delete(key);
+	}
+	return result;
 }
 
 /**
@@ -157,14 +168,38 @@ function spawnKillingTreeOnTimeout(onTimeout: () => void): ProcessSpawner {
 	};
 }
 
-async function queryLiveClaudeSessions(
-	command: string,
-	timeoutMs: number,
-): Promise<ReadonlyMap<string, LiveClaudeSession>> {
+export async function resolveClaudeExecutablePath(command = 'claude'): Promise<string | undefined> {
+	try {
+		return await toExecutablePath(await findExecutable(command, []));
+	} catch {
+		return undefined;
+	}
+}
+
+async function toExecutablePath(resolved: { cmd: string; args: string[] }): Promise<string | undefined> {
+	let path = resolved.cmd;
+	if (isWindows) {
+		const shimIndex = resolved.args.findIndex(a => a === '/C' || a === '-File');
+		if (shimIndex !== -1 && resolved.args[shimIndex + 1] != null) {
+			path = resolved.args[shimIndex + 1];
+		}
+	}
+	if (!isAbsolute(path)) return undefined;
+
+	try {
+		return (await stat(path)).isFile() ? path : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+async function queryLiveClaudeSessions(command: string, timeoutMs: number): Promise<LiveClaudeSessionsResult> {
 	let output: string;
 	let timedOut = false;
+	let path: string | undefined;
 	try {
 		const resolved = await findExecutable(command, ['agents', '--json']);
+		path = await toExecutablePath(resolved);
 		({ stdout: output } = await runSpawn<string>(resolved.cmd, resolved.args, 'utf8', {
 			timeout: timeoutMs,
 			quiet: true,
@@ -174,10 +209,16 @@ async function queryLiveClaudeSessions(
 		if (timedOut) {
 			// Warn, not debug: a CLI that hangs every time silently disables live reconciliation
 			Logger.warn(`getLiveClaudeSessions: '${command} agents --json' did not answer within ${timeoutMs}ms`);
+		} else if (ex instanceof RunError && ex.signal != null) {
+			Logger.warn(`getLiveClaudeSessions: '${command} agents --json' was killed by ${ex.signal}`);
 		} else {
 			Logger.debug(`getLiveClaudeSessions: ${ex instanceof Error ? ex.message : String(ex)}`);
 		}
-		return new Map();
+		return {
+			sessions: new Map(),
+			unanswered: timedOut || (ex instanceof RunError && ex.signal != null),
+			path: path,
+		};
 	}
 
 	let entries: unknown;
@@ -185,9 +226,9 @@ async function queryLiveClaudeSessions(
 		entries = JSON.parse(output);
 	} catch (ex) {
 		Logger.debug(`getLiveClaudeSessions: unparseable output: ${ex instanceof Error ? ex.message : String(ex)}`);
-		return new Map();
+		return { sessions: new Map(), unanswered: false, path: path };
 	}
-	if (!Array.isArray(entries)) return new Map();
+	if (!Array.isArray(entries)) return { sessions: new Map(), unanswered: false, path: path };
 
 	const result = new Map<string, LiveClaudeSession>();
 	for (const entry of entries as ClaudeAgentsListEntry[]) {
@@ -203,5 +244,5 @@ async function queryLiveClaudeSessions(
 			waitingFor: entry.waitingFor,
 		});
 	}
-	return result;
+	return { sessions: result, unanswered: false, path: path };
 }

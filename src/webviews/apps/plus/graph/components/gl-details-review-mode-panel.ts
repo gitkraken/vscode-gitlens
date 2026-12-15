@@ -1777,7 +1777,7 @@ export class GlDetailsReviewModePanel extends LitElement {
 				<div class="review-orient">
 					<div class="review-orient__body">
 						<div class="review-orient__title">${l10n.t('Reading plan')}</div>
-						<p class="review-orient__overview">${orient.overview}</p>
+						<p class="review-orient__overview" dir="auto">${orient.overview}</p>
 					</div>
 					<div class="review-orient__actions">
 						<gl-button
@@ -1834,7 +1834,7 @@ export class GlDetailsReviewModePanel extends LitElement {
 							${
 								pane.summary
 									? html`<p slot="before-tree" class="review-orient__group-summary">
-											${pane.summary}
+											<span dir="auto">${pane.summary}</span>
 										</p>`
 									: nothing
 							}
@@ -2219,7 +2219,7 @@ export class GlDetailsReviewModePanel extends LitElement {
 		if (!this.result?.overview) return nothing;
 
 		return html`<div class="review-overview">
-			<div class="review-overview__text">${this.result.overview}</div>
+			<div class="review-overview__text" dir="auto">${this.result.overview}</div>
 			${
 				this.result.mode === 'two-pass'
 					? html`<span class="review-overview__hint"
@@ -2310,7 +2310,7 @@ export class GlDetailsReviewModePanel extends LitElement {
 							? html`<span class="review-area__severity"><code-icon icon="comment"></code-icon></span>`
 							: this.renderAreaSeverity(area)
 					}
-					<span class="review-area__label">${getReviewFocusAreaLabel(area)}</span>
+					<span class="review-area__label" dir="auto">${getReviewFocusAreaLabel(area)}</span>
 					${this.renderAreaStale(area)}
 					<span class="review-area__file-count"
 						>${
@@ -2334,7 +2334,7 @@ export class GlDetailsReviewModePanel extends LitElement {
 					? this.renderReaderAreaBody(area)
 					: isExpanded
 						? html`<div class="review-area__body">
-								<div class="review-area__rationale">${area.rationale}</div>
+								<div class="review-area__rationale" dir="auto">${area.rationale}</div>
 								<div class="review-area__files">
 									${this.getAreaFiles(area).map(f => {
 										// Split off a trailing `:line` or `:start-end` so the line range gets a
@@ -2362,10 +2362,10 @@ export class GlDetailsReviewModePanel extends LitElement {
 												class="review-area__file-link-icon"
 												icon="go-to-file"
 											></code-icon>
-											<span class="review-area__file-link-text">${path}</span>
+											<span class="review-area__file-link-text" dir="auto">${path}</span>
 											${
 												lineRange
-													? html`<span class="review-area__file-link-lines"
+													? html`<span class="review-area__file-link-lines" dir="ltr"
 															>${lineRange}</span
 														>`
 													: nothing
@@ -2481,7 +2481,7 @@ export class GlDetailsReviewModePanel extends LitElement {
 	private renderReaderAreaBody(area: AIReviewFocusArea) {
 		const replies = this.replies;
 		return html`<div class="review-area__body">
-			<div class="review-area__rationale">${area.rationale}</div>
+			<div class="review-area__rationale" dir="auto">${area.rationale}</div>
 			${area.findings?.length ? this.renderFindings(area.findings, area) : nothing}
 			${
 				replies.length
@@ -2518,7 +2518,7 @@ export class GlDetailsReviewModePanel extends LitElement {
 					}
 				</span>
 			</div>
-			<div class="review-finding__description">${note.text}</div>
+			<div class="review-finding__description" dir="auto">${note.text}</div>
 			${
 				location != null
 					? html`<button
@@ -2531,10 +2531,10 @@ export class GlDetailsReviewModePanel extends LitElement {
 								)}
 						>
 							<code-icon class="review-finding__location-icon" icon="go-to-file"></code-icon>
-							<span class="review-finding__location-text">${location.filePath}</span>
+							<span class="review-finding__location-text" dir="auto">${location.filePath}</span>
 							${
 								location.lineRange
-									? html`<span class="review-finding__location-lines"
+									? html`<span class="review-finding__location-lines" dir="ltr"
 											>:${location.lineRange.start}${
 												location.lineRange.end !== location.lineRange.start
 													? `-${location.lineRange.end}`
@@ -2661,7 +2661,7 @@ export class GlDetailsReviewModePanel extends LitElement {
 						: html`<span class="review-finding__severity review-finding__severity--${finding.severity}">
 									${severityLabel}
 								</span>
-								<span class="review-finding__title">${getReviewFindingTitle(finding)}</span>`
+								<span class="review-finding__title" dir="auto">${getReviewFindingTitle(finding)}</span>`
 				}
 				${
 					finding.source === 'agent'
@@ -2735,7 +2735,7 @@ export class GlDetailsReviewModePanel extends LitElement {
 					</gl-button>
 				</span>
 			</div>
-			<div class="review-finding__description">${finding.description}</div>
+			<div class="review-finding__description" dir="auto">${finding.description}</div>
 			${this.renderFindingNotes(finding.id)}
 			${getReviewFindingLocations(finding).map(
 				location => html`<button
@@ -2744,10 +2744,10 @@ export class GlDetailsReviewModePanel extends LitElement {
 						this.handleOpenFile(location.filePath, location.lineRange?.start, location.lineRange?.end)}
 				>
 					<code-icon class="review-finding__location-icon" icon="go-to-file"></code-icon>
-					<span class="review-finding__location-text">${location.filePath}</span>
+					<span class="review-finding__location-text" dir="auto">${location.filePath}</span>
 					${
 						location.lineRange
-							? html`<span class="review-finding__location-lines"
+							? html`<span class="review-finding__location-lines" dir="ltr"
 									>:${location.lineRange.start}${
 										location.lineRange.end !== location.lineRange.start
 											? `-${location.lineRange.end}`
@@ -2881,7 +2881,7 @@ export class GlDetailsReviewModePanel extends LitElement {
 					<span class="review-finding__note-author"
 						>${note.author === 'agent' ? l10n.t('Agent') : l10n.t('You')}</span
 					>
-					<span class="review-finding__note-text">${note.text}</span>
+					<span class="review-finding__note-text" dir="auto">${note.text}</span>
 					${
 						note.id != null
 							? html`<gl-button

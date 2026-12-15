@@ -82,3 +82,31 @@ suite('settings taxonomy — anchor coverage', () => {
 		assert.strictEqual(new Set(ids).size, ids.length);
 	});
 });
+
+suite('settings taxonomy — multi-line formats', () => {
+	test('a text control is multi-line exactly when its default format has line breaks', () => {
+		const multiline: string[] = [];
+		for (const category of settingsCategories) {
+			for (const control of category.controls) {
+				if (control.kind !== 'text') continue;
+
+				const hasLineBreaks = control.defaultValue?.includes('\n') ?? false;
+				assert.strictEqual(
+					control.multiline === true,
+					hasLineBreaks,
+					`${control.key} must set multiline only when its default format has line breaks`,
+				);
+				if (hasLineBreaks) {
+					multiline.push(control.key);
+				}
+			}
+		}
+
+		assert.deepStrictEqual(multiline.sort(), [
+			'hovers.detailsMarkdownFormat',
+			'statusBar.tooltipFormat',
+			'views.formats.commits.tooltip',
+			'views.formats.stashes.tooltip',
+		]);
+	});
+});

@@ -665,7 +665,7 @@ export class GlLocationCapsule extends GlElement {
 											icon="chevron-down"
 											size="12"
 										></code-icon>`
-									: html`<span class="repo__name">${repo.name}</span>`
+									: html`<span class="repo__name" dir="auto">${repo.name}</span>`
 							}
 						</button>`
 					: providerUrl != null
@@ -754,10 +754,10 @@ export class GlLocationCapsule extends GlElement {
 			<div class="repo-card__title">
 				<code-icon icon="gl-repository"></code-icon>
 				<div>
-					<strong>${repo.name}</strong>
+					<strong dir="auto">${repo.name}</strong>
 					${
 						provider?.displayPath && this.unrecognizedRemote == null
-							? html`<small class="card-muted">${provider.displayPath}</small>`
+							? html`<small class="card-muted" dir="auto">${provider.displayPath}</small>`
 							: nothing
 					}
 				</div>
@@ -936,7 +936,7 @@ export class GlLocationCapsule extends GlElement {
 					${
 						this.isBranchCompact
 							? nothing
-							: html`<span class="branch__name"
+							: html`<span class="branch__name" dir="auto"
 									><span class="branch__sizer" aria-hidden="true">${branch.name}</span
 									><span class="branch__text">${this._fittedName ?? branch.name}</span></span
 								>`
@@ -980,7 +980,7 @@ export class GlLocationCapsule extends GlElement {
 		return html`<div class="branch-card__header">
 			${this.renderBranchNode(branch, 'branch-card__node')}
 			<div class="branch-card__text">
-				<strong id="branch-menu-name">${branch.name}</strong>
+				<strong id="branch-menu-name" dir="auto">${branch.name}</strong>
 				${status != null ? html`<small class="card-muted" id="branch-menu-status">${status}</small>` : nothing}
 				${scope != null ? html`<small class="card-muted" id="branch-menu-scope">${scope}</small>` : nothing}
 				${

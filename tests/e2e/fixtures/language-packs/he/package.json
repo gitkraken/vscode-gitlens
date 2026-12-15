@@ -1,0 +1,25 @@
+{
+	"name": "e2e-he-language-pack",
+	"displayName": "E2E Hebrew Language Pack (test fixture)",
+	"description": "Minimal offline stand-in for a Hebrew language pack, used only to make VS Code accept `--locale=he` in E2E tests. Its own translations are empty (VS Code's core UI stays English) — this only needs to exist so `vscode.env.language` resolves to `he`. GitLens mirrors its webviews (`dir=\"rtl\"`) only when it also has a `he` catalog in `l10n/`.",
+	"publisher": "gitlens",
+	"version": "1.0.0",
+	"engines": {
+		"vscode": "*"
+	},
+	"contributes": {
+		"localizations": [
+			{
+				"languageId": "he",
+				"languageName": "Hebrew",
+				"localizedLanguageName": "עברית",
+				"translations": [
+					{
+						"id": "vscode",
+						"path": "./translations/main.i18n.json"
+					}
+				]
+			}
+		]
+	}
+}

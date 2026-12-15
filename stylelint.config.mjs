@@ -47,10 +47,29 @@ const sharedRules = {
 	// border and silently regresses HC. Rare intentional exceptions (a vendored `!important` override,
 	// a directional sheet that can't take a full border) opt out with a `stylelint-disable-line`.
 	'declaration-property-value-disallowed-list': [
-		{ 'box-shadow': ['/--gl-shadow-/'] },
 		{
-			message:
-				'Apply --gl-shadow-* via the elevated-surface helper (Lit `elevatedSurface` / SCSS `@include elevated-surface`), not raw on box-shadow — see docs/webview-styling.md',
+			'box-shadow': ['/--gl-shadow-/'],
+			'text-align': ['left', 'right'],
+			float: ['left', 'right'],
+			clear: ['left', 'right'],
+		},
+		{
+			message: (prop, value) =>
+				prop === 'box-shadow'
+					? 'Apply --gl-shadow-* via the elevated-surface helper (Lit `elevatedSurface` / SCSS `@include elevated-surface`), not raw on box-shadow — see docs/webview-styling.md'
+					: `"${prop}: ${value}" does not mirror in RTL — use start/end (or inline-start/inline-end); see docs/webview-styling.md#rtl`,
+		},
+	],
+	'property-disallowed-list': [
+		[
+			'/^(margin|padding|border)-(left|right)(-.*)?$/',
+			'/^border-(top|bottom)-(left|right)-radius$/',
+			'left',
+			'right',
+		],
+		{
+			message: prop =>
+				`"${prop}" does not mirror in RTL — use the logical inline property (…-inline-start/-end, inset-inline-*, border-{start,end}-{start,end}-radius); see docs/webview-styling.md#rtl`,
 		},
 	],
 };
@@ -98,6 +117,8 @@ export default {
 					'css-touch-action',
 					'css-mixblendmode',
 					'css-marker-pseudo',
+					// SEE: caniuse's note on Safari is stale; MDN BCD has unprefixed `isolate`/`plaintext` since Safari 11 (https://github.com/mdn/browser-compat-data/blob/main/css/properties/unicode-bidi.json)
+					'css-unicode-bidi',
 				],
 			},
 		],
@@ -135,6 +156,23 @@ export default {
 				// (corrupting `unsafeCSS` color vars). Disable it on the Lit surface — authors already write
 				// keywords lowercase, so there's nothing to gain and a real corruption vector to lose.
 				'value-keyword-case': null,
+			},
+		},
+		{
+			// KEEP: the engine is pinned dir="ltr" by the graph app; only the overview bar mirrors, so it stays guarded
+			files: [
+				'packages/plus/commit-graph-ui/src/**/*.{css,scss}',
+				'packages/plus/commit-graph-ui/src/**/!(overviewBar.css).ts',
+			],
+			rules: {
+				'property-disallowed-list': null,
+				'declaration-property-value-disallowed-list': [
+					{ 'box-shadow': ['/--gl-shadow-/'] },
+					{
+						message:
+							'Apply --gl-shadow-* via the elevated-surface helper (Lit `elevatedSurface` / SCSS `@include elevated-surface`), not raw on box-shadow — see docs/webview-styling.md',
+					},
+				],
 			},
 		},
 		{

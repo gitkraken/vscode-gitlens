@@ -139,19 +139,19 @@ host itself from shrinking past the icons under flex pressure
 
 			.truncated-button .picker-icon,
 			.truncated-button__compact-sizer .picker-icon {
-				margin-right: 0;
+				margin-inline-end: 0;
 			}
 
 			.truncated-button .picker-icon::before,
 			.truncated-button__compact-sizer .picker-icon::before {
-				margin-left: 0;
+				margin-inline-start: 0;
 			}
 
 			.indicator-dot {
 				--gl-indicator-color: green;
 				--gl-indicator-size: 0.4rem;
 
-				margin-left: -0.2rem;
+				margin-inline-start: -0.2rem;
 			}
 
 			gl-popover,
@@ -372,7 +372,9 @@ than :host-context. */
 			${this.renderProviderIcon()}
 			${
 				this.hasMultipleRepositories
-					? html`<span class="truncated-button__sizer" aria-hidden="true">${this.displayName}</span>
+					? html`<span class="truncated-button__sizer" aria-hidden="true" dir="auto"
+								>${this.displayName}</span
+							>
 							<gl-button
 								class="truncated-button__compact-sizer"
 								appearance="toolbar"
@@ -428,7 +430,7 @@ than :host-context. */
 										></code-icon>`
 									: nothing
 							}
-							<span class="truncated-button__label">${this.displayName}</span>
+							<span class="truncated-button__label" dir="auto">${this.displayName}</span>
 							${
 								this.hasMultipleRepositories
 									? html`<code-icon
@@ -439,7 +441,7 @@ than :host-context. */
 										></code-icon>`
 									: nothing
 							}
-							<slot name="tooltip" slot="tooltip">${this.displayName}</slot>
+							<slot name="tooltip" slot="tooltip"><span dir="auto">${this.displayName}</span></slot>
 						</gl-button>`
 			}
 		`;
@@ -487,7 +489,7 @@ than :host-context. */
 					<hr />
 					<div class="provider-popover__line">
 						<code-icon class="popover-status-icon" icon="gl-repository" aria-hidden="true"></code-icon>
-						${this.displayName}
+						<span dir="auto">${this.displayName}</span>
 					</div>
 					${when(
 						connectedIntegration,

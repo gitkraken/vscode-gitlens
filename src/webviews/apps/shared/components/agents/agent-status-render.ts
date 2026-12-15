@@ -12,7 +12,7 @@ export function renderRunningTool(statusDetail: string | undefined): unknown {
 	return html`<gl-tooltip content=${statusDetail} placement="bottom">
 		<span class="agent-tool">
 			<code-icon class="agent-tool__icon" icon="tools"></code-icon>
-			<span class="agent-tool__text">${statusDetail}</span>
+			<span class="agent-tool__text" dir="ltr">${statusDetail}</span>
 		</span>
 	</gl-tooltip>`;
 }

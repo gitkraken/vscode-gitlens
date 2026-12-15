@@ -92,6 +92,8 @@ export class GlAgentPromptDetail extends LitElement {
 			text-overflow: ellipsis;
 			font-size: 0.8em;
 			color: var(--vscode-descriptionForeground);
+			text-align: match-parent;
+			text-align: -webkit-match-parent;
 			white-space: nowrap;
 		}
 
@@ -158,12 +160,13 @@ export class GlAgentPromptDetail extends LitElement {
 		// Tooltip anchors to the block text only — wrapping the whole composite would intercept
 		// hovers over the caption-row's action chips/copy-container and conflict with their own
 		// tooltips. Expanded mode already shows the full text, so the tooltip would just be noise.
+		const blockDir = content.blockClass.includes('block--code') ? 'ltr' : 'auto';
 		const blockHtml =
 			content.tooltip && !this.expanded
 				? html`<gl-tooltip content=${content.tooltip} placement="bottom">
-						<div class=${content.blockClass}>${content.block}</div>
+						<div class=${content.blockClass} dir=${blockDir}>${content.block}</div>
 					</gl-tooltip>`
-				: html`<div class=${content.blockClass}>${content.block}</div>`;
+				: html`<div class=${content.blockClass} dir=${blockDir}>${content.block}</div>`;
 
 		return html` <div class="composite">${blockHtml}${this.renderCaptionRow(content)}</div> `;
 	}
@@ -177,9 +180,9 @@ export class GlAgentPromptDetail extends LitElement {
 					content.caption
 						? content.captionTooltip
 							? html`<gl-tooltip content=${content.captionTooltip} placement="bottom">
-									<span class="caption">${content.caption}</span>
+									<span class="caption" dir="auto">${content.caption}</span>
 								</gl-tooltip>`
-							: html`<span class="caption">${content.caption}</span>`
+							: html`<span class="caption" dir="auto">${content.caption}</span>`
 						: nothing
 				}
 				${

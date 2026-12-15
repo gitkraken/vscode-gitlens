@@ -130,7 +130,7 @@ export const compareModePanelStyles = css`
 		padding: var(--gl-space-6) var(--gl-space-12);
 		font: inherit;
 		color: var(--vscode-descriptionForeground);
-		text-align: left;
+		text-align: start;
 		appearance: none;
 		cursor: pointer;
 		background: transparent;
@@ -473,7 +473,8 @@ export const compareModePanelStyles = css`
 		flex: none;
 		gap: var(--gl-space-4);
 		align-items: center;
-		padding: 0.1rem 0.3rem 0.1rem 0.4rem;
+		padding-block: 0.1rem;
+		padding-inline: 0.4rem 0.3rem;
 		margin: 0 var(--gl-space-6);
 		font-size: var(--gl-font-md);
 		font-weight: var(--gl-font-weight-regular);
@@ -513,7 +514,7 @@ export const compareModePanelStyles = css`
 		width: 1.4rem;
 		height: 1.4rem;
 		padding: 0;
-		margin-left: 0.1rem;
+		margin-inline-start: 0.1rem;
 		color: inherit;
 		cursor: pointer;
 		background: transparent;
@@ -546,7 +547,7 @@ export const compareModePanelStyles = css`
 	}
 
 	.compare-files :is(gl-file-tree-pane, webview-pane)::part(header) {
-		padding-right: calc(1.2rem - 0.6rem);
+		padding-inline-end: calc(1.2rem - 0.6rem);
 		background-color: inherit;
 	}
 
@@ -772,11 +773,13 @@ export const compareModePanelStyles = css`
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-weight: var(--gl-font-weight-semibold);
+		text-align: match-parent;
+		text-align: -webkit-match-parent;
 		white-space: nowrap;
 	}
 
 	.compare-contributor__you {
-		margin-left: 0.3rem;
+		margin-inline-start: 0.3rem;
 		font-size: 0.9em;
 		font-weight: var(--gl-font-weight-regular);
 		color: var(--vscode-descriptionForeground);

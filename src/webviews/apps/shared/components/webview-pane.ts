@@ -52,7 +52,7 @@ export class WebviewPane extends LitElement {
 				font-size: var(--gl-font-sm);
 				line-height: 2.2rem;
 				color: inherit;
-				text-align: left;
+				text-align: start;
 				appearance: none;
 				user-select: none;
 				outline: none;
@@ -77,11 +77,11 @@ export class WebviewPane extends LitElement {
 			}
 
 			:host(:not([collapsable])) .title {
-				margin-left: var(--gl-webview-pane-title-indent, var(--gl-space-8));
+				margin-inline-start: var(--gl-webview-pane-title-indent, var(--gl-space-8));
 			}
 
 			.subtitle {
-				margin-left: var(--gl-space-10);
+				margin-inline-start: var(--gl-space-10);
 			}
 
 			.subtitle::slotted(*) {
@@ -114,7 +114,7 @@ export class WebviewPane extends LitElement {
 
 			slot[name='actions']::slotted(*) {
 				flex: none;
-				margin-left: auto;
+				margin-inline-start: auto;
 			}
 		`,
 	];

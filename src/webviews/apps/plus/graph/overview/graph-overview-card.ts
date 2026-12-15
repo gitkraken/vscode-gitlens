@@ -230,6 +230,8 @@ export class GlGraphOverviewCard extends LitElement {
 			overflow: hidden;
 			text-overflow: ellipsis;
 			font-weight: bold;
+			text-align: match-parent;
+			text-align: -webkit-match-parent;
 			white-space: nowrap;
 		}
 
@@ -316,8 +318,8 @@ export class GlGraphOverviewCard extends LitElement {
    content via flex — using transform here would create a containing block for the
    action-item hoisted (fixed-positioned) tooltip and clip it. */
 			position: absolute;
+			inset-inline-end: 0;
 			top: 0;
-			right: 0;
 			bottom: 0;
 			z-index: 2;
 			display: inline-flex;
@@ -466,13 +468,10 @@ export class GlGraphOverviewCard extends LitElement {
 		// panel bridges it across the shadow-DOM boundaries up to where VS Code can read it.
 		const vscodeContext = branch.context != null ? serializeWebviewItemContext(branch.context) : undefined;
 
-		// placement="right" so the popover floats over the Graph (which sits to the right of
-		// the sidebar in typical layouts) rather than into the editor's left margin. The
-		// popover's flip behavior auto-corrects when there isn't room.
 		return html`
 			<gl-popover
 				trigger="hover focus-visible"
-				placement="right"
+				placement="inline-end"
 				@gl-popover-show=${this.onPopoverShow}
 				@gl-popover-after-hide=${this.onPopoverHide}
 				@click=${this.onActionItemClick}
@@ -492,7 +491,7 @@ export class GlGraphOverviewCard extends LitElement {
 					<div class="branch-item__container">
 						<p class="branch-item__grouping">
 							<span class="branch-item__icon">${this.renderBranchIcon()}</span>
-							<span class="branch-item__name">${this.branch.name}</span>
+							<span class="branch-item__name" dir="auto">${this.branch.name}</span>
 							${when(
 								inlineFold,
 								() => html`<span class="branch-item__meta-inline">${tracking}${wip}</span>`,

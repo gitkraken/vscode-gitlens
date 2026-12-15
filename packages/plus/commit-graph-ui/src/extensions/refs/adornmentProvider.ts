@@ -749,6 +749,7 @@ export function renderRefPill(
 	return html`${pills.slice(0, last)}<gl-popover
 			class="gl-graph__ref-popover"
 			hoist
+			auto-size-vertical
 			.arrow=${false}
 			placement="bottom-start"
 			trigger="hover focus"

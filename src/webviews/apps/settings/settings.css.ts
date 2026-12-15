@@ -43,6 +43,10 @@ export const settingsAppStyles = [
 				/* The logo renders a fixed 46px SVG; scale it from the top-left to fill the 2rem box. */
 				transform: scale(calc(20 / 46));
 				transform-origin: top left;
+
+				&:dir(rtl) {
+					transform-origin: top right;
+				}
 			}
 		}
 
@@ -75,8 +79,8 @@ export const settingsAppStyles = [
 
 		.header__search > code-icon {
 			position: absolute;
+			inset-inline-start: 1rem;
 			top: 50%;
-			left: 1rem;
 			color: var(--vscode-descriptionForeground);
 			pointer-events: none;
 			transform: translateY(-50%);
@@ -92,6 +96,7 @@ export const settingsAppStyles = [
 			background-color: var(--vscode-input-background);
 			border: var(--gl-border-width) solid var(--vscode-input-border, transparent);
 			border-radius: var(--gl-input-border-radius);
+			unicode-bidi: plaintext;
 		}
 
 		.header__search input::placeholder {
@@ -154,7 +159,7 @@ export const settingsAppStyles = [
 			width: 24rem;
 			padding: 1.6rem 1.4rem;
 			background-color: var(--gl-color-surface-aside);
-			border-right: var(--gl-border-width) solid var(--gl-color-border-aside);
+			border-inline-end: var(--gl-border-width) solid var(--gl-color-border-aside);
 		}
 
 		.body--loading__detail {
@@ -185,7 +190,7 @@ export const settingsAppStyles = [
 
 		.body__nav {
 			background-color: var(--gl-color-surface-aside);
-			border-right: var(--gl-border-width) solid var(--gl-color-border-aside);
+			border-inline-end: var(--gl-border-width) solid var(--gl-color-border-aside);
 		}
 
 		.body__detail {

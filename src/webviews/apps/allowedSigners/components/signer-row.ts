@@ -61,6 +61,8 @@ export class GlSignerRow extends LitElement {
 			overflow: hidden;
 			text-overflow: ellipsis;
 			font-weight: var(--gl-font-weight-semibold);
+			text-align: match-parent;
+			text-align: -webkit-match-parent;
 			white-space: nowrap;
 		}
 
@@ -188,9 +190,9 @@ export class GlSignerRow extends LitElement {
 					: html`<code-icon class="avatar" icon="account"></code-icon>`
 			}
 			<div class="identity">
-				<span class="name">${s.name ?? s.email}</span>
-				<span class="email">${s.email}</span>
-				<span class="keyinfo" title="${s.keyType} ${s.keyData}">${s.keyType} · ${s.fingerprint}</span>
+				<span class="name" dir="auto">${s.name ?? s.email}</span>
+				<span class="email" dir="ltr">${s.email}</span>
+				<span class="keyinfo" dir="ltr" title="${s.keyType} ${s.keyData}">${s.keyType} · ${s.fingerprint}</span>
 			</div>
 			<div class="details">
 				${

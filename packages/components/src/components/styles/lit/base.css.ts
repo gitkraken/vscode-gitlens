@@ -49,7 +49,9 @@ export const scrollableBase: CSSResult = css`
 	::-webkit-scrollbar-thumb {
 		background-color: transparent;
 		border-color: inherit;
+		/* stylelint-disable-next-line property-disallowed-list -- arbitrary physical side of a clipped paint-trick border */
 		border-right-style: inset;
+		/* stylelint-disable-next-line property-disallowed-list -- arbitrary physical side of a clipped paint-trick border */
 		border-right-width: calc(100vw + 100vh);
 		border-radius: unset !important;
 	}

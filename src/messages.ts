@@ -40,6 +40,33 @@ export function showBlameInvalidIgnoreRevsFileWarningMessage(
 	);
 }
 
+export function openMacPrivacySecuritySettings(): Promise<boolean> {
+	return openUrl('x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security');
+}
+
+export async function showClaudeLiveListingBlockedWarningMessage(path: string, retry: () => void): Promise<void> {
+	const tryAgain = { title: l10n.t('Try Again') };
+	const openSettings = { title: l10n.t('Open Privacy & Security') };
+	const result = await showMessage(
+		'warn',
+		l10n.t(
+			"GitLens couldn't get live session status from Claude Code because {0} didn't respond. macOS may be blocking it — session status may lag until it's fixed.",
+			path,
+		),
+		'suppressClaudeLiveListingBlockedWarning',
+		undefined,
+		tryAgain,
+		openSettings,
+	);
+
+	if (result === tryAgain) {
+		retry();
+	} else if (result === openSettings) {
+		void openMacPrivacySecuritySettings();
+		return showClaudeLiveListingBlockedWarningMessage(path, retry);
+	}
+}
+
 export function showFileHasNoPreviousRevisionWarningMessage(fileName: string): Promise<MessageItem | undefined> {
 	return showMessage('info', l10n.t("{0} didn't exist before this change", fileName), undefined, null);
 }

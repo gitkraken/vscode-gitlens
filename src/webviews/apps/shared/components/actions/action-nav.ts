@@ -1,5 +1,6 @@
 import { css, html, LitElement } from 'lit';
 import { customElement, queryAssignedElements } from 'lit/decorators.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 
 const focusableSelector = 'a[href], button, [tabindex]';
 
@@ -136,10 +137,10 @@ export class ActionNav extends LitElement {
 		let nextIndex: number | undefined;
 		switch (e.key) {
 			case 'ArrowLeft':
-				nextIndex = this.nextEnabledIndex(currentIndex, -1);
+				nextIndex = this.nextEnabledIndex(currentIndex, isRtl(this) ? 1 : -1);
 				break;
 			case 'ArrowRight':
-				nextIndex = this.nextEnabledIndex(currentIndex, 1);
+				nextIndex = this.nextEnabledIndex(currentIndex, isRtl(this) ? -1 : 1);
 				break;
 			case 'Home':
 				nextIndex = this.nextEnabledIndex(-1, 1);

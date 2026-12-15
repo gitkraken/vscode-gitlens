@@ -6,6 +6,7 @@ import { ifDefined } from 'lit/directives/if-defined.js';
 import { localizedContent } from '@gitlens/components/localizedContent.js';
 import type { RebaseTodoCommitAction, UpdateRefInfo } from '@gitlens/git/models/rebase.js';
 import { commitRebaseActions } from '@gitlens/git/utils/rebase.utils.js';
+import { getContentDirection } from '@gitlens/utils/locale.js';
 import { splitMessage } from '@gitlens/utils/string.js';
 import type { Author, RebaseEntry } from '../../../rebase/protocol.js';
 import { isCommitEntry } from '../../../rebase/protocol.js';
@@ -203,6 +204,7 @@ export class GlRebaseEntryElement extends LitElement {
 		const author = commit && authors?.[commit.author];
 		const committer = commit && authors?.[commit.committer];
 		const message = commit?.message ?? entryMessage;
+		const messageDirection = getContentDirection(splitMessage(message).summary.replaceAll(/`[^`]*`/g, ''));
 
 		// Determine the type for data attribute
 		let type = 'commit';
@@ -257,7 +259,9 @@ export class GlRebaseEntryElement extends LitElement {
 						: nothing
 				}
 				<gl-popover class="entry-message" placement="bottom-start" trigger="hover">
-					<span slot="anchor" class="entry-message-content">${this.renderMessage(message)}</span>
+					<span slot="anchor" class="entry-message-content" dir=${messageDirection}
+						>${this.renderMessage(message)}</span
+					>
 					<span slot="content"
 						>${
 							this.hasConflict
@@ -291,7 +295,7 @@ export class GlRebaseEntryElement extends LitElement {
 				>
 					<a href="#" class="entry-sha-link" @click=${this.onShaClick}>
 						<code-icon icon="git-commit"></code-icon>
-						<span class="entry-sha-content">${sha.substring(0, 7)}</span>
+						<span class="entry-sha-content" dir="ltr">${sha.substring(0, 7)}</span>
 					</a>
 				</gl-tooltip>
 
@@ -350,7 +354,7 @@ export class GlRebaseEntryElement extends LitElement {
 								.content=${command}
 								><span class="entry-message-content"
 									>${localizedContent(l10n.t('Will run {command}'), {
-										command: html`<code>${command}</code>`,
+										command: html`<code dir="ltr">${command}</code>`,
 									})}</span
 								></gl-tooltip
 							>`
@@ -389,7 +393,7 @@ export class GlRebaseEntryElement extends LitElement {
 	private renderPopoverMessage(message: string | undefined) {
 		if (!message) return nothing;
 
-		return html`<gl-markdown .markdown=${message}></gl-markdown>`;
+		return html`<gl-markdown auto-direction .markdown=${message}></gl-markdown>`;
 	}
 
 	private renderAvatar(author: Author | undefined, committer: Author | undefined) {

@@ -342,8 +342,8 @@ export class GlGitActionsMenu extends SignalWatcher(LitElement) {
 	private get messageValues(): Record<string, unknown> {
 		const branchState = this.input?.branchState;
 		return {
-			branch: html`<span class="inline-code">${this.branchName}</span>`,
-			upstream: html`<span class="inline-code">${branchState?.upstream}</span>`,
+			branch: html`<span class="inline-code" dir="auto">${this.branchName}</span>`,
+			upstream: html`<span class="inline-code" dir="auto">${branchState?.upstream}</span>`,
 			provider: branchState?.provider?.name,
 		};
 	}

@@ -42,7 +42,7 @@ export class GlAiModelChip extends LitElement {
 			font-size: var(--gl-font-micro);
 			line-height: 1.4;
 			color: var(--vscode-descriptionForeground);
-			text-align: left;
+			text-align: start;
 			cursor: pointer;
 			background: transparent;
 			border: var(--gl-border-width) solid transparent;

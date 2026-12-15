@@ -43,7 +43,7 @@ export class GlSignatureDetails extends LitElement {
 		}
 
 		.signature-status-description {
-			margin-left: var(--gl-space-8);
+			margin-inline-start: var(--gl-space-8);
 			font-variant: small-caps;
 			color: var(--vscode-descriptionForeground);
 			text-transform: lowercase;
@@ -72,7 +72,7 @@ export class GlSignatureDetails extends LitElement {
 
 		gl-copy-container {
 			flex-shrink: 0;
-			margin-left: auto;
+			margin-inline-start: auto;
 		}
 
 		gl-copy-container code-icon {
@@ -146,7 +146,7 @@ export class GlSignatureDetails extends LitElement {
 		return html`
 			<div class="signature-key">
 				<span class="signature-key-label">${label}</span>
-				<span class="signature-key-value">${keyValue}</span>
+				<span class="signature-key-value" dir="ltr">${keyValue}</span>
 				<gl-copy-container
 					tabindex="0"
 					.content=${keyValue}

@@ -47,6 +47,14 @@ export declare type AttributeValue =
 export type TelemetryEventData = Record<string, AttributeValue | null | undefined>;
 
 export interface TelemetryGlobalContext extends SubscriptionEventData {
+	/** Comma-joined, sorted, lowercased names of CLI agents the GitKraken CLI reports as detected (e.g. `claude-cli,codex`); empty when none, absent when unknown */
+	'agents.cli.ids': string;
+	/** Comma-joined, sorted, lowercased ids of installed agent extensions */
+	'agents.extensions.ids': string;
+	/** The host IDE's built-in chat, by host id (e.g. `code`, `cursor`); absent when the host has none GitLens supports */
+	'agents.ideChat': string;
+	/** JSON map of agent id to version (sorted keys), for agents whose version is known */
+	'agents.versions': string;
 	'cloudIntegrations.connected.count': number;
 	'cloudIntegrations.connected.ids': string;
 	debugging: boolean;

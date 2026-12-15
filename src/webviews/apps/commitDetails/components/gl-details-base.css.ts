@@ -48,7 +48,8 @@ export const detailsBaseStyles = [
 
 		/* Section layout */
 		.section {
-			padding: 0 var(--gitlens-scrollbar-gutter-width) 1.5rem var(--gitlens-gutter-width);
+			padding-block: 0 1.5rem;
+			padding-inline: var(--gitlens-gutter-width) var(--gitlens-scrollbar-gutter-width);
 		}
 
 		.section:first-child {
@@ -77,7 +78,8 @@ export const detailsBaseStyles = [
 		}
 
 		.section--actions {
-			padding: 0 var(--gitlens-scrollbar-gutter-width) 0 var(--gitlens-gutter-width);
+			padding-block: 0;
+			padding-inline: var(--gitlens-gutter-width) var(--gitlens-scrollbar-gutter-width);
 		}
 
 		/* Message block */
@@ -101,7 +103,7 @@ export const detailsBaseStyles = [
 
 		.message-block__copy {
 			position: absolute;
-			right: 0;
+			inset-inline-end: 0;
 			bottom: 0.4rem;
 			z-index: 1;
 			color: var(--vscode-descriptionForeground);
@@ -250,6 +252,9 @@ export const detailsBaseStyles = [
 			flex: 1 1 auto;
 			min-width: 0;
 			max-width: 100%;
+			/* stylelint-disable-next-line property-disallowed-list -- the label carries dir="auto"; logical padding (and gl-action-chip's slotted padding-inline-end) would follow its text, not the UI */
+			padding-right: var(--gl-space-2);
+			/* stylelint-disable-next-line property-disallowed-list -- see padding-right */
 			padding-left: 0.25rem;
 			overflow: hidden;
 			text-overflow: ellipsis;
@@ -257,8 +262,15 @@ export const detailsBaseStyles = [
 			white-space: nowrap;
 		}
 
+		:host(:dir(rtl)) .reachability-range-chip__label {
+			/* stylelint-disable-next-line property-disallowed-list -- UI-keyed swap of the label's physical padding */
+			padding-right: 0.25rem;
+			/* stylelint-disable-next-line property-disallowed-list -- UI-keyed swap of the label's physical padding */
+			padding-left: var(--gl-space-2);
+		}
+
 		.reachability-range-chip__label code-icon {
-			margin-right: var(--gl-space-2);
+			margin-inline-end: var(--gl-space-2);
 			vertical-align: middle;
 		}
 
@@ -268,7 +280,7 @@ export const detailsBaseStyles = [
 		}
 
 		.reachability-range-chip__count {
-			padding-left: var(--gl-space-4);
+			padding-inline-start: var(--gl-space-4);
 			font-size: var(--gl-font-micro);
 			font-weight: var(--gl-font-weight-semibold);
 			color: var(--vscode-descriptionForeground);
@@ -315,6 +327,8 @@ export const detailsBaseStyles = [
 			flex: 1;
 			overflow: hidden;
 			text-overflow: ellipsis;
+			text-align: match-parent;
+			text-align: -webkit-match-parent;
 			white-space: nowrap;
 		}
 
@@ -337,7 +351,7 @@ export const detailsBaseStyles = [
 		.button-container {
 			max-width: 30rem;
 			margin: 1rem auto 0;
-			text-align: left;
+			text-align: start;
 			transition: max-width var(--gl-duration-medium) var(--gl-ease-out);
 		}
 
@@ -359,14 +373,14 @@ export const detailsBaseStyles = [
 
 		.button-group > *:not(:first-child),
 		.button-group > *:not(:first-child) gl-button {
-			border-top-left-radius: 0;
-			border-bottom-left-radius: 0;
+			border-start-start-radius: 0;
+			border-end-start-radius: 0;
 		}
 
 		.button-group > *:not(:last-child),
 		.button-group > *:not(:last-child) gl-button {
-			border-top-right-radius: 0;
-			border-bottom-right-radius: 0;
+			border-start-end-radius: 0;
+			border-end-end-radius: 0;
 		}
 
 		/* AI content */
@@ -378,8 +392,8 @@ export const detailsBaseStyles = [
 		}
 
 		.ai-content.has-error {
-			padding-left: var(--gl-space-8);
-			border-left-width: 0.3rem;
+			padding-inline-start: var(--gl-space-8);
+			border-inline-start-width: 0.3rem;
 		}
 
 		.ai-content:empty {

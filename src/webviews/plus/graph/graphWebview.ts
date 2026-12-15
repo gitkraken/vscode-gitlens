@@ -455,12 +455,10 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		// graph busy for the user's switch. The cancelled call's `catch` can't clobber the assignment
 		// above: it restores only when `this._repository` is still ITS target.
 		this.cancelOperation('rebind');
-		// Clear per-repo state that survived `resetRepositoryState` historically — `_selection` (last
-		// clicked commit ref) and `_searchRequest` (queued search-from-show) both stored repoPath
-		// implicitly. Done here in the setter — not in `resetRepositoryState`, which also runs on
-		// force-refresh and should preserve them.
+		// KEEP: cleared here, not in `resetRepositoryState`; a force-refresh must preserve these
 		this._selection = undefined;
 		this._searchRequest = undefined;
+		this._pendingReveal = undefined;
 		// Clear the auto-fetch attempt floor so the new repo gets a fresh schedule rather than
 		// inheriting a recent attempt timestamp from the previous repo.
 		this._lastAutoFetchAttemptAt = undefined;
@@ -1577,6 +1575,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		  }
 		| undefined;
 	private _pendingCompare: DidRequestOpenCompareModeParams | undefined;
+	private _pendingReveal: string | undefined;
 	/** Why the current show happened — see `GraphIntent`. Parked like `_pendingAction`: emitted by
 	 *  the account-gated early return WITHOUT clearing (so the wall can re-render its copy on every
 	 *  rebuild) and cleared only by the full state build. */
@@ -1661,15 +1660,12 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			} else {
 				this.setSelectedRows(id);
 
-				if (this._data.session != null) {
-					// Synthetic WIP rows can't be paged in via `onGetMoreRows`; selecting + notifying is enough.
+				if (loading || !this.host.ready || this._data.session == null) {
+					this.deferRevealToState(id, loading);
+				} else {
 					if (isWipRow || this._data.session.current.ids.has(id)) {
 						this.notifyDidChangeSelection();
-						// This return skips the tail of `onShowing`, so the wall's copy has to be pushed
-						// here too — `notifyDidChangeSelection` carries the selection only. Reachable
-						// behind the PLAN gate, whose full build leaves a loaded session; the account
-						// wall skips the pipeline entirely, so its session is null and it never lands
-						// here (#5820).
+						// KEEP: this return skips the tail of `onShowing`; push the plan gate's copy here (#5820)
 						this.pushPendingIntentToAccessWall(loading);
 						return [true, this.getShownTelemetryContext()];
 					}
@@ -1742,13 +1738,12 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 				if (selectSha) {
 					this.setSelectedRows(selectSha);
 
-					if (this._data.session != null) {
-						// Synthetic WIP rows can't be paged in; selecting + notifying is enough.
-						if (isWipRowId(selectSha) || this._data.session.current.ids.has(selectSha)) {
-							this.notifyDidChangeSelection();
-						} else {
-							void this.revealRow(selectSha);
-						}
+					if (loading || !this.host.ready || this._data.session == null) {
+						this.deferRevealToState(selectSha, loading);
+					} else if (isWipRowId(selectSha) || this._data.session.current.ids.has(selectSha)) {
+						this.notifyDidChangeSelection();
+					} else {
+						void this.revealRow(selectSha);
 					}
 				}
 				// Three cases routed through the state-bootstrap path (`_searchRequest` → `getState`):
@@ -2980,7 +2975,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		// sections without `remotes`), and other `.git/config` edits (`config` → wip.signing). Unioned so
 		// the in-flight coalescer can't double-fire on a single multi-flag event (e.g. Pull's
 		// `head, heads, remotes, index`).
-		if (e.changed('head', 'heads', 'index', 'ignores', 'remotes', 'worktrees', 'config')) {
+		if (e.changed('head', 'heads', 'index', 'ignores', 'remotes', 'worktrees', 'config', 'starred')) {
 			void this._wip.notifyDidChangeWorkingTree();
 		}
 
@@ -3045,7 +3040,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		// sidebar from showing a spinner during unrelated repo activity (e.g. worktrees discovered during
 		// graph scroll fire `unknown` repo events). Deferred to post-rebuild (see consumer in
 		// `notifyDidChangeState`) so the webview's refetch reads the updated graph session.
-		if (e.changed('heads', 'remotes', 'config', 'stash', 'tags', 'worktrees')) {
+		if (e.changed('heads', 'remotes', 'config', 'starred', 'stash', 'tags', 'worktrees')) {
 			this._sidebarEventCounter.next();
 		}
 
@@ -3835,6 +3830,13 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		}
 
 		await this.revealRow(sha);
+	}
+
+	private deferRevealToState(id: string, loading: boolean): void {
+		this._pendingReveal = id;
+		if (!loading && this.host.ready) {
+			this._data.updateState();
+		}
 	}
 
 	private async revealRow(id: string): Promise<void> {
@@ -5538,6 +5540,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			searchAutocompleteOnFocus: configuration.get('graph.searchAutocompleteOnFocus'),
 			shortcuts: shortcutsEnabled ? shortcutOverrides : { '*': false },
 			showAgentAttribution: configuration.get('graph.showAgentAttribution'),
+			showCommitMessageBody: configuration.get('graph.showCommitMessageBody'),
 			showGhostRefsOnRowHover: configuration.get('graph.showGhostRefsOnRowHover'),
 			showRemoteNamesOnRefs: configuration.get('graph.showRemoteNames'),
 			showWorktreeWipStats: configuration.get('graph.showWorktreeWipStats'),
@@ -6443,6 +6446,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			pendingAction: this._pendingAction,
 			pendingCompare: this._pendingCompare,
 			pendingIntent: this._pendingIntent,
+			pendingReveal: this._pendingReveal === this._selectedId ? this._pendingReveal : undefined,
 			wipDrafts: this._wip.sliceWipDraftsForPanel(),
 			timeline: {
 				period: storedGraphState?.timeline?.period,
@@ -6475,6 +6479,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		this._pendingAction = undefined;
 		this._pendingCompare = undefined;
 		this._pendingIntent = undefined;
+		this._pendingReveal = undefined;
 		return result;
 	}
 

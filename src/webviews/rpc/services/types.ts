@@ -153,6 +153,10 @@ export interface AgentInfo {
 	readonly hooksAgentId?: string;
 }
 
+export type ClaudeLiveListingState =
+	| { readonly paused: false }
+	| { readonly paused: true; readonly path: string; readonly canOpenPrivacySettings: boolean };
+
 /**
  * Serializable AI model info.
  * A simplified shape that crosses the RPC boundary safely.

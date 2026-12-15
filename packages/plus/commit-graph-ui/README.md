@@ -565,6 +565,9 @@ readable on a light background. Set `--gl-graph-on-background-max-lightness` to 
 may have; GitLens uses `0.47` on light themes and `0.43` on high contrast light. Unset, it is `1`, which leaves the
 text at the lane's own colour, so a host with a light theme should set it.
 
+`--gl-graph-on-selection-max-lightness` caps the same text on a selected row, whose background can be darker than
+the editor's. The lower of the two caps applies there. GitLens uses `0.44` on light themes. Unset, it is `1`.
+
 Lane colours aren't tokens: the graph derives each lane's tints and on-lane text colour in script, and the engine
 holds one palette for the whole page. Set it with `setGraphLanePalette(colors)` from `localization.js`, one colour per
 lane in order (repeating past the last). Each entry is any CSS colour (`#336699`, `rgb(51 102 153)`, `rebeccapurple`,

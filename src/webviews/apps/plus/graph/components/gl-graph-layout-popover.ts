@@ -5,7 +5,9 @@ import { css, html, LitElement, nothing, svg } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { isMac } from '@env/platform.js';
 import type { GlPopover } from '@gitlens/components/components/overlays/popover.js';
+import { localizedContent } from '@gitlens/components/localizedContent.js';
 import type { Disposable } from '@gitlens/utils/disposable.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import { formatChordParts, parseChord } from '@gitlens/utils/keys/chord.js';
 import type { OverlayEntry } from '@gitlens/utils/keys/keybinding.js';
 import type { KeymapDispatcher } from '@gitlens/utils/keys/keymapDispatcher.js';
@@ -227,6 +229,16 @@ export class GlGraphLayoutPopover extends SignalWatcher(LitElement) {
 			height: auto;
 		}
 
+		:host(:dir(rtl)) .details-placement__option svg {
+			transform: scaleX(-1);
+		}
+
+		:host(:dir(rtl)) .details-placement__option text {
+			transform: scaleX(-1);
+			transform-origin: center;
+			transform-box: fill-box;
+		}
+
 		.layout-divider {
 			height: var(--gl-border-width);
 			margin: var(--gl-space-6) 0;
@@ -367,7 +379,8 @@ export class GlGraphLayoutPopover extends SignalWatcher(LitElement) {
 			if (current < 0) return;
 
 			const count = thumbnails.length;
-			thumbnails[(current + (e.key === 'ArrowRight' ? 1 : -1) + count) % count].focus();
+			const step = (e.key === 'ArrowRight' ? 1 : -1) * (isRtl(this) ? -1 : 1);
+			thumbnails[(current + step + count) % count].focus();
 			return;
 		}
 
@@ -495,7 +508,9 @@ export class GlGraphLayoutPopover extends SignalWatcher(LitElement) {
 				? l10n.t('Details hidden')
 				: this.detailsEffectiveLocation === 'bottom'
 					? l10n.t('Details at the bottom')
-					: l10n.t('Details on the right'),
+					: isRtl(this)
+						? l10n.t('Details on the left')
+						: l10n.t('Details on the right'),
 		);
 
 		return new Intl.ListFormat(document.documentElement.lang || undefined, {
@@ -594,13 +609,15 @@ export class GlGraphLayoutPopover extends SignalWatcher(LitElement) {
 				${
 					dockShortcut != null
 						? html`<kbd
-								>${l10n.t({
-									message: '{0} flips',
-									args: [dockShortcut],
-									comment: [
-										'{0} is a keyboard shortcut that moves the Details panel to the other side',
-									],
-								})}</kbd
+								>${localizedContent(
+									l10n.t({
+										message: '{0} flips',
+										comment: [
+											'{0} is a keyboard shortcut that moves the Details panel to the other side',
+										],
+									}),
+									{ 0: html`<span dir="ltr">${dockShortcut}</span>` },
+								)}</kbd
 							>`
 						: nothing
 				}
@@ -657,7 +674,7 @@ export class GlGraphLayoutPopover extends SignalWatcher(LitElement) {
 						: nothing
 				}</span
 			>
-			${row.shortcut != null ? html`<kbd aria-hidden="true">${row.shortcut}</kbd>` : nothing}
+			${row.shortcut != null ? html`<kbd aria-hidden="true" dir="ltr">${row.shortcut}</kbd>` : nothing}
 			<span class="layout-row__switch" aria-hidden="true"></span>
 		</button>`;
 	}
@@ -694,14 +711,27 @@ export class GlGraphLayoutPopover extends SignalWatcher(LitElement) {
 
 	private renderDetailsPlacementOption(location: DetailsLocation) {
 		const checked = this.detailsLocation === location;
-		const label = location === 'auto' ? l10n.t('Auto') : location === 'right' ? l10n.t('Right') : l10n.t('Bottom');
+		// KEEP: the 'right' location docks at the inline end, which is the left under RTL
+		const rtl = isRtl(this);
+		const label =
+			location === 'auto'
+				? l10n.t('Auto')
+				: location === 'right'
+					? rtl
+						? l10n.t('Left')
+						: l10n.t('Right')
+					: l10n.t('Bottom');
 		const description =
 			location === 'auto'
 				? this.detailsAutoLocation === 'right'
-					? l10n.t("Picks a side to fit the window's shape — currently right")
+					? rtl
+						? l10n.t("Picks a side to fit the window's shape — currently left")
+						: l10n.t("Picks a side to fit the window's shape — currently right")
 					: l10n.t("Picks a side to fit the window's shape — currently bottom")
 				: location === 'right'
-					? l10n.t('Always docked to the right')
+					? rtl
+						? l10n.t('Always docked to the left')
+						: l10n.t('Always docked to the right')
 					: l10n.t('Always docked at the bottom');
 
 		return html`<gl-tooltip placement="bottom">

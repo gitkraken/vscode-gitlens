@@ -38,7 +38,7 @@ export class GlIntegrationsChip extends SignalWatcher(LitElement) {
 			}
 
 			.chip__label {
-				margin-right: var(--gl-space-4);
+				margin-inline-end: var(--gl-space-4);
 				font-size: var(--gl-font-sm);
 				font-weight: var(--gl-font-weight-regular);
 				color: var(--vscode-descriptionForeground);

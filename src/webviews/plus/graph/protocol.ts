@@ -668,9 +668,9 @@ export interface State extends WebviewState<'gitlens.graph' | 'gitlens.views.gra
 	/** A two-ref compare seeded by a cold show request (e.g. a terminal-link range). Consumed on
 	 *  bootstrap by the app, mirroring {@link pendingAction}; warm shows notify directly instead. */
 	pendingCompare?: DidRequestOpenCompareModeParams;
-	/** Why this show happened — drives the access walls' task-specific copy (#5820). Display-only:
-	 *  the graph itself is driven by `pendingAction`/`pendingCompare`/`searchRequest`/`selectedRows`. */
+	/** Why this show happened — drives the access walls' task-specific copy (#5820). Display-only. */
 	pendingIntent?: GraphIntent;
+	pendingReveal?: string;
 	/** Per-worktree commit drafts for this repo's WIP rows, keyed by worktree fsPath (== `repoPath`
 	 *  for the primary WIP, == the secondary worktree's fsPath for each secondary WIP row).
 	 *  Restored on WIP row selection; mutated via the `wip` RPC service's `updateDraft`. */
@@ -966,6 +966,7 @@ export interface GraphComponentConfig {
 	 *  webview only ever has one thing to apply. */
 	shortcuts?: GraphShortcutOverrides;
 	showAgentAttribution?: boolean;
+	showCommitMessageBody?: boolean;
 	showGhostRefsOnRowHover?: boolean;
 	showRemoteNamesOnRefs?: boolean;
 	showWorktreeWipStats?: boolean;

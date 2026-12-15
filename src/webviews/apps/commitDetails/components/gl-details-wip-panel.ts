@@ -470,13 +470,13 @@ export class GlDetailsWipPanel extends GlDetailsBase {
 
 	private renderPrimaryAction() {
 		if (this.isUnpublished) {
-			const branch = html`<strong>${this.wip?.branch?.name}</strong>`;
+			const branch = html`<strong dir="auto">${this.wip?.branch?.name}</strong>`;
 			const upstream = this.wip?.branch?.upstream?.name;
 			const tooltip =
 				upstream != null
 					? localizedContent(l10n.t('Publish (push) {branch} to {remote}'), {
 							branch: branch,
-							remote: upstream,
+							remote: html`<span dir="auto">${upstream}</span>`,
 						})
 					: localizedContent(l10n.t('Publish (push) {branch} to a remote'), { branch: branch });
 			return html`
@@ -504,7 +504,7 @@ export class GlDetailsWipPanel extends GlDetailsBase {
 				: ahead > 0
 					? l10n.t('Push to {remote}')
 					: l10n.t('Fetch from {remote}');
-		const upstream = html`<strong>${this.wip?.branch?.upstream?.name}</strong>`;
+		const upstream = html`<strong dir="auto">${this.wip?.branch?.upstream?.name}</strong>`;
 
 		return html`
 			<gl-button full data-action="${fetchAction}" @click=${() => this.onDataActionClick(fetchAction)}>

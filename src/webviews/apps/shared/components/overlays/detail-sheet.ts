@@ -132,12 +132,13 @@ export class GlDetailSheet extends LitElement {
 				display: flex;
 				flex: 0 0 auto;
 				flex-direction: column;
-				padding: var(--gl-space-8) var(--gl-space-8) var(--gl-space-8) var(--gl-space-16);
+				padding-block: var(--gl-space-8);
+				padding-inline: var(--gl-space-16) var(--gl-space-8);
 				color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
 				background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background));
 				border-bottom: var(--gl-border-width) solid var(--gl-color-divider-base);
-				border-top-left-radius: var(--gl-radius-sm);
-				border-top-right-radius: var(--gl-radius-sm);
+				border-start-start-radius: var(--gl-radius-sm);
+				border-start-end-radius: var(--gl-radius-sm);
 			}
 
 			.sheet__header-row {

@@ -61,7 +61,7 @@ suite('agentAdornmentProvider', () => {
 		assert.strictEqual(provider.describeForA11y!(processed('b'), undefined), null);
 	});
 
-	test('reserveSlot follows whether any loaded row has an agent', () => {
+	test('reserveSlot turns on with the first agent row and stays on until reset', () => {
 		const provider = createAgentAdornmentProvider();
 		assert.strictEqual(provider.reserveSlot!(), false);
 
@@ -72,10 +72,45 @@ suite('agentAdornmentProvider', () => {
 		assert.strictEqual(provider.reserveSlot!(), true);
 
 		provider.setRows([row('x')]);
-		assert.strictEqual(provider.reserveSlot!(), false);
+		assert.strictEqual(provider.reserveSlot!(), true);
 
 		provider.setRows(undefined);
+		assert.strictEqual(provider.reserveSlot!(), true);
+
+		provider.reset();
 		assert.strictEqual(provider.reserveSlot!(), false);
+	});
+
+	test('reset clears agent rows and invalidates them', () => {
+		const provider = createAgentAdornmentProvider();
+		const rows = [row('b', [claude])];
+		provider.setRows(rows);
+		const events = recordInvalidations(provider);
+
+		provider.reset();
+		assert.deepStrictEqual(events, [{ shas: undefined, type: 'all' }]);
+		assert.strictEqual(provider.provideRowAdornment(processed('b')), undefined);
+
+		provider.setRows(rows);
+		assert.deepStrictEqual(provider.provideRowAdornment(processed('b')), { context: [claude] });
+		assert.strictEqual(provider.reserveSlot!(), true);
+	});
+
+	test("reset ignores the previous repository's rows until new rows arrive", () => {
+		const provider = createAgentAdornmentProvider();
+		const previous = [row('b', [claude])];
+		provider.setRows(previous);
+
+		provider.reset(previous);
+		provider.setRows(previous);
+		assert.strictEqual(provider.reserveSlot!(), false);
+		assert.strictEqual(provider.provideRowAdornment(processed('b')), undefined);
+
+		provider.setRows([row('p')]);
+		assert.strictEqual(provider.reserveSlot!(), false);
+
+		provider.setRows([row('p'), row('q', [codex])]);
+		assert.strictEqual(provider.reserveSlot!(), true);
 	});
 
 	test('invalidates only the newly arrived agent rows when rows grow', () => {
@@ -120,7 +155,7 @@ suite('agentAdornmentProvider', () => {
 
 		provider.setRows([row('q')]);
 		assert.deepStrictEqual(events[1], { shas: undefined, type: 'all' });
-		assert.strictEqual(provider.reserveSlot!(), false);
+		assert.strictEqual(provider.reserveSlot!(), true);
 	});
 
 	test('tooltip and accessible text name every agent by role', () => {

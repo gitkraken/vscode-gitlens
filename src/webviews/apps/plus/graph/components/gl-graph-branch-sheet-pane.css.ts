@@ -43,7 +43,7 @@ export const graphBranchSheetPaneStyles = css`
 		gap: var(--gl-space-6);
 		align-items: center;
 		min-height: 2.4rem;
-		margin-left: auto;
+		margin-inline-start: auto;
 	}
 
 	.pull-request {
@@ -250,8 +250,8 @@ export const graphBranchSheetPaneStyles = css`
 	}
 
 	.relationship-card__mt-indicator {
+		margin-inline-start: -0.5rem;
 		margin-top: 0.7rem;
-		margin-left: -0.5rem;
 		color: var(--vscode-descriptionForeground);
 	}
 
@@ -366,7 +366,7 @@ export const graphBranchSheetPaneStyles = css`
 		flex: 0 0 auto;
 		gap: var(--gl-space-6);
 		align-items: center;
-		margin-left: auto;
+		margin-inline-start: auto;
 	}
 
 	.relationship-card__shimmer-line {

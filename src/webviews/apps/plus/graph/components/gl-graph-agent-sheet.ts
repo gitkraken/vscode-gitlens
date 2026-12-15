@@ -177,7 +177,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 			   every surface should agree on where the phase mark sits. */
 			.avatar__badge {
 				position: absolute;
-				right: 0.25rem;
+				inset-inline-end: 0.25rem;
 				bottom: 0.25rem;
 				z-index: 2;
 				font-size: 1.2rem;
@@ -206,6 +206,8 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 				font-size: var(--gl-font-lg);
 				font-weight: var(--gl-font-weight-semibold);
 				line-height: 1.35;
+				text-align: match-parent;
+				text-align: -webkit-match-parent;
 				white-space: nowrap;
 			}
 
@@ -510,7 +512,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 				margin: -0.2rem -0.4rem;
 				font: inherit;
 				color: inherit;
-				text-align: left;
+				text-align: start;
 				cursor: pointer;
 				background: none;
 				border: none;
@@ -748,7 +750,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 						aria-hidden="true"
 					></gl-agent-mark>
 				</span>
-				<h3 class="title-row__name">${session.displayName}</h3>
+				<h3 class="title-row__name" dir="auto">${session.displayName}</h3>
 			</div>
 		`;
 	}
@@ -769,7 +771,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 						aria-hidden="true"
 					></gl-agent-mark>
 				</span>
-				<h3 class="title-row__name">${displayName}</h3>
+				<h3 class="title-row__name" dir="auto">${displayName}</h3>
 			</div>
 		`;
 	}
@@ -1056,7 +1058,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 				<div class="loc-chips">
 					<span class="loc-chip-static">
 						<code-icon icon="folder"></code-icon>
-						<span>${basename(session.cwd)}</span>
+						<span dir="auto">${basename(session.cwd)}</span>
 					</span>
 				</div>
 			`;
@@ -1247,7 +1249,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 			return html`
 				<div class="hero">
 					<div class="tool-block">
-						<div class="tool-block__code">${stickyTool}</div>
+						<div class="tool-block__code" dir="ltr">${stickyTool}</div>
 						<div class="tool-block__caption">
 							${l10n.t('Running · {elapsed}', { elapsed: elapsed ?? '' })}
 						</div>
@@ -1259,7 +1261,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 		const line = describeAgentSession(session, 'working', { idleFallback: 'lastActive' });
 		if (!line) return nothing;
 
-		return html`<div class="hero"><p class="hero__line">${line}</p></div>`;
+		return html`<div class="hero"><p class="hero__line" dir="auto">${line}</p></div>`;
 	}
 
 	/* ---------- Constant body ---------- */
@@ -1494,7 +1496,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 		return html`
 			<div class="sec">
 				<div class="sec__head"><h4 class="sec__title">${l10n.t('Last prompt')}</h4></div>
-				<p class="prompt prompt--clamped" title=${session.lastPrompt}>${session.lastPrompt}</p>
+				<p class="prompt prompt--clamped" dir="auto" title=${session.lastPrompt}>${session.lastPrompt}</p>
 			</div>
 		`;
 	}
@@ -1506,7 +1508,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 		return html`
 			<div class="sec">
 				<div class="sec__head"><h4 class="sec__title">${l10n.t('First prompt')}</h4></div>
-				<p class="prompt prompt--clamped" title=${firstPrompt}>${firstPrompt}</p>
+				<p class="prompt prompt--clamped" dir="auto" title=${firstPrompt}>${firstPrompt}</p>
 			</div>
 		`;
 	}
@@ -1535,7 +1537,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 								@click=${() => this.revealLocation({ worktreePath: path })}
 							>
 								<code-icon icon="gl-worktree"></code-icon>
-								<span class="loc__val">${basename(path)}</span>
+								<span class="loc__val" dir="auto">${basename(path)}</span>
 								<span class="loc__meta">${l10n.t('worktree')}</span>
 							</button>
 						`,
@@ -1562,7 +1564,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 		return html`
 			<div class="sec">
 				<div class="sec__head"><h4 class="sec__title">${l10n.t('Last prompt')}</h4></div>
-				<p class="prompt prompt--clamped" title=${lastPrompt}>${lastPrompt}</p>
+				<p class="prompt prompt--clamped" dir="auto" title=${lastPrompt}>${lastPrompt}</p>
 			</div>
 		`;
 	}
@@ -1575,7 +1577,7 @@ export class GlGraphAgentSheet extends SheetWrapper(LitElement) {
 		return html`
 			<div class="sec">
 				<div class="sec__head"><h4 class="sec__title">${l10n.t('First prompt')}</h4></div>
-				<p class="prompt prompt--clamped" title=${firstPrompt}>${firstPrompt}</p>
+				<p class="prompt prompt--clamped" dir="auto" title=${firstPrompt}>${firstPrompt}</p>
 			</div>
 		`;
 	}

@@ -31,7 +31,7 @@ export class FormattedDate extends LitElement {
 
 	override render(): unknown {
 		return html`<gl-tooltip content="${this.tooltip} ${this.absoluteDate}"
-			><time part="base" datetime="${this.date.toISOString()}">${this.dateLabel}</time></gl-tooltip
+			><time part="base" dir="auto" datetime="${this.date.toISOString()}">${this.dateLabel}</time></gl-tooltip
 		>`;
 	}
 }

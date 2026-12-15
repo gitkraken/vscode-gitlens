@@ -94,16 +94,16 @@ export const actionButton = css`
 
 	.action-button__more,
 	.action-button__more.codicon[class*='codicon-'] {
-		margin-right: -0.25rem;
+		margin-inline-end: -0.25rem;
 		font-size: var(--gl-font-micro);
 	}
 
 	code-icon.action-button__more::before {
-		margin-left: -0.25rem;
+		margin-inline-start: -0.25rem;
 	}
 
 	.action-button__indicator {
-		margin-left: -0.2rem;
+		margin-inline-start: -0.2rem;
 		--gl-indicator-color: green;
 		--gl-indicator-size: 0.4rem;
 	}

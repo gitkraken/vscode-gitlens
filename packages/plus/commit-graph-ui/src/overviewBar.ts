@@ -8,7 +8,7 @@ import { repeat } from 'lit/directives/repeat.js';
 import { when } from 'lit/directives/when.js';
 import { focusableBaseStyles } from '@gitlens/components/components/styles/lit/a11y.css.js';
 import { boxSizingBase } from '@gitlens/components/components/styles/lit/base.css.js';
-import { dispatchContextMenuAt } from '@gitlens/utils/dom.js';
+import { dispatchContextMenuAt, isRtl } from '@gitlens/utils/dom.js';
 import { getBranchNameWithoutRemote, getRemoteNameFromBranchName } from '@gitlens/utils/gitRefs.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import { normalizeWheelDelta } from '@gitlens/utils/wheel.js';
@@ -289,6 +289,7 @@ export class GlGraphOverviewBar extends LitElement {
 	private wheelPos = 0;
 	private wheelMax = 0;
 	private wheelClientWidth = 0;
+	private wheelSign = 1;
 	private wheelRaf: number | undefined;
 
 	// Translate a wheel into a horizontal pan. Native wheel scrolling won't pan a horizontal-only strip
@@ -309,14 +310,16 @@ export class GlGraphOverviewBar extends LitElement {
 		if (this.wheelRaf == null) {
 			this.wheelClientWidth = bar.clientWidth;
 			this.wheelMax = bar.scrollWidth - this.wheelClientWidth;
+			this.wheelSign = isRtl(bar) ? -1 : 1;
 		}
 		if (this.wheelMax <= 0) return; // nothing to pan — let the page scroll
 
 		// Accumulate onto the in-flight target (not the live scrollLeft) so rapid ticks add up instead of
 		// each resetting from wherever the easing happens to be.
-		const delta = normalizeWheelDelta(e.deltaMode, e.deltaY + e.deltaX, this.wheelClientWidth);
+		const delta = normalizeWheelDelta(e.deltaMode, this.wheelSign * e.deltaY + e.deltaX, this.wheelClientWidth);
 		const from = this.wheelTarget ?? bar.scrollLeft;
-		const target = Math.max(0, Math.min(this.wheelMax, from + delta));
+		const min = this.wheelSign < 0 ? -this.wheelMax : 0;
+		const target = Math.max(min, Math.min(min + this.wheelMax, from + delta));
 		if (Math.abs(target - from) < 0.5) return; // at the boundary in this direction — let the page scroll
 
 		e.preventDefault();
@@ -473,7 +476,7 @@ export class GlGraphOverviewBar extends LitElement {
 				if (count === 0) return;
 
 				e.preventDefault();
-				const dir = e.key === 'ArrowLeft' ? -1 : 1;
+				const dir = (e.key === 'ArrowLeft' ? -1 : 1) * (isRtl(this) ? -1 : 1);
 				const from = target.dataset.index != null ? Number(target.dataset.index) : this.focusedPillIndex;
 				this.focusedPillIndex = (from + dir + count) % count;
 				this.pendingFocusUpdate = true;
@@ -513,7 +516,8 @@ export class GlGraphOverviewBar extends LitElement {
 			case 'ArrowLeft':
 			case 'ArrowRight': {
 				e.preventDefault();
-				const next = Math.max(0, Math.min(legs.length - 1, i + (e.key === 'ArrowLeft' ? -1 : 1)));
+				const step = (e.key === 'ArrowLeft' ? -1 : 1) * (isRtl(this) ? -1 : 1);
+				const next = Math.max(0, Math.min(legs.length - 1, i + step));
 				this.moveFocusTo(legs[next]);
 				break;
 			}
@@ -660,7 +664,7 @@ export class GlGraphOverviewBar extends LitElement {
 					: nothing
 			}${hasAgent ? this.renderAgent(item, agentCount) : nothing}${
 				item.icon ? renderHostIcon(item.icon, 'pill__icon') : nothing
-			}${item.label ?? item.branchName}
+			}<span dir="auto">${item.label ?? item.branchName}</span>
 		</button>`;
 
 		return html`
@@ -771,7 +775,7 @@ export class GlGraphOverviewBar extends LitElement {
 							upstreamLabel,
 							html`<code-icon icon=${item.upstreamIcon ?? 'cloud'}></code-icon>${
 									upstreamLegLabel != null
-										? html`<span class="pill__leg-label">${upstreamLegLabel}</span>`
+										? html`<span class="pill__leg-label" dir="auto">${upstreamLegLabel}</span>`
 										: nothing
 								}`,
 						)
@@ -784,7 +788,7 @@ export class GlGraphOverviewBar extends LitElement {
 							targetLabel,
 							html`<code-icon icon="gl-merge-target"></code-icon>${
 									targetName != null
-										? html`<span class="pill__leg-label">${targetName}</span>`
+										? html`<span class="pill__leg-label" dir="auto">${targetName}</span>`
 										: nothing
 								}`,
 						)

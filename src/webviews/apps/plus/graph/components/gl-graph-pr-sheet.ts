@@ -263,7 +263,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 
 			.subtitle__date {
 				flex: none;
-				margin-left: auto;
+				margin-inline-start: auto;
 				white-space: nowrap;
 			}
 
@@ -481,6 +481,11 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 				box-shadow: inset 0.3rem 0 0 var(--verdict-accent);
 			}
 
+			:host(:dir(rtl)) .verdict {
+				/* stylelint-disable-next-line declaration-property-value-disallowed-list -- inset accent rail on the inline-start edge, mirrored */
+				box-shadow: inset -0.3rem 0 0 var(--verdict-accent);
+			}
+
 			.verdict--ready {
 				--verdict-accent: var(--vscode-gitlens-openPullRequestIconColor);
 			}
@@ -532,7 +537,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 			   button's own foreground so it survives any theme's button color. */
 			.split-btn__count {
 				padding: 0 var(--gl-space-4);
-				margin-left: var(--gl-space-4);
+				margin-inline-start: var(--gl-space-4);
 				font-size: var(--gl-font-sm);
 				font-variant-numeric: tabular-nums;
 				background: color-mix(in srgb, transparent 78%, var(--gl-color-action-primary-fg));
@@ -714,13 +719,13 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 
 			.stack-rail__dot-col::before {
 				position: absolute;
+				inset-inline-start: 50%;
 				top: 0;
 				bottom: 0;
-				left: 50%;
 				width: var(--gl-border-width);
 				content: '';
 				background: var(--vscode-disabledForeground);
-				transform: translateX(-50%);
+				transform: translateX(calc(var(--gl-dir) * -50%));
 			}
 
 			.stack-rail__rows > .stack-rail__row:first-child .stack-rail__dot-col::before {
@@ -763,6 +768,8 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 				min-width: 0;
 				overflow: hidden;
 				text-overflow: ellipsis;
+				text-align: match-parent;
+				text-align: -webkit-match-parent;
 				white-space: nowrap;
 			}
 
@@ -1110,7 +1117,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 					>`
 				: nothing;
 
-		const titleName = html`<span class="title__name">${titleText}</span>`;
+		const titleName = html`<span class="title__name" dir="auto">${titleText}</span>`;
 		const titleId = !this.stackRoot ? html`<span class="title__id">#${pr.number}</span>` : nothing;
 
 		const titleLink =
@@ -1148,7 +1155,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 						></gl-avatar>`
 					: nothing
 			}
-			${pr.authorName ? html`<span class="subtitle__author">${pr.authorName}</span>` : nothing}
+			${pr.authorName ? html`<span class="subtitle__author" dir="auto">${pr.authorName}</span>` : nothing}
 			${
 				pr.date != null
 					? html`<span class="subtitle__date muted"
@@ -1444,7 +1451,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 	}
 
 	private renderLandsSentence(stack: PrStack, impact: { landing: string[]; retargeting?: string } | undefined) {
-		const trunk = html`<span class="verdict__ref">${stack.baseRef}</span>`;
+		const trunk = html`<span class="verdict__ref" dir="auto">${stack.baseRef}</span>`;
 		if (impact != null) {
 			const landing = joinPrNumbersHtml(impact.landing);
 			if (this.stackRoot) {
@@ -1486,7 +1493,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 		stack: PrStack,
 		impact: { landing: string[]; retargeting?: string } | undefined,
 	): unknown {
-		const trunk = html`<span class="verdict__ref">${stack.baseRef}</span>`;
+		const trunk = html`<span class="verdict__ref" dir="auto">${stack.baseRef}</span>`;
 		if (impact != null) {
 			const landing = joinPrNumbersHtml(impact.landing);
 			if (this.stackRoot) {
@@ -1911,7 +1918,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 			<span class="section-label">${l10n.t('Description')}</span>
 			<div class="description scrollable ${expanded ? 'description--expanded' : ''}">
 				<div class="description__content">
-					<gl-markdown density="compact" image-chips .markdown=${pr.body}></gl-markdown>
+					<gl-markdown density="compact" image-chips auto-direction .markdown=${pr.body}></gl-markdown>
 				</div>
 			</div>
 			${
@@ -1955,7 +1962,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 					${layers.map(l => this.renderStackRailRow(l, pr, currentPosition, currentOpen))}
 					<div class="stack-rail__row">
 						<span class="stack-rail__dot-col"><span class="stack-rail__dot"></span></span>
-						<span class="stack-rail__title stack-rail__trunk">${stack.baseRef}</span>
+						<span class="stack-rail__title stack-rail__trunk" dir="auto">${stack.baseRef}</span>
 						<span></span>
 						<span></span>
 					</div>
@@ -2021,7 +2028,7 @@ export class GlGraphPrSheet extends SheetWrapper(LitElement) {
 				><span class=${dotClass} title=${queueStatus ?? nothing}></span
 				>${queueStatus != null ? html`<span class="sr-only">${queueStatus}</span>` : nothing}</span
 			>
-			<span class="stack-rail__title">${layer.title}</span>
+			<span class="stack-rail__title" dir="auto">${layer.title}</span>
 			<span class="muted">#${layer.number}</span>
 			<span class="stack-rail__position ${isCurrent ? 'stack-rail__position--current' : ''}"
 				>${position != null && size != null ? `${position}/${size}` : nothing}</span
