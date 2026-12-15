@@ -1265,12 +1265,7 @@ export class DetailsActions {
 			this.state.pullRequest.set(undefined);
 			this.state.signature.set(undefined);
 		}
-		// `graphReachability` is the selected row's reachability, decoded on demand from the graph's
-		// compact reachability table (see `GraphStateProvider.getRowReachability`) — present for commit
-		// rows without any extra fetch. Falls back to a `loaded` empty set (not `idle`) so a commit with
-		// no reachable refs shows "Unreachable" exactly as before the bitmap encoding.
-		this.state.reachability.set(graphReachability ?? { partial: true, refs: [] });
-		this.state.reachabilityState.set('loaded');
+		this.setGraphReachability(graphReachability);
 		this.state.explain.set(undefined);
 		this.state.searchContext.set(undefined);
 
@@ -1834,6 +1829,23 @@ export class DetailsActions {
 				this._wipEnrichmentCache.set(cacheKey, previousCache);
 			}
 		}
+	}
+
+	setGraphReachability(graphReachability: GitCommitReachability | undefined): void {
+		// KEEP: undefined means unknown, not empty — only a known-empty set may render as "Unreachable"
+		this.state.reachability.set(graphReachability);
+		this.state.reachabilityState.set(
+			graphReachability != null ? 'loaded' : this.graphState?.hasReachability === false ? 'unavailable' : 'idle',
+		);
+	}
+
+	adoptLateGraphReachability(sha: string, repoPath: string, graphReachability: GitCommitReachability): void {
+		if (this._lastFetchedKey !== `${sha}:${repoPath}`) return;
+
+		const state = this.state.reachabilityState.get();
+		if (state !== 'idle' && state !== 'unavailable') return;
+
+		this.setGraphReachability(graphReachability);
 	}
 
 	async loadReachability(): Promise<void> {

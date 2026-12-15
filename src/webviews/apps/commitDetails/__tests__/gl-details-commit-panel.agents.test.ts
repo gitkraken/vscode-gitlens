@@ -99,3 +99,32 @@ suite('GlDetailsCommitPanel agent chip Test Suite', () => {
 		);
 	});
 });
+
+suite('GlDetailsCommitPanel branch indicator Test Suite', () => {
+	function renderIndicator(
+		reachabilityState: 'idle' | 'loading' | 'loaded' | 'error' | 'unavailable',
+		refs: unknown[] | undefined,
+	): string {
+		const render = Reflect.get(GlDetailsCommitPanel.prototype, 'renderBranchIndicator') as (
+			this: Record<string, unknown>,
+		) => unknown;
+		const harness = {
+			reachabilityState: reachabilityState,
+			reachability: refs != null ? { partial: true, refs: refs } : undefined,
+			primaryReachableRef: undefined,
+		};
+		return flatten(render.call(harness));
+	}
+
+	test('unavailable renders nothing', () => {
+		assert.strictEqual(renderIndicator('unavailable', undefined).trim(), '');
+	});
+
+	test('loaded with no refs renders Unreachable', () => {
+		assert.ok(renderIndicator('loaded', []).includes('Unreachable'));
+	});
+
+	test('idle renders the click-to-load button', () => {
+		assert.ok(renderIndicator('idle', undefined).includes('metadata-bar__branch-indicator--idle'));
+	});
+});
