@@ -245,11 +245,18 @@ test.describe('File History and Line History', () => {
 		expect(line6).toEqual(['Add history fixture']);
 		expect(lines6to7).toEqual(['Change line 7', 'Add history fixture']);
 
+		// KEEP: poll after a key press — it resolves before the extension host hears of the selection it made
+		const selection = () => vscode.gitlens.getActiveSelection();
+
 		// KEEP: start on line 3, whose history differs, so each step below waits for a real refresh
 		const tree = await showLineHistory(vscode, historyFile, 3);
 		await expect
 			.poll(() => rowMessages(tree), { timeout: viewTimeout })
 			.toEqual(lineHistorySubjects(historyFile, 3));
+
+		// KEEP: the view's first open leaves the keyboard focus in its tree, where the keys below go unnoticed
+		await vscode.gitlens.executeCommand('workbench.action.focusActiveEditorGroup');
+		await expect(vscode.page.locator('.part.editor .monaco-editor.focused')).toBeVisible({ timeout: MaxTimeout });
 
 		await vscode.gitlens.selectInActiveEditor(5, 0, 6, 0);
 		expect(await vscode.gitlens.getActiveSelection()).toEqual({ anchor: [5, 0], active: [6, 0] });
@@ -257,17 +264,16 @@ test.describe('File History and Line History', () => {
 
 		await vscode.page.keyboard.press('Shift+ArrowRight');
 		await vscode.page.keyboard.press('Shift+ArrowRight');
-		expect(await vscode.gitlens.getActiveSelection()).toEqual({ anchor: [5, 0], active: [6, 2] });
+		await expect.poll(selection, { timeout: MaxTimeout }).toEqual({ anchor: [5, 0], active: [6, 2] });
 		await expect.poll(() => rowMessages(tree), { timeout: viewTimeout }).toEqual(lines6to7);
 
 		await vscode.page.keyboard.press('Shift+Home');
-		expect(await vscode.gitlens.getActiveSelection()).toEqual({ anchor: [5, 0], active: [6, 0] });
+		await expect.poll(selection, { timeout: MaxTimeout }).toEqual({ anchor: [5, 0], active: [6, 0] });
 		await expect.poll(() => rowMessages(tree), { timeout: viewTimeout }).toEqual(line6);
 
 		await vscode.page.keyboard.press('Shift+End');
-		const { active } = await vscode.gitlens.getActiveSelection();
-		expect(active[0]).toBe(6);
-		expect(active[1]).toBeGreaterThan(0);
+		await expect.poll(async () => (await selection()).active[1], { timeout: MaxTimeout }).toBeGreaterThan(0);
+		expect((await selection()).active[0]).toBe(6);
 		await expect.poll(() => rowMessages(tree), { timeout: viewTimeout }).toEqual(lines6to7);
 	});
 });

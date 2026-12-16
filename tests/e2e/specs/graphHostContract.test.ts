@@ -517,7 +517,8 @@ test.describe('Graph — embedding host contract', () => {
 			.first()
 			.evaluate(async original => {
 				type ReactiveCtor = { elementProperties: Map<PropertyKey, { state?: boolean }> };
-				type ReactiveGraph = HTMLElement & Record<PropertyKey, unknown> & { updateComplete: Promise<boolean> };
+				type ReactiveGraph = HTMLElement &
+					Record<PropertyKey, unknown> & { updateComplete: Promise<boolean>; requestUpdate(): void };
 				const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 
 				const ctor = original.constructor as unknown as ReactiveCtor;
@@ -610,17 +611,28 @@ test.describe('Graph — embedding host contract', () => {
 						await frame();
 					}
 					await frame();
-					// KEEP: a just-drawn graph dates its rows now, while GitLens's redraws its relative dates on a timer.
-					document.dispatchEvent(new Event('visibilitychange'));
-					await Promise.all([first.updateComplete, second.updateComplete]);
-					await frame();
-					const sameLabels = [...second.querySelectorAll<HTMLElement>('.gl-graph__row[data-sha]')].every(
-						row =>
-							row.getAttribute('aria-label') ===
-							original
-								.querySelector(`.gl-graph__row[data-sha="${CSS.escape(row.dataset.sha!)}"]`)
-								?.getAttribute('aria-label'),
-					);
+					// KEEP: redraw both graphs with the clock stopped, or a second passing between their draws gives them different dates
+					const dateNow = Date.now;
+					const instant = dateNow();
+					let differentLabels: { second: string | null; original: string | null | undefined }[];
+					try {
+						Date.now = () => instant;
+						first.requestUpdate();
+						second.requestUpdate();
+						await Promise.all([first.updateComplete, second.updateComplete]);
+						await frame();
+						differentLabels = Array.from(
+							second.querySelectorAll<HTMLElement>('.gl-graph__row[data-sha]'),
+							row => ({
+								second: row.getAttribute('aria-label'),
+								original: original
+									.querySelector(`.gl-graph__row[data-sha="${CSS.escape(row.dataset.sha!)}"]`)
+									?.getAttribute('aria-label'),
+							}),
+						).filter(labels => labels.second !== labels.original);
+					} finally {
+						Date.now = dateNow;
+					}
 					const rail = second.querySelector<HTMLElement>('.gl-graph__scroll-markers');
 					return {
 						label: gear.getAttribute('aria-label'),
@@ -653,7 +665,7 @@ test.describe('Graph — embedding host contract', () => {
 						messageBodies: second.querySelectorAll('.gl-graph__message-body, .gl-graph__message-sep')
 							.length,
 						gitLensMessageBodies: original.querySelectorAll('.gl-graph__message-body').length,
-						sameLabels: sameLabels,
+						differentLabels: differentLabels,
 					};
 				} finally {
 					second.remove();
@@ -676,7 +688,7 @@ test.describe('Graph — embedding host contract', () => {
 			placementToggles: 0,
 			gitLensHeaderHeight: '25px',
 			messageBodies: 0,
-			sameLabels: true,
+			differentLabels: [],
 		});
 		expect(header.gitLensMessageBodies).toBeGreaterThan(0);
 		expect(header.anchorWidth).toBeGreaterThan(0);
