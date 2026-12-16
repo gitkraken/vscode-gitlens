@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds support for the viewer's pending GitHub.com pull request review (plus/integrations) ([#6646](https://github.com/gitkraken/vscode-gitlens/issues/6646))
+  - `getPullRequestReviews` returns the draft and its anchored comments in `pendingReview`, separate from published reviews and threads
+  - `writePullRequestReview` accepts `submit-pending` and `discard-pending` with the expected draft and pull request head
+
 ## [0.80.0] - 2026-12-13
 
 ### Added
