@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds support for starting and editing a pending GitHub.com pull request review without publishing it (plus/integrations) ([#6679](https://github.com/gitkraken/vscode-gitlens/issues/6679))
+  - `writePullRequestReview` can start a draft, update its summary, add an inline comment or reply, and edit or delete a draft comment
+  - `getPullRequestReviews` identifies each draft comment's thread and reply target with `threadId` and `replyToId`
+
 ## [0.81.3] - 2026-12-16
 
 ## [0.81.2] - 2026-12-16
