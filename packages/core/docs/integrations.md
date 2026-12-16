@@ -2097,7 +2097,9 @@ these checks returns `unsupported`. After both checks, a reply POST returning 40
 (the target may have disappeared or become inaccessible). A 405 or 501 means `unsupported`. None is retried.
 
 Core follows all GraphQL pages of reviews, threads and nested comments. A page failure fails the read.
-Pages can reflect concurrent edits. General conversation comments still come from `getPullRequestActivity`,
+Pages can reflect concurrent edits. On GitHub.com, if the pending review and draft comments disagree,
+the read returns `pending-review-changed`. Read again before showing the draft or requesting confirmation.
+General conversation comments still come from `getPullRequestActivity`,
 whose timeline previews omit thread controls. Pending reviewer assignments use `getPullRequestReviewRequests`.
 
 Pass the same target to `writePullRequestReview(options: PullRequestReviewWriteOptions)` with one action.
@@ -2166,7 +2168,7 @@ confirmed receipt survives failed or lagging reads. If the credential changed, `
 suppresses the snapshot. Refresh under the current credential. After a lost response Core checks the
 target state for resolution and dismissal. A matching body alone cannot identify a submission or reply.
 On `outcome-unknown`, reconcile by reading before offering another attempt. Never automatically resend.
-Other failures include `pending-review`, `account-mismatch`, `no-connection`, `invalid-input`, `blocked`,
+Other failures include `pending-review`, `pending-review-changed`, `account-mismatch`, `no-connection`, `invalid-input`, `blocked`,
 `forbidden`, `not-found`, `rate-limit` and `unknown`. GitHub can hide inaccessible resources behind a 404.
 After local validation, `invalid-input` can mean GitHub rejected the request, for example when a force-push
 removed the reviewed commit or GitHub rejected an inline anchor. Refresh the pull request and diff before

@@ -6,11 +6,18 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-16
+
 ### Added
 
 - Adds support for the viewer's pending GitHub.com pull request review (plus/integrations) ([#6646](https://github.com/gitkraken/vscode-gitlens/issues/6646))
   - `getPullRequestReviews` returns the draft and its anchored comments in `pendingReview`, separate from published reviews and threads
   - `writePullRequestReview` accepts `submit-pending` and `discard-pending` with the expected draft and pull request head
+
+### Changed
+
+- GitHub.com review reads and writes require the exact pull request node ID from `resolvePullRequestWriteTarget`. Resolve the target again if you have a legacy ID.
+- If the pending review and its draft comments disagree during a read, `getPullRequestReviews` returns `pending-review-changed`. Read again to obtain a consistent snapshot.
 
 ## [0.80.0] - 2026-12-13
 
@@ -1835,7 +1842,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.80.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.81.0...core
+[0.81.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.80.0..releases/core/v0.81.0
 [0.80.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.79.0...releases/core/v0.80.0
 [0.79.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.78.0...releases/core/v0.79.0
 [0.78.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.77.0...releases/core/v0.78.0
