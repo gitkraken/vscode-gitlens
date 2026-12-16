@@ -16,7 +16,7 @@ The root sets `font-size: 62.5%`, so **`1rem = 10px`**. Multiply any `rem` by 10
 
 `em` does **not** follow this rule — it's relative to the local `font-size`.
 
-The 62.5% base is set in `shared/base.scss`, `shared/styles/details-base.scss`, and the entry SCSS of the settings, welcome, rebase, timeline and allowed signers apps (7 sites total).
+The 62.5% base is set in `shared/styles/details-base.scss` and the entry SCSS of the graph, settings, welcome, rebase, timeline and allowed signers apps (7 sites total).
 
 ### Custom-property prefixes
 

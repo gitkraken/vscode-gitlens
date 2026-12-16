@@ -1,6 +1,7 @@
 @use 'sass:meta';
 @use '../../shared/styles/utils';
-@use '../../shared/base';
+@use '../../shared/styles/scrollbars';
+@include scrollbars.scrollableBase;
 
 // The commit graph (gl-commit-graph) renders into the light DOM, so these are plain descendant rules.
 @include meta.load-css('../../../../../packages/plus/commit-graph-ui/src/graph');
@@ -276,14 +277,30 @@ gl-commit-graph {
 	--gl-graph-on-background-max-lightness: 0.43;
 }
 
-// Light DOM
+html {
+	height: 100%;
+	font-size: 62.5%;
+}
+
 body {
-	// formerly .graph-app
 	--fs-1: 1.1rem;
 	--fs-2: 1.3rem;
 
+	height: 100%;
 	padding: 0;
 	overflow: hidden;
+	line-height: 1.4;
+	color: var(--color-foreground);
+	background-color: var(--color-background);
+}
+
+button {
+	font-family: var(--font-family);
+	font-size: inherit;
+}
+
+code {
+	color: var(--color-foreground--75);
 }
 
 :focus,
@@ -295,28 +312,6 @@ body {
 ::-webkit-scrollbar {
 	width: var(--graph-column-scrollbar-thickness);
 	height: var(--graph-column-scrollbar-thickness);
-}
-
-::-webkit-scrollbar-corner {
-	background-color: transparent !important;
-}
-
-::-webkit-scrollbar-thumb {
-	background-color: transparent;
-	border-color: inherit;
-	// stylelint-disable-next-line property-disallowed-list -- arbitrary physical side of a clipped paint-trick border
-	border-right-style: inset;
-	// stylelint-disable-next-line property-disallowed-list -- arbitrary physical side of a clipped paint-trick border
-	border-right-width: calc(100vw + 100vh);
-	border-radius: unset !important;
-
-	&:hover {
-		border-color: var(--vscode-scrollbarSlider-hoverBackground);
-	}
-
-	&:active {
-		border-color: var(--vscode-scrollbarSlider-activeBackground);
-	}
 }
 
 a {
