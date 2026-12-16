@@ -276,8 +276,9 @@ and `gitlens_launchpad` on each host, on a clone made with the same URL and toke
 open pull request from the branch `e2e/start-review-fixture` of the repository itself. The review worktree is checked
 against the tip of that branch, because neither host publishes a ref for a pull request's own head. For the Launchpad
 case, the host account connected to the test account must be the pull request's author; on Azure DevOps it can be a
-reviewer instead. A host whose pull request URL is not set is skipped, or fails under `E2E_REQUIRE_SIGNIN`; that failure,
-and the one for a URL of another shape or repository, comes before the editor starts and signs in. A failed Launchpad
+reviewer instead. A host whose repository URL, token or pull request URL is not set is skipped, or fails under
+`E2E_REQUIRE_SIGNIN`; that failure, and the one for a pull request URL of another shape or repository, comes before the
+editor starts and signs in. A failed Launchpad
 case prints no GitLens log lines: Launchpad reads the whole account, and they could name its other projects. Each host
 needs only its own integration connected, and costs one more sign-in per run.
 

@@ -23,6 +23,7 @@ const hosts: {
 	integration: string;
 	repository: TestRepository;
 	repoUrlVariable: string;
+	tokenSecret: string;
 	prUrl: string | undefined;
 	prUrlVariable: string;
 	prPath: string;
@@ -31,6 +32,7 @@ const hosts: {
 		integration: 'Bitbucket',
 		repository: bitbucketTestRepository,
 		repoUrlVariable: 'E2E_BITBUCKET_REPO_URL',
+		tokenSecret: 'GK_E2E_BITBUCKET_TOKEN',
 		prUrl: process.env.E2E_BITBUCKET_PR_URL?.trim(),
 		prUrlVariable: 'E2E_BITBUCKET_PR_URL',
 		prPath: 'pull-requests',
@@ -39,6 +41,7 @@ const hosts: {
 		integration: 'Azure DevOps',
 		repository: azureDevOpsTestRepository,
 		repoUrlVariable: 'E2E_AZURE_DEVOPS_REPO_URL',
+		tokenSecret: 'GK_E2E_AZURE_DEVOPS_TOKEN',
 		prUrl: process.env.E2E_AZURE_DEVOPS_PR_URL?.trim(),
 		prUrlVariable: 'E2E_AZURE_DEVOPS_PR_URL',
 		prPath: 'pullrequest',
@@ -47,7 +50,10 @@ const hosts: {
 
 mcpTest.use({ trace: 'off', video: 'off', screenshot: 'off' });
 
-for (const { integration, repository, repoUrlVariable, prUrl, prUrlVariable, prPath } of hosts) {
+for (const { integration, repository, repoUrlVariable, tokenSecret, prUrl, prUrlVariable, prPath } of hosts) {
+	const missing = [!repository.url && repoUrlVariable, !repository.token && tokenSecret, !prUrl && prUrlVariable]
+		.filter(Boolean)
+		.join(', ');
 	const clone = new TestRepositoryClone(`[5106-${integration}]`, repository);
 
 	const test = mcpTest.extend<object, { cloneCleanup: void }>({
@@ -64,10 +70,10 @@ for (const { integration, repository, repoUrlVariable, prUrl, prUrlVariable, prP
 				vscodeVersion: process.env.VSCODE_VERSION ?? 'stable',
 				signIn: { requiredIntegrations: [integration] },
 				setup: async () => {
-					if (!prUrl) throw new Error(`${prUrlVariable} is required (E2E_REQUIRE_SIGNIN) but not set`);
+					if (missing) throw new Error(`Required (E2E_REQUIRE_SIGNIN) but not set: ${missing}`);
 
 					const prPrefix = `${repository.url}/${prPath}/`;
-					if (!prUrl.startsWith(prPrefix) || !/^\d+$/.test(prUrl.slice(prPrefix.length))) {
+					if (!prUrl!.startsWith(prPrefix) || !/^\d+$/.test(prUrl!.slice(prPrefix.length))) {
 						throw new Error(`${prUrlVariable} must be ${repoUrlVariable} followed by /${prPath}/<number>`);
 					}
 
@@ -82,8 +88,7 @@ for (const { integration, repository, repoUrlVariable, prUrl, prUrlVariable, prP
 		test.describe.configure({ mode: 'serial', retries: 0 });
 		test.slow();
 		test.skip(!canSignIn(), 'GK_E2E_ACCESS_TOKEN_COOKIE is not set');
-		test.skip(!repository.url, `${repoUrlVariable} is not set`);
-		test.skip(!prUrl && !process.env.E2E_REQUIRE_SIGNIN, `${prUrlVariable} is not set`);
+		test.skip(Boolean(missing) && !process.env.E2E_REQUIRE_SIGNIN, `Not set: ${missing}`);
 
 		test.beforeEach(async ({ vscode }) => {
 			await vscode.gitlens.resetUI();
