@@ -593,11 +593,8 @@ jobs:
             - name: Self-test the secret scan
               run: node --test scripts/__tests__/e2eScanForSecrets.test.mjs
 
-            # The credentials exist in this step and the scan below only. E2E_REQUIRE_SIGNIN turns a missing cookie,
-            # GitHub or GitLab URL, or Bitbucket or Azure DevOps URL or token into a failure instead of a silent skip; no
-            # --pass-with-no-tests, so a job that matches no spec fails instead of going green. --retries=0 regardless of
-            # the config's CI default: a retry starts a new worker, and every worker sign-in mints a token the backend
-            # never expires.
+            # KEEP: E2E_REQUIRE_SIGNIN fails the run on a missing credential or URL, and without --pass-with-no-tests so does an empty run
+            # KEEP: --retries=0, because a retry starts a new worker and each worker sign-in mints a token the backend never expires
             - name: Run signed-in E2E tests (staging)
               env:
                   GK_E2E_ENV: staging
@@ -611,7 +608,7 @@ jobs:
                   GK_E2E_GITHUB_TOKEN: ${{ secrets.GK_E2E_GITHUB_TOKEN }}
                   # A deploy token read-only on the private GitLab test project (E2E_GITLAB_REPO_URL), to clone it
                   GK_E2E_GITLAB_TOKEN: ${{ secrets.GK_E2E_GITLAB_TOKEN }}
-                  # Read-only on the private Bitbucket and Azure DevOps test repositories, to clone them
+                  # KEEP: both tokens must stay read-only on their private test repositories
                   GK_E2E_BITBUCKET_TOKEN: ${{ secrets.GK_E2E_BITBUCKET_TOKEN }}
                   GK_E2E_AZURE_DEVOPS_TOKEN: ${{ secrets.GK_E2E_AZURE_DEVOPS_TOKEN }}
                   # Public values, kept as variables so failures stay readable
