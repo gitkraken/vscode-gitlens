@@ -1235,7 +1235,7 @@ suite('GitHubApi.searchPullRequestsPage', () => {
 			assert.equal(shared.requests.length, 2, 'both searches shared the page and its smaller retry');
 		});
 
-		test('shares one request between identical concurrent searches', async () => {
+		test('shares one request and its capture between identical concurrent searches', async () => {
 			const { config, requests } = serve({ rows: { scopeOpen: range(1, 50) } });
 			const api = new GitHubApi(config);
 
@@ -1246,6 +1246,15 @@ suite('GitHubApi.searchPullRequestsPage', () => {
 
 			assert.equal(requests.length, 1);
 			assert.deepEqual(a?.cursor, b?.cursor);
+			assert.ok(a?.values.length);
+			assert.ok(b?.values.length);
+			const { capturedAt, captureId } = a.values[0];
+			assert.equal(typeof capturedAt, 'number');
+			assert.ok(captureId);
+			for (const pr of [...a.values, ...b.values]) {
+				assert.equal(pr.capturedAt, capturedAt);
+				assert.equal(pr.captureId, captureId);
+			}
 		});
 	});
 });

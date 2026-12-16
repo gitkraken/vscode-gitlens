@@ -73,6 +73,13 @@ function createIssue(
 const member = { login: 'eamodio', avatarUrl: 'https://avatars/eamodio', url: 'https://github.com/eamodio' };
 
 suite('fromGitHubIssue', () => {
+	test('leaves read provenance absent when the source has no capture', () => {
+		const issue = fromGitHubIssue(createIssue(1, member), provider);
+
+		assert.equal(issue.capturedAt, undefined);
+		assert.equal(issue.captureId, undefined);
+	});
+
 	test('maps a null author to undefined rather than throwing', () => {
 		const issue = fromGitHubIssue(createIssue(2701, null), provider);
 
