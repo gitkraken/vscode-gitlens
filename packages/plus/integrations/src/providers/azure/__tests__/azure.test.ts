@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import { readCaptureFrom } from '@gitkraken/provider-apis/read-provenance';
 import { suite, test } from 'mocha';
 import { createRemoteProviderMatcher } from '@gitlens/git/remotes/matcher.js';
 import { advanceClock, restoreClock } from '../../../__tests__/clock.js';
@@ -69,6 +70,45 @@ function getPullRequestForBranch(api: AzureDevOpsApi, baseUrl: string, owner: st
 const forkRepositoryRoute = 'https://dev.azure.com/myorg/_apis/git/repositories/fork-repository-id';
 
 suite('AzureDevOpsApi pull requests', () => {
+	test('preserves the request capture on a pull request read by number', async () => {
+		const source = pullRequest();
+		const startedAt = 1000;
+		let now = startedAt;
+		const api = new AzureDevOpsApi({
+			fetch: input => {
+				assert.equal(input.toString(), 'https://dev.azure.com/myorg/Project/_apis/git/pullrequests/5');
+				now++;
+				const response = Object.assign(
+					new Response(null, { headers: { 'content-type': 'application/json' } }),
+					{
+						json: () => Promise.resolve(source),
+					},
+				);
+				return Promise.resolve(response);
+			},
+			wrapForForcedInsecureSSL: (_ignore, fn) => Promise.resolve(fn()),
+		});
+
+		const realNow = Date.now;
+		Date.now = () => now;
+		let pr;
+		try {
+			pr = await api.getPullRequest(azureProvider, azureToken, 'myorg', 'Project/_git/Repo', '5', {
+				baseUrl: 'https://dev.azure.com',
+			});
+		} finally {
+			Date.now = realNow;
+		}
+
+		assert.ok(pr);
+		assert.equal(pr.id, '5');
+		const capture = readCaptureFrom(source);
+		assert.ok(capture);
+		assert.equal(capture.capturedAt, startedAt);
+		assert.equal(pr.capturedAt, capture.capturedAt);
+		assert.equal(pr.captureId, capture.captureId);
+	});
+
 	test('builds the repository urls without any extra request', async () => {
 		const { config, requests } = configForPullRequest(pullRequest());
 		const api = new AzureDevOpsApi(config);

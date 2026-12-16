@@ -106,6 +106,48 @@ suite('GitHubApi.getPullRequestsBatch', () => {
 		);
 	});
 
+	test('keeps the request capture on data returned with GraphQL errors', async () => {
+		const { config } = batchServe(
+			{
+				p0: { pullRequest: gitHubPullRequest(1) },
+				p1: { pullRequest: null },
+				p2: { pullRequest: gitHubPullRequest(2) },
+			},
+			[{ type: 'NOT_FOUND', path: ['p1', 'pullRequest'] }],
+		);
+		const startedAt = 1000;
+		let now = startedAt;
+		const api = new GitHubApi({
+			...config,
+			fetch: (...args) => {
+				now++;
+				return config.fetch(...args);
+			},
+		});
+
+		const realNow = Date.now;
+		Date.now = () => now;
+		let results;
+		try {
+			results = await api.getPullRequestsBatch(provider, token, [
+				{ owner: 'o', repo: 'a', number: 1 },
+				{ owner: 'o', repo: 'a', number: 999 },
+				{ owner: 'o', repo: 'b', number: 2 },
+			]);
+		} finally {
+			Date.now = realNow;
+		}
+
+		const [first, missing, second] = results;
+		assert.ok(first.status === 'fulfilled' && first.value);
+		assert.ok(second.status === 'fulfilled' && second.value);
+		assert.deepEqual(missing, { status: 'fulfilled', value: undefined });
+		assert.strictEqual(first.value.capturedAt, startedAt);
+		assert.strictEqual(second.value.capturedAt, startedAt);
+		assert.ok(first.value.captureId);
+		assert.strictEqual(second.value.captureId, first.value.captureId);
+	});
+
 	test('a target that fails on its own — e.g. SAML — rejects only that slot', async () => {
 		// GitHub answers a SAML-enforcing org with HTTP 200: the other alias's data, plus a FORBIDDEN for the one
 		// the token isn't authorized for. The token still worked, so this must not throw the whole batch, and
