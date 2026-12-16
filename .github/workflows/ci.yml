@@ -618,9 +618,7 @@ jobs:
                   E2E_GITHUB_PR_URL: ${{ vars.E2E_GITHUB_PR_URL }}
                   E2E_GITLAB_REPO_URL: ${{ vars.E2E_GITLAB_REPO_URL }}
                   E2E_BITBUCKET_REPO_URL: ${{ vars.E2E_BITBUCKET_REPO_URL }}
-                  E2E_BITBUCKET_PR_URL: ${{ vars.E2E_BITBUCKET_PR_URL }}
                   E2E_AZURE_DEVOPS_REPO_URL: ${{ vars.E2E_AZURE_DEVOPS_REPO_URL }}
-                  E2E_AZURE_DEVOPS_PR_URL: ${{ vars.E2E_AZURE_DEVOPS_PR_URL }}
                   # KEEP: outside the regular report dir, where the scan below covers it
                   GL_E2E_REPORT_DIR: ${{ github.workspace }}/out/e2e-report-signed-in
               run: >

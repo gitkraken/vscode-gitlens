@@ -271,16 +271,15 @@ the URL, not authenticated (401), refused (403), not found (404), host unreachab
 readable without a token. A 401 or 403 can also mean that the URL points to another or renamed repository.
 
 The Bitbucket and Azure DevOps pull request spec (`mcpGitlensStartReviewSignedIn.test.ts`) checks `gitlens_start_review`
-and `gitlens_launchpad` on each host, on a clone made with the same URL and token. It also needs `E2E_BITBUCKET_PR_URL`
-(`<repository URL>/pull-requests/<number>`) and `E2E_AZURE_DEVOPS_PR_URL` (`<repository URL>/pullrequest/<number>`): an
-open pull request from the branch `e2e/start-review-fixture` of the repository itself. The review worktree is checked
-against the tip of that branch, because neither host publishes a ref for a pull request's own head. For the Launchpad
-case, the host account connected to the test account must be the pull request's author; on Azure DevOps it can be a
-reviewer instead. A host whose repository URL, token or pull request URL is not set is skipped, or fails under
-`E2E_REQUIRE_SIGNIN`; that failure, and the one for a pull request URL of another shape or repository, comes before the
-editor starts and signs in. A failed Launchpad
-case prints no GitLens log lines: Launchpad reads the whole account, and they could name its other projects. Each host
-needs only its own integration connected, and costs one more sign-in per run.
+and `gitlens_launchpad` on each host, on a clone made with the same URL and token. It needs no other variable: the test
+repository itself carries the rest by convention, an open pull request (#1 on Bitbucket, !136 on Azure DevOps, whose
+numbers run across the organization) from its own branch `e2e/start-review-fixture`. If a pull request has to be
+recreated, update its number in the spec. The review worktree is checked against the tip of that branch, because neither
+host publishes a ref for a pull request's own head. For the Launchpad case, the host account connected to the test
+account must be the pull request's author; on Azure DevOps it can be a reviewer instead. A host whose repository URL or
+token is not set is skipped, or fails under `E2E_REQUIRE_SIGNIN` before the editor starts and signs in. A failed
+Launchpad case prints no GitLens log lines: Launchpad reads the whole account, and they could name its other projects.
+Each host needs only its own integration connected, and costs one more sign-in per run.
 
 The signed-in Start Work spec (`startWorkSignedIn.test.ts`) walks the wizard a person runs from the command palette on
 the same clone and issue, so it needs `E2E_GITHUB_REPO_URL` and `E2E_GITHUB_ISSUE_URL` (and the token for a private
@@ -361,9 +360,9 @@ In CI, `@signed-in` specs run only in the `e2e-signed-in` job of `ci.yml`; the r
   the GitLab deploy token and the Bitbucket access token are each scoped to one repository, the Azure DevOps PAT to one
   organization, and the service token can be reissued;
 - reads `E2E_REQUIRED_INTEGRATIONS`, the `E2E_GITHUB_*` URLs and `E2E_GITLAB_REPO_URL` from repository variables, and
-  the Bitbucket and Azure DevOps repository and pull request URLs from the Environment's; a missing cookie, GitHub or
-  GitLab URL, or Bitbucket or Azure DevOps URL or token fails the run instead of skipping it
-  (`E2E_REQUIRE_SIGNIN`), while an unset `E2E_REQUIRED_INTEGRATIONS` falls back to its default list;
+  `E2E_BITBUCKET_REPO_URL` and `E2E_AZURE_DEVOPS_REPO_URL` from the Environment's; a missing cookie, GitHub or GitLab
+  URL, or Bitbucket or Azure DevOps URL or token fails the run instead of skipping it (`E2E_REQUIRE_SIGNIN`), while an
+  unset `E2E_REQUIRED_INTEGRATIONS` falls back to its default list;
 - runs with `--retries=0` whatever the config's CI default — a retry starts a new worker, and every worker sign-in
   mints a token the backend never expires;
 - builds a pre-release bundle (so GitLens honors `gitkraken.env`) and signs in to staging;

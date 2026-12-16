@@ -16,7 +16,7 @@ import { quickInputSelector } from '../pageObjects/components/quickPick.js';
 
 const launchpadTitle = 'gitlens_launchpad returns the pull request';
 
-// KEEP: the fixture repositories' contract — neither host publishes a ref for the pull request's own head
+// KEEP: this branch and the `prPath`s below are the fixture repositories' contract — neither host publishes a ref for the pull request's head
 const prBranch = 'e2e/start-review-fixture';
 
 const hosts: {
@@ -24,8 +24,6 @@ const hosts: {
 	repository: TestRepository;
 	repoUrlVariable: string;
 	tokenSecret: string;
-	prUrl: string | undefined;
-	prUrlVariable: string;
 	prPath: string;
 }[] = [
 	{
@@ -33,27 +31,22 @@ const hosts: {
 		repository: bitbucketTestRepository,
 		repoUrlVariable: 'E2E_BITBUCKET_REPO_URL',
 		tokenSecret: 'GK_E2E_BITBUCKET_TOKEN',
-		prUrl: process.env.E2E_BITBUCKET_PR_URL?.trim(),
-		prUrlVariable: 'E2E_BITBUCKET_PR_URL',
-		prPath: 'pull-requests',
+		prPath: 'pull-requests/1',
 	},
 	{
 		integration: 'Azure DevOps',
 		repository: azureDevOpsTestRepository,
 		repoUrlVariable: 'E2E_AZURE_DEVOPS_REPO_URL',
 		tokenSecret: 'GK_E2E_AZURE_DEVOPS_TOKEN',
-		prUrl: process.env.E2E_AZURE_DEVOPS_PR_URL?.trim(),
-		prUrlVariable: 'E2E_AZURE_DEVOPS_PR_URL',
-		prPath: 'pullrequest',
+		prPath: 'pullrequest/136',
 	},
 ];
 
 mcpTest.use({ trace: 'off', video: 'off', screenshot: 'off' });
 
-for (const { integration, repository, repoUrlVariable, tokenSecret, prUrl, prUrlVariable, prPath } of hosts) {
-	const missing = [!repository.url && repoUrlVariable, !repository.token && tokenSecret, !prUrl && prUrlVariable]
-		.filter(Boolean)
-		.join(', ');
+for (const { integration, repository, repoUrlVariable, tokenSecret, prPath } of hosts) {
+	const prUrl = `${repository.url}/${prPath}`;
+	const missing = [!repository.url && repoUrlVariable, !repository.token && tokenSecret].filter(Boolean).join(', ');
 	const clone = new TestRepositoryClone(`[5106-${integration}]`, repository);
 
 	const test = mcpTest.extend<object, { cloneCleanup: void }>({
@@ -71,11 +64,6 @@ for (const { integration, repository, repoUrlVariable, tokenSecret, prUrl, prUrl
 				signIn: { requiredIntegrations: [integration] },
 				setup: async () => {
 					if (missing) throw new Error(`Required (E2E_REQUIRE_SIGNIN) but not set: ${missing}`);
-
-					const prPrefix = `${repository.url}/${prPath}/`;
-					if (!prUrl!.startsWith(prPrefix) || !/^\d+$/.test(prUrl!.slice(prPrefix.length))) {
-						throw new Error(`${prUrlVariable} must be ${repoUrlVariable} followed by /${prPath}/<number>`);
-					}
 
 					return clone.create(await createTmpDir());
 				},
@@ -123,7 +111,7 @@ for (const { integration, repository, repoUrlVariable, tokenSecret, prUrl, prUrl
 
 			expect(started.prUrl, 'the reported pull request is the requested one').toBe(prUrl);
 			expect(started.branchName, 'branch named after the pull request and its source branch').toBe(
-				`pr/${prUrl!.split('/').pop()}-${prBranch}`,
+				`pr/${prUrl.split('/').pop()}-${prBranch}`,
 			);
 			expect(localBranches(clone.path!), 'the branch now exists in git').toContain(started.branchName);
 
