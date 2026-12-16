@@ -156,17 +156,23 @@ export abstract class IssuesIntegration<
 		const { id, cloud } = session;
 		const key = sessionPublicationKey(id, cloud);
 		// A caller can retain a resolved session across awaits that publish a different credential.
+		const credential = this._actualCredentials.get(key);
 		const ownsCredential =
 			!this._discoveryDisposed &&
-			(this._actualCredentials.has(key)
-				? this._actualCredentials.get(key)?.accessToken === session.accessToken
+			(credential != null
+				? credential.accessToken === session.accessToken
 				: !this._retiredCredentialVariants.has(cloud));
+		if (ownsCredential && credential == null) {
+			this._actualCredentials.set(key, { cloud: cloud, accessToken: session.accessToken });
+		}
 		// An explicit actual-session selector avoids retiring secondary ownership when only the primary changes.
 		const generation = this.getSessionDiscoveryGeneration(id, id, cloud);
 		return () => ownsCredential && this.getSessionDiscoveryGeneration(id, id, cloud) === generation;
 	}
 
 	protected clearDiscoveryCaches(): void {}
+
+	protected onDiscoveryTokenRetired?(_accessToken: string): void;
 
 	protected async getPinnedWriteSession(
 		connection: ConfiguredIntegrationDescriptor,
@@ -236,15 +242,29 @@ export abstract class IssuesIntegration<
 			this._globalRetirement = stamp;
 			this.clearDiscoveryCaches();
 		}
+		const replacedTokens = new Set<string>();
 		for (const id of [publication.session?.id, publication.previousSessionId]) {
 			if (id != null) {
 				this._actualPublications.set(sessionPublicationKey(id, cloud), stamp);
 				for (const variant of cloud == null ? [true, false] : [cloud]) {
-					this._actualCredentials.set(sessionPublicationKey(id, variant), {
+					const key = sessionPublicationKey(id, variant);
+					const previousToken = this._actualCredentials.get(key)?.accessToken;
+					if (previousToken != null && previousToken !== publication.session?.accessToken) {
+						replacedTokens.add(previousToken);
+					}
+					this._actualCredentials.set(key, {
 						cloud: variant,
 						accessToken: id === publication.session?.id ? publication.session.accessToken : undefined,
 					});
 				}
+			}
+		}
+		for (const token of replacedTokens) {
+			if (
+				token !== this._session?.accessToken &&
+				![...this._actualCredentials.values()].some(credential => credential.accessToken === token)
+			) {
+				this.onDiscoveryTokenRetired?.(token);
 			}
 		}
 		if (publication.connectionId != null) {

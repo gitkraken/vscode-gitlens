@@ -2,6 +2,7 @@ import * as assert from 'node:assert/strict';
 import { suite, teardown, test } from 'mocha';
 import { RequestRateLimitError } from '@gitlens/git/errors.js';
 import type { IssueShape } from '@gitlens/git/models/issue.js';
+import { defer } from '@gitlens/utils/promise.js';
 import type { ProviderAuthenticationSession } from '../authentication/models.js';
 import { toCloudIntegrationType } from '../authentication/models.js';
 import type { IntegrationIds } from '../constants.js';
@@ -1783,7 +1784,7 @@ suite('Tracker project cache (#5907)', () => {
 			_autolinks: Map<string, { autolinks: { prefix?: string }[]; complete?: boolean }>;
 			_autolinksBuilds: Map<string, Promise<{ prefix?: string }[]>>;
 			_projects: DiscoveryCache<{ key: string }[]>;
-			_projectEvictions: Map<string, number>;
+			_projectEvictions: Map<string, { count: number }>;
 			buildAutolinks: (session: ProviderAuthenticationSession) => Promise<{ prefix?: string }[]>;
 			buildAutolinksCore: (session: ProviderAuthenticationSession) => Promise<{ prefix?: string }[]>;
 			getProviderProjectsForResourcesWithMetadata: (
@@ -1858,11 +1859,207 @@ suite('Tracker project cache (#5907)', () => {
 			service.dispose();
 		});
 
+		async function jiraCloudWithSecondary() {
+			const jira = await jiraCloud();
+			const { service, runtime, integration, state } = jira;
+			const internals = integration as unknown as JiraCloudInternals;
+			const primary = internals._session;
+			let accessToken = primary.accessToken;
+			runtime.account.fetchGkApi = async path => {
+				assert.equal(path, 'v1/provider-tokens/tokens/t2');
+				return Response.json({
+					data: { tokenId: 't2', provider: 'jira', type: 'oauth', accessToken: accessToken, expiresIn: 120 },
+				});
+			};
+			await service.forceRefreshIfRequested(integration, true, 't2', { throwOnFailure: true });
+			state.deleted.add('ALPHA');
+			const project = { ...state.projects[0], resourceId: site.id };
+			return {
+				...jira,
+				internals: internals,
+				primary: primary,
+				readSecondary: () => integration.getIssuesForProject(project, undefined, 't2'),
+				expireSecondary: (nextToken: string) => {
+					accessToken = nextToken;
+					advanceClock(121_000);
+				},
+			};
+		}
+
+		test('secondary issue reads release only retired eviction counts across token refreshes', async () => {
+			const { service, integration, internals, primary, readSecondary, expireSecondary } =
+				await jiraCloudWithSecondary();
+			try {
+				assert.deepEqual(await readSecondary(), []);
+				assert.equal(internals._projectEvictions.get(primary.accessToken)?.count, 1);
+
+				for (const token of ['secondary-1', 'secondary-2', 'secondary-3']) {
+					expireSecondary(token);
+					assert.deepEqual(await readSecondary(), []);
+					assert.equal((await integration.getResourcesForUserResult('t2'))?.value?.[0]?.id, site.id);
+					assert.deepEqual(
+						[...internals._projectEvictions],
+						[
+							[primary.accessToken, { count: 1 }],
+							[token, { count: 1 }],
+						],
+					);
+					assert.equal(internals._session, primary);
+				}
+			} finally {
+				service.dispose();
+			}
+		});
+
+		test('a secondary eviction count survives until the last account sharing its token retires', async () => {
+			const { service, integration, internals, primary, readSecondary, expireSecondary } =
+				await jiraCloudWithSecondary();
+			try {
+				expireSecondary('shared-secondary');
+				assert.deepEqual(await readSecondary(), []);
+				const sibling = { ...primary, id: 't3', accessToken: 'shared-secondary' };
+				integration.onSessionPublishing({ session: sibling, connectionId: sibling.id });
+				expireSecondary('replacement');
+				assert.deepEqual(await readSecondary(), []);
+				assert.equal(internals._projectEvictions.get(sibling.accessToken)?.count, 1);
+				integration.onSessionPublishing({
+					previousSessionId: sibling.id,
+					connectionId: sibling.id,
+					cloud: true,
+				});
+				assert.equal(internals._projectEvictions.has(sibling.accessToken), false);
+				assert.equal(internals._projectEvictions.get('replacement')?.count, 1);
+			} finally {
+				service.dispose();
+			}
+		});
+
+		test('the first refresh of a stored secondary releases its eviction count', async () => {
+			const { service, runtime, state, integration, internals, primary, readSecondary, expireSecondary } =
+				await jiraCloudWithSecondary();
+			try {
+				const stored = {
+					...primary,
+					id: 't3',
+					accessToken: 'stored-secondary',
+					expiresAt: new Date(Date.now() + 360_000),
+				};
+				await runtime.storage.storeSecret('integration.auth.cloud:jira|t3', JSON.stringify(stored));
+				const project = { id: 'p1', key: 'ALPHA', name: 'Alpha', resourceId: site.id };
+				const release = defer<void>();
+				state.projectsGate = release.promise;
+				const reads = state.projectReads;
+				const discovery = integration.getProjectsForResourcesWithMetadataResult(
+					[{ ...site, key: site.id }],
+					't3',
+				);
+				await until(() => state.projectReads > reads, 'the stored account started project discovery');
+				const readStored = () => integration.getIssuesForProject(project, undefined, 't3');
+				assert.deepEqual(await readStored(), []);
+
+				expireSecondary(stored.accessToken);
+				assert.deepEqual(await readSecondary(), []);
+				expireSecondary('replacement');
+				assert.deepEqual(await readSecondary(), []);
+				release.fulfill();
+				assert.equal((await discovery)?.value?.values[0]?.key, 'ALPHA');
+				assert.equal(internals._projects.peek(`${stored.accessToken}:${site.id}`), undefined);
+				assert.equal(internals._projectEvictions.get(stored.accessToken)?.count, 2);
+				advanceClock(121_000);
+
+				runtime.account.fetchGkApi = async path => {
+					assert.equal(path, 'v1/provider-tokens/tokens/t3');
+					return Response.json({
+						data: {
+							tokenId: 't3',
+							provider: 'jira',
+							type: 'oauth',
+							accessToken: 'stored-replacement',
+							expiresIn: 120,
+						},
+					});
+				};
+				assert.deepEqual(await readStored(), []);
+				assert.equal(internals._projectEvictions.has(stored.accessToken), false);
+				assert.equal(internals._projectEvictions.get('replacement')?.count, 1);
+			} finally {
+				service.dispose();
+			}
+		});
+
+		function holdMissingProjectResponse(integration: IssuesIntegration) {
+			const started = defer<void>();
+			const response = defer<never>();
+			stubApi(integration, {
+				getJiraResourcesForCurrentUser: () => Promise.resolve([site]),
+				getIssuesForProjectPaged: () => {
+					started.fulfill();
+					return response.promise;
+				},
+			});
+			return { started: started, response: response };
+		}
+
+		test('a late secondary issue response fences project discovery by an owner of the same token', async () => {
+			const { service, state, integration, internals, primary, readSecondary, expireSecondary } =
+				await jiraCloudWithSecondary();
+			try {
+				const release = defer<void>();
+				state.projectsGate = release.promise;
+				const reads = state.projectReads;
+				const discovery = integration.getProjectsForResourcesWithMetadataResult([{ ...site, key: site.id }]);
+				await until(() => state.projectReads > reads, 'the primary started project discovery');
+				const { started, response } = holdMissingProjectResponse(integration);
+				const late = readSecondary();
+				await started.promise;
+				expireSecondary('new-secondary');
+				assert.equal((await integration.getResourcesForUserResult('t2'))?.value?.[0]?.id, site.id);
+				response.cancel(missingProjectError(state.projects[0].key));
+				assert.deepEqual(await late, []);
+				release.fulfill();
+				assert.equal((await discovery)?.value?.values[0]?.key, 'ALPHA');
+				assert.equal(internals._projects.peek(`${primary.accessToken}:${site.id}`), undefined);
+			} finally {
+				service.dispose();
+			}
+		});
+
+		for (const reuse of [false, true]) {
+			test(`a late missing-project response cannot mutate a retired secondary counter (token reused: ${reuse})`, async () => {
+				const { service, state, integration, internals, readSecondary, expireSecondary } =
+					await jiraCloudWithSecondary();
+				try {
+					expireSecondary('old-secondary');
+					assert.deepEqual(await readSecondary(), []);
+					const { started, response } = holdMissingProjectResponse(integration);
+					const late = readSecondary();
+					await started.promise;
+					expireSecondary('new-secondary');
+					assert.equal((await integration.getResourcesForUserResult('t2'))?.value?.[0]?.id, site.id);
+					assert.equal(internals._projectEvictions.has('old-secondary'), false);
+					if (reuse) {
+						expireSecondary('old-secondary');
+						stubApi(integration, {
+							getIssuesForProjectPaged: () => Promise.reject(missingProjectError(state.projects[0].key)),
+						});
+						assert.deepEqual(await readSecondary(), []);
+						assert.equal(internals._projectEvictions.get('old-secondary')?.count, 1);
+					}
+
+					response.cancel(missingProjectError(state.projects[0].key));
+					assert.deepEqual(await late, []);
+					assert.equal(internals._projectEvictions.get('old-secondary')?.count, reuse ? 1 : undefined);
+				} finally {
+					service.dispose();
+				}
+			});
+		}
+
 		test('a drop forgets the eviction counts along with the lists they fenced (#6176)', async () => {
 			const { service, integration, internals, earlier, release } = await evictBetaDuringRebuild();
 			release();
 			await earlier;
-			assert.equal(internals._projectEvictions.get('tok-1'), 1, 'the eviction moved the count');
+			assert.equal(internals._projectEvictions.get('tok-1')?.count, 1, 'the eviction moved the count');
 
 			integration.invalidateDiscoveryCaches();
 			assert.equal(internals._projectEvictions.size, 0, 'no token is kept past the drop');
