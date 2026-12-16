@@ -1227,6 +1227,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	// `save-last`: the payload is always the complete filters snapshot, so a hidden webview only ever
 	// needs the newest one — see `GraphFiltersService.onDidChange`.
 	private readonly _filtersChangedEvent = createRpcEvent<GraphFiltersState>('filtersChanged', 'save-last');
+	private _lastFiltersState: GraphFiltersState | undefined;
 	// `save-last`: the payload is always the complete per-panel WIP-drafts slice, so a hidden webview
 	// only ever needs the newest one — see `GraphWipService.onDraftsChanged`.
 	private readonly _wipDraftsChangedEvent = createRpcEvent<Record<string, StoredGraphWipDraft> | undefined>(
@@ -1328,7 +1329,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 				setIncludedRefs: (branchesVisibility, refs) =>
 					this.updateIncludeOnlyRefs(this.filtersRepoPath, branchesVisibility, refs),
 				reset: () => this.resetFilters(this.filtersRepoPath),
-				onDidChange: this._filtersChangedEvent.subscribe(buffer, tracker),
+				onDidChange: this._filtersChangedEvent.subscribe(buffer, tracker, () => this._lastFiltersState),
 			},
 			graphInspect: graphInspect,
 			search: this._searchService.createServices(buffer, tracker).search,
@@ -4673,7 +4674,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	 *  with it) — that's the two-phase continuation publishing refs it already has in hand. */
 	private async fireFiltersChanged(includeOnlyRefs?: GraphIncludeOnlyRefs): Promise<void> {
 		if (includeOnlyRefs != null) {
-			this._filtersChangedEvent.fire(await this.getFiltersState(includeOnlyRefs));
+			await this.publishFiltersState(includeOnlyRefs);
 			return;
 		}
 
@@ -4681,7 +4682,16 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	}
 
 	private async runFireFiltersChanged(): Promise<void> {
-		this._filtersChangedEvent.fire(await this.getFiltersState());
+		await this.publishFiltersState();
+	}
+
+	private async publishFiltersState(includeOnlyRefs?: GraphIncludeOnlyRefs): Promise<void> {
+		const repository = this.repository;
+		const state = await this.getFiltersState(includeOnlyRefs);
+		if (this.repository !== repository) return;
+
+		this._lastFiltersState = state;
+		this._filtersChangedEvent.fire(state);
 	}
 
 	@trace()
@@ -5113,7 +5123,8 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	): Promise<{ refs: GraphIncludeOnlyRefs; continuation?: Promise<GraphIncludeOnlyRefs | undefined> }> {
 		this.cancelOperation('computeIncludedRefs');
 
-		if (graph == null) {
+		// KEEP: GitHub-backed refs carry no ids, so an id-keyed include set would hide every row but HEAD's
+		if (graph == null || this.repository?.virtual) {
 			this._includedRefTipShas = undefined;
 			return { refs: {} };
 		}
@@ -6252,6 +6263,8 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 		if (data != null) {
 			const includedRefsResult = await this.getIncludedRefs(filters, data, { timeout: 100 });
 			refsVisibility.includeOnlyRefs = includedRefsResult.refs;
+			// KEEP: this state carries newer filters, and a late subscriber gets it from the state catch-up
+			this._lastFiltersState = undefined;
 			// Two-phase: the bootstrap ships whatever resolved inside the budget; the slow merge-target
 			// resolve lands later and pushes a SECOND complete snapshot over the filters event.
 			void includedRefsResult.continuation?.then(refs => {
@@ -6986,6 +6999,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	private resetRepositoryState() {
 		this._getBranchesAndTagsTips = undefined;
 		this._includedRefTipShas = undefined;
+		this._lastFiltersState = undefined;
 		this._data.resetStateNotify();
 		this._producers.setLastSentBranchState(undefined);
 		// The publisher's cursors are reset by `setGraph(undefined)` → `onGraphIdentityChanged` below.

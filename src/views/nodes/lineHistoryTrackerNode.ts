@@ -1,5 +1,5 @@
-import type { Disposable, Selection } from 'vscode';
-import { l10n, TreeItem, TreeItemCollapsibleState, window } from 'vscode';
+import type { Selection, TextEditorSelectionChangeEvent } from 'vscode';
+import { Disposable, l10n, TreeItem, TreeItemCollapsibleState, window } from 'vscode';
 import { deletedOrMissing } from '@gitlens/git/models/revision.js';
 import { isBranchReference } from '@gitlens/git/utils/reference.utils.js';
 import { isSha } from '@gitlens/git/utils/revision.utils.js';
@@ -13,6 +13,7 @@ import type { GitCommitish } from '../../git/gitUri.js';
 import { GitUri, unknownGitUri } from '../../git/gitUri.js';
 import { showReferencePicker } from '../../quickpicks/referencePicker.js';
 import { setContext } from '../../system/-webview/context.js';
+import { hasSameEffectiveLines } from '../../system/-webview/vscode/range.js';
 import { gate } from '../../system/decorators/gate.js';
 import type { LinesChangeEvent } from '../../trackers/lineTracker.js';
 import type { FileHistoryView } from '../fileHistoryView.js';
@@ -150,30 +151,48 @@ export class LineHistoryTrackerNode extends SubscribeableViewNode<
 		await this.updateUri();
 		if (this.view.container.lineTracker.subscribed(this)) return undefined;
 
-		const onActiveLinesChanged = debounce(this.onActiveLinesChanged.bind(this), 250);
+		const onLinesChanged = debounce(this.onLinesChanged.bind(this), 250);
 
 		return this.view.container.lineTracker.subscribe(
 			this,
-			weakEvent(
-				this.view.container.lineTracker.onDidChangeActiveLines,
-				(e: LinesChangeEvent) => {
-					if (e.pending) return;
+			Disposable.from(
+				weakEvent(
+					this.view.container.lineTracker.onDidChangeActiveLines,
+					(e: LinesChangeEvent) => {
+						if (e.pending) return;
 
-					onActiveLinesChanged(e);
-				},
-				this,
+						onLinesChanged(e);
+					},
+					this,
+				),
+				weakEvent(
+					window.onDidChangeTextEditorSelection,
+					(e: TextEditorSelectionChangeEvent) => {
+						// KEEP: LineTracker ignores a move within the same lines, but the effective range can change on one line
+						if (e.textEditor !== window.activeTextEditor || this._selection == null) return;
+						if (hasSameEffectiveLines(e.selections[0], this._selection)) return;
+
+						onLinesChanged(e);
+					},
+					this,
+				),
 			),
 		);
 	}
 
 	@trace({
 		args: e => ({
-			e: `editor=${e.editor?.document.uri.toString(true)}, selections=${e.selections
-				?.map(s => `[${s.anchor}-${s.active}]`)
-				.join(',')}, pending=${Boolean(e.pending)}, reason=${e.reason}`,
+			e:
+				'textEditor' in e
+					? `editor=${e.textEditor.document.uri.toString(true)}, selections=${e.selections
+							.map(s => `[${s.anchor.line}:${s.anchor.character}-${s.active.line}:${s.active.character}]`)
+							.join(',')}, reason=selection`
+					: `editor=${e.editor?.document.uri.toString(true)}, selections=${e.selections
+							?.map(s => `[${s.anchor}-${s.active}]`)
+							.join(',')}, pending=${Boolean(e.pending)}, reason=${e.reason}`,
 		}),
 	})
-	private onActiveLinesChanged(_e: LinesChangeEvent) {
+	private onLinesChanged(_e: LinesChangeEvent | TextEditorSelectionChangeEvent) {
 		void this.triggerChange();
 	}
 

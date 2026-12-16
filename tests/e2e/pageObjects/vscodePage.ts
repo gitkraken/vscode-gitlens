@@ -314,6 +314,19 @@ export class VSCodePage {
 		);
 	}
 
+	async getActiveSelection(): Promise<{ anchor: [number, number]; active: [number, number] }> {
+		return this.evaluate(vscode => {
+			const editor = vscode.window.activeTextEditor;
+			if (editor == null) throw new Error('No active editor');
+
+			const { anchor, active } = editor.selection;
+			return Promise.resolve({
+				anchor: [anchor.line, anchor.character] as [number, number],
+				active: [active.line, active.character] as [number, number],
+			});
+		});
+	}
+
 	async readClipboard(): Promise<string> {
 		return this.evaluate(vscode => Promise.resolve(vscode.env.clipboard.readText()));
 	}

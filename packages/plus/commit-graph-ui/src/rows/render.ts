@@ -787,7 +787,7 @@ function changesSquareColor(fill: ChangesSquareFill): string {
 		? 'var(--color-graph-stats-added)'
 		: fill === 'deleted'
 			? 'var(--color-graph-stats-deleted)'
-			: 'var(--color-graph-stats-track)';
+			: 'var(--changes-track)';
 }
 
 /**

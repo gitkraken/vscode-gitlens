@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [19.8.0] - 2026-12-15
+
 ### Added
 
 - Adds agent attribution &mdash; see which AI agent authored or assisted with each commit, recognized from the commit's author, committer and `Co-authored-by` trailers
@@ -96,6 +98,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes the _Commit Graph_'s lane fold tooltips and screen reader labels saying "1 commits" for a lane with one commit ([#6572](https://github.com/gitkraken/vscode-gitlens/issues/6572))
 - Fixes the _Commit Graph_ overview bar sometimes never marking a worktree's unpublished branch as unpushed for the rest of the session ([#6569](https://github.com/gitkraken/vscode-gitlens/issues/6569))
 - Fixes the _Commit Graph_ overview bar showing the merge target name and the HEAD icon in low contrast in light themes &mdash; they now use the same light-theme darkening as the graph's rows ([#6220](https://github.com/gitkraken/vscode-gitlens/issues/6220))
+- Fixes the selected _Commit Graph_ row being nearly unreadable in light themes with a dark selection color, such as Light+ and Visual Studio Light &mdash; branch and tag names, the message, author, date, SHA and changes now use the theme's selection text color
 - Fixes branch and tag names on a selected _Commit Graph_ row reading below 4.5:1 in light themes with a darker selection color, such as Solarized Light &mdash; names on a selected row are now darkened a little more, keeping their lane's hue ([#6222](https://github.com/gitkraken/vscode-gitlens/issues/6222))
 - Fixes translucent theme colors in the _Commit Graph_ being flattened onto the editor background instead of showing as the theme defines them
 - Fixes the _Commit Graph_'s branches and tags popover on a row's _+N_ pill running off the bottom of the view when a commit has many branches or tags &mdash; the list now fits the view and scrolls ([#6224](https://github.com/gitkraken/vscode-gitlens/issues/6224))
@@ -104,6 +107,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes comparisons in the _Search & Compare_ view not following `HEAD` or a branch after a commit or checkout &mdash; comparisons now update on their own, and a revision typed into the comparison pickers (e.g. `HEAD` or `HEAD~1`) is kept as typed instead of being pinned to the commit it pointed to ([#6583](https://github.com/gitkraken/vscode-gitlens/issues/6583), [#1795](https://github.com/gitkraken/vscode-gitlens/issues/1795))
 - Fixes the _Repositories_ view's _Stashes_, _Remotes_ and _Tags_ sections not updating until a manual refresh, such as after dropping a stash ([#4829](https://github.com/gitkraken/vscode-gitlens/issues/4829))
 - Fixes _Line History_ and _Show Commits in View_ including the next line when a selection ends at the start of a line ([#6317](https://github.com/gitkraken/vscode-gitlens/issues/6317))
+- Fixes the _Commit Graph_ often showing only the HEAD commit on vscode.dev and github.dev, with _Load More…_ doing nothing ([#6673](https://github.com/gitkraken/vscode-gitlens/issues/6673))
+- Fixes the _Commit Graph_ sometimes opening without its branch filter applied
+- Fixes commit details in the _Commit Graph_ saying "Unreachable" when the branches containing a commit aren't known, such as on vscode.dev and github.dev ([#6672](https://github.com/gitkraken/vscode-gitlens/issues/6672))
 - Fixes _Copy Link to File_ and _Copy Link to Code_ failing on vscode.dev and github.dev, and copying a link to a file that doesn't exist for some file names ([#6136](https://github.com/gitkraken/vscode-gitlens/issues/6136)) &mdash; thanks to pcbeingused33 ([@pcbeingused33](https://github.com/pcbeingused33)) for the diagnosis
 - Fixes editing a multi-line tooltip or hover format on the GitLens Settings page removing its line breaks &mdash; these formats now edit in a multi-line field; press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>Cmd</kbd>+<kbd>Enter</kbd> on macOS) or leave the field to apply ([#6232](https://github.com/gitkraken/vscode-gitlens/issues/6232))
 - Fixes GitLens repeatedly running a `claude` binary that macOS blocks, which showed a _"claude" Not Opened_ dialog when a window opened &mdash; GitLens now runs `claude` only when you have Claude Code sessions to check, stops after it fails to answer twice, and on macOS explains why with _Try Again_ and _Open Privacy & Security_ actions; the _Agents_ section of GitLens settings shows when it has stopped, with _Try Again_ ([#6582](https://github.com/gitkraken/vscode-gitlens/issues/6582), [#6626](https://github.com/gitkraken/vscode-gitlens/issues/6626))
@@ -7854,7 +7860,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release but still heavily a work in progress.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/v19.7.0...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/v19.8.0...HEAD
+[19.8.0]: https://github.com/gitkraken/vscode-gitlens/compare/v19.7.0...gitkraken:v19.8.0
 [19.7.0]: https://github.com/gitkraken/vscode-gitlens/compare/v19.6.1...gitkraken:v19.7.0
 [19.6.1]: https://github.com/gitkraken/vscode-gitlens/compare/v19.6.0...gitkraken:v19.6.1
 [19.6.0]: https://github.com/gitkraken/vscode-gitlens/compare/v19.5.0...gitkraken:v19.6.0

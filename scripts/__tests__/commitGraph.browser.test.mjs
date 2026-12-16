@@ -1024,6 +1024,26 @@ test('the tree is named by the host-set label, and by the default again once it 
 	assert.deepEqual(errors, []);
 });
 
+test('rows whose refs carry no ids all show under an empty include set, with no results bar message', async () => {
+	await load();
+	const actual = await page.evaluate(async () => {
+		const rows = [
+			{ ...row('a', ['b']), heads: [{ name: 'main', isCurrentHead: true }] },
+			{ ...row('b', ['c']), remotes: [{ name: 'main', owner: 'origin' }] },
+			row('c', []),
+		];
+		const graph = await mountGraph(rows, { refs: true });
+		graph.includeOnlyRefs = {};
+		await settle(graph);
+		return {
+			rows: [...graph.querySelectorAll('.gl-graph__row')].map(r => r.dataset.sha),
+			messages: graph.querySelectorAll('.gl-graph__results-bar-message').length,
+		};
+	});
+	assert.deepEqual(actual, { rows: ['a', 'b', 'c'], messages: 0 });
+	assert.deepEqual(errors, []);
+});
+
 test('the empty graph describes its state on the tree, is busy only while loading, and announces a failure and a filter that matches nothing', async () => {
 	await load();
 	const actual = await page.evaluate(async () => {

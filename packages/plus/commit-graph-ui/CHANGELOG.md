@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Added
 
 - `gl-graph-overview-bar` follows a right-to-left `dir` &mdash; its pills, edge fades, wheel pan and arrow keys mirror; the graph itself still expects `dir="ltr"`
+- `--gl-graph-on-selection-foreground` and `--gl-graph-on-selection-inactive-foreground` for drawing a selected row's text and icons in one colour, when the usual text and lane colours aren't readable on the selection; both are unset by default
 
 ### Changed
 

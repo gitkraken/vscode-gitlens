@@ -769,12 +769,14 @@ gl-commit-graph {
 		}
 
 		&.is-selected {
-			// Component-scoped tokens (rather than host-specific variables) so the window-unfocused override
-			// below is a single property swap, not a duplicated rule per consumer (this + the row-actions
-			// strip + its status badge, which inherit these through the row's descendants).
 			--row-selection-bg: var(--gl-graph-selection);
 			--row-selection-fg: var(--gl-graph-selection-foreground);
 			--row-background: var(--row-selection-bg);
+
+			// KEEP: read these only as `var(--row-on-selection, <default>)`; unset, they're invalid and the default applies.
+			--row-on-selection: var(--gl-graph-on-selection-foreground);
+			--row-on-selection-muted: color-mix(in srgb, var(--row-on-selection) 85%, transparent);
+			--row-on-selection-wash: color-mix(in srgb, var(--row-on-selection) 10%, transparent);
 
 			color: var(--row-selection-fg);
 			box-shadow: inset 0 0 0 var(--gl-graph-contrast-outline-width, 0) var(--color-graph-contrast-border);
@@ -964,6 +966,7 @@ gl-commit-graph {
 	.gl-graph__viewport.gl-graph--window-unfocused .gl-graph__row.is-selected {
 		--row-selection-bg: var(--gl-graph-selection-inactive);
 		--row-selection-fg: var(--gl-graph-selection-inactive-foreground);
+		--row-on-selection: var(--gl-graph-on-selection-inactive-foreground);
 	}
 
 	// Active-row focus ring — brightened to the active focus color whenever focus is anywhere IN the tree
@@ -981,6 +984,7 @@ gl-commit-graph {
 	.gl-graph__viewport .gl-graph__tree:not(:focus-within) .gl-graph__row.is-selected {
 		--row-selection-bg: var(--gl-graph-selection-inactive);
 		--row-selection-fg: var(--gl-graph-selection-inactive-foreground);
+		--row-on-selection: var(--gl-graph-on-selection-inactive-foreground);
 	}
 
 	// Row-action overlay: right-aligned button strip revealed on hover/selection/focus, fading the
@@ -1086,18 +1090,12 @@ gl-commit-graph {
 		display: inline-flex;
 	}
 
-	// Unpushed Push-to-Commit badge: colorized with the "ahead" decoration color so it reads as a badge
-	// at rest; hover still gets the toolbar bg.
 	.gl-graph__row-action.unpushed-push-button {
-		color: var(--branch-status-ahead-foreground);
+		color: var(--row-on-selection, var(--branch-status-ahead-foreground));
 	}
 
-	// Unpulled indicator: the read-only mirror of the push badge — a commit on HEAD's upstream that isn't in
-	// the local branch. Colorized with the "behind" decoration color (the Pull button family's). Unlike the
-	// push badge it's a span, not a button, so it takes no hover chrome and no pointer cursor — it exists
-	// only to be seen and to carry a tooltip.
 	.gl-graph__row-action.unpulled-indicator {
-		color: var(--branch-status-behind-foreground);
+		color: var(--row-on-selection, var(--branch-status-behind-foreground));
 		cursor: default;
 
 		&:hover {
@@ -1114,7 +1112,7 @@ gl-commit-graph {
 		width: 1.8rem;
 		height: 1.8rem;
 		padding: 0;
-		color: var(--gl-graph-icon-foreground);
+		color: var(--row-on-selection, var(--gl-graph-icon-foreground));
 		cursor: pointer;
 		background: transparent;
 		border: none;
@@ -1137,7 +1135,7 @@ gl-commit-graph {
 		right: -0.1rem;
 		bottom: -0.1rem;
 		font-size: 1.2rem;
-		color: var(--gl-graph-icon-foreground);
+		color: var(--row-on-selection, var(--gl-graph-icon-foreground));
 
 		// Opaque chip matching the effective row surface so it cleanly cuts the main icon's corner.
 		background: linear-gradient(var(--row-background), var(--row-background)), var(--color-background);
@@ -1793,7 +1791,7 @@ gl-commit-graph {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-size: 1.2rem;
-		color: var(--gl-graph-foreground);
+		color: var(--row-on-selection, var(--gl-graph-foreground));
 		white-space: nowrap;
 	}
 
@@ -1827,9 +1825,9 @@ gl-commit-graph {
 
 		.gl-graph__ref-pill {
 			min-width: 0;
-			color: var(--gl-graph-muted-foreground, var(--gl-graph-foreground));
+			color: var(--row-on-selection, var(--gl-graph-muted-foreground, var(--gl-graph-foreground)));
 			background-color: transparent;
-			box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gl-graph-foreground) 16%, transparent);
+			box-shadow: inset 0 0 0 1px var(--ref-line, color-mix(in srgb, var(--gl-graph-foreground) 16%, transparent));
 			transition: none;
 		}
 
@@ -1842,10 +1840,10 @@ gl-commit-graph {
 		}
 
 		.gl-graph__row & .gl-graph__ref-pill:not(.gl-graph__wip-branch-pill--static):is(:hover, :focus-within) {
-			color: var(--gl-graph-foreground);
+			color: var(--row-on-selection, var(--gl-graph-foreground));
 			background-color: color-mix(in srgb, var(--gl-graph-foreground) 15%, transparent);
 			box-shadow:
-				inset 0 0 0 1px color-mix(in srgb, var(--gl-graph-foreground) 40%, transparent),
+				inset 0 0 0 1px var(--ref-line, color-mix(in srgb, var(--gl-graph-foreground) 40%, transparent)),
 				0 0.1rem 0.6rem rgb(0 0 0 / 25%);
 			transition:
 				background-color 150ms ease-out,
@@ -1869,41 +1867,37 @@ gl-commit-graph {
 		.gl-graph__ref-pill-upstream,
 		.gl-graph__ref-pill-target {
 			color: inherit;
-			border-left-color: color-mix(in srgb, var(--gl-graph-foreground) 20%, transparent);
+			border-left-color: var(--ref-line, color-mix(in srgb, var(--gl-graph-foreground) 20%, transparent));
 		}
 
 		.gl-graph__ref-pill:is(:hover, :focus-within) {
 			.gl-graph__ref-pill-upstream,
 			.gl-graph__ref-pill-target {
-				border-left-color: color-mix(in srgb, var(--gl-graph-foreground) 40%, transparent);
+				border-left-color: var(--ref-line, color-mix(in srgb, var(--gl-graph-foreground) 40%, transparent));
 			}
 		}
 	}
 
-	// Commit subject keeps the message's foreground color; the bullet separator + body recede to 60% of it,
-	// so the subject reads first. The whole line truncates in `.gl-graph__message`, so the body
-	// ellipsizes before the subject.
-	// Dimmed RELATIVE to the row (`currentcolor` in `color` resolves to the inherited value), not pinned to
-	// `--muted-foreground` — an absolute color can't follow states that repaint the row's foreground, e.g.
-	// `.is-selected`'s `--row-selection-fg`. `color-mix` rather than `opacity` so the `-code` chip keeps its
-	// background at full strength.
+	// KEEP: `color-mix`, not `opacity`, so the `-code` chip keeps its background at full strength.
 	.gl-graph__message-body,
 	.gl-graph__message-sep {
-		color: color-mix(in srgb, transparent 40%, currentcolor);
+		color: var(--row-on-selection-muted, color-mix(in srgb, transparent 40%, currentcolor));
 	}
 
 	.gl-graph__message-sep {
 		margin: 0 0.4rem;
 	}
 
-	// Inline `code` chip — mirrors GlMarkdown's code styling but in light DOM so it inherits the row's
-	// truncation. No vertical padding so the chip never grows the expanded row height.
+	// KEEP: no vertical padding; it would grow the expanded row height.
 	.gl-graph__message-code {
 		padding: 0 0.3rem;
 		font-family: var(--gl-graph-font-family);
 		font-size: 0.9em;
-		background: var(--gl-graph-code-background);
+		background: var(--row-on-selection-wash, var(--gl-graph-code-background));
 		border-radius: 0.3rem;
+
+		// KEEP: not `color`, which would override a host's own `code` color in every theme.
+		-webkit-text-fill-color: var(--row-on-selection, currentcolor);
 	}
 
 	// The host's `config.refsLayout` option (`'stacked'`, row-units 'refs on their own line'): a row with real ref decorations
@@ -1971,23 +1965,22 @@ gl-commit-graph {
 		border-radius: 50%;
 	}
 
-	// Initials fallback (no avatar image): a muted circle with the author's initials.
 	.gl-graph__avatar--initials {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		font-size: 0.9rem;
 		font-weight: 600;
-		color: var(--gl-graph-foreground);
+		color: var(--row-on-selection, var(--gl-graph-foreground));
 		text-transform: uppercase;
-		background: var(--gl-graph-toolbar-hover);
+		background: var(--row-on-selection-wash, var(--gl-graph-toolbar-hover));
 	}
 
 	.gl-graph__author {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-size: 1.2rem;
-		color: var(--gl-graph-muted-foreground);
+		color: var(--row-on-selection-muted, var(--gl-graph-muted-foreground));
 		white-space: nowrap;
 	}
 
@@ -2025,7 +2018,7 @@ gl-commit-graph {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-size: 1.1rem;
-		color: var(--gl-graph-muted-foreground);
+		color: var(--row-on-selection-muted, var(--gl-graph-muted-foreground));
 		white-space: nowrap;
 	}
 
@@ -2034,13 +2027,15 @@ gl-commit-graph {
 		text-overflow: ellipsis;
 		font-family: var(--gl-graph-font-family, monospace);
 		font-size: 1.1rem;
-		color: var(--gl-graph-muted-foreground);
+		color: var(--row-on-selection-muted, var(--gl-graph-muted-foreground));
 		white-space: nowrap;
 	}
 
 	// Changes column: a unified cell (files count · magnitude viz). Bar/bipolar segment widths come from
 	// `stats.ts` math as PERCENTAGES via `cspStyleMap`, so the tracks flex responsively with the column.
 	.gl-graph__changes {
+		--changes-track: var(--row-on-selection-muted, var(--color-graph-stats-track));
+
 		display: flex;
 		flex-wrap: nowrap;
 		gap: 1.1rem;
@@ -2079,7 +2074,7 @@ gl-commit-graph {
 	.gl-graph__changes-files-icon.codicon {
 		flex-shrink: 0;
 		font-size: 1.2rem;
-		color: var(--color-graph-text-disabled);
+		color: var(--row-on-selection-muted, var(--color-graph-text-disabled));
 	}
 
 	.gl-graph__changes-files-count {
@@ -2087,7 +2082,7 @@ gl-commit-graph {
 		font-size: 1.15rem;
 		font-weight: 650;
 		font-variant-numeric: tabular-nums;
-		color: var(--gl-graph-muted-foreground);
+		color: var(--row-on-selection-muted, var(--gl-graph-muted-foreground));
 	}
 
 	// numbers mode: `+N −N` in the added/deleted decoration colors, monospace + tabular so they align. It's
@@ -2107,12 +2102,12 @@ gl-commit-graph {
 	}
 
 	.gl-graph__changes-added {
-		color: var(--gl-graph-added-foreground);
+		color: var(--row-on-selection, var(--gl-graph-added-foreground));
 	}
 
 	.gl-graph__changes-deleted {
 		margin-inline-start: 0.7rem;
-		color: var(--gl-graph-deleted-foreground);
+		color: var(--row-on-selection, var(--gl-graph-deleted-foreground));
 	}
 
 	// squares mode: a leading total-churn number + five fixed cells (added / deleted / empty).
@@ -2131,7 +2126,7 @@ gl-commit-graph {
 		font-family: var(--gl-graph-font-family, monospace);
 		font-size: 1.1rem;
 		font-variant-numeric: tabular-nums;
-		color: var(--gl-graph-muted-foreground);
+		color: var(--row-on-selection-muted, var(--gl-graph-muted-foreground));
 		white-space: nowrap;
 	}
 
@@ -2146,7 +2141,7 @@ gl-commit-graph {
 		flex-shrink: 0;
 		width: 0.8rem;
 		height: 0.8rem;
-		background-color: var(--color-graph-stats-track);
+		background-color: var(--changes-track);
 		border-radius: 0.2rem;
 	}
 
@@ -2168,7 +2163,7 @@ gl-commit-graph {
 		max-width: 20rem;
 		height: 0.9rem;
 		overflow: hidden;
-		background-color: var(--color-graph-stats-track);
+		background-color: var(--changes-track);
 		border-radius: 0.3rem;
 	}
 
@@ -2191,7 +2186,7 @@ gl-commit-graph {
 		max-width: 20rem;
 		height: 0.9rem;
 		overflow: hidden;
-		background-color: var(--color-graph-stats-track);
+		background-color: var(--changes-track);
 		border-radius: 0.3rem;
 	}
 
@@ -2238,7 +2233,7 @@ gl-commit-graph {
 		background: conic-gradient(
 			from 0deg,
 			var(--color-graph-stats-added) 0deg var(--a, 0deg),
-			var(--color-graph-stats-track) var(--a, 0deg) var(--c, 360deg),
+			var(--changes-track) var(--a, 0deg) var(--c, 360deg),
 			var(--color-graph-stats-deleted) var(--c, 360deg) 360deg
 		);
 		border-radius: 50%;
@@ -3123,7 +3118,7 @@ gl-commit-graph {
 		align-items: center;
 		min-width: 0;
 		font-size: 1rem;
-		color: var(--gl-graph-muted-foreground);
+		color: var(--row-on-selection-muted, var(--gl-graph-muted-foreground));
 
 		.gl-graph__sha {
 			flex-shrink: 0;
@@ -3368,7 +3363,7 @@ gl-commit-graph {
 		// layout rect and pixel-snap identically at ANY zoom/display scale. A real border made the overlay
 		// reach it via `-1px` insets + its own 1px border — terms that round independently under fractional
 		// zoom, landing the overlay's solid edge one device pixel above/left of the pill's on hover.
-		box-shadow: inset 0 0 0 1px var(--ref-border, currentColor);
+		box-shadow: inset 0 0 0 1px var(--ref-line, var(--ref-border, currentColor));
 		transition:
 			color 150ms ease-out,
 			background-color 150ms ease-out,
@@ -3398,6 +3393,13 @@ gl-commit-graph {
 	}
 
 	.gl-graph__row.is-selected .gl-graph__ref-pill {
+		--ref-text: var(--row-on-selection, #{on-selection('var(--ref-color)')});
+		--ref-line: color-mix(in srgb, var(--row-on-selection) 60%, transparent);
+		--ref-wash: color-mix(in srgb, var(--row-on-selection) 10%, transparent);
+	}
+
+	// KEEP: the ghost's expanded name sits on the editor background, not the selection.
+	.gl-graph__row.is-selected .gl-graph__ref-pill--ghost .gl-graph__ref-pill-expand {
 		--ref-text: #{on-selection('var(--ref-color)')};
 	}
 
@@ -3432,6 +3434,9 @@ gl-commit-graph {
 	// the lane color mid-interaction, which is the jarring part: hover swapped the meaning of the color.
 	.gl-graph__ref-pill--row-marker-head,
 	.gl-graph__ref-pill--row-marker-upstream {
+		// KEEP: this pill fills itself, so the row's on-selection color must not reach its content.
+		--row-on-selection: initial;
+
 		// What this pill knocks its content out in RIGHT NOW — always its own `color` below. Declared first so
 		// `color` (and the ahead/behind stats further down) can resolve THROUGH it instead of hardcoding the
 		// literal twice.
@@ -3672,13 +3677,13 @@ gl-commit-graph {
 		white-space: nowrap;
 	}
 
-	// A remote pill's trailing remote-name qualifier is subtler than the branch name and shares the
-	// label's ellipsis run, so it disappears first when horizontal space is constrained.
 	.gl-graph__ref-pill-label-remote {
 		margin-inline-start: 0.4rem;
 		font-size: 0.9rem;
 		font-weight: 400;
-		opacity: 0.6;
+
+		// HACK: a color is invalid for `opacity`, so a set `--row-on-selection` drops the fade; it wouldn't be readable.
+		opacity: var(--row-on-selection, 0.6);
 	}
 
 	// Overflow badges (`+N`, tag-glyph `+N`) — plain text in the lane color, NO box (the group divider
@@ -3719,7 +3724,7 @@ gl-commit-graph {
 		align-items: center;
 		padding-left: 0.5rem;
 		margin-left: 0.1rem;
-		border-left: 1px solid var(--ref-border, currentColor);
+		border-left: 1px solid var(--ref-line, var(--ref-border, currentColor));
 	}
 
 	// On hover the pill is filled, so flip the +N badge color to read on top of the fill. Same treatment
@@ -3761,7 +3766,7 @@ gl-commit-graph {
 		margin-left: 0.1rem;
 		line-height: 1;
 		border: 0;
-		border-left: 1px solid var(--ref-border, currentColor);
+		border-left: 1px solid var(--ref-line, var(--ref-border, currentColor));
 	}
 
 	// Same 0-min label track as `-main`, but ONLY for the shape that HAS a label. Unscoped, this breaks the
@@ -3911,7 +3916,7 @@ gl-commit-graph {
 		align-items: center;
 		--code-icon-size: 1.1rem;
 
-		color: var(--gl-tracking-missing);
+		color: var(--row-on-selection, var(--gl-tracking-missing));
 
 		// Same nudge as the link glyph it sits beside — that rule's comment is about levelling the PAIR,
 		// so omitting it here would leave this icon ~1px high against its own partner.
@@ -3933,7 +3938,9 @@ gl-commit-graph {
 		text-overflow: ellipsis;
 		line-height: 1;
 		white-space: nowrap;
-		opacity: 0.85;
+
+		// HACK: see `.gl-graph__ref-pill-label-remote`.
+		opacity: var(--row-on-selection, 0.85);
 	}
 
 	.gl-graph__ref-pill-tracking {
@@ -4050,11 +4057,13 @@ gl-commit-graph {
 		margin-left: 0.1rem;
 		line-height: 1;
 		cursor: pointer;
-		border-left: 1px solid var(--ref-border, currentColor);
+		border-left: 1px solid var(--ref-line, var(--ref-border, currentColor));
 
 		// KEEP: isolates the band's `z-index: -1` so it paints above the pill fill, not behind it.
 		isolation: isolate;
-		opacity: 0.85;
+
+		// HACK: see `.gl-graph__ref-pill-label-remote`.
+		opacity: var(--row-on-selection, 0.85);
 		--code-icon-size: 1.1rem;
 	}
 
@@ -4134,7 +4143,7 @@ gl-commit-graph {
 		font-variant-numeric: tabular-nums;
 		line-height: 1;
 		color: currentcolor;
-		background: color-mix(in srgb, currentcolor 18%, transparent);
+		background: var(--ref-wash, color-mix(in srgb, currentcolor 18%, transparent));
 		border-radius: 0.3rem;
 		--code-icon-size: 1.1rem;
 	}
@@ -4255,6 +4264,8 @@ gl-commit-graph {
 	// formulation rounds independently from the pill under fractional zoom/display scaling, painting the
 	// overlay's solid edge one device pixel above/left of the pill's (the "pill grows 1px on hover" bug).
 	.gl-graph__ref-pill-expand {
+		--ref-line: initial;
+
 		position: absolute;
 		top: 0;
 		bottom: 0;
@@ -4300,6 +4311,11 @@ gl-commit-graph {
 			inset 0 0 0 1px var(--ref-color),
 			0 0.1rem 0.6rem rgb(0 0 0 / 30%);
 	}
+
+	.gl-graph__ref-pill-expand .gl-graph__ref-pill-upstream-missing-icon {
+		color: var(--gl-tracking-missing);
+	}
+
 	.gl-graph__ref-pill#{$pill-filled} {
 		z-index: 20;
 	}
@@ -4422,14 +4438,16 @@ gl-commit-graph {
 		// SAME box, so the two rings share one rect and pixel-snap identically (the same reasoning as
 		// the base pill's inset-shadow ring + inset-0 overlay).
 		box-shadow: none;
-		opacity: 0.5;
+
+		// HACK: see `.gl-graph__ref-pill-label-remote`.
+		opacity: var(--row-on-selection, 0.5);
 
 		&::before {
 			position: absolute;
 			inset: 0;
 			pointer-events: none;
 			content: '';
-			border: 1px dashed var(--ref-border, currentColor);
+			border: 1px dashed var(--ref-line, var(--ref-border, currentColor));
 			border-radius: 0.4rem;
 		}
 	}
@@ -4531,6 +4549,9 @@ gl-commit-graph {
 	// first/last rows' corners. Rows are flush menu-items — no per-row border/radius — so the hover
 	// fill spans the full width with no chopped edges.
 	.gl-graph__ref-popover-list {
+		// KEEP: the popover floats over other rows, so the selected row's on-selection color must not reach it.
+		--row-on-selection: initial;
+
 		display: flex;
 		flex-direction: column;
 
@@ -4634,6 +4655,19 @@ gl-commit-graph {
 		// <commit-stats> pill defaults to a shorter 1.5rem line box, which now reads noticeably
 		// shorter than the branch pills. Bump it so both pill types line up at the same height.
 		--commit-stats-pill-line-height: 1.8rem;
+
+		// KEEP: aliased here and re-pointed on the child; a property that falls back to itself is a cycle.
+		--wip-stat-added: var(--gl-stat-added);
+		--wip-stat-modified: var(--gl-stat-modified);
+		--wip-stat-removed: var(--gl-stat-removed);
+		--wip-stat-icon: var(--color-description-foreground);
+
+		gl-wip-stats {
+			--gl-stat-added: var(--row-on-selection, var(--wip-stat-added));
+			--gl-stat-modified: var(--row-on-selection, var(--wip-stat-modified));
+			--gl-stat-removed: var(--row-on-selection, var(--wip-stat-removed));
+			--color-description-foreground: var(--row-on-selection-muted, var(--wip-stat-icon));
+		}
 
 		.wip-clean-check {
 			--code-icon-size: 1.1rem;

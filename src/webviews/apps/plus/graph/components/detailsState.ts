@@ -284,7 +284,7 @@ function createDurableState() {
 
 	// Reachability
 	const reachability = repoScoped<GitCommitReachability | undefined>(undefined);
-	const reachabilityState = repoScoped<'idle' | 'loading' | 'loaded' | 'error'>('idle');
+	const reachabilityState = repoScoped<'idle' | 'loading' | 'loaded' | 'error' | 'unavailable'>('idle');
 
 	// AI explain result (mode-adjacent but fetched)
 	const explain = repoScoped<ExplainState | undefined>(undefined);

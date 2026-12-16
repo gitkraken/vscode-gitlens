@@ -112,7 +112,7 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 	reachability?: GitCommitReachability;
 
 	@property({ type: String })
-	reachabilityState: 'idle' | 'loading' | 'loaded' | 'error' = 'idle';
+	reachabilityState: 'idle' | 'loading' | 'loaded' | 'error' | 'unavailable' = 'idle';
 
 	@property({ type: Array })
 	autolinks?: Autolink[];
@@ -714,6 +714,8 @@ export class GlDetailsCommitPanel extends GlDetailsBase {
 	private renderBranchIndicator() {
 		const state = this.reachabilityState;
 		const refs = this.reachability?.refs;
+		if (state === 'unavailable') return nothing;
+
 		const primaryRef = this.primaryReachableRef;
 		const extraCount = refs?.length ? refs.length - (primaryRef ? 1 : 0) : 0;
 

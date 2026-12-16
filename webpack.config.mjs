@@ -304,15 +304,18 @@ function getExtensionConfig(target, mode, env) {
 		);
 	}
 
+	// KEEP: container.ts loads before extension.ts; entering its import cycle elsewhere leaves classes undefined
+	const extensionEntry = ['./src/system/-webview/localization.ts', './src/container.ts', './src/extension.ts'];
+
 	return {
 		name: `extension:${target}`,
 		// `rebaseTodoEditor` is a standalone Node script bundled for desktop only — it's git's
 		// `sequence.editor` for the Commit Graph's headless squash/drop/reword (no git in webworker).
 		entry:
 			target === 'webworker'
-				? { extension: ['./src/system/-webview/localization.ts', './src/extension.ts'] }
+				? { extension: extensionEntry }
 				: {
-						extension: ['./src/system/-webview/localization.ts', './src/extension.ts'],
+						extension: extensionEntry,
 						rebaseTodoEditor: './src/git/utils/rebaseTodoEditor.ts',
 					},
 		mode: mode,
