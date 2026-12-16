@@ -61,7 +61,7 @@ for (const { integration, repository, repoUrlVariable, tokenSecret, prPath } of 
 		vscodeOptions: [
 			{
 				vscodeVersion: process.env.VSCODE_VERSION ?? 'stable',
-				signIn: { requiredIntegrations: [integration] },
+				signIn: { requiredIntegrations: [integration], simulateProIfLocked: true },
 				setup: async () => {
 					if (missing) throw new Error(`Required (E2E_REQUIRE_SIGNIN) but not set: ${missing}`);
 

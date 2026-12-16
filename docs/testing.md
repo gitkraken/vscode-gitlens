@@ -279,7 +279,8 @@ host publishes a ref for a pull request's own head. For the Launchpad case, the 
 account must be the pull request's author; on Azure DevOps it can be a reviewer instead. A host whose repository URL or
 token is not set is skipped, or fails under `E2E_REQUIRE_SIGNIN` before the editor starts and signs in. A failed
 Launchpad case prints no GitLens log lines: Launchpad reads the whole account, and they could name its other projects.
-Each host needs only its own integration connected, and costs one more sign-in per run.
+Each host needs only its own integration connected, and costs one more sign-in per run. The account needs no Pro plan:
+the sign-in simulates one if Settings locks the integration.
 
 The signed-in Start Work spec (`startWorkSignedIn.test.ts`) walks the wizard a person runs from the command palette on
 the same clone and issue, so it needs `E2E_GITHUB_REPO_URL` and `E2E_GITHUB_ISSUE_URL` (and the token for a private
