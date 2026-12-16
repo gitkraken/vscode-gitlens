@@ -2066,13 +2066,15 @@ A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` 
   Single-line threads have null `startSide`, `startLine` and `originalStartLine`. An outdated line may have
   only its original coordinates. Use `viewerCanResolve`, `viewerCanUnresolve` and
   `viewerCanReply` as hints. GitHub makes the final access decision.
-- `viewerHasPendingReview` blocks new reviews (`submit`) and replies. The three `capabilities` flags describe
+- `viewerHasPendingReview` blocks new reviews (`submit`) and immediate replies (`reply`). The three `capabilities` flags describe
   new reviews only. They also reflect repository availability, open state and the author's restriction to comments.
 - On GitHub.com, `pendingReview` is the live viewer's `PullRequestPendingReview`, present only while that viewer
   has a draft. It contains the review node `id`, `body`, nullable reviewed `commitSha` and every draft comment,
   including replies. Each `PullRequestPendingReviewComment` has a node `id`, `body`, `path`, `side`, `line`,
   `startSide`, `startLine`, `originalLine`, `originalStartLine` and `isOutdated`. Coordinates follow the same
-  rules as threads. Draft comments never appear in the published conversation. Keep draft data private to
+  rules as threads. GitHub.com returns the owning `threadId` and `replyToId` (the root comment ID for a reply,
+  null for a new thread). A published thread can offer `viewerCanReplyPending` while a draft exists.
+  Draft comments never appear in the published conversation. Keep draft data private to
   the selected account. GitHub Enterprise Server reports only the pending flag.
 - On GitHub Enterprise Server, `supportedActions` reports current support for `comment`, `approve`,
   `requestChanges`, `inline`, `reply`, `resolve`, `unresolve` and `dismiss`. Check the event and also `inline`
@@ -2110,18 +2112,39 @@ viewer flags permit them. Core checks the node type, exact ID and parent pull re
 | Action                   | Additional input                                                                                             | Successful receipt                                           |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
 | `submit`                 | `event` of `approve`, `request-changes` or `comment`, full `expectedHeadSha`, optional `body` and `comments` | `submitted`, `reviewId`, `commitSha`, optional `headChanged` |
+| `start-pending`          | `expectedHeadSha`, optional summary `body`                                                                   | `saved`, `reviewId`                                          |
+| `update-pending`         | `expectedHeadSha`, `expectedPendingReview`, nonblank summary `body`                                          | `saved`, `reviewId`                                          |
+| `add-pending-comment`    | `expectedHeadSha`, `expectedPendingReview`, one inline `comment`                                             | `saved`, `reviewId`, `commentId`                             |
+| `reply-pending`          | `expectedHeadSha`, `expectedPendingReview`, `threadId`, `expectedAnchor`, nonblank `body`                    | `saved`, `reviewId`, `commentId`                             |
+| `edit-pending-comment`   | `expectedHeadSha`, `expectedPendingReview`, `commentId`, nonblank `body`                                     | `saved`, `reviewId`, `commentId`                             |
+| `delete-pending-comment` | `expectedHeadSha`, `expectedPendingReview`, `commentId`                                                      | `saved`, `reviewId`, `commentId`                             |
 | `submit-pending`         | `expectedPendingReview`, `expectedHeadSha`, explicit `event` as for `submit`, optional replacement `body`    | `submitted`, `reviewId`, `commitSha`, optional `headChanged` |
 | `discard-pending`        | `expectedPendingReview`, `expectedHeadSha`                                                                   | `discarded`, `reviewId`                                      |
 | `reply`                  | `threadId`, nonblank `body`                                                                                  | `replied`, `threadId`, `commentId`                           |
 | `resolve` or `unresolve` | `threadId`                                                                                                   | `resolved` or `unresolved`, `threadId`                       |
 | `dismiss`                | `reviewId` for an approval or change request and nonblank `message`                                          | `dismissed`, `reviewId`                                      |
 
+**Saving a pending review (GitHub.com only).** Confirm the connection, account, pull request, head SHA,
+complete draft and proposed change before each save. Confirm a deletion separately. Start on an open pull
+request with `start-pending`. Core omits the review event and returns `pending-review` if a draft exists.
+Include a nonblank initial summary if the viewer may need to change it later. GitHub.com rejects updates
+once the summary is empty. Core returns `unsupported` for changing an empty summary, clearing a summary,
+or deleting the last comment of a draft without a summary (GitHub would discard the review).
+
+Pass the complete `pendingReview` from the last read as `expectedPendingReview` for every subsequent change.
+Use the same inline coordinates as `submit` for a new thread. For a draft reply, pass the published thread's
+`path`, `side`, `line`, `startSide`, `startLine`, `originalLine`, `originalStartLine` and `isOutdated` as
+`expectedAnchor`. Core checks these coordinates and the thread's parent and reply permission. GitHub.com
+accepts draft replies to outdated threads, but Core returns `invalid-anchor` for an outdated target.
+Both creation paths supply the explicit pending review ID. Editing and deletion address one viewer-owned
+draft comment by node ID. A saved receipt includes a snapshot only if a fresh read confirms the same draft,
+the requested change and all remaining comments. Reload before continuing if the snapshot is absent.
+
 **Finishing a pending review (GitHub.com only).** Show the viewer the exact draft, including every comment
 and anchor, the reviewed commit, the intended event and any replacement summary. Confirm destructive discard
 separately. Pass the complete, unchanged `pendingReview` as `expectedPendingReview` and the observed PR head
 as `expectedHeadSha` for either action. Core binds the operation to the selected connection, live login,
-canonical pull request and viewer-owned pending review. Adding, editing and removing individual draft comments
-are follow-up work. Discard deletes the whole pending review and is allowed even on a closed pull request.
+canonical pull request and viewer-owned pending review. Discard deletes the whole pending review and is allowed even on a closed pull request.
 
 For `submit-pending`, omit `body` to preserve the existing summary or supply a nonblank replacement.
 A `comment` needs a summary or draft comments. GitHub.com GraphQL also accepts `approve` and `request-changes`
@@ -2133,7 +2156,9 @@ pull request, the reviewed SHA equal to the current head and no outdated anchors
 Core checks the head and draft again before dispatch. A different head returns `head-changed`. A changed,
 missing or already submitted draft returns `pending-review-changed`. Refresh and seek fresh confirmation.
 GitHub's GraphQL inputs identify the review by ID but offer no conditional head or draft version check.
-A concurrent edit or push can still land between the last read and mutation. Neither mutation is replayed.
+A concurrent edit, submission or push can still land between the last read and a save, submission or
+discard. GitHub's summary and comment edit or delete mutations address a node by ID and cannot require
+that it is still pending when the server processes the request. Core never replays these mutations.
 A lost response remains `outcome-unknown` even if a subsequent read shows the draft gone. After a successful
 receipt, Core only attaches a snapshot when a separate read confirms removal or the submitted review with
 the expected event, commit, body and published comments.
@@ -2178,15 +2203,18 @@ asking the viewer to confirm another attempt.
 Thread resolution has no REST equivalent. Its write permission is an estimate. Check GitHub's returned
 viewer flags and handle refusals. Inline validation also requires access to repository contents.
 
-| Operation                           | GitHub call                                                           | Classic PAT or OAuth                            | Fine-grained PAT                |
-| ----------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
-| Read reviews and threads            | GraphQL `reviews`, `reviewThreads`, `comments`                        | `repo` for private repositories                 | Pull requests read              |
-| Validate inline anchors             | REST `GET /repositories/{id}/compare/{base}...{head}`                 | `repo` for private repositories                 | Contents read                   |
-| Submit review with optional threads | GraphQL `addPullRequestReview`                                        | `repo` or `public_repo` for public repositories | Pull requests write             |
-| Submit or discard a pending review  | GraphQL `submitPullRequestReview` or `deletePullRequestReview`        | `repo` or `public_repo` for public repositories | Pull requests write             |
-| Reply                               | REST `POST /repositories/{id}/pulls/{number}/comments/{root}/replies` | `repo` or `public_repo` for public repositories | Pull requests write             |
-| Resolve or reopen                   | GraphQL `resolveReviewThread`, `unresolveReviewThread`                | `repo` or `public_repo` for public repositories | Pull requests write (estimated) |
-| Dismiss                             | GraphQL `dismissPullRequestReview`                                    | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Operation                          | GitHub call                                                                  | Classic PAT or OAuth                            | Fine-grained PAT                |
+| ---------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
+| Read reviews and threads           | GraphQL `reviews`, `reviewThreads`, `comments`                               | `repo` for private repositories                 | Pull requests read              |
+| Validate inline anchors            | REST `GET /repositories/{id}/compare/{base}...{head}`                        | `repo` for private repositories                 | Contents read                   |
+| Start or submit review             | GraphQL `addPullRequestReview`                                               | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Save summary                       | GraphQL `updatePullRequestReview`                                            | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Add draft thread or reply          | GraphQL `addPullRequestReviewThread` or `addPullRequestReviewThreadReply`    | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Edit or remove draft comment       | GraphQL `updatePullRequestReviewComment` or `deletePullRequestReviewComment` | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Submit or discard a pending review | GraphQL `submitPullRequestReview` or `deletePullRequestReview`               | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Reply                              | REST `POST /repositories/{id}/pulls/{number}/comments/{root}/replies`        | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Resolve or reopen                  | GraphQL `resolveReviewThread`, `unresolveReviewThread`                       | `repo` or `public_repo` for public repositories | Pull requests write (estimated) |
+| Dismiss                            | GraphQL `dismissPullRequestReview`                                           | `repo` or `public_repo` for public repositories | Pull requests write             |
 
 See [GraphQL pull requests](https://docs.github.com/en/graphql/reference/pulls),
 [reviews](https://docs.github.com/en/rest/pulls/reviews),

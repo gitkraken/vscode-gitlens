@@ -24,6 +24,7 @@ import {
 	toSnapshot,
 } from './pullRequestWrites.js';
 import { reviewComparison, validateReviewAnchors } from './reviewAnchors.js';
+import { savePendingReview } from './savePendingReview.js';
 
 export type PullRequestReviewInlineComment = {
 	path: string;
@@ -33,21 +34,34 @@ export type PullRequestReviewInlineComment = {
 	startSide?: 'LEFT' | 'RIGHT';
 	body: string;
 };
-export type PullRequestPendingReviewComment = Pick<
+type ReviewAnchor = Pick<
 	PullRequestReviewThread,
 	'path' | 'line' | 'side' | 'startLine' | 'startSide' | 'originalLine' | 'originalStartLine' | 'isOutdated'
-> & { id: string; body: string };
+>;
+export type PullRequestPendingReviewComment = ReviewAnchor & {
+	id: string;
+	body: string;
+	threadId?: string;
+	replyToId?: string | null;
+};
 export type PullRequestPendingReview = {
 	id: string;
 	body: string;
 	commitSha: string | null;
 	comments: PullRequestPendingReviewComment[];
 };
+type DraftChange =
+	| { action: 'update-pending'; body: string }
+	| { action: 'add-pending-comment'; comment: PullRequestReviewInlineComment }
+	| { action: 'reply-pending'; threadId: string; expectedAnchor: ReviewAnchor; body: string }
+	| { action: 'edit-pending-comment'; commentId: string; body: string }
+	| { action: 'delete-pending-comment'; commentId: string };
 type PendingWrite = {
 	expectedHeadSha: string;
 	expectedPendingReview: PullRequestPendingReview;
 } & (
 	| { action: 'submit-pending'; event: 'approve' | 'request-changes' | 'comment'; body?: string }
+	| DraftChange
 	| { action: 'discard-pending' }
 );
 export type GitHubPullRequestReviewWrite = GitHubPullRequestWriteTarget &
@@ -59,6 +73,7 @@ export type GitHubPullRequestReviewWrite = GitHubPullRequestWriteTarget &
 				body?: string;
 				comments?: PullRequestReviewInlineComment[];
 		  }
+		| { action: 'start-pending'; expectedHeadSha: string; body?: string }
 		| PendingWrite
 		| { action: 'reply'; threadId: string; body: string }
 		| { action: 'resolve' | 'unresolve'; threadId: string }
@@ -99,6 +114,7 @@ export type PullRequestReviewThread = {
 	viewerCanResolve: boolean;
 	viewerCanUnresolve: boolean;
 	viewerCanReply: boolean;
+	viewerCanReplyPending?: boolean;
 	path: string;
 	line: number | null;
 	side: 'LEFT' | 'RIGHT';
@@ -133,6 +149,7 @@ export type PullRequestReviewWriteResult =
 			| { status: 'submitted'; reviewId: string; commitSha: string; headChanged?: boolean }
 			| { status: 'replied'; threadId: string; commentId: string }
 			| { status: 'resolved' | 'unresolved'; threadId: string }
+			| { status: 'saved'; reviewId: string; commentId?: string }
 			| { status: 'discarded'; reviewId: string }
 			| { status: 'dismissed'; reviewId: string }
 	  ));
@@ -165,9 +182,14 @@ type ThreadNode = Pick<PullRequestReviewThread, 'id' | 'path' | 'isResolved'> &
 		comments: Page<CommentNode>;
 	};
 type Page<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
-type DraftCommentNode = Pick<CommentNode, 'id' | 'state' | 'body'> & { viewerDidAuthor: boolean };
+type DraftCommentNode = Pick<CommentNode, 'id' | 'state' | 'body'> & {
+	viewerDidAuthor: boolean;
+	viewerCanUpdate: boolean;
+	viewerCanDelete: boolean;
+};
 type PendingNode = Pick<ReviewNode, 'id' | 'state' | 'body' | 'commit'> & {
 	viewerDidAuthor: boolean;
+	viewerCanUpdate: boolean;
 	comments: Page<DraftCommentNode> & { totalCount: number };
 };
 type TargetNode = PullRequestNode & {
@@ -185,7 +207,7 @@ type Target = {
 	entity?: (ThreadNode | ReviewNode) & { __typename: string; pullRequest: { id: string } };
 };
 
-const draftCommentFields = 'id state body viewerDidAuthor';
+const draftCommentFields = 'id state body viewerDidAuthor viewerCanUpdate viewerCanDelete';
 const reviewFields = 'id state url author {login} body commit {oid} submittedAt';
 const pendingChanged = Object.freeze({ ok: false, reason: 'pending-review-changed' } as const);
 const unknownOutcome = Object.freeze({ ok: false, reason: 'outcome-unknown' } as const);
@@ -216,15 +238,11 @@ async function readTarget(
 	draftCursor?: string,
 ): Promise<Target | PullRequestReviewFailure> {
 	const entityId =
-		action == null || action.action === 'submit' || isPendingWrite(action)
-			? undefined
-			: action.action === 'dismiss'
-				? action.reviewId
-				: action.threadId;
+		action?.action === 'dismiss' ? action.reviewId : action && 'threadId' in action ? action.threadId : undefined;
 	const pendingFields =
 		schema || (action && !isPendingWrite(action))
 			? 'viewerDidAuthor'
-			: `viewerDidAuthor id state body commit {oid}
+			: `viewerDidAuthor viewerCanUpdate id state body commit {oid}
 			comments(first: 100${draftCursor ? ', after: $draftCursor' : ''}) { totalCount nodes { ${draftCommentFields} } ${pageFields} }`;
 	const fragment =
 		action?.action === 'dismiss'
@@ -351,6 +369,21 @@ function canAddressReply(root: CommentNode | undefined, repositoryId: string): r
 	);
 }
 
+function threadAnchor(thread: ThreadNode): ReviewAnchor {
+	const { diffSide, startDiffSide } = thread;
+	const startSide = diffSide == null ? null : (startDiffSide ?? null);
+	return {
+		path: thread.path,
+		side: diffSide ?? 'RIGHT',
+		line: diffSide == null ? null : (thread.line ?? null),
+		originalLine: diffSide == null ? null : (thread.originalLine ?? null),
+		isOutdated: thread.isOutdated ?? true,
+		startSide: startSide,
+		startLine: startSide == null ? null : (thread.startLine ?? null),
+		originalStartLine: startSide == null ? null : (thread.originalStartLine ?? null),
+	};
+}
+
 async function readThread(
 	thread: ThreadNode,
 	graphql: GraphqlRequest,
@@ -367,23 +400,15 @@ async function readThread(
 		thread.comments,
 	);
 	const { diffSide, startDiffSide, ...rest } = thread;
-	const startSide = diffSide == null ? null : (startDiffSide ?? null);
-	const anchor = {
-		path: thread.path,
-		side: diffSide ?? 'RIGHT',
-		line: diffSide == null ? null : (thread.line ?? null),
-		originalLine: diffSide == null ? null : (thread.originalLine ?? null),
-		isOutdated: thread.isOutdated ?? true,
-		startSide: startSide,
-		startLine: startSide == null ? null : (thread.startLine ?? null),
-		originalStartLine: startSide == null ? null : (thread.originalStartLine ?? null),
-	};
+	const anchor = threadAnchor(thread);
 	const comments: PullRequestReviewThreadComment[] = [];
 	for (const comment of nodes) {
 		if (comment.state === 'PENDING') {
 			if (!schema && target.pending && comment.pullRequestReview?.id === target.node.pending.nodes[0].id) {
 				if (
+					!thread.id ||
 					!thread.diffSide ||
+					(comment.replyTo !== null && !comment.replyTo?.id) ||
 					typeof thread.isOutdated !== 'boolean' ||
 					!thread.path ||
 					drafts.has(comment.id)
@@ -391,7 +416,13 @@ async function readThread(
 					throw new Error('Invalid draft anchor');
 				}
 
-				drafts.set(comment.id, { ...anchor, id: comment.id, body: comment.body });
+				drafts.set(comment.id, {
+					...anchor,
+					id: comment.id,
+					body: comment.body,
+					threadId: thread.id,
+					replyToId: comment.replyTo?.id ?? null,
+				});
 			}
 
 			continue;
@@ -421,6 +452,16 @@ async function readThread(
 	return {
 		...rest,
 		...anchor,
+		...(!schema &&
+			target.pending && {
+				viewerCanReplyPending:
+					published &&
+					target.node.state === 'OPEN' &&
+					thread.viewerCanReply === true &&
+					!anchor.isOutdated &&
+					anchor.line != null &&
+					target.node.pending.nodes[0].commit?.oid === target.node.headRefOid,
+			}),
 		viewerCanReply:
 			published &&
 			!target.pending &&
@@ -590,7 +631,18 @@ function nonempty(text: unknown): text is string {
 }
 
 function isPendingWrite(input: GitHubPullRequestReviewWrite): input is GitHubPullRequestWriteTarget & PendingWrite {
-	return input.action === 'submit-pending' || input.action === 'discard-pending';
+	switch (input.action) {
+		case 'submit-pending':
+		case 'discard-pending':
+		case 'update-pending':
+		case 'add-pending-comment':
+		case 'reply-pending':
+		case 'edit-pending-comment':
+		case 'delete-pending-comment':
+			return true;
+		default:
+			return false;
+	}
 }
 
 function validPendingWrite(input: PendingWrite): boolean {
@@ -606,22 +658,39 @@ function validPendingWrite(input: PendingWrite): boolean {
 		return false;
 	}
 
-	return (
-		input.action === 'discard-pending' ||
-		(typeof input.event === 'string' &&
-			Object.hasOwn(events, input.event) &&
-			(input.body === undefined || nonempty(input.body)) &&
-			(input.event !== 'comment' || nonempty(input.body ?? review.body) || review.comments.length > 0))
-	);
+	switch (input.action) {
+		case 'discard-pending':
+			return true;
+		case 'submit-pending':
+			return (
+				typeof input.event === 'string' &&
+				Object.hasOwn(events, input.event) &&
+				(input.body === undefined || nonempty(input.body)) &&
+				(input.event !== 'comment' || nonempty(input.body ?? review.body) || review.comments.length > 0)
+			);
+		case 'update-pending':
+			return typeof input.body === 'string';
+		case 'add-pending-comment':
+			return nonempty(input.comment?.body);
+		case 'reply-pending':
+			return nonempty(input.threadId) && nonempty(input.expectedAnchor?.path) && nonempty(input.body);
+		case 'edit-pending-comment':
+		case 'delete-pending-comment':
+			return nonempty(input.commentId) && (input.action === 'delete-pending-comment' || nonempty(input.body));
+	}
 }
 
 function validWrite(input: GitHubPullRequestReviewWrite): boolean {
 	if (!isValidTarget(input)) return false;
+	if (isPendingWrite(input)) return validPendingWrite(input);
 
 	switch (input.action) {
-		case 'submit-pending':
-		case 'discard-pending':
-			return validPendingWrite(input);
+		case 'start-pending':
+			return (
+				nonempty(input.expectedHeadSha) &&
+				/^[a-f0-9]{40}$/.test(input.expectedHeadSha) &&
+				(input.body === undefined || typeof input.body === 'string')
+			);
 		case 'submit':
 			return (
 				typeof input.event === 'string' &&
@@ -667,7 +736,45 @@ function checkPendingTarget(input: PendingWrite, target: Target): PullRequestRev
 	if (input.action === 'discard-pending') return undefined;
 	if (node.state !== 'OPEN') return { ok: false, reason: 'blocked' };
 	if (expected.commitSha !== input.expectedHeadSha) return { ok: false, reason: 'head-changed' };
-	if (node.viewerDidAuthor && input.event !== 'comment') return { ok: false, reason: 'forbidden' };
+	if (input.action === 'submit-pending' && node.viewerDidAuthor && input.event !== 'comment') {
+		return { ok: false, reason: 'forbidden' };
+	}
+	if (input.action === 'update-pending') {
+		if (!nonempty(review.body) || !nonempty(input.body)) return { ok: false, reason: 'unsupported' };
+		if (review.viewerCanUpdate !== true) return { ok: false, reason: 'forbidden' };
+	}
+	if (input.action === 'delete-pending-comment' || input.action === 'edit-pending-comment') {
+		const index = expected.comments.findIndex(c => c.id === input.commentId);
+		if (index === -1) return pendingChanged;
+
+		const comment = expected.comments[index];
+		if (comment.isOutdated || comment.line == null) {
+			return { ok: false, reason: 'invalid-anchor', commentIndex: index };
+		}
+		if (input.action === 'delete-pending-comment' && !nonempty(review.body) && expected.comments.length === 1) {
+			return { ok: false, reason: 'unsupported' };
+		}
+	}
+	if (input.action === 'reply-pending') {
+		const thread = target.entity;
+		if (thread?.__typename !== 'PullRequestReviewThread' || !('comments' in thread)) {
+			return { ok: false, reason: 'not-found' };
+		}
+
+		const root = thread.comments.nodes[0];
+		if (!root?.id || root.state !== 'SUBMITTED' || !root.publishedAt || root.replyTo !== null) {
+			return { ok: false, reason: 'blocked' };
+		}
+		if (thread.viewerCanReply !== true) return { ok: false, reason: 'forbidden' };
+		if (
+			!thread.diffSide ||
+			thread.isOutdated !== false ||
+			thread.line == null ||
+			!sameAnchor(threadAnchor(thread), input.expectedAnchor)
+		) {
+			return { ok: false, reason: 'invalid-anchor', commentIndex: 0 };
+		}
+	}
 
 	return undefined;
 }
@@ -679,6 +786,14 @@ function sameDraftComment(
 	return (
 		current.id === expected.id &&
 		current.body === expected.body &&
+		(expected.threadId === undefined || current.threadId === expected.threadId) &&
+		(expected.replyToId === undefined || current.replyToId === expected.replyToId) &&
+		sameAnchor(current, expected)
+	);
+}
+
+function sameAnchor(current: ReviewAnchor, expected: ReviewAnchor): boolean {
+	return (
 		current.path === expected.path &&
 		current.line === expected.line &&
 		current.side === expected.side &&
@@ -700,6 +815,11 @@ function checkTarget(
 		return { ok: false, reason: 'blocked' };
 	}
 	if (isPendingWrite(input)) return checkPendingTarget(input, target);
+	if (input.action === 'start-pending') {
+		if (node.state !== 'OPEN') return { ok: false, reason: 'blocked' };
+		if (node.headRefOid !== input.expectedHeadSha) return { ok: false, reason: 'head-changed' };
+		return node.pending.nodes.length ? { ok: false, reason: 'pending-review' } : undefined;
+	}
 	if ((input.action === 'submit' || input.action === 'reply') && target.pending) {
 		return { ok: false, reason: 'pending-review' };
 	}
@@ -770,7 +890,7 @@ async function supportsReply(target: Target, transport: ReviewRequestTransport, 
 }
 
 function supportedAction(input: GitHubPullRequestReviewWrite, schema: ReviewSchema): boolean {
-	if (isPendingWrite(input)) return false;
+	if (isPendingWrite(input) || input.action === 'start-pending') return false;
 	if (input.action !== 'submit') return schema.actions[input.action];
 	return (
 		schema.actions[input.event === 'request-changes' ? 'requestChanges' : input.event] &&
@@ -784,6 +904,7 @@ async function preparePending(
 	graphql: GraphqlRequest,
 ): Promise<Target | PullRequestReviewFailure> {
 	const expected = input.expectedPendingReview.comments;
+	const saving = input.action !== 'submit-pending' && input.action !== 'discard-pending';
 	if (expected.length) {
 		const { drafts } = await readThreads(graphql, target);
 		if (drafts.size !== expected.length) return pendingChanged;
@@ -791,6 +912,9 @@ async function preparePending(
 		for (const comment of expected) {
 			const draft = drafts.get(comment.id);
 			if (!draft || !sameDraftComment(draft, comment)) return pendingChanged;
+			if (saving && (!comment.threadId || comment.replyToId === undefined)) {
+				return pendingChanged;
+			}
 
 			drafts.delete(comment.id);
 		}
@@ -807,6 +931,12 @@ async function preparePending(
 		const current = await readTarget(input, graphql, undefined, input, cursor);
 		if (!current.ok) return current;
 		if (current.repository.id !== target.repository.id) return { ok: false, reason: 'not-found' };
+		if (
+			saving &&
+			(current.node.baseRefOid !== target.node.baseRefOid || current.node.baseRefName !== target.node.baseRefName)
+		) {
+			return { ok: false, reason: 'base-changed' };
+		}
 
 		const changed = checkTarget(input, current);
 		if (changed) return changed;
@@ -824,6 +954,20 @@ async function preparePending(
 				comment.body !== approved.body
 			) {
 				return pendingChanged;
+			}
+			if (
+				input.action === 'edit-pending-comment' &&
+				comment.id === input.commentId &&
+				comment.viewerCanUpdate !== true
+			) {
+				return { ok: false, reason: 'forbidden' };
+			}
+			if (
+				input.action === 'delete-pending-comment' &&
+				comment.id === input.commentId &&
+				comment.viewerCanDelete !== true
+			) {
+				return { ok: false, reason: 'forbidden' };
 			}
 		}
 
@@ -852,6 +996,17 @@ async function prepare(
 			const refusal = checkTarget(input, target, transport.origin);
 			if (refusal) return refusal;
 			if (isPendingWrite(input)) {
+				if (input.action === 'add-pending-comment') {
+					const invalid = await validateReviewAnchors(
+						[input.comment],
+						databaseId(target.repository),
+						target.node.baseRefOid,
+						input.expectedHeadSha,
+						transport,
+					);
+					if (invalid) return invalid;
+				}
+
 				target = await preparePending(input, target, transport.graphql);
 				if (!target.ok) return target;
 			} else if ((input.action === 'submit' && input.comments?.length) || (schema && input.action === 'reply')) {
@@ -1001,6 +1156,10 @@ async function dispatch(
 			? { ok: true, status: 'discarded', reviewId: review.id }
 			: unknownOutcome;
 	}
+	if (input.action === 'start-pending' || isPendingWrite(input)) {
+		const rootId = entity && 'comments' in entity ? entity.comments.nodes[0]?.id : undefined;
+		return savePendingReview(input, transport.graphql, rootId);
+	}
 	if (input.action === 'reply') {
 		const root = entity && 'comments' in entity ? entity.comments.nodes[0] : undefined;
 		if (!canAddressReply(root, databaseId(repository))) {
@@ -1054,8 +1213,72 @@ async function dispatch(
 		: unknownOutcome;
 }
 
+function confirmsDraft(
+	input: GitHubPullRequestReviewWrite,
+	receipt: Extract<Receipt, { status: 'saved' }>,
+	after: PullRequestReviewsSnapshot,
+): boolean {
+	const review = after.pendingReview;
+	if (
+		!review ||
+		review.id !== receipt.reviewId ||
+		!after.viewerHasPendingReview ||
+		after.threads.some(thread => thread.comments.some(comment => comment.reviewId === receipt.reviewId)) ||
+		(input.action !== 'start-pending' && !isPendingWrite(input)) ||
+		after.pullRequest.headSha !== input.expectedHeadSha ||
+		review.commitSha !== input.expectedHeadSha
+	) {
+		return false;
+	}
+	if (input.action === 'start-pending') return review.body === (input.body ?? '') && review.comments.length === 0;
+
+	const before = input.expectedPendingReview;
+	if (review.id !== before.id || review.body !== (input.action === 'update-pending' ? input.body : before.body)) {
+		return false;
+	}
+
+	const remaining = new Map(review.comments.map(c => [c.id, c]));
+	for (const expected of before.comments) {
+		if (input.action === 'delete-pending-comment' && input.commentId === expected.id) continue;
+
+		const current = remaining.get(expected.id);
+		const edited = input.action === 'edit-pending-comment' && input.commentId === expected.id;
+		if (!current || !sameDraftComment(current, edited ? { ...expected, body: input.body } : expected)) return false;
+
+		remaining.delete(expected.id);
+	}
+
+	if (input.action !== 'reply-pending' && input.action !== 'add-pending-comment') return remaining.size === 0;
+
+	const added = receipt.commentId && remaining.get(receipt.commentId);
+	if (!added || added.isOutdated || remaining.size !== 1) return false;
+	if (input.action === 'reply-pending') {
+		const thread = after.threads.find(t => t.id === input.threadId);
+		return (
+			added.body === input.body &&
+			added.threadId === input.threadId &&
+			Boolean(added.replyToId) &&
+			added.replyToId === thread?.comments[0]?.id &&
+			sameAnchor(added, input.expectedAnchor)
+		);
+	}
+
+	const { path, line, side, startLine, startSide, body } = input.comment;
+	return (
+		added.replyToId === null &&
+		added.body === body &&
+		added.path === path &&
+		added.line === line &&
+		added.side === side &&
+		added.startLine === (startLine ?? null) &&
+		added.startSide === (startSide ?? null)
+	);
+}
+
 function confirms(input: GitHubPullRequestReviewWrite, receipt: Receipt, after: PullRequestReviewsSnapshot): boolean {
 	switch (receipt.status) {
+		case 'saved':
+			return confirmsDraft(input, receipt, after);
 		case 'discarded':
 			return (
 				!after.viewerHasPendingReview &&
