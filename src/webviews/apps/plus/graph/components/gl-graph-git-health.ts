@@ -320,8 +320,9 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		}
 
 		.verdict code-icon {
+			--code-icon-size: 1.8rem;
+
 			flex: none;
-			font-size: 1.8rem;
 			line-height: 2.4rem;
 		}
 
@@ -344,9 +345,15 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 		}
 
 		.verdict-title {
-			font-size: 1.6rem;
+			font-size: var(--gl-font-xl);
 			font-weight: var(--gl-font-weight-semibold);
 			line-height: 2.4rem;
+		}
+
+		@container (max-width: 44rem) {
+			.verdict-title {
+				font-size: var(--gl-font-lg);
+			}
 		}
 
 		.verdict-sub {

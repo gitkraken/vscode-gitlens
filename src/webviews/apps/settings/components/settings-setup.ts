@@ -115,7 +115,7 @@ export class GlSettingsSetup extends SignalWatcher(LitElement) {
 			}
 
 			.hero__mark code-icon {
-				font-size: 1.8rem;
+				--code-icon-size: 1.8rem;
 			}
 
 			.hero__text {
@@ -125,7 +125,7 @@ export class GlSettingsSetup extends SignalWatcher(LitElement) {
 
 			.hero__title {
 				margin: 0;
-				font-size: 1.7rem;
+				font-size: var(--gl-font-xl);
 				font-weight: var(--gl-font-weight-semibold);
 				color: var(--color-foreground);
 			}
@@ -278,7 +278,6 @@ export class GlSettingsSetup extends SignalWatcher(LitElement) {
 
 			.step__icon {
 				flex: none;
-				font-size: 1.6rem;
 				color: var(--step-accent, var(--vscode-descriptionForeground));
 			}
 

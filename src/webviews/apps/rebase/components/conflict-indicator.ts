@@ -54,7 +54,6 @@ export class GlRebaseConflictIndicator extends LitElement {
 
 			.indicator__icon {
 				flex: none;
-				font-size: 1.6rem;
 			}
 
 			.indicator__content {

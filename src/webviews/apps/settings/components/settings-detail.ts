@@ -73,7 +73,7 @@ export class GlSettingsDetail extends SignalWatcher(LitElement) {
 				gap: var(--gl-space-8);
 				align-items: center;
 				margin: 0;
-				font-size: 1.6rem;
+				font-size: var(--gl-font-xl);
 				font-weight: var(--gl-font-weight-semibold);
 				color: var(--color-foreground);
 			}

@@ -86,7 +86,6 @@ export class GlSettingsAI extends SignalWatcher(LitElement) {
 
 			.row__icon {
 				flex: none;
-				font-size: 1.6rem;
 			}
 
 			.row--disconnected .row__icon {

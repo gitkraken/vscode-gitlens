@@ -52,12 +52,23 @@ const sharedRules = {
 			'text-align': ['left', 'right'],
 			float: ['left', 'right'],
 			clear: ['left', 'right'],
+			'font-size': [
+				'/^(1\\.(4\\d*[1-9]|[5-9]\\d*)|[2-9](\\.\\d+)?|\\d{2,}(\\.\\d+)?)rem$/',
+				'/^(1[5-9]|[2-9]\\d|\\d{3,})(\\.\\d+)?px$/',
+			],
 		},
 		{
-			message: (prop, value) =>
-				prop === 'box-shadow'
-					? 'Apply --gl-shadow-* via the elevated-surface helper (Lit `elevatedSurface` / SCSS `@include elevated-surface`), not raw on box-shadow — see docs/webview-styling.md'
-					: `"${prop}: ${value}" does not mirror in RTL — use start/end (or inline-start/inline-end); see docs/webview-styling.md#rtl`,
+			message: (prop, value) => {
+				if (prop === 'box-shadow') {
+					return 'Apply --gl-shadow-* via the elevated-surface helper (Lit `elevatedSurface` / SCSS `@include elevated-surface`), not raw on box-shadow — see docs/webview-styling.md';
+				}
+
+				if (prop === 'font-size') {
+					return `"font-size: ${value}" is above the 14px step — use --gl-font-xl for titles, or --code-icon-size to size an icon; see docs/webview-styling.md#typography`;
+				}
+
+				return `"${prop}: ${value}" does not mirror in RTL — use start/end (or inline-start/inline-end); see docs/webview-styling.md#rtl`;
+			},
 		},
 	],
 	'property-disallowed-list': [

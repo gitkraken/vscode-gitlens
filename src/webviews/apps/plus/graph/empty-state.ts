@@ -53,7 +53,7 @@ export class GlGraphEmptyState extends SignalWatcher(LitElement) {
 			}
 
 			.icon code-icon {
-				font-size: 4rem;
+				--code-icon-size: 4rem;
 			}
 
 			.actions {

@@ -52,7 +52,7 @@ export const settingsAppStyles = [
 
 		.header__title {
 			margin: 0;
-			font-size: 1.6rem;
+			font-size: var(--gl-font-xl);
 			font-weight: var(--gl-font-weight-semibold);
 			line-height: 1;
 			white-space: nowrap;

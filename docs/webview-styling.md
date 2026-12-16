@@ -38,17 +38,21 @@ Defined in [`tokens.scss`](../src/webviews/apps/shared/styles/tokens.scss). Typo
 
 ### Typography
 
-| Token                       | Value         | Use                                     |
-| --------------------------- | ------------- | --------------------------------------- |
-| `--gl-font-micro`           | 1rem / 10px   | tiny badge counts only                  |
-| `--gl-font-sm`              | 1.1rem / 11px | secondary metadata, dates, stats, chips |
-| `--gl-font-md`              | 1.2rem / 12px | most-used mid step                      |
-| `--gl-font-base`            | 1.3rem / 13px | primary body text, messages, controls   |
-| `--gl-font-lg`              | 1.4rem / 14px | emphasized headline (commit subject)    |
-| `--gl-font-weight-regular`  | 400           | normal text                             |
-| `--gl-font-weight-semibold` | 600           | emphasis, headers                       |
+| Token                       | Value         | VS Code token         | Use                                                |
+| --------------------------- | ------------- | --------------------- | -------------------------------------------------- |
+| `--gl-font-micro`           | 1rem / 10px   | `fontSize.label3`     | tiny badge counts only                             |
+| `--gl-font-sm`              | 1.1rem / 11px | `fontSize.body2`      | secondary metadata, dates, stats, chips            |
+| `--gl-font-md`              | 1.2rem / 12px | `fontSize.label1`     | most-used mid step                                 |
+| `--gl-font-base`            | 1.3rem / 13px | `fontSize.body1`      | primary body text, messages, controls              |
+| `--gl-font-lg`              | 1.4rem / 14px | none                  | emphasized headline (commit subject, empty state)  |
+| `--gl-font-xl`              | 1.8rem / 18px | `fontSize.heading2`   | page, settings section and feature gate titles     |
+| `--gl-font-2xl`             | 2.6rem / 26px | `fontSize.heading1`   | largest heading; no use yet, ask before adding one |
+| `--gl-font-weight-regular`  | 400           | `fontWeight.regular`  | normal text                                        |
+| `--gl-font-weight-semibold` | 600           | `fontWeight.semiBold` | emphasis, headers                                  |
 
-`sm` / `md` / `base` bridge through a chain: VS Code `fontSize.body2` / `label1` / `body1` (1.129+) → the deprecated `bodyFontSize*` tokens (1.110+) → the `rem` value above. `micro` and `lg` are bespoke (VS Code has no equivalent).
+Each size bridges to the VS Code token listed (1.129+) and falls back to the `rem` value, which equals VS Code's default, so every supported version renders alike. Use the `--gl-font-*` token, not the VS Code one, which is undefined before 1.129. `fontSize.heading3` and `fontSize.label2` have no token of their own because they match `base` and `sm`. Don't use VS Code's `bodyFontSize*` tokens: they are deprecated in favor of `fontSize.*`.
+
+Titles on `xl` that can appear in the side bar drop to `lg` when narrow. Size icons with `--code-icon-size` (default 16px), set on the icon itself because it inherits. Stylelint rejects a literal `font-size` above 14px. Two places size text in `em` on purpose and can exceed it: the Welcome page, which scales with the editor font size, and the shared banner's title, which scales with its surroundings.
 
 The weight tokens bridge to `--vscode-fontWeight-regular` / `-semiBold` (1.129+). VS Code's ramp has only these two steps, so other weights in use (500, 700) are bespoke and stay literal.
 

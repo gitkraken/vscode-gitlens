@@ -45,24 +45,6 @@ export const rebaseStyles = css`
 		outline-offset: 2px;
 	}
 
-	h2 {
-		margin: 1em 0 0.3em;
-		font-size: 2.2rem;
-		font-weight: 200;
-		line-height: normal;
-		white-space: nowrap;
-	}
-
-	h4 {
-		margin: 1em 0 0.3em;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		font-size: var(--gl-font-lg);
-		font-weight: 200;
-		line-height: normal;
-		white-space: nowrap;
-	}
-
 	ul {
 		padding: 0;
 		margin: 0;
@@ -221,7 +203,7 @@ export const rebaseStyles = css`
 		margin: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
-		font-size: 1.6rem;
+		font-size: var(--gl-font-xl);
 		white-space: nowrap;
 	}
 

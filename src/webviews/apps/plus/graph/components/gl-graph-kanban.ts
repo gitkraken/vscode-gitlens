@@ -469,7 +469,8 @@ even when the subtitle is missing so the Open Session stays visually anchored. *
 			}
 
 			.empty-state code-icon {
-				font-size: 2.4rem;
+				--code-icon-size: 2.4rem;
+
 				color: var(--vscode-descriptionForeground);
 			}
 		`,

@@ -253,7 +253,6 @@ margin + matching padding-top similarly covers the section's 'padding-top' zone.
 				justify-content: center;
 				width: 1.6rem;
 				height: 1.6rem;
-				font-size: 1.6rem;
 				line-height: 1;
 
 				/* Inherit so .section__heading-toggle:hover brightens chevron + text together. */

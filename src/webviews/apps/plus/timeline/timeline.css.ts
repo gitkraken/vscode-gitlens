@@ -50,12 +50,6 @@ export const timelineBaseStyles = css`
 	h2 {
 		font-weight: var(--gl-font-weight-regular);
 	}
-
-	h4 {
-		margin: 0.5rem 0 1rem;
-		font-size: 1.5rem;
-		font-weight: var(--gl-font-weight-regular);
-	}
 `;
 
 export const timelineStyles = css`

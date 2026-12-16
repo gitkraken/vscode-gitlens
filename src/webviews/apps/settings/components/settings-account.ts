@@ -231,7 +231,8 @@ export class GlSettingsAccount extends SignalWatcher(LitElement) {
 			}
 
 			.identity__media code-icon {
-				font-size: 2rem;
+				--code-icon-size: 2rem;
+
 				color: var(--vscode-descriptionForeground);
 			}
 
@@ -242,7 +243,7 @@ export class GlSettingsAccount extends SignalWatcher(LitElement) {
 
 			.identity__name {
 				margin: 0;
-				font-size: 1.5rem;
+				font-size: var(--gl-font-lg);
 				font-weight: var(--gl-font-weight-semibold);
 				color: var(--color-foreground);
 			}
@@ -665,8 +666,9 @@ export class GlSettingsAccount extends SignalWatcher(LitElement) {
 			}
 
 			.org__icon {
+				--code-icon-size: 1.8rem;
+
 				flex: none;
-				font-size: 1.8rem;
 				color: var(--vscode-descriptionForeground);
 			}
 
@@ -714,8 +716,9 @@ export class GlSettingsAccount extends SignalWatcher(LitElement) {
 			}
 
 			.refer__icon {
+				--code-icon-size: 1.5rem;
+
 				flex: none;
-				font-size: 1.5rem;
 				color: var(--vscode-descriptionForeground);
 			}
 

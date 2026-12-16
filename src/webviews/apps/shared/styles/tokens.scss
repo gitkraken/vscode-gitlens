@@ -1,14 +1,13 @@
 // KEEP: never `@use` this from an app stylesheet; it would duplicate `shared.css`
 
 :root {
-	// Font-size scale (1rem = 10px via html font-size: 62.5%). The 11/12/13 steps bridge to VS Code's
-	// fontSize ramp (1.129+), then its deprecated bodyFontSize tokens (1.110+), then rem; micro/lg are
-	// bespoke (VS Code has no equivalent).
-	--gl-font-micro: 1rem; // 10px — tiny badge counts only (bespoke)
-	--gl-font-sm: var(--vscode-fontSize-body2, var(--vscode-bodyFontSize-xSmall, 1.1rem)); // 11px — secondary metadata, dates, stats, chips
-	--gl-font-md: var(--vscode-fontSize-label1, var(--vscode-bodyFontSize-small, 1.2rem)); // 12px — most-used; was --gl-font-small
-	--gl-font-base: var(--vscode-fontSize-body1, var(--vscode-bodyFontSize, 1.3rem)); // 13px — primary body text, messages, controls
-	--gl-font-lg: 1.4rem; // 14px — emphasized headline (commit message subject) (bespoke)
+	--gl-font-micro: var(--vscode-fontSize-label3, 1rem);
+	--gl-font-sm: var(--vscode-fontSize-body2, 1.1rem);
+	--gl-font-md: var(--vscode-fontSize-label1, 1.2rem);
+	--gl-font-base: var(--vscode-fontSize-body1, 1.3rem);
+	--gl-font-lg: 1.4rem;
+	--gl-font-xl: var(--vscode-fontSize-heading2, 1.8rem);
+	--gl-font-2xl: var(--vscode-fontSize-heading1, 2.6rem);
 
 	// Font-weight ramp — bridges to VS Code's fontWeight tokens (1.129+). VS Code's ramp has only these two
 	// steps; other weights in use (500, 700) are bespoke and stay literal.

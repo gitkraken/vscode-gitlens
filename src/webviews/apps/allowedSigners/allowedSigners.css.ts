@@ -31,7 +31,7 @@ export const allowedSignersStyles = css`
 
 	header h1 {
 		margin: 0 0 0.4rem;
-		font-size: 2rem;
+		font-size: var(--gl-font-xl);
 		font-weight: var(--gl-font-weight-semibold);
 	}
 
@@ -157,7 +157,8 @@ export const allowedSignersStyles = css`
 	}
 
 	.loading__spinner {
-		font-size: 2.8rem;
+		--code-icon-size: 2.8rem;
+
 		color: var(--vscode-descriptionForeground);
 	}
 

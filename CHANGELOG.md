@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- Changes page and section titles in GitLens views and editors to follow VS Code's title size ([#6663](https://github.com/gitkraken/vscode-gitlens/issues/6663))
+
 ### Fixed
 
 - Fixes a picker opened from the _Commit Graph_'s context menu sometimes closing by itself right away &mdash; most often _Choose Parent to Keep_ when reverting a merge commit ([#6678](https://github.com/gitkraken/vscode-gitlens/issues/6678))

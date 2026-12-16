@@ -45,7 +45,8 @@ A difference from VS Code that isn't in a token doesn't belong in a component. I
 ## Typography
 
 - The fonts are the user's: `--vscode-font-family` for UI and `--vscode-editor-font-family` for code. Don't introduce a font.
-- Text sizes come from `--gl-font-*`: `base` (13px) for body text and controls, `md` (12px) and `sm` (11px) for secondary text and metadata, `lg` (14px) for one emphasized headline. `micro` (10px) is the smallest size allowed and is for badge counts only. Larger type is intentional on page titles, empty states and gates, but it has no tokens yet (#6663): match the nearest existing use, and don't add it anywhere else without asking.
+- Text sizes come from `--gl-font-*`: `base` (13px) for body text and controls, `md` (12px) and `sm` (11px) for secondary text and metadata, `lg` (14px) for one emphasized headline, including an empty state's. `micro` (10px) is the smallest size allowed and is for badge counts only. `xl` (18px) is for the title of a page, a settings section or a feature gate; drop it to `lg` at side bar width. `2xl` (26px) has no use yet: ask before adding one.
+- Size an icon with `--code-icon-size`, never with a text size.
 - Weight is regular or semibold (`--gl-font-weight-*`). 500 and 700 are also in use and stay literal; don't add others.
 - Headers that imitate VS Code's view headers take their casing from `--gl-view-header-text-transform`. Never hard-code uppercase.
 
