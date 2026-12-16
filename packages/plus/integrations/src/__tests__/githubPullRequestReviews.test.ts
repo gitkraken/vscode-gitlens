@@ -3,6 +3,7 @@ import { suite, test } from 'mocha';
 import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
 import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
 import { createIntegrationService } from '../integrationService.js';
+import type { PullRequestReviewWriteOptions } from '../manager.js';
 import { createFakeRuntime } from './fakeRuntime.js';
 
 const target = {
@@ -213,12 +214,15 @@ const mutations = (calls: Request[]) => calls.filter(call => call.mutation);
 const draftComment = {
 	...root,
 	id: 'DraftComment',
+	viewerCanUpdate: true,
+	viewerCanDelete: true,
 	state: 'PENDING',
 	viewerDidAuthor: true,
 	pullRequestReview: { id: 'Pending' },
 };
 const draftNode = {
 	id: 'Pending',
+	viewerCanUpdate: true,
 	state: 'PENDING',
 	viewerDidAuthor: true,
 	body: 'Summary',
@@ -234,6 +238,8 @@ const draft = {
 	comments: [
 		{
 			id: draftComment.id,
+			threadId: draftThread.id,
+			replyToId: null,
 			body: draftComment.body,
 			path: thread.path,
 			line: 4,
@@ -261,9 +267,426 @@ function pendingResponse(call: Request) {
 	return undefined;
 }
 
+const startDraft = { ...target, action: 'start-pending', expectedHeadSha: head } as const;
+const updateDraft = { ...discard, action: 'update-pending', body: 'New summary' } as const;
+const addDraft = { ...discard, action: 'add-pending-comment', comment: inline } as const;
+const replyDraft = {
+	...discard,
+	action: 'reply-pending',
+	threadId: 'Published',
+	body: 'Private reply',
+	expectedAnchor: draft.comments[0],
+} as const;
+const editDraft = { ...discard, action: 'edit-pending-comment', commentId: draftComment.id, body: 'Edited' } as const;
+const deleteDraft = { ...discard, action: 'delete-pending-comment', commentId: draftComment.id } as const;
+const publishedThread = { ...thread, id: replyDraft.threadId };
+const savedReview = { ...draftNode, pullRequest: { id: pr.id } };
+const savedComment = { ...draftComment, pullRequestReview: { id: draft.id, state: 'PENDING' } };
+
+function draftRead(call: Request, comments: object[], threads: object[], body = draft.body) {
+	if (call.query.includes('ReviewTarget')) {
+		return targetData(
+			{
+				pending: {
+					nodes: [{ ...draftNode, body: body, comments: { ...page(comments), totalCount: comments.length } }],
+				},
+			},
+			entity(publishedThread),
+		);
+	}
+	if (call.query.includes('items: reviewThreads(')) return items(pr.id, threads);
+	return undefined;
+}
+
+suite('IntegrationManager GitHub draft saves', () => {
+	test('starts at the approved head without sending an event or forwarding extra fields', async () => {
+		for (const body of [undefined, 'Summary']) {
+			let sent = false;
+			await fixture(
+				async (manager, calls) => {
+					const input = { ...startDraft, body: body, event: 'approve', threads: [inline] };
+					const result = await manager.writePullRequestReview(input);
+					assert.ok(result.ok && result.status === 'saved');
+					assert.equal(result.reviewId, draft.id);
+					assert.deepEqual(result.snapshot?.pendingReview, { ...draft, body: body ?? '', comments: [] });
+					const [call] = mutations(calls);
+					assert.equal(mutations(calls).length, 1);
+					assert.match(call.query, /addPullRequestReview\(/);
+					assert.doesNotMatch(call.query, /event/);
+					assert.deepEqual(call.variables.input, {
+						pullRequestId: pr.id,
+						commitOID: head,
+						...(body && { body: body }),
+					});
+				},
+				call => {
+					if (call.mutation) {
+						sent = true;
+						return { data: { change: { pullRequestReview: { ...savedReview, body: body ?? '' } } } };
+					}
+
+					return sent ? draftRead(call, [], [], body ?? '') : undefined;
+				},
+			);
+		}
+	});
+
+	test('saves one change, retaining the review, unrelated drafts and published conversation', async () => {
+		const edited = { ...savedComment, body: editDraft.body };
+		const added = { ...savedComment, id: 'New', body: inline.body };
+		const response = { ...savedComment, id: 'Reply', body: replyDraft.body, replyTo: { id: root.id } };
+		const newThread = { ...thread, id: 'Another', comments: page([added]) };
+		const cases = [
+			{
+				input: updateDraft,
+				mutation: 'updatePullRequestReview',
+				variables: { pullRequestReviewId: draft.id, body: updateDraft.body },
+				data: { change: { pullRequestReview: { ...savedReview, body: updateDraft.body } } },
+				comments: [draftComment],
+				threads: [draftThread, publishedThread],
+				expected: { ...draft, body: updateDraft.body },
+				commentId: undefined,
+			},
+			{
+				input: addDraft,
+				mutation: 'addPullRequestReviewThread',
+				variables: { pullRequestReviewId: draft.id, ...inline },
+				data: { addPullRequestReviewThread: { thread: newThread } },
+				comments: [draftComment, added],
+				threads: [draftThread, newThread, publishedThread],
+				expected: {
+					...draft,
+					comments: [
+						...draft.comments,
+						{ ...draft.comments[0], id: added.id, body: added.body, threadId: newThread.id },
+					],
+				},
+				commentId: added.id,
+			},
+			{
+				input: replyDraft,
+				mutation: 'addPullRequestReviewThreadReply',
+				variables: {
+					pullRequestReviewId: draft.id,
+					pullRequestReviewThreadId: publishedThread.id,
+					body: replyDraft.body,
+				},
+				data: { addPullRequestReviewThreadReply: { comment: response } },
+				comments: [draftComment, response],
+				threads: [draftThread, { ...publishedThread, comments: page([root, response]) }],
+				expected: {
+					...draft,
+					comments: [
+						...draft.comments,
+						{
+							...draft.comments[0],
+							id: response.id,
+							body: response.body,
+							threadId: publishedThread.id,
+							replyToId: root.id,
+						},
+					],
+				},
+				commentId: response.id,
+			},
+			{
+				input: editDraft,
+				mutation: 'updatePullRequestReviewComment',
+				variables: { pullRequestReviewCommentId: draftComment.id, body: editDraft.body },
+				data: { updatePullRequestReviewComment: { pullRequestReviewComment: edited } },
+				comments: [edited],
+				threads: [{ ...draftThread, comments: page([edited]) }, publishedThread],
+				expected: { ...draft, comments: [{ ...draft.comments[0], body: editDraft.body }] },
+				commentId: edited.id,
+			},
+			{
+				input: deleteDraft,
+				mutation: 'deletePullRequestReviewComment',
+				variables: { id: draftComment.id },
+				data: {
+					deletePullRequestReviewComment: {
+						pullRequestReview: draftNode,
+						pullRequestReviewComment: draftComment,
+					},
+				},
+				comments: [],
+				threads: [publishedThread],
+				expected: { ...draft, comments: [] },
+				commentId: draftComment.id,
+			},
+		];
+		for (const scenario of cases) {
+			let sent = false;
+			await fixture(
+				async (manager, calls) => {
+					const result = await manager.writePullRequestReview(scenario.input);
+					assert.ok(result.ok && result.status === 'saved', JSON.stringify(result));
+					assert.equal(result.reviewId, draft.id);
+					assert.equal(result.commentId, scenario.commentId);
+					assert.deepEqual(result.snapshot?.pendingReview, scenario.expected);
+					assert.deepEqual(
+						result.snapshot.threads.map(row => row.comments.map(comment => comment.id)),
+						[[root.id]],
+					);
+					assert.equal(result.snapshot.threads[0].viewerCanReplyPending, true);
+					assert.equal(result.snapshot.threads[0].viewerCanReply, false);
+					assert.equal(mutations(calls).length, 1);
+					const [call] = mutations(calls);
+					assert.ok(call.query.includes(`${scenario.mutation}(`));
+					assert.deepEqual(call.variables.input, scenario.variables);
+					assert.equal(call.path, '/graphql');
+				},
+				call => {
+					if (call.mutation) {
+						sent = true;
+						return { data: scenario.data };
+					}
+
+					return sent
+						? draftRead(call, scenario.comments, scenario.threads, scenario.expected.body)
+						: draftRead(call, [draftComment], [draftThread, publishedThread]);
+				},
+			);
+		}
+	});
+
+	test('refuses unsafe empty summaries and removal of the last draft without a summary', async () => {
+		for (const [input, body] of [
+			[deleteDraft, ''],
+			[updateDraft, ''],
+			[{ ...updateDraft, body: '' }, draft.body],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(
+						await manager.writePullRequestReview({
+							...input,
+							expectedPendingReview: { ...draft, body: body },
+						}),
+						{ ok: false, reason: 'unsupported' },
+					);
+					assert.equal(mutations(calls).length, 0);
+				},
+				call => draftRead(call, [draftComment], [draftThread], body),
+			);
+		}
+	});
+
+	test('binds account, canonical target, review, comment identity and approved anchor before dispatch', async () => {
+		await fixture(async (manager, calls) => {
+			for (const [input, reason] of [
+				[startDraft, 'pending-review'],
+				[{ ...startDraft, expectedHeadSha: base }, 'head-changed'],
+				[{ ...updateDraft, expectedLogin: 'other' }, 'account-mismatch'],
+				[{ ...updateDraft, connectionId: 'different' }, 'no-connection'],
+				[{ ...editDraft, expectedNodeId: 'other' }, 'not-found'],
+				[
+					{
+						...addDraft,
+						providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
+						domain: 'https://test.example',
+					},
+					'unsupported',
+				],
+				[{ ...deleteDraft, commentId: root.id }, 'pending-review-changed'],
+				[
+					{
+						...editDraft,
+						expectedPendingReview: {
+							...draft,
+							comments: [{ ...draft.comments[0], threadId: 'elsewhere' }],
+						},
+					},
+					'pending-review-changed',
+				],
+				[
+					{
+						...editDraft,
+						expectedPendingReview: {
+							...draft,
+							comments: [{ ...draft.comments[0], replyToId: root.id }],
+						},
+					},
+					'pending-review-changed',
+				],
+			] satisfies [PullRequestReviewWriteOptions, string][]) {
+				assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: reason });
+			}
+
+			assert.equal(mutations(calls).length, 0);
+		}, pendingResponse);
+	});
+
+	test('copies the proposed comment before asynchronous connection selection', async () => {
+		await fixture(
+			async (manager, calls) => {
+				const comment = { ...inline };
+				const adding = manager.writePullRequestReview({ ...addDraft, comment: comment });
+				Object.assign(comment, { line: 99 });
+				assert.deepEqual(await adding, { ok: false, reason: 'outcome-unknown' });
+				assert.deepEqual(mutations(calls)[0].variables.input, { pullRequestReviewId: draft.id, ...inline });
+			},
+			call => (call.mutation ? { data: {} } : pendingResponse(call)),
+		);
+	});
+
+	test('checks new anchors and rejects moved or outdated threads and changed permissions', async () => {
+		for (const [input, changes, reason] of [
+			[{ ...addDraft, comment: { ...inline, line: 99 } }, {}, 'invalid-anchor'],
+			[replyDraft, { isOutdated: true, line: null }, 'invalid-anchor'],
+			[replyDraft, { line: 3 }, 'invalid-anchor'],
+			[replyDraft, { viewerCanReply: false }, 'forbidden'],
+			[replyDraft, { pullRequest: { id: 'other' } }, 'not-found'],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), {
+						ok: false,
+						reason: reason,
+						...(reason === 'invalid-anchor' && { commentIndex: 0 }),
+					});
+					assert.equal(mutations(calls).length, 0);
+				},
+				call =>
+					call.query.includes('ReviewTarget')
+						? targetData({ pending: pending }, { ...entity(publishedThread), ...changes })
+						: pendingResponse(call),
+			);
+		}
+	});
+
+	test('rechecks the full review and permissions after reading the threads', async () => {
+		for (const [input, changes, reason] of [
+			[updateDraft, { viewerCanUpdate: false }, 'forbidden'],
+			[editDraft, { viewerCanUpdate: false }, 'forbidden'],
+			[deleteDraft, { viewerCanDelete: false }, 'forbidden'],
+			[editDraft, { viewerDidAuthor: false }, 'pending-review-changed'],
+			[updateDraft, { id: 'replacement' }, 'pending-review-changed'],
+			[updateDraft, { state: 'COMMENTED' }, 'pending-review-changed'],
+			[addDraft, { body: 'Concurrent edit' }, 'pending-review-changed'],
+			[deleteDraft, { body: 'Concurrent edit' }, 'pending-review-changed'],
+		] as const) {
+			let reads = 0;
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 0);
+				},
+				call => {
+					if (call.query.includes('ReviewTarget') && ++reads === 2) {
+						if (input === updateDraft) {
+							return targetData({ pending: { nodes: [{ ...draftNode, ...changes }] } });
+						}
+						return draftRead(call, [{ ...draftComment, ...changes }], [draftThread]);
+					}
+					return pendingResponse(call);
+				},
+			);
+		}
+	});
+
+	test('never retries a lost reply or accepts a published comment as a draft', async () => {
+		for (const lost of [true, false]) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(replyDraft), {
+						ok: false,
+						reason: 'outcome-unknown',
+					});
+					assert.equal(mutations(calls).length, 1);
+				},
+				call => {
+					if (!call.mutation) return draftRead(call, [draftComment], [draftThread, publishedThread]);
+					if (lost) throw new Error('lost');
+					return {
+						data: {
+							addPullRequestReviewThreadReply: {
+								comment: {
+									...savedComment,
+									body: replyDraft.body,
+									replyTo: { id: root.id },
+									state: 'SUBMITTED',
+								},
+							},
+						},
+					};
+				},
+			);
+		}
+	});
+
+	test('stops before dispatch if the selected session changes during draft validation', async () => {
+		let change: () => Promise<boolean>;
+		await fixture(
+			async (manager, calls, replace) => {
+				change = replace;
+				assert.deepEqual(await manager.writePullRequestReview(editDraft), {
+					ok: false,
+					reason: 'no-connection',
+				});
+				assert.equal(mutations(calls).length, 0);
+			},
+			async call => {
+				if (call.query.includes('items: reviewThreads(')) {
+					await change();
+				}
+
+				return pendingResponse(call);
+			},
+		);
+	});
+
+	test('keeps lost creation uncertain even when a matching draft appears on read-back', async () => {
+		let sent = false;
+		await fixture(
+			async (manager, calls) => {
+				assert.deepEqual(await manager.writePullRequestReview({ ...startDraft, body: draft.body }), {
+					ok: false,
+					reason: 'outcome-unknown',
+				});
+				assert.equal(mutations(calls).length, 1);
+				assert.ok(calls.at(-1)?.query.includes('ReviewPage'));
+			},
+			call => {
+				if (call.mutation) {
+					sent = true;
+					throw new Error('lost');
+				}
+
+				return sent ? draftRead(call, [], []) : undefined;
+			},
+		);
+	});
+
+	test('withholds the snapshot when an unrelated comment changes after a summary save', async () => {
+		let sent = false;
+		await fixture(
+			async (manager, calls) => {
+				assert.deepEqual(await manager.writePullRequestReview(updateDraft), {
+					ok: true,
+					status: 'saved',
+					reviewId: draft.id,
+				});
+				assert.equal(mutations(calls).length, 1);
+			},
+			call => {
+				if (call.mutation) {
+					sent = true;
+					return { data: { change: { pullRequestReview: { ...savedReview, body: updateDraft.body } } } };
+				}
+
+				const changed = { ...draftComment, body: 'Other edit' };
+				return sent
+					? draftRead(call, [changed], [{ ...draftThread, comments: page([changed]) }], updateDraft.body)
+					: pendingResponse(call);
+			},
+		);
+	});
+});
+
 suite('IntegrationManager GitHub pending pull request reviews', () => {
 	test('reads all draft comment pages, matching replies and outdated ranges by id', async () => {
-		const second = { ...draftComment, id: 'DraftReply', body: 'Reply' };
+		const second = { ...draftComment, id: 'DraftReply', body: 'Reply', replyTo: { id: root.id } };
 		await fixture(
 			async (manager, calls) => {
 				const result = await manager.getPullRequestReviews(target);
@@ -274,13 +697,14 @@ suite('IntegrationManager GitHub pending pull request reviews', () => {
 					comments: [
 						{
 							...draft.comments[0],
+							threadId: 'Range',
 							line: null,
 							side: 'LEFT',
 							startSide: 'LEFT',
 							originalStartLine: 2,
 							isOutdated: true,
 						},
-						{ ...draft.comments[0], id: second.id, body: second.body },
+						{ ...draft.comments[0], id: second.id, body: second.body, replyToId: root.id },
 					],
 				});
 				assert.deepEqual(
