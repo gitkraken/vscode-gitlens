@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes a picker opened from the _Commit Graph_'s context menu sometimes closing by itself right away &mdash; most often _Choose Parent to Keep_ when reverting a merge commit ([#6678](https://github.com/gitkraken/vscode-gitlens/issues/6678))
+
 ## [19.8.0] - 2026-12-15
 
 ### Added

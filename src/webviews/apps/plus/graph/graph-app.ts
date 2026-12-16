@@ -864,11 +864,16 @@ export class GraphApp extends SignalWatcher(LitElement) {
 	/** The host reports `visible` also while the graph stays shown (an editor beside it focused); the app runs once shown */
 	private _webviewShown = true;
 
-	/** Focus given to the webview itself (its tab, a focus command, a group switch) goes on to the rows, as on a show */
+	// KEEP: focus the rows in a later task — during the event, Chromium focuses the webview a second time, about 20ms
+	// later, which closes a quick pick opened in between (#6678)
 	private readonly onWindowFocus = (): void => {
-		if (document.activeElement == null || document.activeElement === document.body) {
-			this.graph?.focus();
-		}
+		setTimeout(() => {
+			if (!document.hasFocus()) return;
+
+			if (document.activeElement == null || document.activeElement === document.body) {
+				this.graph?.focus();
+			}
+		}, 0);
 	};
 
 	/** Applies the host's shortcut customization to {@link keymap} — a no-op unless the host pushed a
