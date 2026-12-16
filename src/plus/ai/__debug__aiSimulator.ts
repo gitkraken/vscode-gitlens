@@ -12,13 +12,23 @@ import type { OnboardingSnapshot } from '../__debug__onboardingHelper.js';
 import { dismissAllOnboarding, restoreOnboarding } from '../__debug__onboardingHelper.js';
 import type { SimulatorMode } from './__debug__simulatorState.js';
 import { getSimulatorState } from './__debug__simulatorState.js';
+import type { AIModelScope } from './aiProviderService.js';
+import { aiModelScopes } from './aiProviderService.js';
 
 export type SimulateAIArgs =
 	| { op: 'enable'; mode?: SimulatorMode; dismissOnboarding?: boolean }
 	| { op: 'disable' }
 	| { op: 'inject'; action?: AIActionType; content: string; sticky?: boolean }
 	| { op: 'clear' }
-	| { op: 'lastMessages' };
+	| { op: 'lastMessages' }
+	| { op: 'status' }
+	| { op: 'resetCallCount' };
+
+export interface SimulateAIStatus {
+	readonly models: Record<AIModelScope | 'global', string | null>;
+	readonly queued: number;
+	readonly calls: number;
+}
 
 type InjectArgs = Extract<SimulateAIArgs, { op: 'inject' }>;
 
@@ -70,7 +80,32 @@ class AISimulatorDebug {
 				return this.handleClear();
 			case 'lastMessages':
 				return this.handleLastMessages();
+			case 'status':
+				return this.handleStatus();
+			case 'resetCallCount':
+				getSimulatorState().resetCallCount();
+				return true;
 		}
+	}
+
+	private async handleStatus(): Promise<SimulateAIStatus> {
+		const models: Record<AIModelScope | 'global', string | null> = {
+			global: null,
+			compose: null,
+			review: null,
+			resolve: null,
+		};
+		for (const scope of ['global', ...aiModelScopes] as const) {
+			// HACK: a request's uncached resolve, but silent and past the model cache — private on the service
+			const model = await this.container.ai['resolveModelUncached']({
+				silent: true,
+				scope: scope === 'global' ? undefined : scope,
+			});
+			models[scope] = model != null ? `${model.provider.id}:${model.id}` : null;
+		}
+
+		const state = getSimulatorState();
+		return { models: models, queued: state.getQueuedCount(), calls: state.getCallCount() };
 	}
 
 	private handleInject(args: InjectArgs): boolean {

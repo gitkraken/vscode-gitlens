@@ -9,10 +9,11 @@ import {
 	widenSideBarForGraph,
 } from '../graphHelpers.js';
 import {
-	clearAIResponses,
 	createRepoWithStagedAndUnstagedChanges,
+	expectAIServedThenCleanUp,
 	getLastAIPrompt,
 	queueAIResponse,
+	resetAICallCount,
 	stagedMarker,
 	startAISimulation,
 	unique,
@@ -43,6 +44,7 @@ test.describe('Graph details AI results under the simulator', () => {
 	let graphWebview: FrameLocator;
 	let vscodeInstance: VSCodeInstance;
 	let simulation: AsyncDisposable | undefined;
+	let expectAIRequest: boolean;
 
 	async function expectComposeCommitFiles(message: string, files: string[]): Promise<void> {
 		const commit = graphWebview.locator('.compose-panel .compose-commit', { hasText: message });
@@ -88,22 +90,29 @@ test.describe('Graph details AI results under the simulator', () => {
 	});
 
 	test.beforeEach(async () => {
+		expectAIRequest = true;
 		await selectGraphWip(vscodeInstance, graphWebview);
+		await resetAICallCount(vscodeInstance);
 	});
 
 	test.afterEach(async ({ vscode }) => {
-		await clearAIResponses(vscode);
-		const closeChip = graphWebview.locator('gl-action-chip.mode-close').first();
-		if (await closeChip.isVisible()) {
-			await closeChip.click();
-			await expect(
-				graphWebview.locator('gl-details-wip-header gl-details-header .mode-header--active'),
-			).not.toBeVisible({ timeout: MaxTimeout });
-		}
-		const message = graphWebview.locator('gl-commit-box textarea').first();
-		if (await message.isVisible().catch(() => false)) {
-			await message.fill('');
-		}
+		await expectAIServedThenCleanUp(
+			vscode,
+			async () => {
+				const closeChip = graphWebview.locator('gl-action-chip.mode-close').first();
+				if (await closeChip.isVisible()) {
+					await closeChip.click();
+					await expect(
+						graphWebview.locator('gl-details-wip-header gl-details-header .mode-header--active'),
+					).not.toBeVisible({ timeout: MaxTimeout });
+				}
+				const message = graphWebview.locator('gl-commit-box textarea').first();
+				if (await message.isVisible().catch(() => false)) {
+					await message.fill('');
+				}
+			},
+			{ expectAIRequest: expectAIRequest },
+		);
 	});
 
 	test('the commit box sparkle replaces the typed message with the generated one', async () => {
@@ -181,6 +190,7 @@ test.describe('Graph details AI results under the simulator', () => {
 	});
 
 	test('compose under the simulator proposes one commit per changed file, newest first', async () => {
+		expectAIRequest = false;
 		await graphWebview.locator('gl-action-chip[icon="wand"]').click();
 		const runCompose = graphWebview
 			.locator('gl-ai-input[button-label="Compose"]')
@@ -196,6 +206,7 @@ test.describe('Graph details AI results under the simulator', () => {
 	});
 
 	test('compose under the simulator follows a queued grouping and sweeps the remaining files into another commit', async () => {
+		expectAIRequest = false;
 		const message = unique('Compose alpha commit');
 		await queueAIResponse(
 			vscodeInstance,

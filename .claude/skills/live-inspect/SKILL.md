@@ -431,7 +431,7 @@ AI features are also Pro-gated, so two simulators must be enabled in order:
 1. **Subscription simulator** — see [Exercising Pro-gated features](#exercising-pro-gated-features) above. Use `set_account { plan: "pro" }`.
 2. **AI simulator** (`gitlens.plus.simulate.ai`) — replaces the AI provider with a stub that returns content the agent injects. Suppresses the first-run ToS modal and the AI All-Access promo notification automatically.
 
-The AI simulator dispatches on a discriminated `op` arg: `enable`, `disable`, `inject`, `clear`, `lastMessages`. Calling without args opens a QuickPick.
+The AI simulator dispatches on a discriminated `op` arg: `enable`, `disable`, `inject`, `clear`, `lastMessages`, `status` (effective model per scope, queued injections, call count), `resetCallCount`. Calling without args opens a QuickPick.
 
 ### Setup (one-time per session)
 
