@@ -277,6 +277,8 @@ export type {
 	PullRequestReviewUser,
 } from '@gitlens/git-github/api/pullRequestReviewRequests.js';
 export type {
+	PullRequestPendingReview,
+	PullRequestPendingReviewComment,
 	PullRequestReviewFailure,
 	PullRequestReviewInlineComment,
 	PullRequestReviewsResult,
