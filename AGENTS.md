@@ -31,6 +31,8 @@ pnpm run fmt              # Format code
 pnpm run benchmark:graph:bundle  # Production webviews bundle + Graph byte budget (CI-enforced; `build`/`check` skip it)
 ```
 
+> Before launching Kepler for integration checks, read the root `AGENTS.md` of the Kepler worktree and follow its launch instructions.
+
 Generation commands (`generate:contributions`, `generate:commandTypes`, `build:icons`, …) run automatically during build/watch — see Critical Rules.
 
 > For test running patterns, output interpretation, and debugging: see `docs/testing.md`
