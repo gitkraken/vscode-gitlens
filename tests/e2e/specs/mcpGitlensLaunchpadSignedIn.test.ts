@@ -1,7 +1,6 @@
 import * as process from 'node:process';
 import { canSignIn, createTmpDir, GitFixture } from '../baseTest.js';
-import type { McpMessage } from '../fixtures/mcp.js';
-import { expect, mcpTest } from '../fixtures/mcp.js';
+import { decodeLaunchpadItems, expect, mcpTest } from '../fixtures/mcp.js';
 
 const prUrl = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+$/.test(process.env.E2E_GITHUB_PR_URL ?? '')
 	? process.env.E2E_GITHUB_PR_URL
@@ -32,33 +31,9 @@ test.skip(prUrl == null, 'E2E_GITHUB_PR_URL is not set to a GitHub PR URL');
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
 
 type ToolResult = { content?: { text?: string }[]; isError?: boolean };
-type LaunchpadItem = { id?: unknown; title?: unknown; url?: unknown; group?: unknown; actionableCategory?: unknown };
 
 const launchpadRequiresPro = 'GitLens Pro is required to use Launchpad.';
 const trialExpired = 4;
-
-function decodeLaunchpadItems(response: McpMessage): LaunchpadItem[] {
-	expect(
-		response.error,
-		`expected a result, got a JSON-RPC error: ${JSON.stringify(response.error)}`,
-	).toBeUndefined();
-	const result = response.result as ToolResult | undefined;
-	const text = result?.content?.[0]?.text;
-	// KEEP: fixed messages only — the response text can hold the account's items, even with the error flag set
-	expect(result?.isError === true, 'the call succeeds').toBe(false);
-	expect(Boolean(text), 'the result carries text content').toBe(true);
-
-	let envelope: { data?: { items?: unknown } } | undefined;
-	try {
-		envelope = JSON.parse(text!) as { data?: { items?: unknown } };
-	} catch {
-		// KEEP: the parse error would quote the payload, which can hold the account's items
-	}
-	expect(envelope != null, 'the result is a JSON envelope').toBe(true);
-	const items = envelope?.data?.items;
-	expect(Array.isArray(items), 'the payload carries an items array').toBe(true);
-	return items as LaunchpadItem[];
-}
 
 test.describe('MCP — gitlens_launchpad (signed in)', { tag: '@signed-in' }, () => {
 	test.describe.configure({ mode: 'serial', retries: 0 });
@@ -73,7 +48,7 @@ test.describe('MCP — gitlens_launchpad (signed in)', { tag: '@signed-in' }, ()
 		const sim = await vscode.gitlens.startSubscriptionSimulation();
 		expect(sim.success, 'Pro simulation started').toBe(true);
 
-		const items = decodeLaunchpadItems(
+		const { items } = decodeLaunchpadItems(
 			await mcpClient.callTool('gitlens_launchpad', { directory: vscode.electron.workspacePath }),
 		);
 
