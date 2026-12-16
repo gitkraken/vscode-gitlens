@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-16
+
 ### Added
 
 - Adds support for starting and editing a pending GitHub.com pull request review without publishing it (plus/integrations) ([#6679](https://github.com/gitkraken/vscode-gitlens/issues/6679))
@@ -1858,7 +1860,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.81.3...HEAD
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.82.0...core
+[0.82.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.81.3..releases/core/v0.82.0
 [0.81.3]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.81.2..releases/core/v0.81.3
 [0.81.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.81.1..releases/core/v0.81.2
 [0.81.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.81.0..releases/core/v0.81.1
