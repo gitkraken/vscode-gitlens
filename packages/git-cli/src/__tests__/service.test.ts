@@ -254,12 +254,13 @@ suite('createCliGitService — worktree admin entries', () => {
 			assert.ok(handle != null);
 			const sub = handle.session.subscribe();
 
-			// The entries are listed and read as the watch starts, past a real `realpath` of the common git dir
-			for (let i = 0; i < 1000 && !reads.includes(`${repoPath}/.git/worktrees/A/gitdir`); i++) {
-				await new Promise(resolve => setImmediate(resolve));
+			// KEEP: bound by time, not event loop turns — the read waits on a real `realpath`, which takes a thread-pool slot
+			const deadline = Date.now() + 10_000;
+			while (!reads.includes(`${repoPath}/.git/worktrees/A/gitdir`) && Date.now() < deadline) {
+				await new Promise(resolve => setTimeout(resolve, 1));
 			}
 
-			assert.ok(reads.includes(`${repoPath}/.git/worktrees/A/gitdir`));
+			assert.ok(reads.includes(`${repoPath}/.git/worktrees/A/gitdir`), `read ${reads.join(', ')}`);
 			assert.ok(!reads.some(r => r.includes('.DS_Store')), `read ${reads.join(', ')}`);
 
 			sub.dispose();
