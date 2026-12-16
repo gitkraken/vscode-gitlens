@@ -112,6 +112,9 @@ test.describe('MCP — GitLens write path on GitLab (signed in, integration-back
 		expect(worktreePaths(clone.path!), 'git lists the reported worktree').toContain(
 			normalizePath(started.worktreePath!),
 		);
+		expect(normalizePath(started.worktreePath!), 'the worktree is not the clone itself').not.toBe(
+			normalizePath(clone.path!),
+		);
 
 		const mrHead = git(clone.path!, 'ls-remote', 'origin', `refs/merge-requests/${mrIid}/head`).split(/\s+/)[0];
 		expect(mrHead, 'the host publishes the merge request head').toMatch(/^[0-9a-f]{40}$/);
@@ -160,6 +163,9 @@ test.describe('MCP — GitLens write path on GitLab (signed in, integration-back
 		expect(started.worktreePath, 'a worktree path is reported').toBeTruthy();
 		expect(worktreePaths(clone.path!), 'git lists the reported worktree').toContain(
 			normalizePath(started.worktreePath!),
+		);
+		expect(normalizePath(started.worktreePath!), 'the worktree is not the clone itself').not.toBe(
+			normalizePath(clone.path!),
 		);
 		expect(git(started.worktreePath!, 'branch', '--show-current'), 'the worktree is on the new branch').toBe(
 			started.branchName,

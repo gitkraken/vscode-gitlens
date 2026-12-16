@@ -270,6 +270,18 @@ is the first result to read. A failure names the variable or secret to check and
 the URL, not authenticated (401), refused (403), not found (404), host unreachable, an empty repository, or one that is
 readable without a token. A 401 or 403 can also mean that the URL points to another or renamed repository.
 
+The Bitbucket and Azure DevOps pull request spec (`mcpGitlensStartReviewSignedIn.test.ts`) checks `gitlens_start_review`
+and `gitlens_launchpad` on each host, on a clone made with the same URL and token. It needs no other variable: the test
+repository itself carries the rest by convention, an open pull request (#1 on Bitbucket, !136 on Azure DevOps, whose
+numbers run across the organization) from its own branch `e2e/start-review-fixture`. If a pull request has to be
+recreated, update its number in the spec. The review worktree is checked against the tip of that branch, because neither
+host publishes a ref for a pull request's own head. For the Launchpad case, the host account connected to the test
+account must be the pull request's author; on Azure DevOps it can be a reviewer instead. A host whose repository URL or
+token is not set is skipped, or fails under `E2E_REQUIRE_SIGNIN` before the editor starts and signs in. A failed
+Launchpad case prints no GitLens log lines: Launchpad reads the whole account, and they could name its other projects.
+Each host needs only its own integration connected, and costs one more sign-in per run. The account needs no Pro plan:
+the sign-in simulates one if Settings locks the integration.
+
 The signed-in Start Work spec (`startWorkSignedIn.test.ts`) walks the wizard a person runs from the command palette on
 the same clone and issue, so it needs `E2E_GITHUB_REPO_URL` and `E2E_GITHUB_ISSUE_URL` (and the token for a private
 repository): it finds the issue in the picker, continues manually on the route step, creates and switches to the

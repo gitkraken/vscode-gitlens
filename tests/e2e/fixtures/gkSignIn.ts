@@ -62,6 +62,8 @@ const defaultRequiredIntegrations = ['GitHub', 'GitLab', 'Bitbucket', 'Azure Dev
 export interface SignInOptions {
 	/** Provider names that must show as connected (e.g. 'GitHub'). Defaults to {@link requiredIntegrations}. */
 	requiredIntegrations?: string[];
+	/** Simulates Pro when the plan locks a required provider; the spec must end the simulation. */
+	simulateProIfLocked?: boolean;
 }
 
 /**
@@ -168,19 +170,26 @@ export async function signInToGitKraken(
 
 		await settings.getByText('Cloud Integrations', { exact: true }).first().click();
 		for (const name of required) {
-			try {
-				await settings
-					.getByText(`Manage ${name}`, { exact: true })
-					.first()
-					.waitFor({ state: 'attached', timeout: 30_000 });
-			} catch {
-				if (await lockedByPlan(settings, name)) {
+			const manage = settings.getByText(`Manage ${name}`, { exact: true }).first();
+			const isConnected = () =>
+				manage.waitFor({ state: 'attached', timeout: 30_000 }).then(
+					() => true,
+					() => false,
+				);
+
+			let connected = await isConnected();
+			if (!connected && (await lockedByPlan(settings, name))) {
+				if (!options?.simulateProIfLocked) {
 					throw new Error(
 						`${name} is locked behind Pro on the test account (plan logged above), so whether it is connected can't be seen`,
 					);
 				}
-				throw new Error(`${name} is not connected on the test account`);
+
+				log(`${name} is locked behind Pro: simulating Pro to check its connection`);
+				await gitlens.startSubscriptionSimulation();
+				connected = await isConnected();
 			}
+			if (!connected) throw new Error(`${name} is not connected on the test account`);
 		}
 		log(`integrations connected after ${Date.now() - delivered} ms: ${required.join(', ')}`);
 	} catch (ex) {

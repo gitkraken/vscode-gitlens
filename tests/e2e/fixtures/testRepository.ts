@@ -303,7 +303,7 @@ export function gitlensLogDiagnosis(electronArgs: string[]): string[] {
 	if (!files.length) return ['<no GitLens log under the profile>'];
 
 	const relevant =
-		/launchpad|pullrequest|pull request|mergerequest|merge request|gitlab|no current user|unsupported provider|startreview|startwork|start work|review|issue|viewer|integration|error|warn/i;
+		/launchpad|pullrequest|pull request|mergerequest|merge request|gitlab|bitbucket|azure|no current user|unsupported provider|startreview|startwork|start work|review|issue|viewer|integration|error|warn/i;
 	return files
 		.flatMap(f => redactLog(readFileSync(f, 'utf8').split('\n')))
 		.filter(l => relevant.test(l))

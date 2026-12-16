@@ -139,6 +139,9 @@ test.describe('MCP — GitLens write path (signed in, integration-backed)', { ta
 		expect(worktreePaths(clone.path!), 'git lists the reported worktree').toContain(
 			normalizePath(started.worktreePath!),
 		);
+		expect(normalizePath(started.worktreePath!), 'the worktree is not the clone itself').not.toBe(
+			normalizePath(clone.path!),
+		);
 
 		// The PR head as the host publishes it — independent of how GitLens fetched it
 		const prHead = git(clone.path!, 'ls-remote', 'origin', `refs/pull/${prNumber}/head`).split(/\s+/)[0];
@@ -176,6 +179,9 @@ test.describe('MCP — GitLens write path (signed in, integration-backed)', { ta
 		expect(started.worktreePath, 'a worktree path is reported').toBeTruthy();
 		expect(worktreePaths(clone.path!), 'git lists the reported worktree').toContain(
 			normalizePath(started.worktreePath!),
+		);
+		expect(normalizePath(started.worktreePath!), 'the worktree is not the clone itself').not.toBe(
+			normalizePath(clone.path!),
 		);
 		expect(git(started.worktreePath!, 'branch', '--show-current'), 'the worktree is on the new branch').toBe(
 			started.branchName,

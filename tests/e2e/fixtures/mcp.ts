@@ -102,3 +102,34 @@ export function decodeStartResult(response: McpMessage): StartResult {
 	}
 	throw new Error(`no branchName in the start result: ${text}`);
 }
+
+export type LaunchpadItem = {
+	id?: unknown;
+	title?: unknown;
+	url?: unknown;
+	group?: unknown;
+	actionableCategory?: unknown;
+};
+
+export function decodeLaunchpadItems(response: McpMessage): { items: LaunchpadItem[]; incomplete: boolean } {
+	expect(
+		response.error,
+		`expected a result, got a JSON-RPC error: ${JSON.stringify(response.error)}`,
+	).toBeUndefined();
+	const result = response.result as ToolResult | undefined;
+	const text = result?.content?.[0]?.text;
+	// KEEP: fixed messages only — the response text can hold the account's items, even with the error flag set
+	expect(result?.isError === true, 'the call succeeds').toBe(false);
+	expect(Boolean(text), 'the result carries text content').toBe(true);
+
+	let envelope: { data?: { items?: unknown; warning?: unknown } } | undefined;
+	try {
+		envelope = JSON.parse(text!) as { data?: { items?: unknown; warning?: unknown } };
+	} catch {
+		// KEEP: the parse error would quote the payload, which can hold the account's items
+	}
+	expect(envelope != null, 'the result is a JSON envelope').toBe(true);
+	const items = envelope?.data?.items;
+	expect(Array.isArray(items), 'the payload carries an items array').toBe(true);
+	return { items: items as LaunchpadItem[], incomplete: envelope?.data?.warning != null };
+}
