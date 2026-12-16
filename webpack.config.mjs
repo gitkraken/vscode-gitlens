@@ -664,7 +664,10 @@ function getWebviewConfig(webviews, overrides, mode, env) {
 		name: name,
 		context: basePath,
 		entry: Object.fromEntries(
-			Object.entries(webviews).map(([n, { entry }]) => [n, ['./shared/localization.ts', entry]]),
+			Object.entries(webviews).map(([n, { entry }]) => [
+				n,
+				['./shared/localization.ts', './shared/styles/foundation.scss', entry],
+			]),
 		),
 		mode: mode,
 		target: 'web',
@@ -918,7 +921,6 @@ function getHtmlPlugin(name, plus, mode, env) {
 		filename: path.join(__dirname, 'dist', 'webviews', `${name}.html`),
 		inject: true,
 		scriptLoading: 'module',
-		inlineSource: mode === 'production' ? '.css$' : undefined,
 		minify:
 			mode === 'production'
 				? {

@@ -1,8 +1,4 @@
-// Shared design tokens. Applied at :root so custom properties inherit across shadow boundaries.
-// Reaches every webview app root — via base.scss (graph / settings), details-base.scss
-// (commitDetails / patchDetails), or a direct @use in the remaining app stylesheets
-// (home / timeline / rebase / welcome / composer).
-// Full reference (prefixes, the rem base, the elevation model): docs/webview-styling.md
+// KEEP: never `@use` this from an app stylesheet; it would duplicate `shared.css`
 
 :root {
 	// Font-size scale (1rem = 10px via html font-size: 62.5%). The 11/12/13 steps bridge to VS Code's

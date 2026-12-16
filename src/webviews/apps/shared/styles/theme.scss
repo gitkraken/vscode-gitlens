@@ -1,5 +1,6 @@
 @use '../../shared/styles/utils';
 
+// KEEP: never `@use` this from an app stylesheet; it would duplicate `shared.css`
 :root {
 	--font-family: var(--vscode-font-family);
 	--font-size: var(--vscode-font-size);

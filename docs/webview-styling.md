@@ -6,7 +6,7 @@ For what GitLens UI should look and sound like, and which rules apply where, see
 
 Webview CSS lives in two forms: `.scss` files and Lit `css` template strings inside `.ts` components. The same tokens and conventions apply to both.
 
-> Shared tokens are defined on `:root` in [`shared/styles/tokens.scss`](../src/webviews/apps/shared/styles/tokens.scss) and inherit through shadow DOM into Lit components.
+> Shared tokens are defined on `:root` and inherit through shadow DOM into Lit components. [`shared/styles/foundation.scss`](../src/webviews/apps/shared/styles/foundation.scss) bundles the token files (`tokens.scss`, `theme.scss`, `colors.scss`), and webpack adds it to every webview entry, so it ships once as `shared.css`, linked ahead of each app's own stylesheet. Don't `@use` the token files from an app stylesheet: that puts a second copy in the app's bundle.
 
 ## Foundations
 
