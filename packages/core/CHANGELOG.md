@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Releases retired Jira Cloud secondary-account tokens from project eviction counters after a refresh ([#6333](https://github.com/gitkraken/vscode-gitlens/issues/6333))
+
 ## [0.81.1] - 2026-12-16
 
 ## [0.81.0] - 2026-12-16
