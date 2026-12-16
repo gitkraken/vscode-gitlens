@@ -594,9 +594,10 @@ jobs:
               run: node --test scripts/__tests__/e2eScanForSecrets.test.mjs
 
             # The credentials exist in this step and the scan below only. E2E_REQUIRE_SIGNIN turns a missing cookie,
-            # GitHub URL or GitLab URL into a failure instead of a silent skip; no --pass-with-no-tests, so a job that
-            # matches no spec fails instead of going green. --retries=0 regardless of the config's CI default: a retry
-            # starts a new worker, and every worker sign-in mints a token the backend never expires.
+            # GitHub or GitLab URL, or Bitbucket or Azure DevOps URL or token into a failure instead of a silent skip; no
+            # --pass-with-no-tests, so a job that matches no spec fails instead of going green. --retries=0 regardless of
+            # the config's CI default: a retry starts a new worker, and every worker sign-in mints a token the backend
+            # never expires.
             - name: Run signed-in E2E tests (staging)
               env:
                   GK_E2E_ENV: staging
@@ -610,12 +611,17 @@ jobs:
                   GK_E2E_GITHUB_TOKEN: ${{ secrets.GK_E2E_GITHUB_TOKEN }}
                   # A deploy token read-only on the private GitLab test project (E2E_GITLAB_REPO_URL), to clone it
                   GK_E2E_GITLAB_TOKEN: ${{ secrets.GK_E2E_GITLAB_TOKEN }}
+                  # Read-only on the private Bitbucket and Azure DevOps test repositories, to clone them
+                  GK_E2E_BITBUCKET_TOKEN: ${{ secrets.GK_E2E_BITBUCKET_TOKEN }}
+                  GK_E2E_AZURE_DEVOPS_TOKEN: ${{ secrets.GK_E2E_AZURE_DEVOPS_TOKEN }}
                   # Public values, kept as variables so failures stay readable
                   E2E_REQUIRED_INTEGRATIONS: ${{ vars.E2E_REQUIRED_INTEGRATIONS }}
                   E2E_GITHUB_REPO_URL: ${{ vars.E2E_GITHUB_REPO_URL }}
                   E2E_GITHUB_ISSUE_URL: ${{ vars.E2E_GITHUB_ISSUE_URL }}
                   E2E_GITHUB_PR_URL: ${{ vars.E2E_GITHUB_PR_URL }}
                   E2E_GITLAB_REPO_URL: ${{ vars.E2E_GITLAB_REPO_URL }}
+                  E2E_BITBUCKET_REPO_URL: ${{ vars.E2E_BITBUCKET_REPO_URL }}
+                  E2E_AZURE_DEVOPS_REPO_URL: ${{ vars.E2E_AZURE_DEVOPS_REPO_URL }}
                   # KEEP: outside the regular report dir, where the scan below covers it
                   GL_E2E_REPORT_DIR: ${{ github.workspace }}/out/e2e-report-signed-in
               run: >
@@ -638,12 +644,14 @@ jobs:
               if: ${{ !cancelled() }}
               env:
                   # Every credential the test step holds
-                  SCAN_SECRET_NAMES: GK_E2E_ACCESS_TOKEN_COOKIE,GK_E2E_CF_ACCESS_CLIENT_ID,GK_E2E_CF_ACCESS_CLIENT_SECRET,GK_E2E_GITHUB_TOKEN,GK_E2E_GITLAB_TOKEN
+                  SCAN_SECRET_NAMES: GK_E2E_ACCESS_TOKEN_COOKIE,GK_E2E_CF_ACCESS_CLIENT_ID,GK_E2E_CF_ACCESS_CLIENT_SECRET,GK_E2E_GITHUB_TOKEN,GK_E2E_GITLAB_TOKEN,GK_E2E_BITBUCKET_TOKEN,GK_E2E_AZURE_DEVOPS_TOKEN
                   GK_E2E_ACCESS_TOKEN_COOKIE: ${{ secrets.GK_E2E_ACCESS_TOKEN_COOKIE }}
                   GK_E2E_CF_ACCESS_CLIENT_ID: ${{ secrets.GK_E2E_CF_ACCESS_CLIENT_ID }}
                   GK_E2E_CF_ACCESS_CLIENT_SECRET: ${{ secrets.GK_E2E_CF_ACCESS_CLIENT_SECRET }}
                   GK_E2E_GITHUB_TOKEN: ${{ secrets.GK_E2E_GITHUB_TOKEN }}
                   GK_E2E_GITLAB_TOKEN: ${{ secrets.GK_E2E_GITLAB_TOKEN }}
+                  GK_E2E_BITBUCKET_TOKEN: ${{ secrets.GK_E2E_BITBUCKET_TOKEN }}
+                  GK_E2E_AZURE_DEVOPS_TOKEN: ${{ secrets.GK_E2E_AZURE_DEVOPS_TOKEN }}
               run: node scripts/e2eScanForSecrets.mjs out/test-results-signed-in out/e2e-report-signed-in
 
             - name: Summarize signed-in E2E results

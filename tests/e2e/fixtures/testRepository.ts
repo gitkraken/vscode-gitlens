@@ -25,6 +25,20 @@ export const gitlabTestRepository: TestRepository = {
 	tokenUser: 'gl-e2e-read',
 };
 
+export const bitbucketTestRepository: TestRepository = {
+	url: process.env.E2E_BITBUCKET_REPO_URL?.trim(),
+	token: process.env.GK_E2E_BITBUCKET_TOKEN?.trim(),
+	// SEE: accepted for access tokens and API tokens alike — https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/
+	tokenUser: 'x-token-auth',
+};
+
+export const azureDevOpsTestRepository: TestRepository = {
+	url: process.env.E2E_AZURE_DEVOPS_REPO_URL?.trim(),
+	token: process.env.GK_E2E_AZURE_DEVOPS_TOKEN?.trim(),
+	// SEE: Azure DevOps ignores the user name of a PAT — https://learn.microsoft.com/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate
+	tokenUser: '',
+};
+
 export const testRepositoryUrl = githubTestRepository.url;
 
 // The spec's git runs synchronously, so a stalled remote would block the event loop and with it Playwright's own
@@ -134,6 +148,8 @@ function nonInteractiveGitEnv(): NodeJS.ProcessEnv {
 		...withoutSignInSecrets(),
 		GIT_TERMINAL_PROMPT: '0',
 		GCM_INTERACTIVE: 'never',
+		// KEEP: describeGitFailure matches git's English messages
+		LC_ALL: 'C',
 		// KEEP: no credential helpers for the spec's own git — after a rejected token git would erase stored credentials
 		GIT_CONFIG_COUNT: '1',
 		GIT_CONFIG_KEY_0: 'credential.helper',
@@ -150,6 +166,76 @@ export function git(cwd: string, ...args: string[]): string {
 		env: nonInteractiveGitEnv(),
 		timeout: gitTimeout,
 	}).trim();
+}
+
+const gitFailures: { pattern: RegExp; denied: boolean; reason: string }[] = [
+	{
+		pattern: /returned error: 403|TF401027/i,
+		denied: true,
+		reason: 'access refused (403): the token lacks read access, or the URL points to another or renamed repository',
+	},
+	{
+		pattern:
+			/could not read (?:Username|Password)|Authentication failed|returned error: 401|unable to update url base from redirection/i,
+		denied: true,
+		reason: 'not authenticated (401): the token is expired, revoked or of the wrong type or organization, or the URL points to another or renamed repository',
+	},
+	{
+		pattern: /repository '.*' not found|returned error: 404|TF401019|TF200016/i,
+		denied: true,
+		reason: 'repository not found (404): the URL is wrong, or the token has no access to it',
+	},
+	{
+		pattern:
+			/Could not resolve host|Failed to connect|Could not connect|Connection (?:was )?reset|timed? ?out|returned error: 5\d\d/i,
+		denied: false,
+		reason: 'the host did not answer (network or host outage, not the token)',
+	},
+];
+
+function findGitFailure(ex: unknown): (typeof gitFailures)[number] | undefined {
+	const output = (ex as { stderr?: Buffer | string }).stderr?.toString() ?? '';
+	return gitFailures.find(({ pattern }) => pattern.test(output));
+}
+
+export function describeGitFailure(ex: unknown, { token, tokenUser }: TestRepository): string {
+	const { code, status, stderr } = ex as { code?: string; status?: number | null; stderr?: Buffer | string };
+	if (code === 'ETIMEDOUT') return 'git timed out (network or host outage, not the token)';
+
+	const output = stderr?.toString() ?? '';
+	const reason = findGitFailure(ex)?.reason ?? 'git failed for an unrecognized reason';
+
+	// KEEP: the job log is public, and GitHub masks only the token itself, not its base64 form
+	const secrets = token ? [token, Buffer.from(`${tokenUser}:${token}`).toString('base64')] : [];
+	const message = output
+		.split('\n')
+		.filter(l => /^(?:fatal|error|remote):/.test(l))
+		.map(l => secrets.reduce((line, secret) => line.replaceAll(secret, '<redacted>'), l))
+		.map(l =>
+			l
+				.replace(/\/\/[^/@\s]*@/g, '//')
+				.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<email>')
+				.trim(),
+		)
+		.join(' ')
+		.slice(0, 400);
+	return `${reason}; git said: ${message || `nothing (${code ?? `exit code ${status ?? 'unknown'}`})`}`;
+}
+
+export function isReadableWithoutToken(url: string): boolean {
+	try {
+		execFileSync('git', ['ls-remote', '--quiet', url], {
+			stdio: 'pipe',
+			env: nonInteractiveGitEnv(),
+			timeout: gitTimeout,
+		});
+		return true;
+	} catch (ex) {
+		// KEEP: only a refusal proves the repository private — an outage here would let a bad token pass
+		if (findGitFailure(ex)?.denied) return false;
+
+		throw ex;
+	}
 }
 
 export function localBranches(repo: string): string[] {

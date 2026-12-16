@@ -235,6 +235,8 @@ git checkout -- package.json README.md
 | `GK_E2E_ACCESS_TOKEN_COOKIE_NAME`                                   | overrides the session cookie's name (default: the backend's own, e.g. `stagingAccessToken`)                                                            |
 | `GK_E2E_GITHUB_TOKEN`                                               | read-only token for a private GitHub test repository (secret; see below)                                                                               |
 | `GK_E2E_GITLAB_TOKEN`                                               | read-only deploy token for the private GitLab test project (secret; see below)                                                                         |
+| `GK_E2E_BITBUCKET_TOKEN`                                            | read-only repository access token for the private Bitbucket test repository (secret; see below)                                                        |
+| `GK_E2E_AZURE_DEVOPS_TOKEN`                                         | PAT for the private Azure DevOps test repository: Code (Read), its organization only (secret; see below)                                               |
 
 The MCP Start Work / Start Review spec (`mcpGitlensWritePathSignedIn.test.ts`) also needs `E2E_GITHUB_REPO_URL`,
 `E2E_GITHUB_ISSUE_URL` and `E2E_GITHUB_PR_URL`: the GitHub test repository, an open issue that belongs to the GitHub
@@ -259,6 +261,14 @@ project deploy token with `read_repository` only, created with the user name `gl
 the way it carries the GitHub token. Only the GitLab integration has to be connected. Before Start Work the spec waits
 until GitLens has recorded the clone's location (#6553), for up to 60 seconds. Like the other signed-in spec files, it
 costs one more sign-in per run.
+
+The test repository access spec (`testRepositoryAccessSignedIn.test.ts`) checks `GK_E2E_BITBUCKET_TOKEN` against
+`E2E_BITBUCKET_REPO_URL` and `GK_E2E_AZURE_DEVOPS_TOKEN` against `E2E_AZURE_DEVOPS_REPO_URL` (canonical repository
+URLs, without a trailing slash or a user name): each token has to clone and fetch its repository the way the signed-in
+MCP specs do. It needs no issue or PR, starts no editor and signs in to nothing, so after replacing either secret it
+is the first result to read. A failure names the variable or secret to check and the cause: not set, a credential in
+the URL, not authenticated (401), refused (403), not found (404), host unreachable, an empty repository, or one that is
+readable without a token. A 401 or 403 can also mean that the URL points to another or renamed repository.
 
 The signed-in Start Work spec (`startWorkSignedIn.test.ts`) walks the wizard a person runs from the command palette on
 the same clone and issue, so it needs `E2E_GITHUB_REPO_URL` and `E2E_GITHUB_ISSUE_URL` (and the token for a private
@@ -327,18 +337,21 @@ In CI, `@signed-in` specs run only in the `e2e-signed-in` job of `ci.yml`; the r
 - takes its secrets from the `e2e-staging` Environment, whose deployments are limited to `main`:
   `GK_E2E_ACCESS_TOKEN_COOKIE` (the staging test account's `stagingAccessToken`), a Cloudflare Access service token
   (`GK_E2E_CF_ACCESS_CLIENT_ID` / `GK_E2E_CF_ACCESS_CLIENT_SECRET`), `GK_E2E_GITHUB_TOKEN`, read-only on the
-  private test-data repository, and `GK_E2E_GITLAB_TOKEN`, a deploy token read-only on the private GitLab test
-  project. Repository secrets would reach any workflow run from a branch of this repository (forks and their pull
-  requests get none) — a branch that edits `ci.yml` could read them whatever the job's `if` says — while
+  private test-data repository, `GK_E2E_GITLAB_TOKEN`, a deploy token read-only on the private GitLab test
+  project, and `GK_E2E_BITBUCKET_TOKEN` and `GK_E2E_AZURE_DEVOPS_TOKEN`, read-only on the private Bitbucket and Azure
+  DevOps test repositories. Repository secrets would reach any workflow run from a branch of this repository (forks
+  and their pull requests get none) — a branch that edits `ci.yml` could read them whatever the job's `if` says — while
   an Environment's secrets reach only a job that deploys to it, from a run whose ref is `main`. That
   makes the guarantee "only workflow code reviewed into `main`": runs triggered by `schedule`, `issue_comment`,
   `workflow_run` or `pull_request_target` carry `main` as their ref too, so never reference `e2e-staging` from a job
   that runs pull-request code. Don't add the secrets back at repository level. Keep the values narrow and
-  replaceable all the same — the session ends when the test account signs out of the staging site, the GitHub token
-  and the GitLab deploy token are each scoped to one repository, and the service token can be reissued;
-- reads `E2E_REQUIRED_INTEGRATIONS`, the `E2E_GITHUB_*` URLs and `E2E_GITLAB_REPO_URL` from repository variables; a
-  missing cookie, GitHub URL or GitLab URL fails the run instead of skipping it (`E2E_REQUIRE_SIGNIN`), while an unset
-  `E2E_REQUIRED_INTEGRATIONS` falls back to its default list;
+  replaceable all the same — the session ends when the test account signs out of the staging site, the GitHub token,
+  the GitLab deploy token and the Bitbucket access token are each scoped to one repository, the Azure DevOps PAT to one
+  organization, and the service token can be reissued;
+- reads `E2E_REQUIRED_INTEGRATIONS`, the `E2E_GITHUB_*` URLs and `E2E_GITLAB_REPO_URL` from repository variables, and
+  `E2E_BITBUCKET_REPO_URL` and `E2E_AZURE_DEVOPS_REPO_URL` from the Environment's; a missing cookie, GitHub or GitLab
+  URL, or Bitbucket or Azure DevOps URL or token fails the run instead of skipping it (`E2E_REQUIRE_SIGNIN`), while an
+  unset `E2E_REQUIRED_INTEGRATIONS` falls back to its default list;
 - runs with `--retries=0` whatever the config's CI default — a retry starts a new worker, and every worker sign-in
   mints a token the backend never expires;
 - builds a pre-release bundle (so GitLens honors `gitkraken.env`) and signs in to staging;
