@@ -463,14 +463,6 @@ test.describe('Graph — embedding host contract', () => {
 				)
 				.toEqual(['Agent two', 'Agent two', 'Agent two']);
 
-			// KEEP: the Tab steps below need the webview's keyboard focus; without this wait they missed the chip 4/20 locally
-			await expect
-				.poll(() => element.evaluate(original => original.ownerDocument.hasFocus()), {
-					timeout: MaxTimeout,
-					message: 'the Graph webview never took the keyboard focus',
-				})
-				.toBe(true);
-
 			const describeFocus = (): Promise<string> =>
 				element.evaluate(original => {
 					type Tooltip = { _open?: boolean; _showTimer?: unknown; _anchor?: Element; _text?: string };
@@ -497,24 +489,29 @@ test.describe('Graph — embedding host contract', () => {
 						`anchor=${tooltip?._anchor?.getAttribute('class') ?? 'none'}, text=${JSON.stringify(tooltip?._text)}`,
 					].join(', ');
 				});
+			const focusSteps: string[] = [];
+			const recordFocus = async (step: string): Promise<void> => {
+				focusSteps.push(`${step}: ${await describeFocus().catch(() => 'focus state unavailable')}`);
+			};
 
-			await element.evaluate((_, sha) => {
-				const second = (globalThis as HostGlobals).__glHostGraph!;
-				second.querySelector<HTMLElement>('[role="tree"]')!.focus();
-				second.focusRow(sha);
-			}, mounted.headSha);
-			const presses: string[] = [];
-			let focusedChip = false;
-			for (let i = 0; i < 4 && !focusedChip; i++) {
-				await vscode.page.keyboard.press('Tab');
-				focusedChip = await element.evaluate(() => {
-					const active = (globalThis as HostGlobals).__glHostGraph!.ownerDocument.activeElement;
-					return active?.classList.contains('e2e-host-chip') === true;
-				});
-				presses.push(`Tab ${i + 1}: ${await describeFocus().catch(() => 'focus state unavailable')}`);
-			}
-			expect(focusedChip, presses.join(' | ')).toBe(true);
+			// KEEP: diagnostics only; a failure in the Tab, chip or tooltip steps reports the focus state at each step
 			try {
+				await element.evaluate((_, sha) => {
+					const second = (globalThis as HostGlobals).__glHostGraph!;
+					second.querySelector<HTMLElement>('[role="tree"]')!.focus();
+					second.focusRow(sha);
+				}, mounted.headSha);
+				await recordFocus('before Tab');
+				let focusedChip = false;
+				for (let i = 0; i < 4 && !focusedChip; i++) {
+					await vscode.page.keyboard.press('Tab');
+					focusedChip = await element.evaluate(() => {
+						const active = (globalThis as HostGlobals).__glHostGraph!.ownerDocument.activeElement;
+						return active?.classList.contains('e2e-host-chip') === true;
+					});
+					await recordFocus(`Tab ${i + 1}`);
+				}
+				expect(focusedChip, 'Tab never reached the host chip').toBe(true);
 				await expect
 					.poll(
 						() =>
@@ -527,14 +524,13 @@ test.describe('Graph — embedding host contract', () => {
 									? (second.querySelector('.gl-graph__tooltip-content')?.textContent?.trim() ?? '')
 									: '';
 							}),
-						{ timeout: MaxTimeout },
+						{ timeout: MaxTimeout, message: 'the focused host chip never showed its tooltip' },
 					)
 					.toBe('Agent two');
 			} catch (ex) {
-				const state = await describeFocus().catch(() => 'focus state unavailable');
-				throw new Error(`The focused host chip never showed its tooltip: ${state}`, {
-					cause: ex,
-				});
+				await recordFocus('at failure');
+				const reason = ex instanceof Error ? ex.message : String(ex);
+				throw new Error(`${reason}\nFocus state: ${focusSteps.join(' | ')}`, { cause: ex });
 			}
 		} finally {
 			await element.evaluate(() => {
