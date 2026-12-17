@@ -208,7 +208,7 @@ it with `page` + `hasMore` + `cursor?`. **No read throws for a provider-side fai
 | `searchPullRequestsPage`     | `PullRequestShape`           | PRs involving the user that match structured criteria, optionally repo/org-scoped.           |
 | `countPullRequests`          | `PullRequestCountResult`     | How many PRs match each scope, fetching none where the provider can count. See §5.1.         |
 | `listIssuesPage`             | `IssueShape`                 | Same split, for a **git host**'s issues.                                                     |
-| `searchIssuesPage`           | `IssueShape`                 | Issues matching structured criteria over a repo/org scope — **no** `@me` binding.            |
+| `searchIssuesPage`           | `IssueShape`                 | Issues matching structured criteria. Scope requirements vary by provider. See §5.1.          |
 | `countIssues`                | `IssueCountResult`           | How many match each scope, fetching none of them. See §5.1.                                  |
 | `getIssuesBatch`             | `IssueBatchResult`           | Resolves N issues by coordinate or tracker identifier; an absence is proven.                 |
 | `getPullRequestsBatch`       | `PullRequestBatchResult`     | Resolves N PRs by `(owner, repo, number)`, in any state; an absence is proven.               |
@@ -864,15 +864,15 @@ What holds for all of them:
 
 <!-- field-presence: jira-issues -->
 
-| Group       | point         | account       | project       | batch                   |
-| ----------- | ------------- | ------------- | ------------- | ----------------------- |
-| description | fetched       | fetched       | fetched       | fetched                 |
-| assignees   | fetched       | fetched       | fetched       | fetched                 |
-| labels      | fetched       | fetched       | fetched       | fetched                 |
-| comments    | not-requested | not-requested | not-requested | fetched / not-requested |
-| reactions   | unavailable   | unavailable   | unavailable   | unavailable             |
-| access      | unavailable   | unavailable   | unavailable   | unavailable             |
-| milestone   | unavailable   | unavailable   | unavailable   | unavailable             |
+| Group       | point         | search        | account       | project       | batch                   |
+| ----------- | ------------- | ------------- | ------------- | ------------- | ----------------------- |
+| description | fetched       | fetched       | fetched       | fetched       | fetched                 |
+| assignees   | fetched       | fetched       | fetched       | fetched       | fetched                 |
+| labels      | fetched       | fetched       | fetched       | fetched       | fetched                 |
+| comments    | not-requested | not-requested | not-requested | not-requested | fetched / not-requested |
+| reactions   | unavailable   | unavailable   | unavailable   | unavailable   | unavailable             |
+| access      | unavailable   | unavailable   | unavailable   | unavailable   | unavailable             |
+| milestone   | unavailable   | unavailable   | unavailable   | unavailable   | unavailable             |
 
 <!-- field-presence: linear-issues -->
 
@@ -2411,11 +2411,11 @@ cover those with `getPullRequestsBatch` etags.
 `searchIssuesPage` answers "every issue in this scope matching X", which no other issue read can: the
 account-wide `listIssuesPage` is bound to the user's own relationships, and its repo-scoped path goes through
 the SDK read whose over-limit recovery walk can spend up to 128 sequential requests and still return an
-incomplete set. This one is a single request per page.
+incomplete set. Filtered search returns a page of matches with a continuation cursor when more are available.
 
 ```ts
 const caps = manager.getSupportedFilters(providerId).issueSearch;
-if (caps.relationships.length === 0) return; // provider has no filtered issue search — hide the surface
+if (!caps.relationships.includes('unassigned')) return;
 
 const result = await manager.searchIssuesPage({
 	providerId: providerId,
@@ -2429,7 +2429,7 @@ const result = await manager.searchIssuesPage({
 
 Parts of the contract that are decisions, not incidentals:
 
-- **Scope is mandatory.** Pass `repos`, `org`, or a user relationship (`authored` / `assigned` / `mentioned`).
+- **Git-host searches require a scope.** Pass `repos`, `org`, or a user relationship (`authored` / `assigned` / `mentioned`).
   `any-assignee` and `unassigned` do **not** scope anything — they describe the issue, not the caller, so
   either one alone matches every such issue on the host. A call carrying only those is refused (warning +
   `fetchFailed`), as is one scoping by repository **id**: a search names repositories by path, so ids would
@@ -2444,9 +2444,8 @@ Parts of the contract that are decisions, not incidentals:
   names — an edge character on a half is an interior character of the path, and both halves must be
   non-empty. `org: ''` still means "no org supplied" and falls through to the remaining scopes. A provider with no
   filtered search at all is reported as such first, so an unusable scope never masks it.
-- **Ordering is always most-recently-updated-first.** Not an option: a "show the N most recent" policy at the
-  result ceiling is only correct under a guaranteed order.
-- **`itemsPerPage` is per RELATIONSHIP**, since each becomes its own provider query: a page of an
+- **Ordering defaults to most recently updated first.** Choose another order from the provider's `issueSearch.sorts`.
+- **On GitHub and GHE, `itemsPerPage` is per relationship**, since each becomes its own provider query: a page of an
   N-relationship search returns up to `N × itemsPerPage` items before deduplication, and fewer where they
   overlap. Read `page.itemsPerPage` for what actually came back and size the list off that, not off the value
   you sent; a provider may also cap the `itemsPerPage` it honors below what you asked for.
@@ -2455,8 +2454,23 @@ Parts of the contract that are decisions, not incidentals:
   `omission.limit` (how many are reachable) and `recovery: 'none'` — the rest is unreachable however you page,
   so never offer a "load more" here. Narrowing the criteria is the only way through.
 
+**Jira Cloud and Jira Data Center** search their projects with JQL rather than a git host's search:
+
+- `repos` name projects: `namespace` is the Cloud site id (or the Data Center host) and `name` the project key.
+  `org` selects a site. With neither, the search covers every project of every site the connection can see,
+  so it needs no other scope; it still implies no relationship to the current user.
+- Each connection searches the intersection of its visible projects and the requested scope. If discovery
+  succeeds and that intersection is empty, the connection returns a successful empty page without issuing JQL.
+  Discovery failures still surface as warnings.
+- One cursor walks each site, then each chunk of up to 50 projects, in turn. The requested order holds within
+  each of those searches, not across them.
+- `relationships` takes only `assigned`, and `text` matches Jira's text search; a text that is exactly an issue
+  key also matches that issue. `countIssues` is not available for them.
+- A cursor is bound to the connection, account, search criteria and visible projects. Start a new search if any of them change.
+  If a request fails and the search advances past that segment, subsequent pages retain its incomplete status.
+
 `criteria` is validated all-or-nothing against the capability table before the read runs, exactly like
-`filters` (§7). Free-form values (`text`, `labels`, `milestone`) are sanitized so user input cannot inject a
+`filters` (§7). On GitHub and GHE, free-form values (`text`, `labels`, `milestone`) are sanitized so user input cannot inject a
 qualifier and re-scope the search; `text` additionally drops tokens containing `:`, since the structured
 criteria are the qualifier channel.
 
@@ -2867,8 +2881,8 @@ const filters = wanted.filter(f => capability.includes(f));
   (`listIssueTrackerIssuesPage` validates against this field).
 - `issuesAccountWide` — the account-wide git-host read only. Usually narrower (GitLab can express
   `Assignee` and `Author`, but not `Mention`), and empty for issue trackers.
-- `issueSearch` — the **filtered issue search** (`searchIssuesPage`, and `countIssues` over the same
-  criteria). A third, wider surface: not bound to the user at all, so it takes relationships the other two
+- `issueSearch` — the **filtered issue search** (`searchIssuesPage`, and `countIssues` where the count probe is supported).
+  A third, wider surface: not bound to the user at all, so it takes relationships the other two
   can't name. Reported as per-criterion flags rather than a list, and **always present** — a provider with no
   filtered issue search reports empty `relationships` and all-false flags, which is the signal to hide the
   surface rather than individual chips.
@@ -2981,7 +2995,7 @@ footnote says otherwise.
 | `countPullRequests`          |      ✓       |          ✗           |     ✗     |      ✓       |           ✗²            |      ✗      |   ✗    |   ✗    |   ✗   |
 | Issues, repo-scoped          |      ✓       |          ✓           |     ✗     |      ✗       |            ✓            |      —      |   —    |   —    |   —   |
 | Issues, account-wide         |      ✓       |          ✓           |     ✗     |      ✗       |            ✓            |      —      |   —    |   —    |   —   |
-| `searchIssuesPage`           |      ✓       |          ✗           |     ✗     |      ✗       |           ✗²            |      ✗      |   ✗    |   ✗    |   ✗   |
+| `searchIssuesPage`           |      ✓       |          ✗           |     ✗     |      ✗       |           ✗²            |      ✓      |   ✗    |   ✗    |   ✗   |
 | `countIssues`                |      ✓       |          ✗           |     ✗     |      ✗       |           ✗²            |      ✗      |   ✗    |   ✗    |   ✗   |
 | `getIssuesBatch`             |      ✓       |          ✓           |     ✗     |      ✗       |            ✓            |      ✓      |   ✓    |   ✗    |   ✗   |
 | `getPullRequestsBatch`       |      ✓       |          ✓           |     ✓     |      ✓       |            ✓            |      ✗      |   ✗    |   ✗    |   ✗   |
@@ -3078,7 +3092,9 @@ relationships `authored, assigned, mentioned, any-assignee, unassigned`, plus `t
 `authored, assigned, any-assignee, unassigned`, `text` (a title substring), `labels` (whole tags), `updatedAfter`,
 `createdAfter` and `state`, and sorts `updated`, `created`, `closed`, `comments` and `title` in both directions —
 not `mentioned` (`@RecentMentions` only reaches back 30 days), `milestone` or `withoutLinkedPullRequest`, and not
-`priority`/`resolved`, whose process-template fields an on-premises collection may not define. Every other provider
+`priority`/`resolved`, whose process-template fields an on-premises collection may not define. Jira Cloud and Data Center support
+`text`, `state` and the `assigned` relationship, with `created`, `updated`, `resolved`, `priority`, `dueDate` and
+`title` sorts in both directions. Every other provider
 declares none, so the read is refused there rather than serving a list that was never narrowed. GitLab and Azure
 DevOps Services could express most of it, so the gap is unimplemented rather than impossible.
 
@@ -3211,7 +3227,7 @@ Markdown by this package.
   cursor; the filtered account-wide `listPullRequestsPage` read is one search per state × relationship facet
   behind a composite cursor that resumes only active facets. Each search caps
   at GitHub's own 1,000-result ceiling, surfaced as `page.truncated` — and on the filtered searches additionally
-  as an omission carrying the total match count (§5.1). The only provider with a filtered issue search today.
+  as an omission carrying the total match count (§5.1).
   `includeAllAssignees` is refused on the **account-wide** issue read: it becomes `assignee:*`, which needs a
   scope to mean anything (unscoped it matches millions of issues across all of GitHub) and that read has none
   to offer. Any scope works, though — one repository, several, or an org — so "assigned to anyone over these
@@ -3305,7 +3321,7 @@ Markdown by this package.
     Azure's close date (or creation date while open), since Azure reports no last-activity date. `itemsPerPage`
     is per page here, not per facet. A repository name of `.` or `..` is refused rather than resolved as a path.
 
-- **Jira (Cloud + Data Center) / Linear / Trello / Asana** — paged by **project**, not by issue: `itemsPerPage` counts projects (default
+- **Jira (Cloud + Data Center) / Linear / Trello / Asana** — `listIssueTrackerIssuesPage` pages by **project**: `itemsPerPage` counts projects (default
   20), each drained in full. Passing none of `page`/`cursor`/`itemsPerPage` aggregates every matched project
   in one page. A single project exceeding its internal drain backstop shows up as `page.truncated`. On Jira it gets a
   warning of its own, naming it in its message and its `omission.scope`, published even when another project failed
