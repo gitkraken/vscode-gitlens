@@ -421,6 +421,7 @@ interface WorkerFixtures {
 
 // KEEP: a signed-in worker never sets it; its log can carry account data, and the report keeps attachments
 let workerUserDataDir: string | undefined;
+let workerHadTest = false;
 const gitlensLogAttachmentMaxBytes = 512 * 1024;
 
 function gitlensLogSizes(): Map<string, number> {
@@ -439,7 +440,8 @@ function gitlensLogSizes(): Map<string, number> {
 function gitlensLogSince(before: Map<string, number>): string | undefined {
 	const parts: string[] = [];
 	for (const [file, size] of gitlensLogSizes()) {
-		const start = Math.max(before.get(file) ?? 0, size - gitlensLogAttachmentMaxBytes);
+		const previous = before.get(file) ?? 0;
+		const start = Math.max(previous <= size ? previous : 0, size - gitlensLogAttachmentMaxBytes);
 		if (size <= start) continue;
 
 		const buffer = Buffer.alloc(size - start);
@@ -765,7 +767,9 @@ export const test = base.extend<BaseFixtures, WorkerFixtures>({
 
 	gitlensLogOnFailure: [
 		async ({}, use, testInfo) => {
-			const before = gitlensLogSizes();
+			// KEEP: a spec can launch the editor in `beforeAll`; the worker's first test still gets the log since launch
+			const before = workerHadTest ? gitlensLogSizes() : new Map<string, number>();
+			workerHadTest = true;
 			await use();
 			if (testInfo.status === testInfo.expectedStatus || testInfo.status === 'skipped') return;
 
