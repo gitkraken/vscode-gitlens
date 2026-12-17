@@ -332,12 +332,13 @@ The hosts with a cheap check select only the change state:
   leaves out a key it can't answer (deleted, not visible, malformed or moved), so such a key falls through to its own
   full read, whose 404 is what proves an absence.
 - **Linear** (the tracker form of `getIssuesBatch`): one query per team per 50 issues, archived ones included, where
-  the full read checks each issue by ID. An archived issue gets one additional check for its trash status.
-  Trash is a proven absence in either read. The query matches the team's current key, while the full read may also
-  resolve an identifier the issue no longer carries (its team was renamed, or it moved), so an issue the query leaves
-  out, or an identifier that isn't a team key and a number, falls through to its own full read, which decides whether
-  it is absent. The check also reads each issue's GitHub sync links (`syncedWith`) with their coordinates, so a link
-  added, removed or moved changes the etag even when Linear leaves the update time alone. A row without `syncedWith`
+  the full read checks each issue by ID. The full read returns the trash status with the issue, and an archived
+  issue whose status it doesn't return fails that target. Trash is a proven absence in either read. The query matches
+  the team's current key, while the full read may also resolve an identifier the issue no longer carries (its team was
+  renamed, or it moved), so an issue the query leaves out, or an identifier that isn't a team key and a number, falls
+  through to its own full read, which decides whether it is absent. The check also reads each issue's GitHub sync links
+  (`syncedWith`) with their coordinates, so a link added, removed or moved changes the etag even when Linear leaves the
+  update time alone. A row without `syncedWith`
   (held from before the field, or read while Linear failed to resolve its link list) never compares unchanged, so it is
   read in full again.
   A Linear etag from before labels were read compares unequal once and costs one full read.
