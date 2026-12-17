@@ -1923,6 +1923,10 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 	): Promise<Exclude<GitBranchMergedStatus, 'localBranchOnly'>> {
 		const scope = getScopedLogger();
 
+		// KEEP: qualified, since git resolves a short name to a same-named tag before the branch
+		const branchRef = getQualifiedBranchRef(branch);
+		const intoRef = getQualifiedBranchRef(into);
+
 		try {
 			// Check if branch is direct ancestor (handles FF merges)
 			try {
@@ -1930,8 +1934,8 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 					{ cwd: repoPath, cancellation: cancellation, errors: 'throw' },
 					'merge-base',
 					'--is-ancestor',
-					branch.name,
-					into.name,
+					branchRef,
+					intoRef,
 				);
 				return { merged: true, confidence: 'highest' };
 			} catch (ex) {
@@ -1944,8 +1948,8 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 				'cherry',
 				'--abbrev',
 				'-v',
-				into.name,
-				branch.name,
+				intoRef,
+				branchRef,
 			);
 			// Check if there are no lines or all lines startwith a `-` (i.e. likely merged)
 			if (
@@ -1961,18 +1965,18 @@ export class BranchesGitSubProvider implements GitBranchesSubProvider {
 			// Attempt to detect squash merges by checking if the diff of the branch can be cleanly removed from the target
 			const mergeBase = await this.provider.refs.getMergeBase(
 				repoPath,
-				into.name,
-				branch.name,
+				intoRef,
+				branchRef,
 				undefined,
 				cancellation,
 			);
-			result = await this.git.run({ cwd: repoPath, cancellation: cancellation }, 'diff', mergeBase, branch.name);
+			result = await this.git.run({ cwd: repoPath, cancellation: cancellation }, 'diff', mergeBase, branchRef);
 			if (result.stdout) {
 				// Create a temporary index file
 				await using disposableIndex = await this.provider.staging.createTemporaryIndex(
 					repoPath,
 					'ref',
-					into.name,
+					intoRef,
 				);
 				const { env } = disposableIndex;
 
@@ -6134,6 +6138,10 @@ function parseSymbolicFullNames(stdout: string): { name: string; upstream?: stri
 
 /** Each ref list {@link findRefTip} and {@link findRefRecord} searched, by full name: one base read looks up many names in the same cached list */
 const refRecordsByName = new WeakMap<readonly RefRecord[], Map<string, RefRecord>>();
+
+function getQualifiedBranchRef(branch: GitBranchReference): string {
+	return branch.remote ? `refs/remotes/${branch.name}` : `refs/heads/${branch.name}`;
+}
 
 /**
  * The commit `name` resolves to among `records`, tried in git's own order for a short name (`refs/tags/` before
