@@ -131,6 +131,7 @@ export interface AmbientContext {
 	readonly storedComparisonId?: string;
 	readonly tag?: GitTag;
 	readonly viewType?: TreeViewTypes;
+	readonly workingFilesUnavailable?: boolean;
 	readonly workspace?: CloudWorkspace | LocalWorkspace;
 	readonly wsRepositoryDescriptor?: CloudWorkspaceRepositoryDescriptor | LocalWorkspaceRepositoryDescriptor;
 	readonly worktree?: GitWorktree;

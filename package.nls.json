@@ -2161,6 +2161,7 @@
 	"config.views.worktrees.reveal.markdownDescription": "Specifies whether to reveal worktrees in the _Worktrees_ view, otherwise they are revealed in the _Repositories_ view",
 	"config.views.worktrees.showBranchComparison.enumDescriptions.0": "Hides the branch comparison",
 	"config.views.worktrees.showBranchComparison.enumDescriptions.1": "Compares the worktree branch with a user-selected reference",
+	"config.views.worktrees.showBranchComparison.enumDescriptions.2": "Compares the working tree with a user-selected reference",
 	"config.views.worktrees.showBranchComparison.markdownDescription": "Specifies whether to show a comparison of the worktree branch with a user-selected reference (branch, tag, etc) in the _Worktrees_ view",
 	"config.views.worktrees.showStashes.markdownDescription": "Specifies whether to show stashes in the _Worktrees_ view",
 	"config.views.worktrees.worktrees.viewAs.enumDescriptions.0": "Displays worktree name",

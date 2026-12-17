@@ -2150,6 +2150,7 @@
 	"config.views.worktrees.reveal.markdownDescription": "Especifica si se muestran los árboles de trabajo en la vista _Árboles de trabajo_; de lo contrario, se muestran en la vista _Repositorios_",
 	"config.views.worktrees.showBranchComparison.enumDescriptions.0": "Oculta la comparación de ramas",
 	"config.views.worktrees.showBranchComparison.enumDescriptions.1": "Compara la rama del árbol de trabajo con una referencia seleccionada por el usuario",
+	"config.views.worktrees.showBranchComparison.enumDescriptions.2": "Compara el árbol de trabajo con una referencia seleccionada por el usuario",
 	"config.views.worktrees.showBranchComparison.markdownDescription": "Especifica si se muestra una comparación de la rama del árbol de trabajo con una referencia seleccionada por el usuario (rama, etiqueta, etc.) en la vista _Árboles de trabajo_",
 	"config.views.worktrees.showStashes.markdownDescription": "Especifica si se muestran los stashes en la vista _Árboles de trabajo_",
 	"config.views.worktrees.worktrees.viewAs.enumDescriptions.0": "Muestra el nombre del árbol de trabajo",

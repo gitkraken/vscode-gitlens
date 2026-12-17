@@ -19,6 +19,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Fixed
 
 - Fixes a picker opened from the _Commit Graph_'s context menu sometimes closing by itself right away &mdash; most often _Choose Parent to Keep_ when reverting a merge commit ([#6678](https://github.com/gitkraken/vscode-gitlens/issues/6678))
+- Fixes branch comparisons on worktrees listing, opening, and changing files in the opened repository's working tree instead of the worktree's own ([#6635](https://github.com/gitkraken/vscode-gitlens/issues/6635))
+- Fixes the `gitlens.views.workspaces.branches.showBranchComparison` setting having no effect in the _Workspaces_ view ([#6635](https://github.com/gitkraken/vscode-gitlens/issues/6635))
 
 ## [19.8.0] - 2026-12-15
 

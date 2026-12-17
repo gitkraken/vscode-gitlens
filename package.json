@@ -3435,11 +3435,13 @@
 						],
 						"enum": [
 							false,
-							"branch"
+							"branch",
+							"working"
 						],
 						"enumDescriptions": [
 							"%config.views.worktrees.showBranchComparison.enumDescriptions.0%",
-							"%config.views.worktrees.showBranchComparison.enumDescriptions.1%"
+							"%config.views.worktrees.showBranchComparison.enumDescriptions.1%",
+							"%config.views.worktrees.showBranchComparison.enumDescriptions.2%"
 						],
 						"default": "working",
 						"markdownDescription": "%config.views.worktrees.showBranchComparison.markdownDescription%",

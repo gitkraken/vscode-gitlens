@@ -2150,6 +2150,7 @@
 	"config.views.worktrees.reveal.markdownDescription": "指定是否在 _工作树_ 视图中显示工作树，否则将在 _仓库_ 视图中显示",
 	"config.views.worktrees.showBranchComparison.enumDescriptions.0": "隐藏分支比较",
 	"config.views.worktrees.showBranchComparison.enumDescriptions.1": "将工作树分支与用户选择的引用进行比较",
+	"config.views.worktrees.showBranchComparison.enumDescriptions.2": "将工作树与用户选择的引用进行比较",
 	"config.views.worktrees.showBranchComparison.markdownDescription": "指定是否在 _工作树_ 视图中显示工作树分支与用户选择的引用（分支、标签等）的比较",
 	"config.views.worktrees.showStashes.markdownDescription": "指定是否在 _工作树_ 视图中显示贮藏",
 	"config.views.worktrees.worktrees.viewAs.enumDescriptions.0": "显示工作树名称",

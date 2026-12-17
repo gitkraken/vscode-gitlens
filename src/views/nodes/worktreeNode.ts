@@ -178,6 +178,8 @@ export class WorktreeNode extends CacheableChildrenViewNode<'worktree', ViewsWit
 					children.push(new PullRequestNode(this.view, this, pullRequest, branch));
 				}
 
+				const { hasChanges, missing } = await this.hasWorkingChanges();
+
 				if (branch != null && this.view.config.showBranchComparison !== false) {
 					children.push(
 						new CompareBranchNode(
@@ -187,6 +189,7 @@ export class WorktreeNode extends CacheableChildrenViewNode<'worktree', ViewsWit
 							branch,
 							this.view.config.showBranchComparison,
 							this.splatted,
+							{ path: missing || this.worktree.prunable ? undefined : this.worktree.path },
 						),
 					);
 				}
@@ -216,7 +219,6 @@ export class WorktreeNode extends CacheableChildrenViewNode<'worktree', ViewsWit
 					children.push(new LoadMoreNode(this.view, this, children.at(-1)!));
 				}
 
-				const { hasChanges } = await this.hasWorkingChanges();
 				if (hasChanges) {
 					this._lazyStatus ??= lazy(() => getWorktreeStatus(this.view.container, this.worktree));
 					children.unshift(

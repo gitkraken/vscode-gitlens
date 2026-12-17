@@ -246,7 +246,12 @@ export function registerGraphWebviewCommands<T>(
 		const gitUri = await GitUri.fromUri(uri);
 		if (gitUri?.repoPath == null) return;
 
-		const repository = container.git.getRepository(gitUri.repoPath);
+		const repository =
+			container.git.getRepository(gitUri.repoPath) ??
+			(await container.git.getOrAddRepository(gitUri.repoPath, {
+				opened: false,
+				detectNested: true,
+			}));
 		if (repository == null) return;
 
 		const relativePath = container.git.getRelativePath(gitUri, gitUri.repoPath);

@@ -3,6 +3,7 @@ import { Disposable, l10n, ThemeIcon, TreeItem, TreeItemCollapsibleState } from 
 import type { GitBranch } from '@gitlens/git/models/branch.js';
 import type { GitUser } from '@gitlens/git/models/user.js';
 import { createRevisionRange, shortenRevision } from '@gitlens/git/utils/revision.utils.js';
+import type { WatcherRepoChangeEvent } from '@gitlens/git/watching/changeEvent.js';
 import { debug, trace } from '@gitlens/utils/decorators/log.js';
 import { weakEvent } from '@gitlens/utils/event.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
@@ -10,7 +11,6 @@ import type { ViewShowBranchComparison } from '../../config.js';
 import { GlyphChars } from '../../constants.js';
 import type { StoredBranchComparison, StoredBranchComparisons, StoredNamedRef } from '../../constants.storage.js';
 import type { GitUri } from '../../git/gitUri.js';
-import type { RepositoryWorkingTreeChangeEvent } from '../../git/models/repository.js';
 import type { CommitsQueryResults, FilesQueryResults } from '../../git/queryResults.js';
 import { getAheadBehindFilesQuery, getCommitsQuery, getFilesQuery } from '../../git/queryResults.js';
 import { CommandQuickPickItem } from '../../quickpicks/items/common.js';
@@ -44,19 +44,24 @@ export class CompareBranchNode extends SubscribeableViewNode<
 		view: ViewsWithBranches | WorktreesView,
 		protected override readonly parent: ViewNode,
 		public readonly branch: GitBranch,
-		private showComparison: ViewShowBranchComparison,
-		// Specifies that the node is shown as a root
+		private readonly showComparison: ViewShowBranchComparison,
 		public readonly root: boolean = false,
+		private readonly worktree?: { readonly path: string | undefined },
 	) {
 		super('compare-branch', uri, view, parent);
 
-		this.updateContext({ branch: branch, root: root, storedComparisonId: this.getStorageId() });
+		this.updateContext({
+			branch: branch,
+			root: root,
+			storedComparisonId: this.getStorageId(),
+			workingFilesUnavailable: worktree != null && worktree.path == null,
+		});
 		this._uniqueId = getViewNodeId(this.type, this.context);
 		this.loadCompareWith();
 	}
 
 	protected override etag(): number {
-		return 0;
+		return this.worktree != null && this.compareWithWorkingTree ? performance.now() : 0;
 	}
 
 	get ahead(): { readonly ref1: string; readonly ref2: string } {
@@ -103,13 +108,43 @@ export class CompareBranchNode extends SubscribeableViewNode<
 		return this.branch.repoPath;
 	}
 
+	private get filesRepoPath(): string {
+		return this.worktree?.path ?? this.repoPath;
+	}
+
+	private get shouldWatchWorkingTree(): boolean {
+		return this.compareWithWorkingTree && (this.worktree == null || this._compareWith != null);
+	}
+
+	private _watchingWorkingTree = false;
+
+	override async ensureSubscription(force?: boolean, visible?: boolean): Promise<void> {
+		if (this.subscription != null && this._watchingWorkingTree !== this.shouldWatchWorkingTree) {
+			await this.unsubscribe();
+		}
+
+		return super.ensureSubscription(force, visible);
+	}
+
 	@trace()
-	protected override subscribe(): Disposable | Promise<Disposable | undefined> | undefined {
+	protected override async subscribe(): Promise<Disposable | undefined> {
 		const subscriptions: Disposable[] = [
 			weakEvent(this.view.onDidChangeNodesCheckedState, this.onNodesCheckedStateChanged, this),
 		];
 
-		if (this.compareWithWorkingTree) {
+		this._watchingWorkingTree = this.shouldWatchWorkingTree;
+		if (this._watchingWorkingTree && this.worktree?.path != null) {
+			const watcher = await this.view.container.git
+				.getRepositoryService(this.worktree.path)
+				.watch({ workingTreeDelayMs: 2500 })
+				.catch(() => undefined);
+			if (watcher != null) {
+				subscriptions.push(
+					weakEvent(watcher.onDidChangeWorkingTree, this.onWorkingTreeChanged, this),
+					weakEvent(watcher.onDidChange, this.onWorktreeRepositoryChanged, this, [watcher]),
+				);
+			}
+		} else if (this._watchingWorkingTree) {
 			const repo = this.view.container.git.getRepository(this.uri);
 			if (repo != null) {
 				subscriptions.push(
@@ -121,7 +156,13 @@ export class CompareBranchNode extends SubscribeableViewNode<
 		return Disposable.from(...subscriptions);
 	}
 
-	private onWorkingTreeChanged(_e: RepositoryWorkingTreeChangeEvent) {
+	private onWorkingTreeChanged() {
+		void this.triggerChange(true);
+	}
+
+	private onWorktreeRepositoryChanged(e: WatcherRepoChangeEvent) {
+		if (!e.changed('index', 'head', 'heads', 'ignores')) return;
+
 		void this.triggerChange(true);
 	}
 
@@ -138,7 +179,11 @@ export class CompareBranchNode extends SubscribeableViewNode<
 		if (this.children == null) {
 			const ahead = {
 				...this.ahead,
-				range: createRevisionRange(this.ahead.ref1, this.compareWithWorkingTree ? '' : this.ahead.ref2, '..'),
+				range: createRevisionRange(
+					this.ahead.ref1,
+					this.compareWithWorkingTree && this.worktree == null ? '' : this.ahead.ref2,
+					'..',
+				),
 			};
 			const behind = { ...this.behind, range: createRevisionRange(this.behind.ref1, this.behind.ref2, '..') };
 
@@ -154,6 +199,9 @@ export class CompareBranchNode extends SubscribeableViewNode<
 					forkPoint: true,
 				})) ?? (await svc.refs.getMergeBase(behind.ref1, behind.ref2));
 
+			const filesRepoPath = this.filesRepoPath;
+			const filesTarget = await this.getFilesTarget(behind.ref2);
+
 			const behindCount = counts?.right ?? 0;
 			const aheadCount = counts?.left ?? 0;
 			const children: ViewNode[] = [
@@ -167,9 +215,10 @@ export class CompareBranchNode extends SubscribeableViewNode<
 						comparison: behind,
 						direction: 'behind',
 						files: {
+							repoPath: filesRepoPath,
 							ref1: this.compareWithWorkingTree ? '' : (mergeBase ?? behind.ref1),
-							ref2: behind.ref2,
-							query: this.getBehindFilesQuery.bind(this),
+							ref2: filesTarget,
+							query: () => this.getBehindFilesQuery(filesTarget),
 						},
 					},
 					{
@@ -187,9 +236,10 @@ export class CompareBranchNode extends SubscribeableViewNode<
 						comparison: ahead,
 						direction: 'ahead',
 						files: {
-							ref1: mergeBase ?? ahead.ref1,
+							repoPath: filesRepoPath,
+							ref1: mergeBase ?? filesTarget,
 							ref2: this.compareWithWorkingTree ? '' : ahead.ref2,
-							query: this.getAheadFilesQuery.bind(this),
+							query: () => this.getAheadFilesQuery(filesTarget),
 						},
 					},
 					{
@@ -199,16 +249,15 @@ export class CompareBranchNode extends SubscribeableViewNode<
 				),
 			];
 
-			// Can't support showing files when commits are filtered
 			if (!this.filterByAuthors?.length) {
 				children.push(
 					new ResultsFilesNode(
 						this.view,
 						this,
-						this.repoPath,
-						this._compareWith.ref || 'HEAD',
+						filesRepoPath,
+						filesTarget,
 						this.compareWithWorkingTree ? '' : this.branch.ref,
-						this.getFilesQuery.bind(this),
+						() => this.getFilesQuery(filesTarget),
 						undefined,
 						{ expand: false },
 					),
@@ -300,7 +349,10 @@ export class CompareBranchNode extends SubscribeableViewNode<
 		await this.updateCompareWith({
 			ref: pick.ref,
 			notation: undefined,
-			type: this.comparisonType,
+			type:
+				this._pendingComparisonType ??
+				this.getStoredComparisonType() ??
+				(this.worktree == null ? this.comparisonType : undefined),
 		});
 
 		this.children = undefined;
@@ -318,7 +370,7 @@ export class CompareBranchNode extends SubscribeableViewNode<
 		if (this._compareWith != null) {
 			await this.updateCompareWith({ ...this._compareWith, type: comparisonType, checkedFiles: undefined });
 		} else {
-			this.showComparison = comparisonType;
+			this._pendingComparisonType = comparisonType;
 		}
 
 		this.children = undefined;
@@ -332,28 +384,39 @@ export class CompareBranchNode extends SubscribeableViewNode<
 		await this.updateCompareWith(compareWith);
 	}
 
-	private get comparisonType() {
-		return this._compareWith?.type ?? this.showComparison;
+	private _pendingComparisonType: StoredBranchComparison['type'];
+	private get comparisonType(): Exclude<ViewShowBranchComparison, false> {
+		if (this.worktree != null) return this.worktree.path != null ? this.showComparison : 'branch';
+		if (!this.branch.current) return 'branch';
+
+		return this._compareWith?.type ?? this._pendingComparisonType ?? this.showComparison;
 	}
 
 	private get compareWithWorkingTree() {
 		return this.comparisonType === 'working';
 	}
 
-	private async getAheadFilesQuery(): Promise<FilesQueryResults> {
+	private async getFilesTarget(target: string): Promise<string> {
+		if (this.filesRepoPath === this.repoPath || !/HEAD|@/.test(target)) return target;
+
+		const sha = await this.view.container.git.getRepositoryService(this.repoPath).refs.validateReference(target);
+		return sha ?? target;
+	}
+
+	private async getAheadFilesQuery(target: string): Promise<FilesQueryResults> {
 		return getAheadBehindFilesQuery(
 			this.view.container,
-			this.repoPath,
-			createRevisionRange(this._compareWith?.ref || 'HEAD', this.branch.ref || 'HEAD', '...'),
+			this.filesRepoPath,
+			createRevisionRange(target, this.branch.ref || 'HEAD', '...'),
 			this.compareWithWorkingTree,
 		);
 	}
 
-	private async getBehindFilesQuery(): Promise<FilesQueryResults> {
+	private async getBehindFilesQuery(target: string): Promise<FilesQueryResults> {
 		return getAheadBehindFilesQuery(
 			this.view.container,
-			this.repoPath,
-			createRevisionRange(this.branch.ref, this._compareWith?.ref || 'HEAD', '...'),
+			this.filesRepoPath,
+			createRevisionRange(this.branch.ref, target, '...'),
 			false,
 		);
 	}
@@ -362,18 +425,13 @@ export class CompareBranchNode extends SubscribeableViewNode<
 		return getCommitsQuery(this.view.container, this.repoPath, range, this.filterByAuthors);
 	}
 
-	private getFilesQuery(): Promise<FilesQueryResults> {
-		let ref1 = this.branch.ref;
-		let ref2 = this._compareWith?.ref;
-
-		if (!ref2) {
-			ref2 = ref1;
-			ref1 = '';
-		} else if (this.compareWithWorkingTree) {
-			ref1 = '';
-		}
-
-		return getFilesQuery(this.view.container, this.repoPath, ref1, ref2);
+	private getFilesQuery(target: string): Promise<FilesQueryResults> {
+		return getFilesQuery(
+			this.view.container,
+			this.filesRepoPath,
+			this.compareWithWorkingTree ? '' : this.branch.ref,
+			target,
+		);
 	}
 
 	private getStorageId() {
@@ -389,7 +447,7 @@ export class CompareBranchNode extends SubscribeableViewNode<
 			this._compareWith = {
 				ref: compareWith,
 				notation: undefined,
-				type: this.showComparison,
+				type: undefined,
 			};
 		} else {
 			this._compareWith = compareWith;
@@ -399,7 +457,12 @@ export class CompareBranchNode extends SubscribeableViewNode<
 		}
 	}
 
-	private async storeCompareWith(resetCheckedFiles: boolean) {
+	private getStoredComparisonType(): StoredBranchComparison['type'] {
+		const stored = this.view.container.storage.getWorkspace('branch:comparisons')?.[this.getStorageId()];
+		return stored != null && typeof stored !== 'string' ? stored.type : undefined;
+	}
+
+	private async storeCompareWith(resetCheckedFiles: boolean, type = this.getStoredComparisonType()) {
 		const storageId = this.getStorageId();
 		if (resetCheckedFiles) {
 			resetComparisonCheckedFiles(this.view, storageId);
@@ -416,7 +479,7 @@ export class CompareBranchNode extends SubscribeableViewNode<
 			const checkedFiles = getComparisonCheckedFiles(this.view, storageId);
 			this._compareWith.checkedFiles = checkedFiles;
 
-			comparisons[storageId] = { ...this._compareWith };
+			comparisons[storageId] = { ...this._compareWith, type: type };
 		} else {
 			if (comparisons[storageId] == null) return;
 
@@ -428,7 +491,8 @@ export class CompareBranchNode extends SubscribeableViewNode<
 
 	private async updateCompareWith(compareWith: StoredBranchComparison | undefined) {
 		this._compareWith = compareWith;
-		await this.storeCompareWith(true);
+		this._pendingComparisonType = undefined;
+		await this.storeCompareWith(true, compareWith?.type);
 	}
 }
 

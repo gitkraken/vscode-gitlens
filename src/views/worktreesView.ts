@@ -289,7 +289,7 @@ export class WorktreesView extends ViewBase<'worktrees', WorktreesViewNode, Work
 	private setShowBranchComparison(enabled: boolean) {
 		return configuration.updateEffective(
 			`views.${this.configKey}.showBranchComparison` as const,
-			enabled ? 'branch' : false,
+			enabled ? 'working' : false,
 		);
 	}
 
