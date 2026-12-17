@@ -503,7 +503,7 @@ pnpm run check
 
 - **GitHub Copilot (VS Code)**: Has access to `runTests` and `testFailures` tools - use these for integrated test running and debugging
 - **Claude Code / Augment / Terminal-based tools**: Use the terminal commands above
-- Always run tests after making changes to verify correctness
+- Run the tests related to your change before calling it done — `AGENTS.md` § Working Style Expectations (Branch ownership) defines done
 - For E2E test failures, check `out/test-results/` for screenshots and traces
 - Parse test output looking for `FAIL`, `Error:`, `AssertionError:`, or failed `expect()` calls
-- When debugging test failures, DON'T simplify NOR change the intent of the tests just to get them to pass. Instead, INVESTIGATE and UNDERSTAND the root cause of the failure and address that directly, or raise an issue to the user if you can't resolve it.
+- When a test fails, find and fix the cause; don't simplify the test or change its intent to make it pass — a weakened test hides the bug it was written to catch. If you can't resolve it, tell the user what you found.
