@@ -74,39 +74,6 @@ export type LinearIssueEtagNode = {
 		| null;
 };
 
-const linearIssueTrashQuery = `
-	query GetLinearIssueTrashStatus($id: String!) {
-		issue(id: $id) { id trashed }
-	}
-`;
-
-export async function requestLinearIssueTrashed(
-	request: ProviderRequestFunction,
-	accessToken: string,
-	id: string,
-): Promise<boolean> {
-	const response = await request<{
-		data?: { issue?: { id: string; trashed: boolean | null } | null } | null;
-		errors?: unknown;
-	} | null>({
-		url: linearGraphQLUrl,
-		method: 'POST',
-		headers: { Authorization: accessToken, 'Content-Type': 'application/json' },
-		body: JSON.stringify({ query: linearIssueTrashQuery, variables: { id: id } }),
-	});
-	const { data, errors } = response.body ?? {};
-	if (errors != null && (!Array.isArray(errors) || errors.length !== 0)) {
-		throw Object.assign(new Error('Linear could not read issue trash status'), { response: response });
-	}
-
-	const issue = data?.issue;
-	if (issue?.id !== id || (issue.trashed !== null && typeof issue.trashed !== 'boolean')) {
-		throw new Error('Linear did not return trash status for the requested issue');
-	}
-
-	return issue.trashed === true;
-}
-
 type LinearIssuesEtagResponse = {
 	data?: {
 		issues?: { pageInfo?: { hasNextPage?: boolean }; nodes?: LinearIssueEtagNode[] } | null;
