@@ -553,7 +553,7 @@ export function providerWarningMessage(ex: unknown): string {
  * Normalized org/workspace/group shape returned by the provider facade.
  * `name` is the provider identifier to pass to follow-up reads (a Jira project's key), while `org` is an optional
  * display label of the parent. Where that label can't address the parent, `orgId` is the parent's stable id to pass
- * as `org` instead (a Jira site's id, or a Data Center instance's domain).
+ * as `org` instead (a Jira site's id, a Data Center instance's domain, or a Linear team's workspace id).
  *
  * Jira site rows (`listOrgs`) are the exception: their `name` is the site's label, and a Jira read selects a site only
  * by its `id` (or a project row's `orgId`).

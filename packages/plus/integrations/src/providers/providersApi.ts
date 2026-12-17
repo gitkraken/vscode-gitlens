@@ -100,6 +100,8 @@ import type {
 	ProviderAccount,
 	ProviderApiCollectionResult,
 	ProviderApiPagedResult,
+	ProviderAsanaIssueSearchInput,
+	ProviderAsanaIssueSearchPage,
 	ProviderAsanaProject,
 	ProviderAsanaWorkspace,
 	ProviderAzureProject,
@@ -603,6 +605,7 @@ export class ProvidersApi implements Disposable {
 				),
 				getAsanaProjectsForWorkspaceFn: providerApis.asana.getProjectsForWorkspace.bind(providerApis.asana),
 				getAsanaIssueFn: providerApis.asana.getIssue.bind(providerApis.asana),
+				searchAsanaIssuesForWorkspaceFn: providerApis.asana.searchIssuesForWorkspace.bind(providerApis.asana),
 				getAsanaIssuesForProjectFn: providerApis.asana.getIssuesForProject.bind(providerApis.asana),
 				getAsanaIssuesForCurrentUserFn: providerApis.asana.getIssuesForCurrentUser.bind(providerApis.asana),
 			},
@@ -1614,6 +1617,7 @@ export class ProvidersApi implements Disposable {
 			githubSyncedCreators?: string[];
 			/** Omitted reads open issues (workflow state type other than `completed`/`canceled`). */
 			states?: GitIssueState[];
+			search?: string[];
 		},
 		options?: PagingInput & {
 			/** See {@link GetIssuesOptions.sort}. Linear expresses `created`/`updated`, descending only. */
@@ -3161,6 +3165,21 @@ export class ProvidersApi implements Disposable {
 			if (isProviderIssueNotFoundError(tokenWithInfo.providerId, e)) return undefined;
 
 			return this.handleProviderError<ProviderIssue | undefined>(tokenWithInfo, e);
+		}
+	}
+
+	async searchAsanaIssuesForWorkspace(
+		tokenOptInfo: TokenWithInfo<IssuesCloudHostIntegrationId.Asana>,
+		input: ProviderAsanaIssueSearchInput,
+	): Promise<ProviderAsanaIssueSearchPage> {
+		const { provider, tokenWithInfo } = await this.ensureProviderTokenAndFunction(
+			tokenOptInfo,
+			'searchAsanaIssuesForWorkspaceFn',
+		);
+		try {
+			return await provider.searchAsanaIssuesForWorkspaceFn!(input, { token: tokenWithInfo.accessToken });
+		} catch (e) {
+			return this.handleProviderError<ProviderAsanaIssueSearchPage>(tokenWithInfo, e);
 		}
 	}
 

@@ -418,7 +418,7 @@ suite('IntegrationManager.getSupportedFilters', () => {
 			}
 		});
 
-		test('only GitHub, GHE, Azure DevOps Server and Jira declare a filtered issue search today', () => {
+		test('only GitHub, GHE, Azure DevOps Server, Jira, Linear and Asana declare a filtered issue search today', () => {
 			const manager = createIntegrationManager(createFakeRuntime());
 			try {
 				const withSearch = allIds.filter(
@@ -431,6 +431,8 @@ suite('IntegrationManager.getSupportedFilters', () => {
 						GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
 						GitSelfManagedHostIntegrationId.AzureDevOpsServer,
 						IssuesCloudHostIntegrationId.Jira,
+						IssuesCloudHostIntegrationId.Linear,
+						IssuesCloudHostIntegrationId.Asana,
 					].sort(),
 				);
 			} finally {

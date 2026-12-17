@@ -88,7 +88,8 @@ export function resourceToOrg(
 /**
  * Maps an issue-tracker project descriptor to the unified org shape, as {@link resourceToOrg} does with its parent's
  * label as `org`. A Jira project is published by what its reads take: `name` is its key (its display name can collide
- * with another project's key), and `orgId` its site's id, since the label in `org` can't address the site.
+ * with another project's key), and `orgId` its site's id, since the label in `org` can't address the site. A Linear
+ * team carries its connection's one workspace as `orgId`.
  */
 export function projectToOrg(
 	providerId: IntegrationIds,
@@ -96,6 +97,10 @@ export function projectToOrg(
 	resources: ResourceDescriptor[],
 ): ProviderOrganization {
 	const item = resourceToOrg(providerId, project, orgForProject(providerId, project, resources));
+	if (providerId === IssuesCloudHostIntegrationId.Linear) {
+		const workspaceId = resources.length === 1 ? (resources[0] as IssueResourceDescriptor).id : undefined;
+		return typeof workspaceId === 'string' ? { ...item, orgId: workspaceId } : item;
+	}
 	if (!isJiraIntegrationId(providerId)) return item;
 
 	// The descriptor's own parent id only: `resourceIdForProject` would fall back to the project's id or key.

@@ -1,6 +1,6 @@
 import type { CollectionMetadata, CollectionScopeFailure, IssueProjectMembership } from '@gitkraken/provider-apis';
 import type { Account } from '@gitlens/git/models/author.js';
-import type { Issue, IssueProject, IssueShape } from '@gitlens/git/models/issue.js';
+import type { Issue, IssueProject, IssueSearchCriteria, IssueShape } from '@gitlens/git/models/issue.js';
 import type { IssueOrPullRequest, IssueOrPullRequestType } from '@gitlens/git/models/issueOrPullRequest.js';
 import type { IssueResourceDescriptor, ResourceDescriptor } from '@gitlens/git/models/resourceDescriptor.js';
 import { isIssueResourceDescriptor } from '@gitlens/git/utils/resourceDescriptor.utils.js';
@@ -17,13 +17,16 @@ import type {
 	IssuesForProjectOptions,
 	ProjectIssuesDrain,
 	ProjectIssuesRequest,
+	ProviderIssueSearchPage,
 	SearchMyIssuesOptions,
 } from '../models/issueReads.js';
 import { groupProjectIssuesSearches, IssuesIntegration } from '../models/issuesIntegration.js';
 import type { AsanaTaskWriteConnection } from './asanaTaskWriteTransport.js';
 import { providersMetadata } from './metadata.js';
-import type { ProviderApiCollectionResult, ProviderIssue } from './models.js';
+import type { ProviderApiCollectionResult, ProviderIssue, ProviderRepoInput } from './models.js';
 import { fromProviderIssue, toIssueProviderState, toIssueShape, toProviderIssueStates } from './models.js';
+import type { AsanaSearchSegment } from './utils/asanaIssueSearch.js';
+import { searchAsanaIssuesPage } from './utils/asanaIssueSearch.js';
 import { collectProviderPagedResult, mergeCollectionMetadata } from './utils/providerPaging.js';
 
 const metadata = providersMetadata.asana;
@@ -131,18 +134,35 @@ export class AsanaIntegration extends IssuesIntegration<AsanaIntegrationId> {
 	protected override async getProviderResourcesForUser(
 		session: ProviderAuthenticationSession,
 	): Promise<IssueResourceDescriptor[] | undefined> {
+		const workspaces = await this.readWorkspaces(session);
+		// Resource discovery has no completeness to report, so a user past the backstop is logged rather than refused:
+		// the workspaces read still hold their projects.
+		if (workspaces.metadata != null) {
+			Logger.warn(`Asana workspace discovery stopped after ${workspaces.values.length} workspaces`);
+		}
+		return workspaces.values;
+	}
+
+	private async readWorkspaces(
+		session: ProviderAuthenticationSession,
+	): Promise<ProviderApiCollectionResult<IssueResourceDescriptor>> {
 		const api = await this.getProvidersApi();
 		const tokenWithInfo = toTokenWithInfo(this.id, session);
 		const workspaces = await collectProviderPagedResult(
 			cursor => api.getAsanaWorkspacesForCurrentUser(tokenWithInfo, { cursor: cursor }),
 			maxDiscoveryPages,
 		);
-		// Resource discovery has no completeness to report, so a user past the backstop is logged rather than refused:
-		// the workspaces read still hold their projects.
-		if (workspaces.truncated) {
-			Logger.warn(`Asana workspace discovery stopped after ${workspaces.values.length} workspaces`);
-		}
-		return workspaces.values.map(w => ({ key: w.id, id: w.id, name: w.name }));
+		const values = workspaces.values.map(w => ({ key: w.id, id: w.id, name: w.name }));
+		const metadata =
+			workspaces.truncated && !workspaces.metadata?.omissions?.length
+				? mergeCollectionMetadata(workspaces.metadata, {
+						completeness: 'partial',
+						omissions: [{ kind: 'pagination-incomplete', scope: { providerId: this.id } }],
+					})
+				: workspaces.metadata;
+		return metadata != null && metadata.completeness !== 'complete'
+			? { values: values, metadata: metadata }
+			: { values: values };
 	}
 
 	protected override async getProviderProjectsForResources(
@@ -316,6 +336,69 @@ export class AsanaIntegration extends IssuesIntegration<AsanaIntegrationId> {
 			}
 		}
 		return split;
+	}
+
+	protected override async searchProviderIssuesPage(
+		session: ProviderAuthenticationSession,
+		options: { repos?: ProviderRepoInput[]; org?: string; criteria?: IssueSearchCriteria; cursor?: string },
+	): Promise<ProviderIssueSearchPage | undefined> {
+		const discovery = await this.readWorkspaces(session);
+		const workspaces = discovery.values;
+		const namespaces = new Set(options.repos?.map(repo => repo.namespace));
+		const selected = workspaces.filter(
+			w => (!options.org || w.id === options.org) && (namespaces.size === 0 || namespaces.has(w.id)),
+		);
+
+		let projects: ProviderApiCollectionResult<AsanaProjectDescriptor> | undefined;
+		let segments: AsanaSearchSegment[];
+		if (options.repos?.length) {
+			projects = await this.getProviderProjectsForResourcesWithMetadata(session, selected);
+			segments = selected.flatMap(workspace => {
+				const projectIds = projects!.values
+					.filter(
+						p =>
+							p.resourceId === workspace.id &&
+							options.repos!.some(repo => repo.namespace === workspace.id && repo.name === p.id),
+					)
+					.map(p => p.id);
+				return projectIds.length > 0 ? [{ workspaceId: workspace.id, projectIds: projectIds }] : [];
+			});
+		} else {
+			segments = selected.map(workspace => ({ workspaceId: workspace.id }));
+		}
+
+		const api = await this.getProvidersApi();
+		const tokenWithInfo = toTokenWithInfo(this.id, session);
+		return searchAsanaIssuesPage(this, segments, {
+			connectionId: session.id,
+			accountId: session.account.id,
+			criteria: options.criteria,
+			cursor: options.cursor,
+			metadata: mergeCollectionMetadata(discovery.metadata, projects?.metadata),
+			assignee: async () => (await this.getProviderAccountForResource(session, selected[0]))?.id,
+			getIssue: taskId => api.getAsanaIssue(tokenWithInfo, taskId),
+			searchPage: input => api.searchAsanaIssuesForWorkspace(tokenWithInfo, input),
+			toShape: (issue, segment) => {
+				const shape = toIssueShape(issue, this, { projection: 'search' });
+				if (shape == null) return undefined;
+
+				const membership = issue.projectMemberships?.find(
+					m => segment.projectIds?.includes(m.project.id) === true,
+				);
+				const requested =
+					membership != null ? projects?.values.find(p => p.id === membership.project.id) : undefined;
+				if (membership != null && requested != null) {
+					return {
+						...shape,
+						project: toIssueProject(requested),
+						providerState: toIssueProviderState(getProjectMembershipState(issue, membership)),
+					};
+				}
+
+				const workspace = workspaces.find(w => w.id === segment.workspaceId)!;
+				return { ...shape, project: toAsanaIssueProject(issue, workspace) };
+			},
+		});
 	}
 
 	protected override async searchProviderMyIssues(

@@ -1539,6 +1539,7 @@ export abstract class IntegrationBase<
 			criteria?: IssueSearchCriteria;
 			cursor?: string;
 			pageSize?: number;
+			linearProjects?: string[];
 		},
 		cancellation?: AbortSignal,
 		connectionId?: string,
@@ -1567,6 +1568,7 @@ export abstract class IntegrationBase<
 			criteria?: IssueSearchCriteria;
 			cursor?: string;
 			pageSize?: number;
+			linearProjects?: string[];
 		},
 		cancellation?: AbortSignal,
 	): Promise<ProviderIssueSearchPage | undefined>;

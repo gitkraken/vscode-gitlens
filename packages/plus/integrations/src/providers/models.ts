@@ -728,6 +728,9 @@ export type GetAsanaCurrentUserFn = Asana['getCurrentUser'];
 export type GetAsanaWorkspacesForCurrentUserFn = Asana['getWorkspacesForCurrentUser'];
 export type GetAsanaProjectsForWorkspaceFn = Asana['getProjectsForWorkspace'];
 export type GetAsanaIssueFn = Asana['getIssue'];
+export type SearchAsanaIssuesForWorkspaceFn = Asana['searchIssuesForWorkspace'];
+export type ProviderAsanaIssueSearchInput = Parameters<SearchAsanaIssuesForWorkspaceFn>[0];
+export type ProviderAsanaIssueSearchPage = Awaited<ReturnType<SearchAsanaIssuesForWorkspaceFn>>;
 export type GetAsanaIssuesForProjectFn = Asana['getIssuesForProject'];
 export type GetAsanaIssuesForCurrentUserFn = Asana['getIssuesForCurrentUser'];
 
@@ -789,6 +792,7 @@ export interface ProviderInfo extends ProviderMetadata {
 	getAsanaWorkspacesForCurrentUserFn?: GetAsanaWorkspacesForCurrentUserFn;
 	getAsanaProjectsForWorkspaceFn?: GetAsanaProjectsForWorkspaceFn;
 	getAsanaIssueFn?: GetAsanaIssueFn;
+	searchAsanaIssuesForWorkspaceFn?: SearchAsanaIssuesForWorkspaceFn;
 	getAsanaIssuesForProjectFn?: GetAsanaIssuesForProjectFn;
 	getAsanaIssuesForCurrentUserFn?: GetAsanaIssuesForCurrentUserFn;
 }

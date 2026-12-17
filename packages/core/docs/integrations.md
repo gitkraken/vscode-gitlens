@@ -2515,6 +2515,44 @@ Parts of the contract that are decisions, not incidentals:
 - A cursor is bound to the connection, account, search criteria and visible projects. Start a new search if any of them change.
   If a request fails and the search advances past that segment, subsequent pages retain its incomplete status.
 
+**Linear** searches the teams of the connection's one workspace:
+
+- `org` and a `repos` entry's `namespace` name the workspace, and `name` a team, each by id, key or display name
+  as discovery reported it (a team row of `listProjects` carries its workspace's id as `orgId`). With neither, the
+  search covers every team the connection discovered. A workspace or team outside that discovery matches nothing
+  and sends no request. `linearProjects` narrows further to Linear Project ids (`listLinearProjects`), ANDed with
+  the teams; any other provider refuses it.
+- `text` is split on whitespace and every term must appear in the title or description, without regard to case.
+  Comments are not searched. `relationships` takes only `assigned`, and `state` and every Linear sort are honored.
+- A text that is exactly an issue identifier (`ENG-123`) is also read directly and served first on the first page
+  when it is in the selected teams, Projects, state and relationship. One of the workspace's own issue URLs is
+  read directly and nothing else.
+- Pages are Linear's own, 100 issues each; `itemsPerPage` is not forwarded. `countIssues` is not available.
+
+**Asana** searches tasks with its workspace search, which a workspace without a paid plan refuses (`402`):
+
+- `org` and a `repos` entry's `namespace` are a workspace gid, and `name` a project gid. With neither, one cursor
+  walks every workspace the connection discovered. A workspace or project outside that discovery is never
+  searched. A project scope matches tasks placed in the project and tasks that inherit it from a parent task; an
+  inherited row reports the project Asana lists for it, or its workspace.
+- `text` is required. `relationships` takes only `assigned`. The search declares no `sorts` and refuses any
+  `sort`: one cursor pages each workspace to its end before the next, oldest created first within a workspace,
+  so the result as a whole has no order.
+- A text that is a task gid, or a task URL, is read directly and served first, ahead of the text matches, when
+  its workspace (and, under a project scope, one of its own project memberships) is in scope. A URL is read
+  directly and nothing else. A direct read that fails keeps the text matches and reports the read as failed, on
+  Linear too.
+- Asana returns at most 100 tasks and no cursor. A full page continues from the creation time of its last task,
+  dropping the tasks already served, so a later page can hold fewer than 100. When a full page cannot move that
+  time forward (100 tasks created in the same millisecond, a task with no creation time, or tasks out of order)
+  the workspace ends there: `page.truncated` with a `pagination-incomplete` omission, and no cursor for it.
+- A workspace whose search fails (the `402` included) is a scoped warning with `fetchFailed`; the other
+  workspaces' rows are still returned. A workspace list cut short by its page backstop is reported as incomplete. Asana indexes tasks with a delay, so a task missing from a search is not
+  evidence that it was deleted.
+
+Trello declares no filtered issue search: its board search takes operators the facade cannot escape, and reports
+no cap.
+
 `criteria` is validated all-or-nothing against the capability table before the read runs, exactly like
 `filters` (§7). On GitHub and GHE, free-form values (`text`, `labels`, `milestone`) are sanitized so user input cannot inject a
 qualifier and re-scope the search; `text` additionally drops tokens containing `:`, since the structured
@@ -3041,7 +3079,7 @@ footnote says otherwise.
 | `countPullRequests`          |      ✓       |          ✗           |     ✗     |      ✓       |           ✗²            |      ✗      |   ✗    |   ✗    |   ✗   |
 | Issues, repo-scoped          |      ✓       |          ✓           |     ✗     |      ✗       |            ✓            |      —      |   —    |   —    |   —   |
 | Issues, account-wide         |      ✓       |          ✓           |     ✗     |      ✗       |            ✓            |      —      |   —    |   —    |   —   |
-| `searchIssuesPage`           |      ✓       |          ✗           |     ✗     |      ✗       |           ✗²            |      ✓      |   ✗    |   ✗    |   ✗   |
+| `searchIssuesPage`           |      ✓       |          ✗           |     ✗     |      ✗       |           ✗²            |      ✓      |   ✓    |   ✗    |   ✓   |
 | `countIssues`                |      ✓       |          ✗           |     ✗     |      ✗       |           ✗²            |      ✗      |   ✗    |   ✗    |   ✗   |
 | `getIssuesBatch`             |      ✓       |          ✓           |     ✗     |      ✗       |            ✓            |      ✓      |   ✓    |   ✗    |   ✗   |
 | `getPullRequestsBatch`       |      ✓       |          ✓           |     ✓     |      ✓       |            ✓            |      ✗      |   ✗    |   ✗    |   ✗   |
