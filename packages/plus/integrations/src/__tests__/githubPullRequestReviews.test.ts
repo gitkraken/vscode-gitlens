@@ -2604,6 +2604,35 @@ suite('IntegrationManager GitHub Enterprise Server reviews', () => {
 			},
 		);
 	});
+	test('resolves a thread when the caller also passes the reply receipt comment ID', async () => {
+		let resolved = false;
+		const input = { ...resolveThread, commentId: root.id };
+		await enterpriseFixture(
+			async (manager, calls) => {
+				const result = await manager.writePullRequestReview(input);
+				assert.ok(result.ok && result.status === 'resolved', JSON.stringify(result));
+				assert.equal(result.snapshot?.threads[0].isResolved, true);
+				assert.equal(mutations(calls).length, 1);
+			},
+			'',
+			call => {
+				const row = {
+					...thread,
+					isResolved: resolved,
+					viewerCanResolve: !resolved,
+					viewerCanUnresolve: resolved,
+					comments: page([{ ...root, url: enterpriseUrl }]),
+				};
+				if (call.query.includes('mutation ChangeReviewThread')) {
+					resolved = true;
+					return { data: { change: { thread: { id: thread.id, isResolved: true } } } };
+				}
+				if (call.query.startsWith('query ReviewTarget')) return targetData({ url: enterpriseUrl }, entity(row));
+				if (call.query.includes('items: reviewThreads')) return items(pr.id, [row]);
+				return undefined;
+			},
+		);
+	});
 	test('never follows a redirect or replays an uncertain mutation', async () => {
 		await enterpriseFixture(
 			async (manager, calls) => {
@@ -2803,5 +2832,582 @@ suite('GitHub.com pull request diffs', () => {
 				},
 			);
 		}
+	});
+});
+
+const writtenReview = { ...review, state: 'COMMENTED', viewerCanUpdate: true };
+const writtenRoot = { ...root, viewerCanUpdate: true, viewerCanDelete: true };
+const writtenReply = { ...writtenRoot, id: 'Reply', body: 'Answer', replyTo: { id: root.id } };
+const writtenAnchor = {
+	path: thread.path,
+	line: 4,
+	side: 'RIGHT',
+	startLine: null,
+	startSide: null,
+	originalLine: 4,
+	originalStartLine: null,
+	isOutdated: false,
+} as const;
+const editReview = {
+	...target,
+	action: 'edit-review',
+	reviewId: review.id,
+	expectedBody: review.body,
+	body: 'Corrected summary',
+} as const;
+const deleteComment = {
+	...target,
+	action: 'delete-comment',
+	commentId: writtenReply.id,
+	threadId: thread.id,
+	expectedAnchor: writtenAnchor,
+	expectedReplyToId: root.id,
+	expectedBody: writtenReply.body,
+} as const;
+const editComment = { ...deleteComment, action: 'edit-comment', body: 'Corrected answer' } as const;
+const deleteRoot = { ...deleteComment, commentId: root.id, expectedReplyToId: null, expectedBody: root.body } as const;
+const changed = (row: { id: string; body: string; state: string }, body = row.body) => ({
+	id: row.id,
+	state: row.state,
+	body: body,
+	pullRequest: { id: pr.id },
+});
+const editedReview = {
+	data: { updatePullRequestReview: { pullRequestReview: changed(writtenReview, editReview.body) } },
+};
+const editedComment = {
+	data: { updatePullRequestReviewComment: { pullRequestReviewComment: changed(writtenReply, editComment.body) } },
+};
+const deletedComment = (row: Parameters<typeof changed>[0] = writtenReply) => ({
+	data: { deletePullRequestReviewComment: { pullRequestReviewComment: changed(row) } },
+});
+
+type PublishedComment = { id: string } & Record<string, unknown>;
+type Published = {
+	review?: object;
+	comments?: readonly PublishedComment[];
+	selected?: PublishedComment;
+	thread?: object;
+	threadPrId?: string;
+	otherThreads?: readonly object[];
+	changes?: object;
+	prId?: string;
+	writable?: boolean;
+};
+function publishedRead(
+	call: Request,
+	{ review: row = writtenReview, comments = [writtenRoot, writtenReply], prId = pr.id, ...state }: Published = {},
+) {
+	const current = { ...thread, ...state.thread, comments: page([...comments]) };
+	if (call.query.includes('items: reviews(')) return items(pr.id, [row]);
+	if (call.query.includes('items: reviewThreads(')) {
+		return items(pr.id, [...(comments.length ? [current] : []), ...(state.otherThreads ?? [])]);
+	}
+	if (!call.query.includes('ReviewTarget')) return undefined;
+
+	const comment = [state.selected, ...comments].find(c => c?.id === call.variables.commentId);
+	const { data } = targetData(
+		state.changes,
+		call.variables.entityId === review.id
+			? { ...row, __typename: 'PullRequestReview', pullRequest: { id: prId } }
+			: { ...current, __typename: 'PullRequestReviewThread', pullRequest: { id: state.threadPrId ?? pr.id } },
+	);
+	return {
+		data: {
+			...data,
+			repository: { ...data.repository, isArchived: state.writable === false },
+			comment: comment ? { ...comment, __typename: 'PullRequestReviewComment', pullRequest: { id: prId } } : null,
+		},
+	};
+}
+function publishedFixture(
+	run: Parameters<typeof fixture>[0],
+	response: object | (() => Response | object),
+	before?: Published,
+	after: Published = before ?? {},
+) {
+	let sent = false;
+	return fixture(run, call => {
+		if (!call.mutation) return publishedRead(call, sent ? after : before);
+
+		sent = true;
+		return response instanceof Function ? response() : response;
+	});
+}
+
+suite('IntegrationManager GitHub published review edits', () => {
+	test('reports advisory edit and delete permissions per review and comment on GitHub.com only', async () => {
+		await fixture(
+			async manager => {
+				const result = await manager.getPullRequestReviews(target);
+				assert.ok(result.ok);
+				assert.deepEqual(
+					result.reviews.map(r => [r.id, r.viewerCanUpdate]),
+					[
+						[review.id, true],
+						['Empty', false],
+						['Foreign', false],
+					],
+				);
+				assert.deepEqual(
+					result.threads[0].comments.map(c => [c.id, c.replyToId, c.viewerCanUpdate, c.viewerCanDelete]),
+					[
+						[root.id, null, true, false],
+						[writtenReply.id, root.id, false, true],
+					],
+				);
+			},
+			call => {
+				if (call.query.includes('items: reviews(')) {
+					return items(pr.id, [
+						writtenReview,
+						{ ...writtenReview, id: 'Empty', body: '' },
+						{ ...writtenReview, id: 'Foreign', viewerCanUpdate: false },
+					]);
+				}
+
+				return publishedRead(call, {
+					comments: [
+						{ ...writtenRoot, viewerCanDelete: false },
+						{ ...writtenReply, viewerCanUpdate: false },
+					],
+				});
+			},
+		);
+		await fixture(
+			async manager => {
+				const result = await manager.getPullRequestReviews(target);
+				assert.ok(result.ok);
+				assert.equal(result.reviews[0].viewerCanUpdate, false);
+				assert.deepEqual(
+					result.threads[0].comments.map(c => [c.viewerCanUpdate, c.viewerCanDelete]),
+					[
+						[false, false],
+						[false, false],
+					],
+				);
+			},
+			call => publishedRead(call, { writable: false }),
+		);
+		await enterpriseFixture(async (manager, calls) => {
+			const result = await manager.getPullRequestReviews(enterpriseTarget);
+			assert.ok(result.ok);
+			assert.equal('viewerCanUpdate' in result.reviews[0], false);
+			assert.equal('viewerCanDelete' in result.threads[0].comments[0], false);
+			assert.ok(calls.every(call => !/viewerCan(Update|Delete)/.test(call.query)));
+		});
+	});
+
+	test('sends one mutation by node ID and confirms the change with a separate read', async () => {
+		const cases = [
+			{
+				input: editReview,
+				mutation: 'updatePullRequestReview',
+				variables: { pullRequestReviewId: review.id, body: editReview.body },
+				response: editedReview,
+				after: { review: { ...writtenReview, body: editReview.body } },
+				receipt: { status: 'review-edited', reviewId: review.id },
+			},
+			{
+				input: editComment,
+				mutation: 'updatePullRequestReviewComment',
+				variables: { pullRequestReviewCommentId: writtenReply.id, body: editComment.body },
+				response: editedComment,
+				after: { comments: [writtenRoot, { ...writtenReply, body: editComment.body }] },
+				receipt: { status: 'comment-edited', threadId: thread.id, commentId: writtenReply.id },
+			},
+			{
+				input: deleteComment,
+				mutation: 'deletePullRequestReviewComment',
+				variables: { id: writtenReply.id },
+				response: deletedComment(),
+				after: { comments: [writtenRoot] },
+				receipt: { status: 'comment-deleted', threadId: thread.id, commentId: writtenReply.id },
+			},
+		];
+		for (const scenario of cases) {
+			await publishedFixture(
+				async (manager, calls) => {
+					const result = await manager.writePullRequestReview(scenario.input);
+					assert.ok(result.ok, JSON.stringify(result));
+					const { snapshot, ok, ...receipt } = result;
+					assert.deepEqual(receipt, scenario.receipt);
+					assert.ok(snapshot);
+					assert.equal(mutations(calls).length, 1);
+					const [call] = mutations(calls);
+					assert.ok(call.query.includes(`${scenario.mutation}(`));
+					assert.deepEqual(call.variables.input, scenario.variables);
+					assert.equal(call.path, '/graphql');
+					const sent = calls.indexOf(call);
+					assert.ok(calls[sent - 1].query.includes('ReviewTarget'));
+					assert.ok(calls.slice(sent + 1).some(c => c.query.includes('items: reviewThreads(')));
+				},
+				scenario.response,
+				undefined,
+				scenario.after,
+			);
+		}
+	});
+
+	test('deletes a root comment and reports the surviving replies or the removed thread', async () => {
+		const promoted = { ...writtenReply, replyTo: null };
+		await publishedFixture(
+			async manager => {
+				const result = await manager.writePullRequestReview(deleteRoot);
+				assert.ok(result.ok && result.status === 'comment-deleted', JSON.stringify(result));
+				assert.deepEqual(
+					result.snapshot?.threads.map(t => [t.id, t.comments.map(c => [c.id, c.replyToId])]),
+					[[thread.id, [[writtenReply.id, null]]]],
+				);
+			},
+			deletedComment(writtenRoot),
+			undefined,
+			{ comments: [promoted] },
+		);
+		await publishedFixture(
+			async manager => {
+				const result = await manager.writePullRequestReview(deleteRoot);
+				assert.ok(result.ok && result.status === 'comment-deleted', JSON.stringify(result));
+				assert.deepEqual(result.snapshot?.threads, []);
+			},
+			deletedComment(writtenRoot),
+			{ comments: [writtenRoot] },
+			{ comments: [] },
+		);
+	});
+
+	test('edits and deletes on a closed pull request, leaving a private draft untouched', async () => {
+		const draftOnly = { ...draftThread, id: 'DraftThread' };
+		const beside = { changes: { state: 'CLOSED', pending: pending }, otherThreads: [draftOnly] };
+		const untouched = { ...draft, comments: [{ ...draft.comments[0], threadId: draftOnly.id }] };
+		for (const [input, response, after, replies] of [
+			[editReview, editedReview, { review: { ...writtenReview, body: editReview.body } }, [writtenReply.body]],
+			[
+				editComment,
+				editedComment,
+				{ comments: [writtenRoot, { ...writtenReply, body: editComment.body }] },
+				[editComment.body],
+			],
+			[deleteComment, deletedComment(), { comments: [writtenRoot] }, []],
+		] as const) {
+			await publishedFixture(
+				async (manager, calls) => {
+					const result = await manager.writePullRequestReview(input);
+					assert.ok(result.ok, JSON.stringify(result));
+					assert.equal(mutations(calls).length, 1);
+					assert.equal(result.snapshot?.pullRequest.state, 'closed');
+					assert.equal(result.snapshot.reviews[0].body, input === editReview ? editReview.body : review.body);
+					assert.deepEqual(
+						result.snapshot.threads.map(t => [t.id, t.comments.slice(1).map(c => c.body)]),
+						[[thread.id, replies]],
+					);
+					assert.deepEqual(result.snapshot.pendingReview, untouched);
+				},
+				response,
+				beside,
+				{ ...beside, ...after },
+			);
+		}
+	});
+
+	test('refuses a review, thread or comment outside the canonical pull request', async () => {
+		const otherRoot = { ...writtenRoot, id: 'OtherRoot', body: root.body };
+		const elsewhere = { ...writtenReply, id: 'Elsewhere', replyTo: { id: otherRoot.id } };
+		for (const [input, state, reason] of [
+			[editReview, { prId: 'PR_other' }, 'not-found'],
+			[editComment, { prId: 'PR_other' }, 'not-found'],
+			[deleteComment, { prId: 'PR_other' }, 'not-found'],
+			[{ ...editReview, reviewId: thread.id }, {}, 'not-found'],
+			[{ ...editComment, commentId: 'Missing' }, {}, 'not-found'],
+			[
+				{ ...deleteComment, commentId: elsewhere.id, expectedReplyToId: otherRoot.id },
+				{ selected: elsewhere },
+				'target-changed',
+			],
+			[
+				{ ...editComment, commentId: elsewhere.id, expectedReplyToId: otherRoot.id },
+				{ selected: elsewhere },
+				'target-changed',
+			],
+			[{ ...deleteRoot, commentId: otherRoot.id }, { selected: otherRoot }, 'target-changed'],
+			[deleteComment, { threadPrId: 'PR_other' }, 'not-found'],
+			[editComment, { threadPrId: 'PR_other' }, 'not-found'],
+			[editReview, { writable: false }, 'blocked'],
+			[deleteComment, { writable: false }, 'blocked'],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 0);
+				},
+				call => {
+					if (call.variables.entityId === thread.id && input.action === 'edit-review') {
+						return targetData({}, entity(thread));
+					}
+
+					return publishedRead(call, state);
+				},
+			);
+		}
+	});
+
+	test('never treats a pending review or draft comment as published', async () => {
+		for (const [input, state] of [
+			[editReview, { review: { ...writtenReview, state: 'PENDING', submittedAt: null } }],
+			[editComment, { comments: [writtenRoot, { ...writtenReply, state: 'PENDING', publishedAt: null }] }],
+			[deleteComment, { comments: [writtenRoot, { ...writtenReply, state: 'PENDING', publishedAt: null }] }],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: 'blocked' });
+					assert.equal(mutations(calls).length, 0);
+				},
+				call => publishedRead(call, state),
+			);
+		}
+	});
+
+	test('sends nothing when the target was edited, moved or deleted after the approved read', async () => {
+		for (const [input, state, reason] of [
+			[editReview, { review: { ...writtenReview, body: 'Edited elsewhere' } }, 'target-changed'],
+			[editComment, { comments: [writtenRoot, { ...writtenReply, body: 'Edited elsewhere' }] }, 'target-changed'],
+			[
+				deleteComment,
+				{ comments: [writtenRoot, { ...writtenReply, body: 'Edited elsewhere' }] },
+				'target-changed',
+			],
+			[deleteComment, { comments: [{ ...writtenReply, replyTo: null }] }, 'target-changed'],
+			[editComment, { thread: { isOutdated: true, line: null } }, 'target-changed'],
+			[deleteComment, { thread: { path: 'src/renamed.ts' } }, 'target-changed'],
+			[editComment, { comments: [writtenRoot] }, 'not-found'],
+			[deleteComment, { comments: [] }, 'not-found'],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 0);
+				},
+				call => publishedRead(call, state),
+			);
+		}
+	});
+
+	test('returns a typed refusal for missing permission before and at dispatch', async () => {
+		const readOnly = { ...writtenReply, viewerCanUpdate: false, viewerCanDelete: false };
+		for (const [input, state] of [
+			[editReview, { review: { ...writtenReview, viewerCanUpdate: false } }],
+			[editComment, { comments: [writtenRoot, readOnly] }],
+			[deleteComment, { comments: [writtenRoot, readOnly] }],
+			[deleteComment, { comments: [writtenRoot, { ...writtenReply, viewerCanDelete: undefined }] }],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: 'forbidden' });
+					assert.equal(mutations(calls).length, 0);
+				},
+				call => publishedRead(call, state),
+			);
+		}
+
+		for (const [input, error, reason] of [
+			[editReview, { type: 'FORBIDDEN', message: 'Resource not accessible by integration' }, 'forbidden'],
+			[editComment, { type: 'FORBIDDEN', message: 'Resource not accessible by integration' }, 'forbidden'],
+			[deleteComment, { type: 'FORBIDDEN', message: 'Resource not accessible by integration' }, 'forbidden'],
+			[deleteComment, { type: 'NOT_FOUND', message: 'Could not resolve to a node' }, 'not-found'],
+			[editComment, { type: 'UNPROCESSABLE', message: "Body can't be blank" }, 'invalid-input'],
+			[
+				editReview,
+				{ type: 'VALIDATION', message: 'Could not edit a review with a missing body.' },
+				'target-changed',
+			],
+			[editComment, { type: 'RATE_LIMITED', message: 'Limit' }, 'rate-limit'],
+		] as const) {
+			await publishedFixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 1);
+				},
+				{ data: null, errors: [error] },
+			);
+		}
+	});
+
+	test('rejects unsupported summaries, unchanged text, incomplete targets and other installations', async () => {
+		const elsewhere = { providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise, domain: domain };
+		for (const [input, state, reason] of [
+			[{ ...editReview, expectedBody: '' }, { review: { ...writtenReview, body: '' } }, 'unsupported'],
+			[{ ...editReview, body: '  ' }, {}, 'unsupported'],
+			[{ ...editReview, body: '' }, {}, 'unsupported'],
+			[{ ...editReview, body: editReview.expectedBody }, {}, 'invalid-input'],
+			[{ ...editReview, reviewId: '' }, {}, 'invalid-input'],
+			[{ ...editComment, body: editComment.expectedBody }, {}, 'invalid-input'],
+			[{ ...editComment, body: ' ' }, {}, 'invalid-input'],
+			[{ ...editComment, expectedBody: '' }, {}, 'invalid-input'],
+			[{ ...deleteComment, threadId: '' }, {}, 'invalid-input'],
+			[{ ...deleteComment, expectedReplyToId: '' }, {}, 'invalid-input'],
+			[{ ...deleteComment, expectedAnchor: undefined as never }, {}, 'invalid-input'],
+			[{ ...editReview, ...elsewhere }, {}, 'unsupported'],
+			[{ ...editComment, ...elsewhere }, {}, 'unsupported'],
+			[{ ...deleteComment, ...elsewhere }, {}, 'unsupported'],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input as PullRequestReviewWriteOptions), {
+						ok: false,
+						reason: reason,
+					});
+					assert.equal(mutations(calls).length, 0);
+				},
+				call => publishedRead(call, state),
+			);
+		}
+	});
+
+	test('pins the approved text and anchor before awaiting connection selection', async () => {
+		const input: Extract<PullRequestReviewWriteOptions, { action: 'edit-comment' }> = {
+			...editComment,
+			expectedAnchor: { ...writtenAnchor },
+		};
+		await publishedFixture(
+			async (manager, calls) => {
+				const pendingResult = manager.writePullRequestReview(input);
+				input.body = 'Swapped';
+				input.commentId = 'Other';
+				input.expectedAnchor.path = 'other.ts';
+				const result = await pendingResult;
+				assert.ok(result.ok, JSON.stringify(result));
+				assert.deepEqual(mutations(calls)[0].variables.input, {
+					pullRequestReviewCommentId: writtenReply.id,
+					body: editComment.body,
+				});
+			},
+			editedComment,
+			undefined,
+			{ comments: [writtenRoot, { ...writtenReply, body: editComment.body }] },
+		);
+	});
+
+	test('never replays a lost response or a mismatched receipt, even when the change is visible', async () => {
+		const other = { ...writtenReply, id: 'Other' };
+		for (const [input, response, after] of [
+			[editReview, undefined, { review: { ...writtenReview, body: editReview.body } }],
+			[editComment, undefined, { comments: [writtenRoot, { ...writtenReply, body: editComment.body }] }],
+			[deleteComment, undefined, { comments: [writtenRoot] }],
+			[editReview, Response.json({ message: 'Lost' }, { status: 503 }), {}],
+			[editReview, { data: { updatePullRequestReview: null } }, {}],
+			[
+				editReview,
+				{ data: { updatePullRequestReview: { pullRequestReview: changed(writtenReview, 'Other text') } } },
+				{},
+			],
+			[
+				editReview,
+				{
+					data: {
+						updatePullRequestReview: {
+							pullRequestReview: { ...changed(writtenReview, editReview.body), state: 'PENDING' },
+						},
+					},
+				},
+				{},
+			],
+			[
+				editComment,
+				{
+					data: {
+						updatePullRequestReviewComment: {
+							pullRequestReviewComment: { ...changed(writtenReply, editComment.body), state: 'PENDING' },
+						},
+					},
+				},
+				{},
+			],
+			[
+				editComment,
+				{ data: { updatePullRequestReviewComment: { pullRequestReviewComment: changed(other) } } },
+				{},
+			],
+			[deleteComment, deletedComment(other), {}],
+			[
+				deleteComment,
+				{
+					data: {
+						deletePullRequestReviewComment: {
+							pullRequestReviewComment: { ...changed(writtenReply), pullRequest: { id: 'PR_other' } },
+						},
+					},
+				},
+				{},
+			],
+		] as const) {
+			await publishedFixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(input), {
+						ok: false,
+						reason: 'outcome-unknown',
+					});
+					assert.equal(mutations(calls).length, 1);
+				},
+				() => {
+					if (!response) throw new Error('connection lost');
+
+					return response;
+				},
+				undefined,
+				after,
+			);
+		}
+	});
+
+	test('withholds the snapshot until a separate read shows the change', async () => {
+		for (const [input, response] of [
+			[editReview, editedReview],
+			[editComment, editedComment],
+			[deleteComment, deletedComment()],
+		] as const) {
+			await publishedFixture(async (manager, calls) => {
+				const result = await manager.writePullRequestReview(input);
+				assert.ok(result.ok, JSON.stringify(result));
+				assert.equal(result.snapshot, undefined);
+				assert.equal(mutations(calls).length, 1);
+			}, response);
+		}
+	});
+
+	test('stops before dispatch when the session changes and suppresses a stale snapshot afterwards', async () => {
+		let change: () => Promise<boolean>;
+		await fixture(
+			async (manager, calls, replace) => {
+				change = replace;
+				assert.deepEqual(await manager.writePullRequestReview(deleteComment), {
+					ok: false,
+					reason: 'no-connection',
+				});
+				assert.equal(mutations(calls).length, 0);
+			},
+			async call => {
+				if (call.query.includes('ReviewTarget')) {
+					await change();
+				}
+
+				return publishedRead(call);
+			},
+		);
+		await fixture(
+			async (manager, calls, replace) => {
+				change = replace;
+				const result = await manager.writePullRequestReview(deleteComment);
+				assert.ok(result.ok && result.status === 'comment-deleted', JSON.stringify(result));
+				assert.equal(result.credentialChanged, true);
+				assert.equal(result.snapshot, undefined);
+				assert.equal(mutations(calls).length, 1);
+			},
+			async call => {
+				if (!call.mutation) return publishedRead(call);
+
+				await change();
+				return deletedComment();
+			},
+		);
 	});
 });

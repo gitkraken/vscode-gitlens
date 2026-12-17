@@ -2061,12 +2061,16 @@ A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` 
   it from review state and repository write access. Unknown permission yields `undefined`. Branch protection
   and rulesets can still prevent dismissal. A REST reply creates a `commented` review with an empty body.
   Core keeps it so consumers can link the reply by `reviewId`. Inline-only submissions can also have an
-  empty body, so check the linked comments before hiding an empty review.
+  empty body, so check the linked comments before hiding an empty review. On GitHub.com, `viewerCanUpdate`
+  hints whether the viewer can change the summary. It is false for an empty summary.
 - `threads` lists review threads with node ID, resolution, outdated status, current and original line numbers,
   diff sides, path and published comments. A comment's `reviewId` links to its review when available.
   Single-line threads have null `startSide`, `startLine` and `originalStartLine`. An outdated line may have
   only its original coordinates. Use `viewerCanResolve`, `viewerCanUnresolve` and
-  `viewerCanReply` as hints. GitHub makes the final access decision.
+  `viewerCanReply` as hints. GitHub makes the final access decision. Where the installation reports reply
+  targets, a comment's `replyToId` is the root comment ID, or null for the root. On GitHub.com each comment
+  also carries `viewerCanUpdate` and `viewerCanDelete` hints. GitHub Enterprise Server omits all three
+  edit and delete hints.
 - `viewerHasPendingReview` blocks new reviews (`submit`) and immediate replies (`reply`). The three `capabilities` flags describe
   new reviews only. They also reflect repository availability, open state and the author's restriction to comments.
 - On GitHub.com, `pendingReview` is the live viewer's `PullRequestPendingReview`, present only while that viewer
@@ -2124,6 +2128,9 @@ viewer flags permit them. Core checks the node type, exact ID and parent pull re
 | `reply`                  | `threadId`, nonblank `body`                                                                                  | `replied`, `threadId`, `commentId`                           |
 | `resolve` or `unresolve` | `threadId`                                                                                                   | `resolved` or `unresolved`, `threadId`                       |
 | `dismiss`                | `reviewId` for an approval or change request and nonblank `message`                                          | `dismissed`, `reviewId`                                      |
+| `edit-review`            | `reviewId`, `expectedBody`, nonblank `body`                                                                  | `review-edited`, `reviewId`                                  |
+| `edit-comment`           | `commentId`, `threadId`, `expectedAnchor`, `expectedReplyToId`, `expectedBody`, nonblank `body`              | `comment-edited`, `threadId`, `commentId`                    |
+| `delete-comment`         | `commentId`, `threadId`, `expectedAnchor`, `expectedReplyToId`, `expectedBody`                               | `comment-deleted`, `threadId`, `commentId`                   |
 
 **Saving a pending review (GitHub.com only).** Confirm the connection, account, pull request, head SHA,
 complete draft and proposed change before each save. Confirm a deletion separately. Start on an open pull
@@ -2163,6 +2170,42 @@ that it is still pending when the server processes the request. Core never repla
 A lost response remains `outcome-unknown` even if a subsequent read shows the draft gone. After a successful
 receipt, Core only attaches a snapshot when a separate read confirms removal or the submitted review with
 the expected event, commit, body and published comments.
+
+#### Editing and deleting published content (GitHub.com only)
+
+Show the viewer the account, repository, pull request, the review or comment, the thread's file and line and
+the complete new or deleted text. Confirm a deletion separately. From the last read, pass the current text
+as `expectedBody`. For a comment also pass its thread's `id` as `threadId`, the thread's `path`, `side`,
+`line`, `startSide`, `startLine`, `originalLine`, `originalStartLine` and `isOutdated` as `expectedAnchor`,
+and the comment's `replyToId` as `expectedReplyToId`. The new `body` must differ from `expectedBody`.
+
+Before the mutation Core rereads the review, or the comment and its thread, by node ID under the selected
+connection and live login. Each must belong to the canonical pull request. A node that is missing, of
+another type or on another pull request returns `not-found`. A pending review or draft comment returns
+`blocked`. Use the pending actions for those. Different text, a different reply target, another thread or
+different thread coordinates return `target-changed`. Read again and seek fresh confirmation. A false or
+missing viewer flag returns `forbidden`. None of these sends a mutation. Published content stays editable
+on a closed or merged pull request and while the viewer has a pending review.
+
+GitHub.com rejects any update to a review whose summary is empty, accepts clearing a summary only when the
+review has comments, and then rejects every later update. Core returns `unsupported` for changing an empty
+summary and for a blank new summary. GitHub rejects a blank comment body. It stores review and comment
+text unchanged, including line endings and surrounding whitespace.
+
+Deleting a thread's root comment keeps the thread while replies remain. The thread keeps its node ID,
+coordinates and resolution. Its earliest remaining reply becomes the root with a null `replyToId`, and
+the other replies point to it. Deleting the only comment removes the thread. GitHub also removes that
+comment's review when it has no summary and no other comment. Deleting a reply leaves the rest of the
+thread unchanged. If the viewer has a draft reply in a thread whose published comments are all deleted,
+the thread remains visible only to that viewer until the draft is submitted or discarded. A deleted
+comment cannot be restored. Deleting a whole submitted review is not available on GitHub.
+
+GitHub addresses all three mutations by node ID with no condition on the current text or state. An edit or
+deletion made elsewhere between the last check and the mutation can still be overwritten or lost. Core
+never replays them. A lost response stays `outcome-unknown` even if a later read shows the new text or the
+comment gone, because someone else may have made that change. The snapshot is attached only when a
+separate read shows the new text, or no longer lists the deleted comment. Verified on GitHub.com with a
+private fixture pull request on 2026-12-17.
 
 #### Picking inline anchors on GitHub.com
 
@@ -2229,7 +2272,7 @@ confirmed receipt survives failed or lagging reads. If the credential changed, `
 suppresses the snapshot. Refresh under the current credential. After a lost response Core checks the
 target state for resolution and dismissal. A matching body alone cannot identify a submission or reply.
 On `outcome-unknown`, reconcile by reading before offering another attempt. Never automatically resend.
-Other failures include `pending-review`, `pending-review-changed`, `account-mismatch`, `no-connection`, `invalid-input`, `blocked`,
+Other failures include `pending-review`, `pending-review-changed`, `target-changed`, `account-mismatch`, `no-connection`, `invalid-input`, `blocked`,
 `forbidden`, `not-found`, `rate-limit` and `unknown`. GitHub can hide inaccessible resources behind a 404.
 After local validation, `invalid-input` can mean GitHub rejected the request, for example when a force-push
 removed the reviewed commit or GitHub rejected an inline anchor. Refresh the pull request and diff before
@@ -2251,6 +2294,8 @@ viewer flags and handle refusals. Inline validation also requires access to repo
 | Reply                              | REST `POST /repositories/{id}/pulls/{number}/comments/{root}/replies`        | `repo` or `public_repo` for public repositories | Pull requests write             |
 | Resolve or reopen                  | GraphQL `resolveReviewThread`, `unresolveReviewThread`                       | `repo` or `public_repo` for public repositories | Pull requests write (estimated) |
 | Dismiss                            | GraphQL `dismissPullRequestReview`                                           | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Edit published summary             | GraphQL `updatePullRequestReview`                                            | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Edit or delete published comment   | GraphQL `updatePullRequestReviewComment` or `deletePullRequestReviewComment` | `repo` or `public_repo` for public repositories | Pull requests write             |
 
 See [GraphQL pull requests](https://docs.github.com/en/graphql/reference/pulls),
 [reviews](https://docs.github.com/en/rest/pulls/reviews),
