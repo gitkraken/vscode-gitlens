@@ -1,5 +1,5 @@
 import * as process from 'node:process';
-import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
 import { ensureGraphRowsRendered } from '../graphHelpers.js';
 
 type GraphInstanceProbe = {
@@ -463,11 +463,47 @@ test.describe('Graph — embedding host contract', () => {
 				)
 				.toEqual(['Agent two', 'Agent two', 'Agent two']);
 
+			// KEEP: the Tab steps below need the webview's keyboard focus; without this wait they missed the chip 4/20 locally
+			await expect
+				.poll(() => element.evaluate(original => original.ownerDocument.hasFocus()), {
+					timeout: MaxTimeout,
+					message: 'the Graph webview never took the keyboard focus',
+				})
+				.toBe(true);
+
+			const describeFocus = (): Promise<string> =>
+				element.evaluate(original => {
+					type Tooltip = { _open?: boolean; _showTimer?: unknown; _anchor?: Element; _text?: string };
+					const second = (globalThis as HostGlobals).__glHostGraph;
+					const doc = original.ownerDocument;
+					const active = doc.activeElement;
+					const owner =
+						active == null
+							? 'none'
+							: second?.contains(active)
+								? 'host graph'
+								: original.contains(active)
+									? 'GitLens graph'
+									: 'outside both graphs';
+					const popover = second?.querySelector<HTMLElement & { open?: boolean }>(
+						'gl-popover.gl-graph__tooltip',
+					);
+					const tooltip = (second as unknown as { _tooltip?: Tooltip } | undefined)?._tooltip;
+					return [
+						`document focused=${doc.hasFocus()}`,
+						`active=${active?.localName ?? 'null'}.${(active?.getAttribute('class') ?? '').trim().replace(/\s+/g, '.')} (${owner})`,
+						`popover open=${String(popover?.open)}`,
+						`tooltip open=${String(tooltip?._open)}, show pending=${tooltip?._showTimer != null}`,
+						`anchor=${tooltip?._anchor?.getAttribute('class') ?? 'none'}, text=${JSON.stringify(tooltip?._text)}`,
+					].join(', ');
+				});
+
 			await element.evaluate((_, sha) => {
 				const second = (globalThis as HostGlobals).__glHostGraph!;
 				second.querySelector<HTMLElement>('[role="tree"]')!.focus();
 				second.focusRow(sha);
 			}, mounted.headSha);
+			const presses: string[] = [];
 			let focusedChip = false;
 			for (let i = 0; i < 4 && !focusedChip; i++) {
 				await vscode.page.keyboard.press('Tab');
@@ -475,21 +511,31 @@ test.describe('Graph — embedding host contract', () => {
 					const active = (globalThis as HostGlobals).__glHostGraph!.ownerDocument.activeElement;
 					return active?.classList.contains('e2e-host-chip') === true;
 				});
+				presses.push(`Tab ${i + 1}: ${await describeFocus().catch(() => 'focus state unavailable')}`);
 			}
-			expect(focusedChip).toBe(true);
-			await expect
-				.poll(() =>
-					element.evaluate(() => {
-						const second = (globalThis as HostGlobals).__glHostGraph!;
-						const popover = second.querySelector<HTMLElement & { open?: boolean }>(
-							'gl-popover.gl-graph__tooltip',
-						);
-						return popover?.open === true
-							? (second.querySelector('.gl-graph__tooltip-content')?.textContent?.trim() ?? '')
-							: '';
-					}),
-				)
-				.toBe('Agent two');
+			expect(focusedChip, presses.join(' | ')).toBe(true);
+			try {
+				await expect
+					.poll(
+						() =>
+							element.evaluate(() => {
+								const second = (globalThis as HostGlobals).__glHostGraph!;
+								const popover = second.querySelector<HTMLElement & { open?: boolean }>(
+									'gl-popover.gl-graph__tooltip',
+								);
+								return popover?.open === true
+									? (second.querySelector('.gl-graph__tooltip-content')?.textContent?.trim() ?? '')
+									: '';
+							}),
+						{ timeout: MaxTimeout },
+					)
+					.toBe('Agent two');
+			} catch (ex) {
+				const state = await describeFocus().catch(() => 'focus state unavailable');
+				throw new Error(`The focused host chip never showed its tooltip: ${state}`, {
+					cause: ex,
+				});
+			}
 		} finally {
 			await element.evaluate(() => {
 				const globals = globalThis as HostGlobals;

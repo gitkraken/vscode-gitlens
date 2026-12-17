@@ -1,7 +1,17 @@
 /* oxlint-disable no-empty-pattern */
 import type { ChildProcess } from 'node:child_process';
 import { execSync, spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+	closeSync,
+	existsSync,
+	openSync,
+	readdirSync,
+	readFileSync,
+	readSync,
+	realpathSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
 import { chmod, cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +28,7 @@ import {
 	signInToGitKraken,
 	withoutSignInSecrets,
 } from './fixtures/gkSignIn.js';
+import { gitlensLogFiles } from './fixtures/testRepository.js';
 import { VSCodeEvaluator } from './fixtures/vscodeEvaluator.js';
 import { GitLensPage } from './pageObjects/gitLensPage.js';
 
@@ -389,6 +400,7 @@ export interface VSCodeInstance {
 
 /** Base fixtures for all E2E tests */
 interface BaseFixtures {
+	gitlensLogOnFailure: void;
 	createTempFolder: () => Promise<string>;
 	/**
 	 * Creates and initializes a new Git repository in a temporary directory.
@@ -405,6 +417,45 @@ interface WorkerFixtures {
 	editorId: string;
 	/** Absolute path to the editor binary; empty means download VS Code. Set by Playwright projects. */
 	editorExecutablePath: string;
+}
+
+// KEEP: a signed-in worker never sets it; its log can carry account data, and the report keeps attachments
+let workerUserDataDir: string | undefined;
+const gitlensLogAttachmentMaxBytes = 512 * 1024;
+
+function gitlensLogSizes(): Map<string, number> {
+	const files = workerUserDataDir != null ? gitlensLogFiles([`--user-data-dir=${workerUserDataDir}`]) : undefined;
+	const sizes = new Map<string, number>();
+	for (const file of files ?? []) {
+		try {
+			sizes.set(file, statSync(file).size);
+		} catch {
+			// KEEP: a log rotated away between the walk and the stat must not fail the test
+		}
+	}
+	return sizes;
+}
+
+function gitlensLogSince(before: Map<string, number>): string | undefined {
+	const parts: string[] = [];
+	for (const [file, size] of gitlensLogSizes()) {
+		const start = Math.max(before.get(file) ?? 0, size - gitlensLogAttachmentMaxBytes);
+		if (size <= start) continue;
+
+		const buffer = Buffer.alloc(size - start);
+		try {
+			const fd = openSync(file, 'r');
+			try {
+				readSync(fd, buffer, 0, buffer.length, start);
+			} finally {
+				closeSync(fd);
+			}
+		} catch {
+			continue;
+		}
+		parts.push(`=== ${path.basename(file)} (bytes ${start}-${size}) ===\n${buffer.toString('utf8')}`);
+	}
+	return parts.length ? parts.join('\n') : undefined;
 }
 
 export const test = base.extend<BaseFixtures, WorkerFixtures>({
@@ -446,6 +497,9 @@ export const test = base.extend<BaseFixtures, WorkerFixtures>({
 			const extensionPath = path.join(__dirname, '..', '..');
 			const runnerPath = path.join(__dirname, 'runner', 'dist');
 			const userDataDir = path.join(tempDir, 'user-data');
+			if (!vscodeOptions.signIn) {
+				workerUserDataDir = userDataDir;
+			}
 
 			// Write user settings before launching VS Code
 			const settingsDir = path.join(userDataDir, 'User');
@@ -707,6 +761,20 @@ export const test = base.extend<BaseFixtures, WorkerFixtures>({
 		// launch failed the whole worker instead of recovering on retry. The happy path is unaffected
 		// (a healthy editor starts in seconds).
 		{ scope: 'worker', timeout: 180_000 },
+	],
+
+	gitlensLogOnFailure: [
+		async ({}, use, testInfo) => {
+			const before = gitlensLogSizes();
+			await use();
+			if (testInfo.status === testInfo.expectedStatus || testInfo.status === 'skipped') return;
+
+			const log = gitlensLogSince(before);
+			if (log) {
+				await testInfo.attach('gitlens-log', { body: log, contentType: 'text/plain' });
+			}
+		},
+		{ auto: true },
 	],
 
 	createGitRepo: async ({}, use) => {

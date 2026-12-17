@@ -39,7 +39,8 @@ export default defineConfig<CustomOptions>({
 		actionTimeout: 30000,
 		headless: true, // Ensure headless mode is enabled
 		viewport: { width: 1920, height: 1080 },
-		trace: 'on-first-retry',
+		// KEEP: CI keeps the failed attempt's own trace; not in the benchmark, whose timings tracing would skew
+		trace: process.env.CI && !performanceRequested ? 'retain-on-failure' : 'on-first-retry',
 		video: 'on-first-retry',
 		screenshot: 'only-on-failure',
 	},
