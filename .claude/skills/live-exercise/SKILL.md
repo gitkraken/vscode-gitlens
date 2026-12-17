@@ -129,7 +129,7 @@ The skill never asks "what mode?" at start. Tactical by default (L1 + L2 active,
 
 ### 2. Live sweep (lens application)
 
-> **Default when running on Opus or Fable: delegate the mechanical driving to the `inspector-driver` subagent (Sonnet 5).** You launch/own the instance and apply the lenses (L1–L4 are your judgment); dispatch `Agent({ subagent_type: "inspector-driver", model: "sonnet", prompt: <the states + exact probes to collect> })` to gather the raw evidence (geometry, state, console/log excerpts) across many states in one batched ask, then reason over what it returns. Tell the driver not to `launch`/`teardown`. Keep pixel judgment (L3 visual polish) on yourself — take those screenshots directly. See `/live-inspect` → "Delegate the driving to a Sonnet driver" for the full pattern and caveats.
+> **Default when running on Opus or Fable: delegate the mechanical driving to the `inspector-driver` subagent (`sonnet`).** You launch/own the instance and apply the lenses (L1–L4 are your judgment); dispatch `Agent({ subagent_type: "inspector-driver", model: "sonnet", prompt: <the states + exact probes to collect> })` to gather the raw evidence (geometry, state, console/log excerpts) across many states in one batched ask, then reason over what it returns. Tell the driver not to `launch`/`teardown`. Keep pixel judgment (L3 visual polish) on yourself — take those screenshots directly. See `/live-inspect` → "Delegate the driving to a Sonnet driver" for the full pattern and caveats.
 
 `launch` VS Code, then for **every** distinct mode/state/context the feature exposes:
 
@@ -215,7 +215,7 @@ Rules:
 
 ### 4. Dispatch parallel fix agents
 
-For the unambiguous findings AND liberties you've decided to take, **dispatch a swarm of background agents** — one per logical concern group. Do not hand-fix sequentially.
+For the unambiguous findings AND liberties you've decided to take, dispatch background agents — one per logical concern group — when the fixes split into independent, sizeable groups; that keeps you sweeping live while they work. Fix a handful of edits yourself: each agent re-reads its context, so a one-line fix costs more delegated than done.
 
 Grouping:
 
@@ -322,7 +322,6 @@ Additional exit conditions:
 - You're about to fix something without a measurable repro
 - An agent's summary says "done" but you haven't diffed the actual changes
 - You're on iteration 4+ and the same issue keeps resurfacing — stop; a design decision is likely required, ask the user
-- You feel the urge to hand-fix "just this one" instead of dispatching an agent
 - You're taking a liberty on a cross-feature convention without asking
 - No `goals.md` exists AND you haven't run the cold-read discipline
 - You're about to dispatch a perf fix without a baseline measurement
@@ -355,7 +354,6 @@ These are correct outputs AFTER applying lenses live, not substitutes for it.
 | "L3/L4 are subjective — skip"                                       | Subjective lenses are exactly what this skill exists to apply deliberately. Skipping them defeats the point                                                             |
 | "No goals.md, so heuristics alone are fine"                         | Cold-read still applies and catches discoverability failures heuristics don't. State the inference chain                                                                |
 | "We're shipping in 30 min, skip the live check this once"           | 30 seconds of live inspection catches what 30 min of static analysis cannot                                                                                             |
-| "It's one small issue, no need for an agent"                        | Single fixes still benefit from the dispatch pattern — you keep doing live inspection while the agent works, and the diff surfaces regressions                          |
 | "Improvement opportunity obviously right, no need for decisions.md" | Clear wins are exactly what `decisions.md` is for — the audit trail is the whole point of "taking liberties"                                                            |
 | "We just did a sweep, skip iteration 2"                             | Iteration 2 catches regressions iteration 1 couldn't see                                                                                                                |
 | "Spec says microtasks drain at task end, so the snapshot works"     | Native events dispatched by real input (Playwright) split into separate tasks; microtasks drain between them. Trace the actual ordering before designing around it      |
