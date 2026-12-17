@@ -2604,6 +2604,35 @@ suite('IntegrationManager GitHub Enterprise Server reviews', () => {
 			},
 		);
 	});
+	test('resolves a thread when the caller also passes the reply receipt comment ID', async () => {
+		let resolved = false;
+		const input = { ...resolveThread, commentId: root.id };
+		await enterpriseFixture(
+			async (manager, calls) => {
+				const result = await manager.writePullRequestReview(input);
+				assert.ok(result.ok && result.status === 'resolved', JSON.stringify(result));
+				assert.equal(result.snapshot?.threads[0].isResolved, true);
+				assert.equal(mutations(calls).length, 1);
+			},
+			'',
+			call => {
+				const row = {
+					...thread,
+					isResolved: resolved,
+					viewerCanResolve: !resolved,
+					viewerCanUnresolve: resolved,
+					comments: page([{ ...root, url: enterpriseUrl }]),
+				};
+				if (call.query.includes('mutation ChangeReviewThread')) {
+					resolved = true;
+					return { data: { change: { thread: { id: thread.id, isResolved: true } } } };
+				}
+				if (call.query.startsWith('query ReviewTarget')) return targetData({ url: enterpriseUrl }, entity(row));
+				if (call.query.includes('items: reviewThreads')) return items(pr.id, [row]);
+				return undefined;
+			},
+		);
+	});
 	test('never follows a redirect or replays an uncertain mutation', async () => {
 		await enterpriseFixture(
 			async (manager, calls) => {
@@ -2853,10 +2882,14 @@ const deletedComment = (row: Parameters<typeof changed>[0] = writtenReply) => ({
 	data: { deletePullRequestReviewComment: { pullRequestReviewComment: changed(row) } },
 });
 
+type PublishedComment = { id: string } & Record<string, unknown>;
 type Published = {
 	review?: object;
-	comments?: readonly ({ id: string } & Record<string, unknown>)[];
+	comments?: readonly PublishedComment[];
+	selected?: PublishedComment;
 	thread?: object;
+	threadPrId?: string;
+	otherThreads?: readonly object[];
 	changes?: object;
 	prId?: string;
 	writable?: boolean;
@@ -2867,15 +2900,17 @@ function publishedRead(
 ) {
 	const current = { ...thread, ...state.thread, comments: page([...comments]) };
 	if (call.query.includes('items: reviews(')) return items(pr.id, [row]);
-	if (call.query.includes('items: reviewThreads(')) return items(pr.id, comments.length ? [current] : []);
+	if (call.query.includes('items: reviewThreads(')) {
+		return items(pr.id, [...(comments.length ? [current] : []), ...(state.otherThreads ?? [])]);
+	}
 	if (!call.query.includes('ReviewTarget')) return undefined;
 
-	const comment = comments.find(c => c.id === call.variables.commentId);
+	const comment = [state.selected, ...comments].find(c => c?.id === call.variables.commentId);
 	const { data } = targetData(
 		state.changes,
 		call.variables.entityId === review.id
 			? { ...row, __typename: 'PullRequestReview', pullRequest: { id: prId } }
-			: { ...current, __typename: 'PullRequestReviewThread', pullRequest: { id: pr.id } },
+			: { ...current, __typename: 'PullRequestReviewThread', pullRequest: { id: state.threadPrId ?? pr.id } },
 	);
 	return {
 		data: {
@@ -3041,29 +3076,62 @@ suite('IntegrationManager GitHub published review edits', () => {
 		);
 	});
 
-	test('edits and deletes on a closed pull request and beside a private draft', async () => {
-		for (const input of [editReview, editComment, deleteComment]) {
+	test('edits and deletes on a closed pull request, leaving a private draft untouched', async () => {
+		const draftOnly = { ...draftThread, id: 'DraftThread' };
+		const beside = { changes: { state: 'CLOSED', pending: pending }, otherThreads: [draftOnly] };
+		const untouched = { ...draft, comments: [{ ...draft.comments[0], threadId: draftOnly.id }] };
+		for (const [input, response, after, replies] of [
+			[editReview, editedReview, { review: { ...writtenReview, body: editReview.body } }, [writtenReply.body]],
+			[
+				editComment,
+				editedComment,
+				{ comments: [writtenRoot, { ...writtenReply, body: editComment.body }] },
+				[editComment.body],
+			],
+			[deleteComment, deletedComment(), { comments: [writtenRoot] }, []],
+		] as const) {
 			await publishedFixture(
 				async (manager, calls) => {
 					const result = await manager.writePullRequestReview(input);
 					assert.ok(result.ok, JSON.stringify(result));
 					assert.equal(mutations(calls).length, 1);
+					assert.equal(result.snapshot?.pullRequest.state, 'closed');
+					assert.equal(result.snapshot.reviews[0].body, input === editReview ? editReview.body : review.body);
+					assert.deepEqual(
+						result.snapshot.threads.map(t => [t.id, t.comments.slice(1).map(c => c.body)]),
+						[[thread.id, replies]],
+					);
+					assert.deepEqual(result.snapshot.pendingReview, untouched);
 				},
-				input === editReview ? editedReview : input === editComment ? editedComment : deletedComment(),
-				{ changes: { state: 'CLOSED', pending: { nodes: [{ viewerDidAuthor: true }] } } },
+				response,
+				beside,
+				{ ...beside, ...after },
 			);
 		}
 	});
 
 	test('refuses a review, thread or comment outside the canonical pull request', async () => {
-		const elsewhere = { ...writtenReply, id: 'Elsewhere', replyTo: { id: 'OtherRoot' } };
+		const otherRoot = { ...writtenRoot, id: 'OtherRoot', body: root.body };
+		const elsewhere = { ...writtenReply, id: 'Elsewhere', replyTo: { id: otherRoot.id } };
 		for (const [input, state, reason] of [
 			[editReview, { prId: 'PR_other' }, 'not-found'],
 			[editComment, { prId: 'PR_other' }, 'not-found'],
 			[deleteComment, { prId: 'PR_other' }, 'not-found'],
 			[{ ...editReview, reviewId: thread.id }, {}, 'not-found'],
 			[{ ...editComment, commentId: 'Missing' }, {}, 'not-found'],
-			[{ ...deleteComment, commentId: elsewhere.id }, { comments: [writtenRoot, elsewhere] }, 'target-changed'],
+			[
+				{ ...deleteComment, commentId: elsewhere.id, expectedReplyToId: otherRoot.id },
+				{ selected: elsewhere },
+				'target-changed',
+			],
+			[
+				{ ...editComment, commentId: elsewhere.id, expectedReplyToId: otherRoot.id },
+				{ selected: elsewhere },
+				'target-changed',
+			],
+			[{ ...deleteRoot, commentId: otherRoot.id }, { selected: otherRoot }, 'target-changed'],
+			[deleteComment, { threadPrId: 'PR_other' }, 'not-found'],
+			[editComment, { threadPrId: 'PR_other' }, 'not-found'],
 			[editReview, { writable: false }, 'blocked'],
 			[deleteComment, { writable: false }, 'blocked'],
 		] as const) {

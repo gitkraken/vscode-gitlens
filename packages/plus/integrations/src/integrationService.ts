@@ -2807,8 +2807,9 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		if (
 			(input.action === 'start-pending' ||
 				input.action === 'edit-review' ||
-				'expectedPendingReview' in input ||
-				'commentId' in input) &&
+				input.action === 'edit-comment' ||
+				input.action === 'delete-comment' ||
+				'expectedPendingReview' in input) &&
 			input.providerId !== GitCloudHostIntegrationId.GitHub
 		) {
 			return { ok: false, reason: 'unsupported' };
