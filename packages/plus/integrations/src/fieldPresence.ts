@@ -461,6 +461,7 @@ const jiraIssues: PresenceTable<IssueProjection, IssueFieldGroup> = {
 	point: jiraProviderApis,
 	account: jiraProviderApis,
 	project: jiraProviderApis,
+	search: jiraProviderApis,
 	// GitLens' own by-key read, which reads the comment total.
 	batch: issuePresenceOf(['description', 'assignees', 'labels', 'comments'], trackerUnavailable),
 };

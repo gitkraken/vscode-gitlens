@@ -2,7 +2,7 @@ import type { CollectionMetadata } from '@gitkraken/provider-apis';
 import { JIRA_MAX_PROJECT_KEYS_PER_REQUEST } from '@gitkraken/provider-apis';
 import type { Account } from '@gitlens/git/models/author.js';
 import type { AutolinkReference, DynamicAutolinkReference } from '@gitlens/git/models/autolink.js';
-import type { Issue, IssueShape } from '@gitlens/git/models/issue.js';
+import type { Issue, IssueSearchCriteria, IssueShape } from '@gitlens/git/models/issue.js';
 import type { IssueOrPullRequest } from '@gitlens/git/models/issueOrPullRequest.js';
 import type { IssueResourceDescriptor } from '@gitlens/git/models/resourceDescriptor.js';
 import { chunk } from '@gitlens/utils/array.js';
@@ -19,6 +19,7 @@ import type {
 	IssuesForProjectOptions,
 	ProjectIssuesDrain,
 	ProjectIssuesRequest,
+	ProviderIssueSearchPage,
 	SearchMyIssuesOptions,
 } from '../models/issueReads.js';
 import { groupProjectIssuesSearches, IssuesIntegration } from '../models/issuesIntegration.js';
@@ -26,7 +27,7 @@ import type { IssueEtagFields } from '../reads/etag.js';
 import type { JiraIssueEtagResponse } from './jiraIssueByKey.js';
 import { jiraBulkFetchMaxKeys, toJiraIssueEtagFields } from './jiraIssueByKey.js';
 import { providersMetadata } from './metadata.js';
-import type { ProviderApiCollectionResult } from './models.js';
+import type { ProviderApiCollectionResult, ProviderRepoInput } from './models.js';
 import { toAccount, toIssueShape, toProviderIssueStates } from './models.js';
 import { isJiraMissingProjectError } from './providerErrors.js';
 import { DiscoveryCache, isAutolinkSetExpired } from './utils/discoveryCache.js';
@@ -39,6 +40,7 @@ import {
 	summarizePageMetadata,
 	toUniqueJiraIssueShapes,
 } from './utils/jiraIssueDrains.js';
+import { searchJiraIssuesPage, selectJiraSearchResources, toJiraSearchSegments } from './utils/jiraIssueSearch.js';
 import {
 	collectProviderPagedResult,
 	mergeCollectionMetadata,
@@ -661,6 +663,43 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 			},
 			this,
 		);
+	}
+
+	protected override async searchProviderIssuesPage(
+		session: ProviderAuthenticationSession,
+		options: {
+			repos?: ProviderRepoInput[];
+			org?: string;
+			criteria?: IssueSearchCriteria;
+			cursor?: string;
+			pageSize?: number;
+		},
+	): Promise<ProviderIssueSearchPage | undefined> {
+		const resources = await this.getProviderResourcesForUser(session);
+		if (resources == null) return undefined;
+
+		const selected = selectJiraSearchResources(this.name, resources, options);
+		const projects = await this.getProviderProjectsForResourcesWithMetadata(session, selected);
+		const segments = toJiraSearchSegments(projects.values, options.repos, project => project.key);
+		const api = await this.getProvidersApi();
+		const tokenWithInfo = toTokenWithInfo(this.id, session);
+		return searchJiraIssuesPage(this, segments, {
+			connectionId: session.id,
+			accountId: session.account.id,
+			criteria: options.criteria,
+			cursor: options.cursor,
+			pageSize: options.pageSize,
+			metadata: projects.metadata,
+			assignee: async resourceId => {
+				const resource = resources.find(r => r.id === resourceId);
+				return resource != null ? (await this.getProviderAccountForResource(session, resource))?.id : undefined;
+			},
+			fetchPage: (segment, cursor, pageOptions) =>
+				api.getIssuesForProjectsPaged(tokenWithInfo, segment.projects, segment.resourceId, {
+					...pageOptions,
+					cursor: cursor,
+				}),
+		});
 	}
 
 	protected override async searchProviderMyIssues(

@@ -46,6 +46,7 @@ export type ProviderIssueSearchPage = {
 	 * serves but can't say how many (Azure DevOps Server's WIQL), instead of a generic "was truncated".
 	 */
 	limitReached?: boolean;
+	metadata?: CollectionMetadata;
 };
 
 /**

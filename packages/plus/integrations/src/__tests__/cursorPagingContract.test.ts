@@ -310,6 +310,40 @@ suite('cursor paging contract (#5438)', () => {
 		manager.dispose();
 	});
 
+	test('numbered issue search preserves and deduplicates failures from earlier pages', async () => {
+		const { manager, gh } = await connectedGitHub(createFakeRuntime());
+		try {
+			let calls = 0;
+			stubIssueSearch(gh, async () => {
+				calls++;
+				return {
+					value: {
+						...endlessSearchPage([], calls),
+						metadata:
+							calls < 3
+								? {
+										completeness: 'partial',
+										failures: [{ kind: 'provider', message: 'discovery failed' }],
+									}
+								: undefined,
+					},
+				};
+			});
+			const result = await manager.searchIssuesPage({
+				providerId: GitCloudHostIntegrationId.GitHub,
+				org: 'org',
+				criteria: { text: 'bug' },
+				page: 3,
+			});
+			assert.equal(calls, 3);
+			assert.equal(result.fetchFailed, true);
+			assert.equal(result.warnings.length, 1);
+			assert.match(result.warnings[0].message, /discovery failed/);
+		} finally {
+			manager.dispose();
+		}
+	});
+
 	test('broadenIssues: a threaded cursor runs exactly one fan-out round', async () => {
 		const runtime = createFakeRuntime();
 		const { manager, gh } = await connectedGitHub(runtime);

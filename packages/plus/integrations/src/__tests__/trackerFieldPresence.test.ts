@@ -23,7 +23,7 @@ import { assertIssuePresence } from './fieldPresenceHelpers.js';
 type Presence = Readonly<Record<IssueFieldGroup, FieldPresence>>;
 type Json = Record<string, unknown>;
 
-/** Every issue tag a tracker may produce; a tracker has no `search` or `repos` read. */
+/** Every issue tag a tracker may produce; a tracker has no `repos` read, and only Jira a `search` one. */
 const allIssueProjections: readonly IssueProjection[] = ['point', 'search', 'account', 'repos', 'project', 'batch'];
 
 const exercised = new Map<string, Set<IssueProjection>>();
@@ -269,6 +269,17 @@ suite('Jira Cloud field presence', () => {
 		manager.dispose();
 	});
 
+	test('the filtered issue search', async () => {
+		const { manager, jira } = await connected();
+
+		const result = await manager.searchIssuesPage({ providerId: jira.id, criteria: { text: 'PRJ' } });
+		assert.equal(result.fetchFailed, undefined);
+		const presence = checkAll(result.items, jira.id, 'search', 'searchIssuesPage');
+		assertPlaceholders(result.items[0], presence, 'searchIssuesPage', providerApisComments);
+
+		manager.dispose();
+	});
+
 	test('the account-wide read', async () => {
 		const { manager, jira } = await connected();
 
@@ -447,6 +458,24 @@ suite('Jira Data Center field presence', () => {
 
 		const direct = await jira.getIssuesForProject(project, { user: 'jirauser' });
 		checkAll(direct ?? [], jira.id, 'project', 'getIssuesForProject');
+
+		manager.dispose();
+	});
+
+	test('the filtered issue search', async () => {
+		const { manager, jira } = await connected();
+
+		const result = await manager.searchIssuesPage({
+			providerId: jira.id,
+			domain: domain,
+			criteria: { text: 'PRJ' },
+		});
+		assert.equal(result.fetchFailed, undefined);
+		assertPlaceholders(
+			result.items[0],
+			checkAll(result.items, jira.id, 'search', 'searchIssuesPage'),
+			'searchIssuesPage',
+		);
 
 		manager.dispose();
 	});
