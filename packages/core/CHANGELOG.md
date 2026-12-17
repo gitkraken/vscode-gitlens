@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Added
 
 - Adds `getPullRequestDiff` for paged GitHub.com review hunks and `expectedBaseSha` for inline submissions (plus/integrations) ([#6643](https://github.com/gitkraken/vscode-gitlens/issues/6643))
+- Adds Jira Cloud and Jira Data Center support to `searchIssuesPage`: free-text search across a site's projects, narrowed by project, site, state and the `assigned` relationship (plus/integrations) ([#5958](https://github.com/gitkraken/vscode-gitlens/issues/5958))
 
 ## [0.82.0] - 2026-12-16
 

@@ -1,13 +1,15 @@
 import type { IssueSearchCriteria, IssueShape } from '@gitlens/git/models/issue.js';
 import { effectiveIssueSort } from '@gitlens/git/utils/issue.utils.js';
+import { mergeAssessmentInto } from '../collectionMetadata.js';
 import type { IntegrationIds } from '../constants.js';
-import { isGitHostIntegration } from '../models/publicIntegration.js';
+import { isGitHostIntegration, isIssuesIntegration } from '../models/publicIntegration.js';
 import type { ProviderReposInput } from '../providers/models.js';
+import { mergeCollectionMetadata } from '../providers/utils/providerPaging.js';
 import type { ProviderPagedResult, ProviderWarning } from '../results.js';
 import { isIssuesHostIntegrationId, warnOnMissingSessionForDomain } from '../utils/integration.utils.js';
 import type { ProviderReadContext } from './context.js';
 import { runCaptured } from './drains.js';
-import { resolveIssueSearchCriteria, resolveIssueSearchScope } from './filters.js';
+import { resolveIssueSearchCriteria, resolveIssueSearchScope, supportsFilteredIssueSearch } from './filters.js';
 import {
 	drainFlatPagesToRequestedPage,
 	refusedPage,
@@ -83,7 +85,8 @@ export async function searchIssuesPage(
 	// ProviderPageInfo.currentPage.
 	const refused = (warning: ProviderWarning) => refusedPage<IssueShape>(1, [warning], true);
 
-	if (isIssuesHostIntegrationId(options.providerId)) {
+	const tracker = isIssuesHostIntegrationId(options.providerId);
+	if (tracker && !supportsFilteredIssueSearch(options.providerId)) {
 		return refused(
 			gitHostOnlySurfaceWarning(options.providerId, undefined, options.connectionId, 'Filtered issue search'),
 		);
@@ -96,7 +99,15 @@ export async function searchIssuesPage(
 		const early = ctx.earlyReturnConnectionWarnings(options.providerId, options.connectionId, options.domain);
 		return refusedPage(1, early.warnings, early.fetchFailed);
 	}
-	if (!isGitHostIntegration(integration)) {
+
+	const searchable = tracker
+		? isIssuesIntegration(integration)
+			? integration
+			: undefined
+		: isGitHostIntegration(integration)
+			? integration
+			: undefined;
+	if (searchable == null) {
 		return refused(
 			gitHostOnlySurfaceWarning(options.providerId, undefined, options.connectionId, 'Filtered issue search'),
 		);
@@ -107,7 +118,7 @@ export async function searchIssuesPage(
 	const domain = ctx.domainForRead(integration, options.providerId, options.connectionId, options.domain);
 	const warnOnMissingSession = warnOnMissingSessionForDomain(options.providerId, options.domain);
 
-	if (!integration.supportsIssues) {
+	if (isGitHostIntegration(searchable) && !searchable.supportsIssues) {
 		return refused(issuesUnsupportedWarning(options.providerId, domain, options.connectionId));
 	}
 
@@ -123,7 +134,10 @@ export async function searchIssuesPage(
 	// no such search names the wrong defect. Matches the pull-request twin, which probes existence first.
 	const scope = resolveIssueSearchScope(options.providerId, options.repos, options.org, options.criteria);
 	switch (scope.rejection?.reason) {
+		// KEEP: a tracker is bounded by its connection's visible projects, so no scope is not a whole-host search.
 		case 'unscoped':
+			if (tracker) break;
+
 			return refused(
 				otherWarning(
 					options.providerId,
@@ -162,7 +176,7 @@ export async function searchIssuesPage(
 			domain,
 			options.connectionId,
 			() =>
-				integration.searchIssuesPageResult(
+				searchable.searchIssuesPageResult(
 					{
 						repos: scope.repos,
 						org: options.org,
@@ -178,8 +192,7 @@ export async function searchIssuesPage(
 
 	const first = await readPage(options.cursor);
 	const warnings = first.warning != null ? [first.warning] : [];
-	// The largest total any page reported. Folded across the walk so a cap detected on page 1 is still reportable
-	// after paging on to page N — the one thing this read accumulates that its sibling doesn't.
+	let metadata = first.value?.metadata;
 	let totalCount = first.value?.totalCount;
 	let limitReached = first.value?.limitReached === true;
 	const drained = await drainFlatPagesToRequestedPage(first, {
@@ -188,6 +201,7 @@ export async function searchIssuesPage(
 		warnings: warnings,
 		readPage: readPage,
 		fold: p => {
+			metadata = mergeCollectionMetadata(metadata, p.metadata);
 			if (p.totalCount != null) {
 				totalCount = Math.max(totalCount ?? 0, p.totalCount);
 			}
@@ -195,7 +209,8 @@ export async function searchIssuesPage(
 		},
 	});
 	const { value, currentPage, requestedPageMissing } = drained;
-	const pageFetchFailed = drained.fetchFailed;
+	const assessed = mergeAssessmentInto(warnings, options.providerId, domain, options.connectionId, metadata);
+	const pageFetchFailed = drained.fetchFailed || assessed.fetchFailed;
 
 	// A provider that doesn't implement the search hook returns `undefined` with no error. Surface that as an
 	// explicit unsupported warning + fetchFailed rather than a silent empty success, so a caller isn't left
@@ -216,7 +231,7 @@ export async function searchIssuesPage(
 		{
 			hasMore: requestedPageMissing ? false : (value?.hasMore ?? false),
 			cursor: requestedPageMissing ? undefined : usableCursor(value?.cursor),
-			truncated: drained.truncated,
+			truncated: drained.truncated || assessed.truncated,
 		},
 		undefined,
 	);

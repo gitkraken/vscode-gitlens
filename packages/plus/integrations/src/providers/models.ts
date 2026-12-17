@@ -393,6 +393,7 @@ export interface GetIssuesOptions {
 	 * deliberately does not.
 	 */
 	sort?: IssueSorting;
+	search?: string;
 }
 
 export interface GetIssuesForRepoInput extends GetIssuesOptions {

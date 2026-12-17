@@ -2,7 +2,7 @@ import type { CollectionMetadata } from '@gitkraken/provider-apis';
 import { JIRA_MAX_PROJECT_KEYS_PER_REQUEST } from '@gitkraken/provider-apis';
 import type { Account } from '@gitlens/git/models/author.js';
 import type { AutolinkReference } from '@gitlens/git/models/autolink.js';
-import type { Issue, IssueProjection, IssueShape } from '@gitlens/git/models/issue.js';
+import type { Issue, IssueProjection, IssueSearchCriteria, IssueShape } from '@gitlens/git/models/issue.js';
 import type { IssueOrPullRequest } from '@gitlens/git/models/issueOrPullRequest.js';
 import type { IssueResourceDescriptor } from '@gitlens/git/models/resourceDescriptor.js';
 import type { Emitter } from '@gitlens/utils/event.js';
@@ -21,6 +21,7 @@ import type {
 	IssuesForProjectOptions,
 	ProjectIssuesDrain,
 	ProjectIssuesRequest,
+	ProviderIssueSearchPage,
 	SearchMyIssuesOptions,
 } from '../models/issueReads.js';
 import { groupProjectIssuesSearches, IssuesIntegration, toProjectsCollection } from '../models/issuesIntegration.js';
@@ -29,7 +30,7 @@ import type { IntegrationKey } from '../models/publicIntegration.js';
 import { areDomainsOnSameHost, baseUrlFromDomain } from '../utils/domain.utils.js';
 import type { JiraIssueWriter } from './jiraIssueWrites.js';
 import { providersMetadata } from './metadata.js';
-import type { ProviderApiCollectionResult } from './models.js';
+import type { ProviderApiCollectionResult, ProviderRepoInput } from './models.js';
 import { toAccount, toIssueShape, toProviderIssueStates } from './models.js';
 import { isJiraServerMissingProjectError } from './providerErrors.js';
 import type { ProvidersApi } from './providersApi.js';
@@ -44,6 +45,7 @@ import {
 	toUniqueJiraIssueShapes,
 	withFailureScope,
 } from './utils/jiraIssueDrains.js';
+import { searchJiraIssuesPage, selectJiraSearchResources, toJiraSearchSegments } from './utils/jiraIssueSearch.js';
 import { mergeCollectionMetadata } from './utils/providerPaging.js';
 
 const metadata = providersMetadata[IssuesSelfManagedHostIntegrationId.JiraServer];
@@ -458,6 +460,44 @@ export class JiraServerIntegration extends IssuesIntegration<IssuesSelfManagedHo
 			{ maxPages: maxPagesPerRequest, failureScope: { providerId: this.id }, providerName: 'Jira Server' },
 			this,
 		);
+	}
+
+	protected override async searchProviderIssuesPage(
+		session: ProviderAuthenticationSession,
+		options: {
+			repos?: ProviderRepoInput[];
+			org?: string;
+			criteria?: IssueSearchCriteria;
+			cursor?: string;
+			pageSize?: number;
+		},
+	): Promise<ProviderIssueSearchPage | undefined> {
+		const resource = this.resourceFor(session);
+		const selected = selectJiraSearchResources(this.name, [resource], options);
+		const projects = await this.getProviderProjectsForResources(session, selected);
+		if (projects == null) return undefined;
+
+		const segments = toJiraSearchSegments(projects, options.repos, project => project.id);
+		const api = await this.getProvidersApi();
+		const tokenWithInfo = toTokenWithInfo(this.id, session);
+		const baseUrl = this.apiBaseUrlFor(session);
+		return searchJiraIssuesPage(this, segments, {
+			connectionId: session.id,
+			accountId: session.account.id,
+			criteria: options.criteria,
+			cursor: options.cursor,
+			pageSize: options.pageSize,
+			// SEE: Data Center's `assignee in (...)` takes a username, not a user key (provider-apis `JiraProjectIssueOptions`).
+			assignee: async () => {
+				const account = await this.getProviderAccountForResource(session, resource);
+				return account?.username ?? account?.name ?? undefined;
+			},
+			fetchPage: (segment, cursor, pageOptions) =>
+				api.getJiraServerIssuesForProjectsPaged(tokenWithInfo, baseUrl, segment.projects, {
+					...pageOptions,
+					cursor: cursor,
+				}),
+		});
 	}
 
 	protected override async searchProviderMyIssues(
