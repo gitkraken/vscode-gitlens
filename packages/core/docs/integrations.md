@@ -2163,6 +2163,37 @@ A lost response remains `outcome-unknown` even if a subsequent read shows the dr
 receipt, Core only attaches a snapshot when a separate read confirms removal or the submitted review with
 the expected event, commit, body and published comments.
 
+#### Picking inline anchors on GitHub.com
+
+Capture `baseSha` from the reviews snapshot and `pullRequest.headSha` together. Pass both as
+`baseSha` and `headSha` (full lowercase commit IDs) alongside the same review target and live login to
+`getPullRequestDiff(options: PullRequestDiffOptions)`. Keep `perPage` fixed (1–100, default 30) and follow
+`nextPage` from page 1. Discard all pages on `stale-diff` and reload the review. `diff-unavailable` means
+Core could not verify the comparison or GitHub could not render it.
+
+`PullRequestDiffResult` reports the PR's `totalFiles`, the comparison's `fileLimit` and whether the entire
+comparison is `complete`. Check `nextPage` separately. A short comparison or any unavailable patch makes
+`complete` false even on pages containing only valid hunks. Show that limitation. Binary, rename-only and
+omitted patches can all yield `missing-patch`. Malformed or truncated patches that fail hunk or change
+counts yield `invalid-patch`. Neither has selectable lines.
+
+Use `path` even for renames (`previousPath` is for display). Use `LEFT` with a deletion's `left`, including
+in deleted files, and `RIGHT` with an addition or context line's `right`. Context also carries its old
+line number for display. Markers have no coordinates. A range needs two selectable endpoints in the
+same hunk on the same side with the smaller number first. Send `expectedBaseSha` and `expectedHeadSha`
+with the confirmed submission. Core rechecks both around anchor validation. GitHub's review mutation
+accepts a commit ID but has no atomic base precondition.
+
+Each page normally costs one viewer query, two canonical target queries and one REST
+[comparison](https://docs.github.com/en/rest/commits/commits#compare-two-commits) with Contents read
+access. Budget for three GraphQL queries and one REST GET per page. Each query and most GETs also cost
+one [secondary rate-limit point](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
+Core pages the comparison locally. GitHub returns at most 300 files on the first comparison page and
+paginates commits only. The [PR files endpoint](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files)
+allows 3,000 files but cannot pin the SHA pair, so Core never fills gaps from that endpoint.
+
+#### Submitting reviews
+
 **New reviews (`submit`).** A change request requires a body. A comment needs a body or inline comments. Submit a single inline comment
 as a comment review with one entry in `comments`. Each entry needs `body`, exact repository-relative `path`,
 one-based `line` and `side` (`LEFT` for deletions, `RIGHT` for additions or context). For a range, provide

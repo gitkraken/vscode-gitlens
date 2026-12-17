@@ -138,11 +138,17 @@ import {
 	writeGitHubPullRequestReviewRequests,
 } from './pullRequestReviewRequests.js';
 import type {
+	GitHubPullRequestDiff,
 	GitHubPullRequestReviewWrite,
+	PullRequestDiffResult,
 	PullRequestReviewsResult,
 	PullRequestReviewWriteResult,
 } from './pullRequestReviews.js';
-import { getGitHubPullRequestReviews, writeGitHubPullRequestReview } from './pullRequestReviews.js';
+import {
+	getGitHubPullRequestDiff,
+	getGitHubPullRequestReviews,
+	writeGitHubPullRequestReview,
+} from './pullRequestReviews.js';
 import { toGitHubPullRequestOpenCountQualifiers, toGitHubPullRequestSearchFacets } from './pullRequestSearchQuery.js';
 import type {
 	GitHubPullRequestCreateTarget,
@@ -3956,6 +3962,21 @@ export class GitHubApi {
 			isSessionCurrent: isSessionCurrent,
 			enqueue: (nodeId, headSha) => this.enqueuePullRequestForWrite(nodeId, headSha, request),
 		});
+	}
+
+	async getPullRequestDiff(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		input: GitHubPullRequestDiff,
+		isSessionCurrent: () => Promise<boolean>,
+		onUnauthorized: () => void,
+	): Promise<PullRequestDiffResult> {
+		if (provider.id !== 'github') return { ok: false, reason: 'unsupported' };
+
+		return getGitHubPullRequestDiff(
+			input,
+			this.reviewRequestTransport(provider, token, onUnauthorized, isSessionCurrent),
+		);
 	}
 
 	async getPullRequestReviews(

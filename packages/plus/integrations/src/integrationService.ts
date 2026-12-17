@@ -6,6 +6,7 @@ import type {
 	PullRequestReviewRequestWriteResult,
 } from '@gitlens/git-github/api/pullRequestReviewRequests.js';
 import type {
+	PullRequestDiffResult,
 	PullRequestReviewsResult,
 	PullRequestReviewWriteResult,
 } from '@gitlens/git-github/api/pullRequestReviews.js';
@@ -84,6 +85,7 @@ import type {
 	ListProjectsOptions,
 	ProviderBroadenOrg,
 	PullRequestCreateCapabilityOptions,
+	PullRequestDiffOptions,
 	PullRequestReviewRequestOptionsQuery,
 	PullRequestReviewRequestsOptions,
 	PullRequestReviewRequestWriteOptions,
@@ -2758,6 +2760,20 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			? connection.integration.writePullRequest(input.connectionId, input, {
 					expectedLogin: input.expectedLogin,
 					installationOrigin: connection.installationOrigin,
+				})
+			: connection;
+	}
+
+	async getPullRequestDiff(options: PullRequestDiffOptions): Promise<PullRequestDiffResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = { ...options };
+		if (input.providerId !== GitCloudHostIntegrationId.GitHub) return { ok: false, reason: 'unsupported' };
+
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
+		return connection.ok
+			? connection.integration.getPullRequestDiff(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
 				})
 			: connection;
 	}

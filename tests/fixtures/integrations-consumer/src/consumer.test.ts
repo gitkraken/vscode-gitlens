@@ -47,6 +47,10 @@ import {
 	type IntegrationStorageProvider,
 	type ListOrgsOptions,
 	type ListProjectsOptions,
+	type PullRequestDiffFile,
+	type PullRequestDiffOptions,
+	type PullRequestDiffResult,
+	type PullRequestReviewWriteOptions,
 	type RefSet,
 	type Sources,
 } from '@gitkraken/core-gitlens/plus/integrations/index.js';
@@ -67,6 +71,7 @@ type DocumentedCoreExports = [
 	ListOrgsOptions,
 	ListProjectsOptions,
 	GetAutolinkReferencesOptions,
+	PullRequestDiffFile,
 	RefSet,
 	Sources,
 ];
@@ -199,6 +204,41 @@ async function main(): Promise<void> {
 			void manager.listProjects({ domain: 'ghe.example.com' });
 		}
 		manager.dispose();
+	});
+
+	await check('consumer can read a GitHub diff and pin an inline review to both commits', async () => {
+		const manager = createIntegrationManager(buildRuntime());
+		const target = {
+			providerId: GitCloudHostIntegrationId.GitHub,
+			connectionId: 'missing',
+			expectedLogin: 'viewer',
+			owner: 'org',
+			repo: 'repo',
+			number: 42,
+			expectedNodeId: 'PR_42',
+		};
+		const options: PullRequestDiffOptions = {
+			...target,
+			baseSha: 'a'.repeat(40),
+			headSha: 'b'.repeat(40),
+			page: 1,
+			perPage: 30,
+		};
+		const review: PullRequestReviewWriteOptions = {
+			...target,
+			action: 'submit',
+			event: 'comment',
+			expectedBaseSha: options.baseSha,
+			expectedHeadSha: options.headSha,
+			comments: [{ path: 'file.ts', side: 'RIGHT', line: 1, body: 'Feedback' }],
+		};
+		try {
+			const diff: PullRequestDiffResult = await manager.getPullRequestDiff(options);
+			assert.deepEqual(diff, { ok: false, reason: 'no-connection' });
+			assert.deepEqual(await manager.writePullRequestReview(review), { ok: false, reason: 'no-connection' });
+		} finally {
+			manager.dispose();
+		}
 	});
 
 	await check('consumer can use additive Azure Server PR scopes through the published API', async () => {

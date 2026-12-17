@@ -1,9 +1,13 @@
 import { RequestError } from '@octokit/request-error';
 import { diffHunkRegex } from '@gitlens/git/parsers/diffParser.js';
 import type { ReviewRequestTransport } from './pullRequestReviewRequests.js';
-import type { PullRequestReviewFailure, PullRequestReviewInlineComment } from './pullRequestReviews.js';
+import type {
+	PullRequestDiffFile,
+	PullRequestReviewFailure,
+	PullRequestReviewInlineComment,
+} from './pullRequestReviews.js';
 
-const comparisonFileLimit = 300;
+export const comparisonFileLimit = 300;
 
 function validLine(line: number): boolean {
 	return Number.isInteger(line) && line > 0 && line <= 2147483647;
@@ -21,44 +25,111 @@ function isAnchor(comment: PullRequestReviewInlineComment): boolean {
 	);
 }
 
-function containsAnchor(patch: string, comment: PullRequestReviewInlineComment): boolean {
-	const left = comment.side === 'LEFT';
-	const start = comment.startLine ?? comment.line;
+type ComparisonFile = {
+	filename: string;
+	previous_filename?: string;
+	status: string;
+	patch?: string;
+	additions: number;
+	deletions: number;
+};
+
+export function parseReviewFile(file: ComparisonFile): PullRequestDiffFile {
+	const result: PullRequestDiffFile = {
+		path: file.filename,
+		status: file.status,
+		...(file.previous_filename && { previousPath: file.previous_filename }),
+		hunks: [],
+	};
+	if (typeof file.patch !== 'string' || !file.patch) return { ...result, unavailable: 'missing-patch' };
+
+	const hunks = parseHunks(file);
+	return hunks ? { ...result, hunks: hunks } : { ...result, unavailable: 'invalid-patch' };
+}
+
+function parseHunks(file: ComparisonFile): PullRequestDiffFile['hunks'] | undefined {
+	const hunks: PullRequestDiffFile['hunks'] = [];
 	let oldLine = 0;
 	let newLine = 0;
-	let found = false;
-	let inHunk = false;
-	for (const row of patch.split('\n')) {
+	let oldEnd = 0;
+	let newEnd = 0;
+	let additions = 0;
+	let deletions = 0;
+	const rows = file.patch?.split('\n') ?? [];
+	if (rows.at(-1) === '') {
+		rows.pop();
+	}
+	for (const row of rows) {
 		const header = diffHunkRegex.exec(row);
 		if (header) {
+			if (header[2] === '0' && header[4] === '0') return undefined;
+
+			if (oldLine !== oldEnd || newLine !== newEnd || Number(header[1]) < oldEnd || Number(header[3]) < newEnd) {
+				return undefined;
+			}
+
 			oldLine = Number(header[1]);
 			newLine = Number(header[3]);
-			found = false;
-			inHunk = true;
+			oldEnd = oldLine + Number(header[2] ?? 1);
+			newEnd = newLine + Number(header[4] ?? 1);
+			hunks.push({ header: row, lines: [] });
 			continue;
 		}
 
-		if (!inHunk || row.startsWith('\\')) continue;
-		if (![' ', '+', '-'].includes(row[0])) return false;
+		const lines = hunks.at(-1)?.lines;
+		if (!lines) return undefined;
+		if (row === '\\ No newline at end of file') {
+			if (!lines.length || lines.at(-1)?.kind === 'marker') return undefined;
 
-		const line = left ? oldLine : newLine;
-		if (left ? row.startsWith('-') : !row.startsWith('-')) {
-			if (line === start) {
-				found = true;
-			}
-
-			if (line === comment.line && found) return true;
+			lines.push({ kind: 'marker', text: row });
+			continue;
 		}
 
-		if (!row.startsWith('+')) {
-			oldLine++;
-		}
-		if (!row.startsWith('-')) {
-			newLine++;
+		const text = row.slice(1);
+		if (!row.startsWith('+') && (!validLine(oldLine) || oldLine >= oldEnd)) return undefined;
+		if (!row.startsWith('-') && (!validLine(newLine) || newLine >= newEnd)) return undefined;
+
+		switch (row[0]) {
+			case '+':
+				lines.push({ kind: 'addition', text: text, right: newLine++ });
+				additions++;
+				break;
+			case '-':
+				lines.push({ kind: 'deletion', text: text, left: oldLine++ });
+				deletions++;
+				break;
+			case ' ':
+				lines.push({ kind: 'context', text: text, left: oldLine++, right: newLine++ });
+				break;
+			default:
+				return undefined;
 		}
 	}
+	if (
+		!hunks.length ||
+		additions + deletions === 0 ||
+		oldLine !== oldEnd ||
+		newLine !== newEnd ||
+		(file.additions != null && file.additions !== additions) ||
+		(file.deletions != null && file.deletions !== deletions)
+	) {
+		return undefined;
+	}
+	return hunks;
+}
 
-	return false;
+function containsAnchor(hunks: PullRequestDiffFile['hunks'], comment: PullRequestReviewInlineComment): boolean {
+	return hunks.some(hunk => {
+		let found = false;
+		for (const row of hunk.lines) {
+			const line = comment.side === 'LEFT' ? (row.kind === 'deletion' ? row.left : undefined) : row.right;
+			if (line === (comment.startLine ?? comment.line)) {
+				found = true;
+			}
+			if (found && line === comment.line) return true;
+		}
+		return false;
+	});
 }
 
 export async function reviewComparison(
@@ -66,11 +137,11 @@ export async function reviewComparison(
 	base: string,
 	head: string,
 	transport: ReviewRequestTransport,
-): Promise<{ filename: string; patch?: string }[] | undefined> {
+): Promise<ComparisonFile[] | undefined> {
 	if (!/^[1-9]\d*$/.test(repositoryId) || ![base, head].every(sha => /^[a-f0-9]{40}$/i.test(sha))) return undefined;
 
 	const { data } = await transport.rest<{
-		files: { filename: string; patch?: string }[];
+		files: ComparisonFile[];
 		base_commit: { sha: string };
 	}>('GET /repositories/{repository_id}/compare/{base}...{head}', {
 		repository_id: repositoryId,
@@ -99,15 +170,20 @@ export async function validateReviewAnchors(
 	});
 	if (!files) return { ok: false, reason: transport.origin ? 'unsupported' : 'unknown' };
 
+	const parsed = new Map<string, PullRequestDiffFile['hunks']>();
 	for (const [index, comment] of comments.entries()) {
 		const file = files.find(item => item.filename === comment.path);
 		if (file == null ? files.length >= comparisonFileLimit : !file.patch) {
 			return { ok: false, reason: 'invalid-anchor', commentIndex: index, unverifiable: true };
 		}
 
-		if (!file?.patch || !containsAnchor(file.patch, comment)) {
+		const hunks = file && (parsed.get(file.filename) ?? parseHunks(file));
+		if (file && !hunks) return { ok: false, reason: 'invalid-anchor', commentIndex: index, unverifiable: true };
+		if (!hunks || !containsAnchor(hunks, comment)) {
 			return { ok: false, reason: 'invalid-anchor', commentIndex: index };
 		}
+
+		parsed.set(comment.path, hunks);
 	}
 
 	return undefined;

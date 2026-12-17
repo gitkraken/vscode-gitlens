@@ -54,6 +54,7 @@ export type {
 	ProviderSweepTarget,
 	ProviderSweepTargetEvent,
 	PullRequestCreateCapabilityOptions,
+	PullRequestDiffOptions,
 	PullRequestReviewRequestOptionsQuery,
 	PullRequestReviewRequestsOptions,
 	PullRequestReviewRequestWriteOptions,
@@ -277,6 +278,8 @@ export type {
 	PullRequestReviewUser,
 } from '@gitlens/git-github/api/pullRequestReviewRequests.js';
 export type {
+	PullRequestDiffFile,
+	PullRequestDiffResult,
 	PullRequestPendingReview,
 	PullRequestPendingReviewComment,
 	PullRequestReviewFailure,

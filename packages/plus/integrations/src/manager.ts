@@ -8,7 +8,9 @@ import type {
 	PullRequestReviewRequestWriteResult,
 } from '@gitlens/git-github/api/pullRequestReviewRequests.js';
 import type {
+	GitHubPullRequestDiff,
 	GitHubPullRequestReviewWrite,
+	PullRequestDiffResult,
 	PullRequestReviewsResult,
 	PullRequestReviewWriteResult,
 } from '@gitlens/git-github/api/pullRequestReviews.js';
@@ -230,6 +232,7 @@ type PullRequestReviewRequestConnection = PullRequestWriteConnection & { expecte
 
 export type PullRequestReviewRequestsOptions = PullRequestReviewRequestConnection & GitHubPullRequestWriteTarget;
 export type PullRequestReviewsOptions = PullRequestReviewRequestsOptions;
+export type PullRequestDiffOptions = PullRequestReviewRequestConnection & GitHubPullRequestDiff;
 export type PullRequestReviewWriteOptions = PullRequestReviewRequestConnection & GitHubPullRequestReviewWrite;
 export type PullRequestReviewRequestOptionsQuery = PullRequestReviewRequestConnection &
 	GitHubPullRequestReviewRequestOptionsQuery;
@@ -1498,6 +1501,7 @@ export interface IntegrationManager {
 		options: PullRequestCreateCapabilityOptions,
 	): Promise<PullRequestCreateCapabilityResult>;
 	writePullRequest(options: PullRequestWriteOptions): Promise<PullRequestWriteResult>;
+	getPullRequestDiff(options: PullRequestDiffOptions): Promise<PullRequestDiffResult>;
 	getPullRequestReviews(options: PullRequestReviewsOptions): Promise<PullRequestReviewsResult>;
 	writePullRequestReview(options: PullRequestReviewWriteOptions): Promise<PullRequestReviewWriteResult>;
 	getPullRequestReviewRequests(options: PullRequestReviewRequestsOptions): Promise<PullRequestReviewRequestsResult>;
