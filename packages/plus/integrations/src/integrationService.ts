@@ -2805,7 +2805,10 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			input.comments = Array.from(input.comments, comment => ({ ...comment }));
 		}
 		if (
-			(input.action === 'start-pending' || 'expectedPendingReview' in input) &&
+			(input.action === 'start-pending' ||
+				input.action === 'edit-review' ||
+				'expectedPendingReview' in input ||
+				'commentId' in input) &&
 			input.providerId !== GitCloudHostIntegrationId.GitHub
 		) {
 			return { ok: false, reason: 'unsupported' };
@@ -2814,7 +2817,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		if (input.action === 'add-pending-comment') {
 			input.comment = { ...input.comment };
 		}
-		if (input.action === 'reply-pending') {
+		if ('expectedAnchor' in input) {
 			input.expectedAnchor = { ...input.expectedAnchor };
 		}
 		if ('expectedPendingReview' in input) {
