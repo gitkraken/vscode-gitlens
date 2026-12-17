@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes GitHub.com inline reviews using a stale comparison after a push to the base branch (plus/integrations) ([#6643](https://github.com/gitkraken/vscode-gitlens/issues/6643))
+
 ## [0.83.1] - 2026-12-17
 
 ## [0.83.0] - 2026-12-17
