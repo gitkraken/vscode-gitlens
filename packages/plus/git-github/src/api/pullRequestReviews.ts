@@ -4,6 +4,8 @@ import type { GraphqlRequest } from './enterprisePullRequestMergePolicy.js';
 import type { ReviewSchema } from './enterpriseReviewSchema.js';
 import { idSelection, readWithReviewSchema, threadSelection } from './enterpriseReviewSchema.js';
 import { isGitHubWriteUrlOnInstallation } from './issueWrites.js';
+import type { PublishedReviewEdit } from './publishedReviewEdits.js';
+import { confirmsPublishedReviewEdit, editPublishedReview, isPublishedReviewEdit } from './publishedReviewEdits.js';
 import { fromGitHubReviewState } from './pullRequestActivity.js';
 import type { ReviewRequestTransport } from './pullRequestReviewRequests.js';
 import type {
@@ -79,6 +81,14 @@ export type GitHubPullRequestReviewWrite = GitHubPullRequestWriteTarget &
 		| { action: 'reply'; threadId: string; body: string }
 		| { action: 'resolve' | 'unresolve'; threadId: string }
 		| { action: 'dismiss'; reviewId: string; message: string }
+		| { action: 'edit-review'; reviewId: string; expectedBody: string; body: string }
+		| ({
+				commentId: string;
+				threadId: string;
+				expectedAnchor: ReviewAnchor;
+				expectedReplyToId: string | null;
+				expectedBody: string;
+		  } & ({ action: 'edit-comment'; body: string } | { action: 'delete-comment' }))
 	);
 export type PullRequestReviewFailure =
 	| {
@@ -87,7 +97,8 @@ export type PullRequestReviewFailure =
 				| PullRequestWriteFailure['reason']
 				| 'account-mismatch'
 				| 'pending-review'
-				| 'pending-review-changed';
+				| 'pending-review-changed'
+				| 'target-changed';
 	  }
 	| { ok: false; reason: 'invalid-anchor'; commentIndex: number; unverifiable?: true };
 export type PullRequestSubmittedReview = {
@@ -99,6 +110,7 @@ export type PullRequestSubmittedReview = {
 	commitSha: string | null;
 	submittedAt: string;
 	viewerCanDismiss: boolean | undefined;
+	viewerCanUpdate?: boolean;
 };
 export type PullRequestReviewThreadComment = {
 	id: string;
@@ -107,6 +119,9 @@ export type PullRequestReviewThreadComment = {
 	author: string | null;
 	body: string;
 	publishedAt: string;
+	replyToId?: string | null;
+	viewerCanUpdate?: boolean;
+	viewerCanDelete?: boolean;
 };
 export type PullRequestReviewThread = {
 	id: string;
@@ -154,6 +169,8 @@ export type PullRequestReviewWriteResult =
 			| { status: 'saved'; reviewId: string; commentId?: string }
 			| { status: 'discarded'; reviewId: string }
 			| { status: 'dismissed'; reviewId: string }
+			| { status: 'review-edited'; reviewId: string }
+			| { status: 'comment-edited' | 'comment-deleted'; threadId: string; commentId: string }
 	  ));
 
 type ReviewNode = {
@@ -164,6 +181,7 @@ type ReviewNode = {
 	body: string;
 	commit: { oid: string } | null;
 	submittedAt: string;
+	viewerCanUpdate?: boolean;
 };
 type CommentNode = {
 	id: string;
@@ -176,6 +194,8 @@ type CommentNode = {
 	publishedAt: string | null;
 	pullRequestReview: { id: string } | null;
 	replyTo?: { id: string } | null;
+	viewerCanUpdate?: boolean;
+	viewerCanDelete?: boolean;
 };
 type ThreadNode = Pick<PullRequestReviewThread, 'id' | 'path' | 'isResolved'> &
 	Partial<Omit<PullRequestReviewThread, 'comments' | 'side' | 'startSide'>> & {
@@ -211,16 +231,21 @@ type Target = {
 	pending: boolean;
 	writable: boolean;
 	entity?: (ThreadNode | ReviewNode) & { __typename: string; pullRequest: { id: string } };
+	comment?: CommentNode & { __typename: string; pullRequest: { id: string } };
 };
 
 const draftCommentFields = 'id state body viewerDidAuthor viewerCanUpdate viewerCanDelete';
-const reviewFields = 'id state url author {login} body commit {oid} submittedAt';
 const pendingChanged = Object.freeze({ ok: false, reason: 'pending-review-changed' } as const);
+const targetChanged = Object.freeze({ ok: false, reason: 'target-changed' } as const);
 const unknownOutcome = Object.freeze({ ok: false, reason: 'outcome-unknown' } as const);
 const pageFields = 'pageInfo { hasNextPage endCursor }';
 
+function reviewFields(schema?: ReviewSchema): string {
+	return `id state url author {login} body commit {oid} submittedAt ${schema ? '' : 'viewerCanUpdate'}`;
+}
+
 function commentFields(schema?: ReviewSchema): string {
-	return `id ${idSelection(schema?.comment)} url author {login} body state publishedAt pullRequestReview {id} ${!schema || schema.comment.has('replyTo') ? 'replyTo {id}' : ''}`;
+	return `id ${idSelection(schema?.comment)} url author {login} body state publishedAt pullRequestReview {id} ${!schema || schema.comment.has('replyTo') ? 'replyTo {id}' : ''} ${schema ? '' : 'viewerCanUpdate viewerCanDelete'}`;
 }
 
 function threadFields(schema?: ReviewSchema): string {
@@ -246,23 +271,29 @@ async function readTarget(
 		diff,
 	}: { schema?: ReviewSchema; action?: GitHubPullRequestReviewWrite; draftCursor?: string; diff?: boolean } = {},
 ): Promise<Target | PullRequestReviewFailure> {
-	const entityId =
-		action?.action === 'dismiss' ? action.reviewId : action && 'threadId' in action ? action.threadId : undefined;
+	const onReview = action?.action === 'dismiss' || action?.action === 'edit-review';
+	const entityId = onReview ? action.reviewId : action && 'threadId' in action ? action.threadId : undefined;
+	const commentId =
+		action?.action === 'edit-comment' || action?.action === 'delete-comment' ? action.commentId : undefined;
 	const pendingFields =
 		diff || schema || (action && !isPendingWrite(action))
 			? 'viewerDidAuthor'
 			: `viewerDidAuthor viewerCanUpdate id state body commit {oid}
 			comments(first: 100${draftCursor ? ', after: $draftCursor' : ''}) { totalCount nodes { ${draftCommentFields} } ${pageFields} }`;
-	const fragment =
-		action?.action === 'dismiss'
-			? `PullRequestReview {pullRequest{id} ${reviewFields}}`
-			: `PullRequestReviewThread {pullRequest{id} ${threadFields(schema)}}`;
+	const fragment = onReview
+		? `PullRequestReview {pullRequest{id} ${reviewFields(schema)}}`
+		: `PullRequestReviewThread {pullRequest{id} ${threadFields(schema)}}`;
 	const repositorySelection =
 		schema && !schema.repository.has('viewerPermission')
 			? repositoryFields.replace('viewerPermission', '')
 			: repositoryFields;
-	const result = await graphql<{ repository: Target['repository']; node: TargetNode; entity?: Target['entity'] }>(
-		`query ReviewTarget($owner: String!, $repo: String!, $expectedNodeId: ID!${entityId ? ', $entityId: ID!' : ''}${draftCursor ? ', $draftCursor: String!' : ''}) {
+	const result = await graphql<{
+		repository: Target['repository'];
+		node: TargetNode;
+		entity?: Target['entity'];
+		comment?: Target['comment'];
+	}>(
+		`query ReviewTarget($owner: String!, $repo: String!, $expectedNodeId: ID!${entityId ? ', $entityId: ID!' : ''}${commentId ? ', $commentId: ID!' : ''}${draftCursor ? ', $draftCursor: String!' : ''}) {
 			repository(owner: $owner, name: $repo, followRenames: false) { ${repositorySelection} ${idSelection(schema?.repository)} }
 			node(id: $expectedNodeId) {
 				__typename
@@ -274,24 +305,27 @@ async function readTarget(
 				}
 			}
 			${entityId ? `entity: node(id: $entityId) { __typename ... on ${fragment} }` : ''}
+			${commentId ? `comment: node(id: $commentId) { __typename ... on PullRequestReviewComment {pullRequest{id} ${commentFields(schema)}} }` : ''}
 		}`,
 		{
 			owner: input.owner,
 			repo: input.repo,
 			expectedNodeId: input.expectedNodeId,
 			...(entityId && { entityId: entityId }),
+			...(commentId && { commentId: commentId }),
 			...(draftCursor && { draftCursor: draftCursor }),
 		},
 	);
 	if (!result) return { ok: false, reason: 'unknown' };
 
-	const { repository, node, entity } = result;
+	const { repository, node, entity, comment } = result;
 	if (
 		!repository ||
 		!isCanonicalPullRequest(input, repository, node, schema?.origin) ||
 		!repository.id ||
 		node.id !== input.expectedNodeId ||
-		(entityId && (entity?.id !== entityId || entity.pullRequest?.id !== node.id))
+		(entityId && (entity?.id !== entityId || entity.pullRequest?.id !== node.id)) ||
+		(commentId && (comment?.id !== commentId || comment.pullRequest?.id !== node.id))
 	) {
 		return { ok: false, reason: 'not-found' };
 	}
@@ -328,6 +362,7 @@ async function readTarget(
 		node: base && base !== node.baseRefOid ? { ...node, baseRefOid: base } : node,
 		baseSha: currentHead ? base : undefined,
 		entity: entity,
+		comment: comment,
 		pending: node.pending.nodes.some(r => r.viewerDidAuthor),
 		writable: isRepositoryWritable(repository),
 	};
@@ -467,6 +502,11 @@ async function readThread(
 			body: comment.body,
 			publishedAt: comment.publishedAt,
 			reviewId: comment.pullRequestReview?.id ?? null,
+			...(comment.replyTo !== undefined && { replyToId: comment.replyTo?.id ?? null }),
+			...(!schema && {
+				viewerCanUpdate: target.writable && comment.viewerCanUpdate === true,
+				viewerCanDelete: target.writable && comment.viewerCanDelete === true,
+			}),
 		});
 	}
 
@@ -694,7 +734,13 @@ export async function getGitHubPullRequestReviews(
 
 			const { node, pending, writable } = target;
 			const reviews: PullRequestSubmittedReview[] = [];
-			for (const review of await collect<ReviewNode>(graphql, node.id, 'PullRequest', 'reviews', reviewFields)) {
+			for (const review of await collect<ReviewNode>(
+				graphql,
+				node.id,
+				'PullRequest',
+				'reviews',
+				reviewFields(schema),
+			)) {
 				if (review.state === 'PENDING') continue;
 				if (pending && !schema && review.id === node.pending.nodes[0].id) return pendingChanged;
 				if (
@@ -715,6 +761,9 @@ export async function getGitHubPullRequestReviews(
 					commitSha: review.commit?.oid ?? null,
 					submittedAt: review.submittedAt,
 					viewerCanDismiss: schema?.actions.dismiss === false ? false : canDismiss(review, target),
+					...(!schema && {
+						viewerCanUpdate: writable && review.viewerCanUpdate === true && nonempty(review.body),
+					}),
 				});
 			}
 
@@ -854,6 +903,23 @@ function validWrite(input: GitHubPullRequestReviewWrite): boolean {
 		case 'resolve':
 		case 'unresolve':
 			return nonempty(input.threadId);
+		case 'edit-review':
+			return (
+				nonempty(input.reviewId) &&
+				typeof input.expectedBody === 'string' &&
+				typeof input.body === 'string' &&
+				input.body !== input.expectedBody
+			);
+		case 'edit-comment':
+		case 'delete-comment':
+			return (
+				nonempty(input.commentId) &&
+				nonempty(input.threadId) &&
+				nonempty(input.expectedAnchor?.path) &&
+				nonempty(input.expectedBody) &&
+				(input.expectedReplyToId === null || nonempty(input.expectedReplyToId)) &&
+				(input.action === 'delete-comment' || (nonempty(input.body) && input.body !== input.expectedBody))
+			);
 		default:
 			return false;
 	}
@@ -948,6 +1014,40 @@ function sameAnchor(current: ReviewAnchor, expected: ReviewAnchor): boolean {
 	);
 }
 
+function checkPublishedTarget(input: PublishedReviewEdit, target: Target): PullRequestReviewFailure | undefined {
+	const { entity, comment } = target;
+	if (input.action === 'edit-review') {
+		if (entity?.__typename !== 'PullRequestReview' || !('state' in entity)) {
+			return { ok: false, reason: 'not-found' };
+		}
+		if (entity.state === 'PENDING' || !entity.submittedAt) return { ok: false, reason: 'blocked' };
+		if (entity.body !== input.expectedBody) return targetChanged;
+		if (!nonempty(entity.body) || !nonempty(input.body)) return { ok: false, reason: 'unsupported' };
+
+		return entity.viewerCanUpdate === true ? undefined : { ok: false, reason: 'forbidden' };
+	}
+
+	if (
+		entity?.__typename !== 'PullRequestReviewThread' ||
+		!('comments' in entity) ||
+		comment?.__typename !== 'PullRequestReviewComment'
+	) {
+		return { ok: false, reason: 'not-found' };
+	}
+	if (comment.state !== 'SUBMITTED' || !comment.publishedAt) return { ok: false, reason: 'blocked' };
+	if ((comment.replyTo?.id ?? comment.id) !== entity.comments?.nodes[0]?.id) return targetChanged;
+	if (
+		comment.body !== input.expectedBody ||
+		(comment.replyTo?.id ?? null) !== input.expectedReplyToId ||
+		!sameAnchor(threadAnchor(entity), input.expectedAnchor)
+	) {
+		return targetChanged;
+	}
+
+	const allowed = input.action === 'edit-comment' ? comment.viewerCanUpdate : comment.viewerCanDelete;
+	return allowed === true ? undefined : { ok: false, reason: 'forbidden' };
+}
+
 function checkTarget(
 	input: GitHubPullRequestReviewWrite,
 	target: Target,
@@ -958,6 +1058,7 @@ function checkTarget(
 		return { ok: false, reason: 'blocked' };
 	}
 	if (isPendingWrite(input)) return checkPendingTarget(input, target);
+	if (isPublishedReviewEdit(input)) return checkPublishedTarget(input, target);
 	if (input.action === 'start-pending') {
 		if (node.state !== 'OPEN') return { ok: false, reason: 'blocked' };
 		if (node.headRefOid !== input.expectedHeadSha) return { ok: false, reason: 'head-changed' };
@@ -1036,7 +1137,7 @@ async function supportsReply(target: Target, transport: ReviewRequestTransport, 
 }
 
 function supportedAction(input: GitHubPullRequestReviewWrite, schema: ReviewSchema): boolean {
-	if (isPendingWrite(input) || input.action === 'start-pending') return false;
+	if (isPendingWrite(input) || input.action === 'start-pending' || isPublishedReviewEdit(input)) return false;
 	if (input.action !== 'submit') return schema.actions[input.action];
 	return (
 		schema.actions[input.event === 'request-changes' ? 'requestChanges' : input.event] &&
@@ -1302,6 +1403,7 @@ async function dispatch(
 			? { ok: true, status: 'discarded', reviewId: review.id }
 			: unknownOutcome;
 	}
+	if (isPublishedReviewEdit(input)) return editPublishedReview(input, transport.graphql);
 	if (input.action === 'start-pending' || isPendingWrite(input)) {
 		const rootId = entity && 'comments' in entity ? entity.comments.nodes[0]?.id : undefined;
 		return savePendingReview(input, transport.graphql, rootId);
@@ -1456,6 +1558,10 @@ function confirms(input: GitHubPullRequestReviewWrite, receipt: Receipt, after: 
 		}
 		case 'dismissed':
 			return after.reviews.some(review => review.id === receipt.reviewId && review.state === 'dismissed');
+		case 'review-edited':
+		case 'comment-edited':
+		case 'comment-deleted':
+			return confirmsPublishedReviewEdit(input, receipt, after);
 		case 'replied':
 			return after.threads.some(
 				thread =>
@@ -1478,7 +1584,6 @@ function dispatchFailure(ex: unknown): PullRequestReviewFailure {
 	) {
 		return { ok: false, reason: 'pending-review' };
 	}
-
 	return pullRequestWriteFailure(ex, 'write');
 }
 
@@ -1499,6 +1604,14 @@ export async function writeGitHubPullRequestReview(
 			(ex.status === 405 || ex.status === 501)
 		) {
 			return { ok: false, reason: 'unsupported' } as const;
+		}
+		if (
+			input.action === 'edit-review' &&
+			ex instanceof GraphqlResponseError &&
+			ex.data?.updatePullRequestReview == null &&
+			/edit a review with a missing body/i.test(ex.message)
+		) {
+			return targetChanged;
 		}
 
 		return dispatchFailure(ex);

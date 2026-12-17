@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds edits and deletion of published GitHub.com pull request review content (plus/integrations) ([#6647](https://github.com/gitkraken/vscode-gitlens/issues/6647))
+  - `writePullRequestReview` can edit a submitted review's summary and edit or delete a published review comment
+  - `getPullRequestReviews` reports `viewerCanUpdate` per review and `viewerCanUpdate`, `viewerCanDelete` and `replyToId` per comment
+
 ## [0.84.1] - 2026-12-17
 
 ### Changed
