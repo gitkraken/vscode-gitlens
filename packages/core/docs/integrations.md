@@ -2165,6 +2165,10 @@ the expected event, commit, body and published comments.
 
 #### Picking inline anchors on GitHub.com
 
+For an open PR, GitHub can retain an earlier `baseRefOid` after a push to the base branch. Core uses
+`baseRef.target.oid` and checks that `headRef.target.oid` matches the PR head. If either live ref is
+unavailable or the head is inconsistent, the snapshot omits `baseSha`. Refresh before selecting lines.
+
 Capture `baseSha` from the reviews snapshot and `pullRequest.headSha` together. Pass both as
 `baseSha` and `headSha` (full lowercase commit IDs) alongside the same review target and live login to
 `getPullRequestDiff(options: PullRequestDiffOptions)`. Keep `perPage` fixed (1–100, default 30) and follow

@@ -102,6 +102,7 @@ type Request = {
 	redirect?: RequestInit['redirect'];
 };
 function targetData(changes: object = {}, entity?: object, permission: string | null = 'WRITE') {
+	const current = { ...pr, ...changes };
 	return {
 		data: {
 			repository: {
@@ -112,7 +113,12 @@ function targetData(changes: object = {}, entity?: object, permission: string | 
 				isDisabled: false,
 				isLocked: false,
 			},
-			node: { ...pr, ...changes },
+			node: {
+				...pr,
+				baseRef: { target: { oid: current.baseRefOid } },
+				headRef: { target: { oid: current.headRefOid } },
+				...changes,
+			},
 			entity: entity,
 		},
 	};
@@ -1340,10 +1346,54 @@ suite('IntegrationManager GitHub pull request reviews', () => {
 			},
 		);
 	});
+	test('uses the live base when GitHub still reports the old PR base after a push', async () => {
+		const tip = 'c'.repeat(40);
+		await fixture(
+			async (manager, calls) => {
+				const reviews = await manager.getPullRequestReviews(target);
+				assert.ok(reviews.ok);
+				assert.equal(reviews.baseSha, tip);
+				assert.deepEqual(await manager.getPullRequestDiff({ ...target, baseSha: base, headSha: head }), {
+					ok: false,
+					reason: 'stale-diff',
+				});
+				assert.deepEqual(
+					await manager.writePullRequestReview({ ...submit, expectedBaseSha: base, comments: [inline] }),
+					{ ok: false, reason: 'base-changed' },
+				);
+				assert.equal(mutations(calls).length, 0);
+				const fresh = await manager.getPullRequestDiff({ ...target, baseSha: tip, headSha: head });
+				assert.ok(fresh.ok && fresh.complete);
+				assert.deepEqual(
+					calls.filter(call => call.path.includes('/compare/')).map(call => call.path),
+					[`/repositories/10/compare/${tip}...${head}`],
+				);
+			},
+			({ query, path }) => {
+				if (query.includes('ReviewTarget')) {
+					assert.match(query, /baseRef\s*\{\s*target\s*\{\s*oid/);
+					return targetData({ changedFiles: 1, baseRef: { target: { oid: tip } } });
+				}
+				if (path.includes('/compare/')) {
+					return {
+						base_commit: { sha: tip },
+						files: [
+							{ filename: inline.path, status: 'modified', patch: patch, additions: 3, deletions: 2 },
+						],
+					};
+				}
+				return undefined;
+			},
+		);
+	});
 	test('rechecks head, base and state after comparing immutable commits', async () => {
 		for (const [changed, reason] of [
 			[{ headRefOid: base }, 'head-changed'],
 			[{ baseRefOid: head }, 'base-changed'],
+			[{ baseRef: { target: { oid: head } } }, 'base-changed'],
+			[{ baseRef: null }, 'base-changed'],
+			[{ headRef: { target: { oid: base } } }, 'head-changed'],
+			[{ headRef: null }, 'head-changed'],
 			[{ state: 'MERGED' }, 'blocked'],
 		] as const) {
 			let compared = false;
@@ -2720,7 +2770,12 @@ suite('GitHub.com pull request diffs', () => {
 		);
 	});
 	test('rejects either ref moving during the comparison and a stale approved base before submit', async () => {
-		for (const changed of [{ baseRefOid: head }, { headRefOid: base }]) {
+		for (const changed of [
+			{ baseRefOid: head },
+			{ headRefOid: base },
+			{ baseRef: { target: { oid: head } } },
+			{ headRef: { target: { oid: base } } },
+		]) {
 			let compared = false;
 			await fixture(
 				async (manager, calls) => {
