@@ -8,14 +8,14 @@ import { decodePullRequestActivityCursor } from '@gitlens/git-github/api/pullReq
 import type {
 	GitHubPullRequestReviewRequestOptionsQuery,
 	GitHubPullRequestReviewRequestWrite,
-	PullRequestReviewRequestFailure,
 	PullRequestReviewRequestOptionsResult,
 	PullRequestReviewRequestsResult,
 	PullRequestReviewRequestWriteResult,
 } from '@gitlens/git-github/api/pullRequestReviewRequests.js';
 import type {
+	GitHubPullRequestDiff,
 	GitHubPullRequestReviewWrite,
-	PullRequestReviewFailure,
+	PullRequestDiffResult,
 	PullRequestReviewsResult,
 	PullRequestReviewWriteResult,
 } from '@gitlens/git-github/api/pullRequestReviews.js';
@@ -131,6 +131,7 @@ import type { ProvidersApi } from './providersApi.js';
 import { providerFanOutConcurrency, resolveBranchPullRequests } from './utils/providerPaging.js';
 
 type GitHubPullRequestFacetCursor = Record<string, string>;
+type PullRequestSessionResult = { ok: true } | { ok: false; reason: string };
 type PullRequestWriteRun<T> = (
 	api: GitHubApi,
 	token: GitHubTokenInfo,
@@ -444,6 +445,18 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		);
 	}
 
+	async getPullRequestDiff(
+		connectionId: string,
+		input: GitHubPullRequestDiff,
+		scope: { expectedLogin: string },
+	): Promise<PullRequestDiffResult> {
+		if (this.id !== GitCloudHostIntegrationId.GitHub) return { ok: false, reason: 'unsupported' };
+
+		return this.withReviewSession(connectionId, 'read', scope, (api, token, options) =>
+			api.getPullRequestDiff(this, token, input, options.isSessionCurrent, options.onUnauthorized),
+		);
+	}
+
 	async getPullRequestReviews(
 		connectionId: string,
 		input: GitHubPullRequestWriteTarget,
@@ -528,9 +541,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			: result;
 	}
 
-	private async withReviewSession<
-		T extends { ok: true } | PullRequestReviewRequestFailure | PullRequestReviewFailure,
-	>(
+	private async withReviewSession<T extends PullRequestSessionResult>(
 		connectionId: string,
 		operation: 'read' | 'write',
 		{ expectedLogin, installationOrigin }: { expectedLogin: string; installationOrigin?: string },
@@ -554,9 +565,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		);
 	}
 
-	private async withPullRequestWriteSession<
-		T extends { ok: true } | PullRequestReviewRequestFailure | PullRequestReviewFailure,
-	>(
+	private async withPullRequestWriteSession<T extends PullRequestSessionResult>(
 		connectionId: string,
 		operation: 'read' | 'write',
 		{

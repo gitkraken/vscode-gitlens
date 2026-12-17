@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds `getPullRequestDiff` for paged GitHub.com review hunks and `expectedBaseSha` for inline submissions (plus/integrations) ([#6643](https://github.com/gitkraken/vscode-gitlens/issues/6643))
+
 ## [0.82.0] - 2026-12-16
 
 ### Added
