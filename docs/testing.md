@@ -251,6 +251,11 @@ fetches; teardown removes it from that config and deletes the clone, also when t
 PR titles and branch names from that repository can appear in the job log (the spec prints what the tools returned
 and, on failure, GitLens log lines), so keep nothing sensitive in its test data.
 
+Every MCP case that creates a worktree also checks that GitLens itself picks it up: the Worktrees view is open before
+the call and has to add the new branch's row without a manual refresh. A view with a single worktree stays empty, so
+the spec's clone starts with a second one on a local `linked-worktree` branch, and the view must list exactly git's
+worktrees before the call. The same holds for the GitLab, Bitbucket and Azure DevOps specs below.
+
 The GitLab counterpart (`mcpGitlensWritePathGitLabSignedIn.test.ts`) runs the same two cases on GitLab.com and needs
 only `E2E_GITLAB_REPO_URL`, the canonical URL of the test project without a trailing slash or `.git`. The project
 itself carries the rest by convention: open issue #1, and open merge request !1 from a branch of the project itself,

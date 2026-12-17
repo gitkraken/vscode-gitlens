@@ -1,4 +1,5 @@
 import type { FrameLocator, Locator } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { AccountStatus, SimulationState } from '../../../src/plus/gk/__debug__accountDebug.js';
 import { MaxTimeout, ShortTimeout } from '../baseTest.js';
 import { VSCodePage } from './vscodePage.js';
@@ -267,6 +268,24 @@ export class GitLensPage extends VSCodePage {
 
 	async showWorktreesView(): Promise<void> {
 		await this.executeCommand('gitlens.showWorktreesView');
+	}
+
+	async collapseOtherSideBarPanes(): Promise<void> {
+		const headers = this.sidebar.locator.locator('.pane-header:not([aria-label="GitLens Section"])');
+		const expanded = headers.and(this.page.locator('[aria-expanded="true"]'));
+		for (const label of await expanded.evaluateAll(els => els.map(e => e.getAttribute('aria-label') ?? ''))) {
+			const header = headers.and(this.page.locator(`[aria-label="${label}"]`));
+			await header.locator('.title').click();
+			await expect(header).toHaveAttribute('aria-expanded', 'false', { timeout: MaxTimeout });
+		}
+		await expect(expanded).toHaveCount(0, { timeout: MaxTimeout });
+	}
+
+	async getWorktreeNames(): Promise<string[]> {
+		const names = await this.gitlensViewTreeView
+			.locator('[role="treeitem"][aria-level="1"] .label-name')
+			.allInnerTexts();
+		return names.filter(n => n !== 'WORKTREES');
 	}
 
 	async startWorktreeCreateWizard(): Promise<void> {

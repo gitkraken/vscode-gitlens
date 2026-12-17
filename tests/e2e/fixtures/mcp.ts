@@ -1,8 +1,10 @@
 import * as process from 'node:process';
 import { expect } from '@playwright/test';
-import { test as base, createTmpDir, GitFixture } from '../baseTest.js';
+import type { VSCodeInstance } from '../baseTest.js';
+import { test as base, createTmpDir, GitFixture, MaxTimeout } from '../baseTest.js';
 import type { McpMessage, McpReadiness } from '../helpers/mcpHelper.js';
 import { findGkCliFromArgs, McpClient, waitForMcpReady } from '../helpers/mcpHelper.js';
+import { worktreeBranches } from './testRepository.js';
 
 export type {
 	IpcDiscoveryData,
@@ -101,6 +103,33 @@ export function decodeStartResult(response: McpMessage): StartResult {
 		break;
 	}
 	throw new Error(`no branchName in the start result: ${text}`);
+}
+
+// KEEP: the default tree layout splits a branch name at its slashes into folders
+export const worktreesViewSettings = { 'gitlens.views.worktrees.branches.layout': 'list' };
+
+// KEEP: before the call — a view first loaded after it lists the worktree regardless
+export async function openWorktreesView(vscode: VSCodeInstance, repo: string): Promise<void> {
+	await vscode.gitlens.showWorktreesView();
+	// KEEP: the tree renders only the rows that fit, and the GitLens pane shares Source Control with other panes
+	await vscode.gitlens.collapseOtherSideBarPanes();
+	await expect
+		.poll(async () => (await vscode.gitlens.getWorktreeNames()).sort(), {
+			message: 'the Worktrees view lists the worktrees git has before the call',
+			timeout: MaxTimeout * 3,
+		})
+		.toEqual(worktreeBranches(repo).sort());
+}
+
+export async function expectInWorktreesView(vscode: VSCodeInstance, repo: string, branchName: string): Promise<void> {
+	const branches = worktreeBranches(repo);
+	expect(branches, 'git lists the new worktree').toContain(branchName);
+	await expect
+		.poll(async () => (await vscode.gitlens.getWorktreeNames()).sort(), {
+			message: 'the open Worktrees view picks up the new worktree',
+			timeout: MaxTimeout * 3,
+		})
+		.toEqual(branches.sort());
 }
 
 export type LaunchpadItem = {

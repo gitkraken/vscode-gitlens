@@ -1,6 +1,14 @@
 import * as process from 'node:process';
 import { canSignIn, createTmpDir, MaxTimeout } from '../baseTest.js';
-import { decodeLaunchpadItems, decodeStartResult, expect, mcpTest } from '../fixtures/mcp.js';
+import {
+	decodeLaunchpadItems,
+	decodeStartResult,
+	expect,
+	expectInWorktreesView,
+	mcpTest,
+	openWorktreesView,
+	worktreesViewSettings,
+} from '../fixtures/mcp.js';
 import type { TestRepository } from '../fixtures/testRepository.js';
 import {
 	azureDevOpsTestRepository,
@@ -62,10 +70,11 @@ for (const { integration, repository, repoUrlVariable, tokenSecret, prPath } of 
 			{
 				vscodeVersion: process.env.VSCODE_VERSION ?? 'stable',
 				signIn: { requiredIntegrations: [integration], simulateProIfLocked: true },
+				userSettings: worktreesViewSettings,
 				setup: async () => {
 					if (missing) throw new Error(`Required (E2E_REQUIRE_SIGNIN) but not set: ${missing}`);
 
-					return clone.create(await createTmpDir());
+					return clone.createWithLinkedWorktree(await createTmpDir());
 				},
 			},
 			{ scope: 'worker' },
@@ -102,10 +111,11 @@ for (const { integration, repository, repoUrlVariable, tokenSecret, prPath } of 
 			clone.removeCredential();
 		});
 
-		test('gitlens_start_review checks out the pull request head in a worktree with its upstream', async ({
+		test('gitlens_start_review checks out the pull request head in a worktree with its upstream, shown in the Worktrees view', async ({
 			mcpClient,
 			vscode,
 		}) => {
+			await openWorktreesView(vscode, clone.path!);
 			const response = await mcpClient.callTool('gitlens_start_review', { directory: clone.path, pr_url: prUrl });
 			const started = decodeStartResult(response);
 
@@ -137,6 +147,7 @@ for (const { integration, repository, repoUrlVariable, tokenSecret, prPath } of 
 				'the review branch tracks the source branch on origin',
 			).toBe(`origin/${prBranch}`);
 
+			await expectInWorktreesView(vscode, clone.path!, started.branchName!);
 			await expect(vscode.page.locator(quickInputSelector)).toBeHidden({ timeout: MaxTimeout });
 		});
 
