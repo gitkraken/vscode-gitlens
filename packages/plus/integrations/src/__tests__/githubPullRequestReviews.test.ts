@@ -298,6 +298,94 @@ function draftRead(call: Request, comments: object[], threads: object[], body = 
 	return undefined;
 }
 
+suite('IntegrationManager GitHub pull request diff sessions', () => {
+	const diff = { ...target, baseSha: base, headSha: head };
+	function diffResponse(call: Request) {
+		if (call.query.includes('ReviewTarget')) return targetData({ changedFiles: 1 });
+		if (call.path.includes('/compare/')) {
+			return {
+				...comparison,
+				files: [{ filename: inline.path, status: 'modified', patch: patch, additions: 3, deletions: 2 }],
+			};
+		}
+		return undefined;
+	}
+
+	test('verifies the selected login before reading the canonical GitHub.com diff', async () => {
+		await fixture(async (manager, calls) => {
+			const input = { ...diff, domain: 'https://github.com' };
+			const reading = manager.getPullRequestDiff(input);
+			input.headSha = base;
+			input.connectionId = 'other';
+			const result = await reading;
+			assert.ok(result.ok && result.complete);
+			assert.equal(result.files[0].path, inline.path);
+			assert.match(calls[0].query, /WriteViewer/);
+			assert.ok(calls.every(call => call.origin === 'https://api.github.com'));
+			assert.ok(calls.some(call => call.path === `/repositories/10/compare/${base}...${head}`));
+			assert.equal(mutations(calls).length, 0);
+		}, diffResponse);
+	});
+
+	test('rejects other providers, hosts, connections and accounts before reading the PR', async () => {
+		await fixture(async (manager, calls) => {
+			for (const [input, reason] of [
+				[
+					{ providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise, domain: 'https://ghe.test' },
+					'unsupported',
+				],
+				[{ providerId: GitCloudHostIntegrationId.GitLab }, 'unsupported'],
+				[{ domain: 'https://elsewhere.test' }, 'invalid-input'],
+				[{ connectionId: 'missing' }, 'no-connection'],
+				[{ expectedLogin: '' }, 'invalid-input'],
+			] as const) {
+				assert.deepEqual(await manager.getPullRequestDiff({ ...diff, ...input }), {
+					ok: false,
+					reason: reason,
+				});
+			}
+			assert.equal(calls.length, 0);
+			assert.deepEqual(await manager.getPullRequestDiff({ ...diff, expectedLogin: 'other' }), {
+				ok: false,
+				reason: 'account-mismatch',
+			});
+			assert.equal(calls.length, 1);
+			assert.match(calls[0].query, /WriteViewer/);
+		});
+	});
+
+	test('discards the diff when the selected credential changes during comparison', async () => {
+		let replaceSession: () => Promise<boolean>;
+		await fixture(
+			async (manager, calls, replace) => {
+				replaceSession = replace;
+				assert.deepEqual(await manager.getPullRequestDiff(diff), { ok: false, reason: 'no-connection' });
+				assert.ok(calls.some(call => call.path.includes('/compare/')));
+				assert.equal(mutations(calls).length, 0);
+			},
+			async call => {
+				if (call.path.includes('/compare/')) {
+					await replaceSession();
+				}
+				return diffResponse(call);
+			},
+		);
+	});
+
+	test('rejects a mismatched canonical PR before requesting the comparison', async () => {
+		await fixture(async (manager, calls) => {
+			for (const input of [{ expectedNodeId: 'PR_6' }, { number: 6 }, { owner: 'elsewhere' }]) {
+				assert.deepEqual(await manager.getPullRequestDiff({ ...diff, ...input }), {
+					ok: false,
+					reason: 'not-found',
+				});
+			}
+			assert.ok(!calls.some(call => call.path.includes('/compare/')));
+			assert.equal(mutations(calls).length, 0);
+		}, diffResponse);
+	});
+});
+
 suite('IntegrationManager GitHub draft saves', () => {
 	test('starts at the approved head without sending an event or forwarding extra fields', async () => {
 		for (const body of [undefined, 'Summary']) {
@@ -2492,5 +2580,173 @@ suite('IntegrationManager GitHub Enterprise Server reviews', () => {
 			'',
 			call => (call.mutation ? { errors: [{ type: 'FORBIDDEN', message: 'Policy denied' }] } : undefined),
 		);
+	});
+});
+
+suite('GitHub.com pull request diffs', () => {
+	const input = { ...target, baseSha: base, headSha: head };
+	const renamed = {
+		filename: inline.path,
+		previous_filename: 'old.ts',
+		status: 'renamed',
+		patch: patch,
+		additions: 3,
+		deletions: 2,
+	};
+	const removed = {
+		filename: 'gone',
+		status: 'removed',
+		patch: '@@ -1,2 +0,0 @@\n-first\n-last\n\\ No newline at end of file',
+		additions: 0,
+		deletions: 2,
+	};
+	function respond(files: object[], total = files.length) {
+		return (call: Request) => {
+			if (call.query.includes('ReviewTarget')) return targetData({ changedFiles: total });
+			if (call.path.includes('/compare/')) return { ...comparison, files: files };
+			if (call.mutation) return submitted(1);
+			return undefined;
+		};
+	}
+	test('pages the pinned comparison and accepts ranges selected on either side', async () => {
+		await fixture(
+			async (manager, calls) => {
+				const reviews = await manager.getPullRequestReviews(target);
+				assert.ok(reviews.ok);
+				assert.equal(reviews.baseSha, base);
+				const first = await manager.getPullRequestDiff({ ...input, perPage: 1 });
+				assert.ok(first.ok && first.complete);
+				assert.equal(first.nextPage, 2);
+				assert.equal(first.files[0].previousPath, 'old.ts');
+				assert.equal(first.files[0].hunks.length, 2);
+				assert.deepEqual(first.files[0].hunks[0].lines[0], {
+					kind: 'context',
+					left: 1,
+					right: 1,
+					text: 'context',
+				});
+				const second = await manager.getPullRequestDiff({ ...input, perPage: 1, page: first.nextPage });
+				assert.ok(second.ok && second.complete);
+				assert.equal(second.nextPage, undefined);
+				const lines = second.files[0].hunks[0].lines;
+				assert.equal(lines[2].kind, 'marker');
+				for (const comment of [
+					{
+						...inline,
+						path: first.files[0].path,
+						startSide: 'RIGHT',
+						startLine: first.files[0].hunks[0].lines[2].right,
+						line: first.files[0].hunks[0].lines[4].right!,
+					},
+					{
+						...inline,
+						path: second.files[0].path,
+						startSide: 'LEFT',
+						side: 'LEFT',
+						startLine: lines[0].left,
+						line: lines[1].left!,
+					},
+				] as const) {
+					const result = await manager.writePullRequestReview({
+						...submit,
+						expectedBaseSha: base,
+						comments: [comment],
+					});
+					assert.ok(result.ok);
+				}
+				assert.equal(mutations(calls).length, 2);
+			},
+			respond([renamed, removed]),
+		);
+	});
+	test('keeps missing, cut and silently shortened patches unselectable', async () => {
+		await fixture(
+			async manager => {
+				const result = await manager.getPullRequestDiff(input);
+				assert.ok(result.ok && !result.complete);
+				assert.deepEqual(
+					result.files.map(file => file.unavailable),
+					['missing-patch', 'invalid-patch', 'invalid-patch'],
+				);
+				assert.ok(result.files.every(file => !file.hunks.length));
+			},
+			respond([
+				{ ...renamed, filename: 'binary', patch: undefined },
+				{ ...renamed, patch: patch.slice(0, -6) },
+				{ ...renamed, filename: 'short', additions: 4 },
+			]),
+		);
+	});
+	test('reports the compare ceiling independently of the page boundary', async () => {
+		for (const total of [300, 301]) {
+			await fixture(
+				async manager => {
+					const result = await manager.getPullRequestDiff({ ...input, page: 3, perPage: 100 });
+					assert.ok(result.ok);
+					assert.equal(result.complete, total === 300);
+					assert.equal(result.totalFiles, total);
+					assert.equal(result.fileLimit, 300);
+					assert.equal(result.files.length, 100);
+					assert.equal(result.nextPage, undefined);
+				},
+				respond(
+					Array.from({ length: 300 }, (_, i) => ({ ...renamed, filename: String(i) })),
+					total,
+				),
+			);
+		}
+	});
+	test('rejects invalid pagination and a comparison GitHub cannot render', async () => {
+		await fixture(
+			async manager => {
+				for (const options of [
+					{ page: 0 },
+					{ page: 1.5 },
+					{ perPage: 101 },
+					{ perPage: 0 },
+					{ headSha: 'HEAD' },
+				]) {
+					assert.deepEqual(await manager.getPullRequestDiff({ ...input, ...options }), {
+						ok: false,
+						reason: 'invalid-input',
+					});
+				}
+				assert.deepEqual(await manager.getPullRequestDiff(input), { ok: false, reason: 'diff-unavailable' });
+			},
+			call =>
+				call.path.includes('/compare/')
+					? Response.json({ message: 'Too large' }, { status: 422 })
+					: respond([renamed])(call),
+		);
+	});
+	test('rejects either ref moving during the comparison and a stale approved base before submit', async () => {
+		for (const changed of [{ baseRefOid: head }, { headRefOid: base }]) {
+			let compared = false;
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.getPullRequestDiff(input), { ok: false, reason: 'stale-diff' });
+					if ('baseRefOid' in changed) {
+						assert.deepEqual(
+							await manager.writePullRequestReview({
+								...submit,
+								expectedBaseSha: base,
+								comments: [inline],
+							}),
+							{ ok: false, reason: 'base-changed' },
+						);
+					}
+					assert.equal(mutations(calls).length, 0);
+				},
+				call => {
+					if (call.path.includes('/compare/')) {
+						compared = true;
+					}
+					if (compared && call.query.includes('ReviewTarget')) {
+						return targetData({ ...changed, changedFiles: 1 });
+					}
+					return respond([renamed])(call);
+				},
+			);
+		}
 	});
 });

@@ -23,7 +23,7 @@ import {
 	repositoryFields,
 	toSnapshot,
 } from './pullRequestWrites.js';
-import { reviewComparison, validateReviewAnchors } from './reviewAnchors.js';
+import { comparisonFileLimit, parseReviewFile, reviewComparison, validateReviewAnchors } from './reviewAnchors.js';
 import { savePendingReview } from './savePendingReview.js';
 
 export type PullRequestReviewInlineComment = {
@@ -68,6 +68,7 @@ export type GitHubPullRequestReviewWrite = GitHubPullRequestWriteTarget &
 	(
 		| {
 				action: 'submit';
+				expectedBaseSha?: string;
 				event: 'approve' | 'request-changes' | 'comment';
 				expectedHeadSha: string;
 				body?: string;
@@ -125,6 +126,7 @@ export type PullRequestReviewThread = {
 	comments: PullRequestReviewThreadComment[];
 };
 export type PullRequestReviewsSnapshot = {
+	baseSha?: string;
 	pullRequest: PullRequestWriteSnapshot;
 	reviews: PullRequestSubmittedReview[];
 	threads: PullRequestReviewThread[];
@@ -193,6 +195,7 @@ type PendingNode = Pick<ReviewNode, 'id' | 'state' | 'body' | 'commit'> & {
 	comments: Page<DraftCommentNode> & { totalCount: number };
 };
 type TargetNode = PullRequestNode & {
+	changedFiles?: number;
 	__typename: string;
 	baseRefOid: string;
 	viewerDidAuthor: boolean;
@@ -233,14 +236,17 @@ function databaseId(node: { fullDatabaseId?: string; databaseId?: number }): str
 async function readTarget(
 	input: GitHubPullRequestWriteTarget,
 	graphql: GraphqlRequest,
-	schema?: ReviewSchema,
-	action?: GitHubPullRequestReviewWrite,
-	draftCursor?: string,
+	{
+		schema,
+		action,
+		draftCursor,
+		diff,
+	}: { schema?: ReviewSchema; action?: GitHubPullRequestReviewWrite; draftCursor?: string; diff?: boolean } = {},
 ): Promise<Target | PullRequestReviewFailure> {
 	const entityId =
 		action?.action === 'dismiss' ? action.reviewId : action && 'threadId' in action ? action.threadId : undefined;
 	const pendingFields =
-		schema || (action && !isPendingWrite(action))
+		diff || schema || (action && !isPendingWrite(action))
 			? 'viewerDidAuthor'
 			: `viewerDidAuthor viewerCanUpdate id state body commit {oid}
 			comments(first: 100${draftCursor ? ', after: $draftCursor' : ''}) { totalCount nodes { ${draftCommentFields} } ${pageFields} }`;
@@ -258,7 +264,7 @@ async function readTarget(
 			node(id: $expectedNodeId) {
 				__typename
 				... on PullRequest {
-					${pullRequestFields}
+					${pullRequestFields} ${diff ? 'changedFiles' : ''}
 					${!schema || schema.pr.has('baseRefOid') ? 'baseRefOid' : ''} ${!schema || schema.pr.has('viewerDidAuthor') ? 'viewerDidAuthor' : ''}
 					pending: reviews(first: 1, states: [PENDING]) { nodes { ${pendingFields} } }
 				}
@@ -538,6 +544,124 @@ async function readPendingReview(
 	return { id: review.id, body: review.body, commitSha: review.commit?.oid ?? null, comments: comments };
 }
 
+export type GitHubPullRequestDiff = GitHubPullRequestWriteTarget & {
+	baseSha: string;
+	headSha: string;
+	page?: number;
+	perPage?: number;
+};
+export type PullRequestDiffFile = {
+	path: string;
+	previousPath?: string;
+	status: string;
+	unavailable?: 'missing-patch' | 'invalid-patch';
+	hunks: {
+		header: string;
+		lines: { text: string; kind: 'addition' | 'deletion' | 'context' | 'marker'; left?: number; right?: number }[];
+	}[];
+};
+export type PullRequestDiffResult =
+	| PullRequestReviewFailure
+	| { ok: false; reason: 'diff-unavailable' | 'stale-diff' }
+	| {
+			ok: true;
+			baseSha: string;
+			headSha: string;
+			page: number;
+			totalFiles: number;
+			fileLimit: number;
+			nextPage?: number;
+			complete: boolean;
+			files: PullRequestDiffFile[];
+	  };
+
+export async function getGitHubPullRequestDiff(
+	input: GitHubPullRequestDiff,
+	transport: ReviewRequestTransport,
+): Promise<PullRequestDiffResult> {
+	if (transport.origin) return { ok: false, reason: 'unsupported' };
+	if (!isValidTarget(input)) return { ok: false, reason: 'invalid-input' };
+
+	const { page = 1, perPage = 30, baseSha, headSha } = input;
+	if (
+		!Number.isSafeInteger(page) ||
+		page < 1 ||
+		!Number.isInteger(perPage) ||
+		perPage < 1 ||
+		perPage > 100 ||
+		![baseSha, headSha].every(sha => typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha))
+	) {
+		return { ok: false, reason: 'invalid-input' };
+	}
+
+	const unavailable = { ok: false, reason: 'diff-unavailable' } as const;
+	try {
+		const before = await readTarget(input, transport.graphql, { diff: true });
+		if (!before.ok) return before;
+		if (before.node.baseRefOid !== baseSha || before.node.headRefOid !== headSha) {
+			return { ok: false, reason: 'stale-diff' };
+		}
+
+		const totalFiles = before.node.changedFiles;
+		if (totalFiles == null || !Number.isSafeInteger(totalFiles) || totalFiles < 0) return unavailable;
+
+		const files = await reviewComparison(databaseId(before.repository), baseSha, headSha, transport).catch(
+			(ex: unknown) => {
+				if (ex instanceof RequestError && [404, 406, 409, 422, 500, 502, 503, 504].includes(ex.status)) {
+					return undefined;
+				}
+				throw ex;
+			},
+		);
+		if (
+			!files ||
+			files.length > Math.min(totalFiles, comparisonFileLimit) ||
+			(!files.length && totalFiles) ||
+			files.some(
+				file =>
+					!file?.filename ||
+					!file.status ||
+					!Number.isInteger(file.additions) ||
+					!Number.isInteger(file.deletions),
+			) ||
+			new Set(files.map(file => file.filename)).size !== files.length
+		) {
+			return unavailable;
+		}
+
+		const after = await readTarget(input, transport.graphql, { diff: true });
+		if (!after.ok) return after;
+		if (
+			after.repository.id !== before.repository.id ||
+			databaseId(after.repository) !== databaseId(before.repository) ||
+			after.node.baseRefOid !== baseSha ||
+			after.node.headRefOid !== headSha ||
+			after.node.baseRefName !== before.node.baseRefName ||
+			after.node.changedFiles !== totalFiles
+		) {
+			return { ok: false, reason: 'stale-diff' };
+		}
+
+		const start = (page - 1) * perPage;
+		if (page > 1 && start >= files.length) return { ok: false, reason: 'invalid-input' };
+
+		const parsed = files.map(parseReviewFile);
+		return {
+			ok: true,
+			baseSha: baseSha,
+			headSha: headSha,
+			page: page,
+			totalFiles: totalFiles,
+			fileLimit: comparisonFileLimit,
+			complete: files.length === totalFiles && parsed.every(file => !file.unavailable),
+			files: parsed.slice(start, start + perPage),
+			...(start + perPage < files.length && { nextPage: page + 1 }),
+		};
+	} catch (ex) {
+		return pullRequestWriteFailure(ex);
+	}
+}
+
 export async function getGitHubPullRequestReviews(
 	input: GitHubPullRequestWriteTarget,
 	transport: ReviewRequestTransport,
@@ -547,7 +671,7 @@ export async function getGitHubPullRequestReviews(
 	try {
 		const { graphql, origin } = transport;
 		return await readWithReviewSchema<PullRequestReviewsResult>(graphql, origin, async schema => {
-			const target = await readTarget(input, graphql, schema);
+			const target = await readTarget(input, graphql, { schema: schema });
 			if (!target.ok) return target;
 
 			const { node, pending, writable } = target;
@@ -604,6 +728,7 @@ export async function getGitHubPullRequestReviews(
 			return {
 				ok: true,
 				pullRequest: toSnapshot(node, origin),
+				...(!origin && { baseSha: node.baseRefOid }),
 				...(supported && { supportedActions: supported }),
 				reviews: reviews,
 				threads: threads,
@@ -826,6 +951,9 @@ function checkTarget(
 
 	if (input.action === 'submit') {
 		if (node.headRefOid !== input.expectedHeadSha) return { ok: false, reason: 'head-changed' };
+		if (input.expectedBaseSha !== undefined && input.expectedBaseSha !== node.baseRefOid) {
+			return { ok: false, reason: 'base-changed' };
+		}
 		if (node.viewerDidAuthor && input.event !== 'comment') return { ok: false, reason: 'forbidden' };
 
 		return undefined;
@@ -928,7 +1056,7 @@ async function preparePending(
 	let cursor: string | undefined;
 	let index = 0;
 	for (;;) {
-		const current = await readTarget(input, graphql, undefined, input, cursor);
+		const current = await readTarget(input, graphql, { action: input, draftCursor: cursor });
 		if (!current.ok) return current;
 		if (current.repository.id !== target.repository.id) return { ok: false, reason: 'not-found' };
 		if (
@@ -990,7 +1118,7 @@ async function prepare(
 		async schema => {
 			if (schema && !supportedAction(input, schema)) return { ok: false, reason: 'unsupported' };
 
-			let target = await readTarget(input, transport.graphql, schema, input);
+			let target = await readTarget(input, transport.graphql, { schema: schema, action: input });
 			if (!target.ok) return target;
 
 			const refusal = checkTarget(input, target, transport.origin);
@@ -1032,7 +1160,7 @@ async function prepare(
 					if (invalid) return invalid;
 				}
 
-				target = await readTarget(input, transport.graphql, schema, input);
+				target = await readTarget(input, transport.graphql, { schema: schema, action: input });
 				if (!target.ok) return target;
 				if (
 					target.node.id !== node.id ||
