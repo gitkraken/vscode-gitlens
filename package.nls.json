@@ -280,6 +280,7 @@
 	"command.gitlens.disconnectRemoteProvider.title": "Disconnect Remote Integration",
 	"command.gitlens.disconnectRemoteProvider:graph.title": "Disconnect Remote Integration",
 	"command.gitlens.disconnectRemoteProvider:views.title": "Disconnect Remote Integration",
+	"command.gitlens.editRemote:views.title": "Edit Remote...",
 	"command.gitlens.enableDebugLogging.title": "Enable Debug (Trace) Logging",
 	"command.gitlens.externalDiff.title": "Open Changes (difftool)",
 	"command.gitlens.externalDiff:commitDetails.title": "Open Changes (difftool)",

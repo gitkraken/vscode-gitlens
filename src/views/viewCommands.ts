@@ -1002,6 +1002,14 @@ export class ViewCommands implements Disposable {
 		return RemoteActions.remove(node.remote.repoPath, node.remote.name);
 	}
 
+	@command('gitlens.editRemote:views')
+	@debug()
+	private editRemote(node: RemoteNode): Promise<void> {
+		if (!node.is('remote')) return Promise.resolve();
+
+		return RemoteActions.edit(node.repo, node.remote);
+	}
+
 	@command('gitlens.publishBranch:views')
 	@debug()
 	private publishBranch(node: BranchNode | BranchTrackingStatusNode | WorktreeNode) {

@@ -2835,6 +2835,19 @@
 				]
 			}
 		},
+		"gitlens.editRemote:views": {
+			"label": "Edit Remote...",
+			"enablement": "!operationInProgress",
+			"menus": {
+				"view/item/context": [
+					{
+						"when": "viewItem =~ /gitlens:remote\\b/ && !listMultiSelection && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
+						"group": "6_gitlens_terminal",
+						"order": 0
+					}
+				]
+			}
+		},
 		"gitlens.enableDebugLogging": {
 			"label": "Enable Debug (Trace) Logging",
 			"commandPalette": true

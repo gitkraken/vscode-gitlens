@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds _Edit Remote..._ to a remote's context menu to update its URL without removing the remote ([#1019](https://github.com/gitkraken/vscode-gitlens/issues/1019)) thanks to [Anderson-YC](https://github.com/Anderson-YC)
+
 ### Changed
 
 - Changes page and section titles in GitLens views and editors to follow VS Code's title size ([#6663](https://github.com/gitkraken/vscode-gitlens/issues/6663))
