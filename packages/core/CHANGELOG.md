@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.84.1] - 2026-12-17
+
 ### Changed
 
 - Reads Linear issue trash status from the issue read itself instead of a second request for archived issues (plus/integrations)
@@ -1884,7 +1886,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.84.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.84.1...HEAD
+[0.84.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.84.0..releases/core/v0.84.1
 [0.84.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.83.2..releases/core/v0.84.0
 [0.83.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.83.1..releases/core/v0.83.2
 [0.83.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.83.0..releases/core/v0.83.1
