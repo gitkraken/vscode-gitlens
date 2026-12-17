@@ -49,7 +49,7 @@ export type GraphKeymapActions = {
 	activateSidebarPanel(panel: GraphSidebarPanel): void;
 	sidebarEnabled(): boolean;
 	toggleDisplayMode(mode: Exclude<GraphDisplayMode, 'graph'>): void;
-	gitHealthAvailable(): boolean;
+	healthAvailable(): boolean;
 	toggleMinimap(): void;
 	toggleSidebar(): void;
 	toggleDetails(e: CustomEvent<{ altKey?: boolean } | void>): void;
@@ -257,7 +257,7 @@ export function registerGraphKeymap(keymap: KeymapDispatcher<GraphKeymapScope>, 
 			id: 'modes.toggleHealth',
 			keys: ['alt+KeyH'],
 			scope: 'webviewGlobal',
-			when: [actions.gitHealthAvailable],
+			when: [actions.healthAvailable],
 			sheet: {
 				group: 'panels',
 				label: l10n.t('Toggle Repository Health'),

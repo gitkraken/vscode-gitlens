@@ -2329,6 +2329,31 @@ or
 }
 ```
 
+### graph/gitHealth/branchCleanup/completed
+
+> Sent when a branch and worktree cleanup run in Repository Health finishes (completed or cancelled)
+
+```typescript
+{
+  'cancelled': boolean,
+  'context.repository.closed': boolean,
+  'context.repository.folder.scheme': string,
+  'context.repository.id': string,
+  'context.repository.provider.id': string,
+  'context.repository.scheme': string,
+  'context.webview.host': 'editor' | 'panel' | 'view',
+  'context.webview.id': string,
+  'context.webview.instanceId': string,
+  'context.webview.type': string,
+  'items.deleted': number,
+  'items.failed': number,
+  'items.skipped': number,
+  'remotes.deleted': number,
+  'remotes.failed': number,
+  'remotes.skipped': number
+}
+```
+
 ### graph/gitHealth/closed
 
 > Sent when the Graph leaves Repository Health display mode (close button, sidebar rail, external search request, etc.)
@@ -2344,7 +2369,7 @@ or
   'context.webview.id': string,
   'context.webview.instanceId': string,
   'context.webview.type': string,
-  'tab': 'optimizations' | 'overview'
+  'tab': 'branches' | 'optimizations' | 'overview'
 }
 ```
 
@@ -2363,7 +2388,7 @@ or
   'context.webview.id': string,
   'context.webview.instanceId': string,
   'context.webview.type': string,
-  'tab': 'optimizations' | 'overview'
+  'tab': 'branches' | 'optimizations' | 'overview'
 }
 ```
 
@@ -2382,8 +2407,8 @@ or
   'context.webview.id': string,
   'context.webview.instanceId': string,
   'context.webview.type': string,
-  'tab.new': 'optimizations' | 'overview',
-  'tab.old': 'optimizations' | 'overview'
+  'tab.new': 'branches' | 'optimizations' | 'overview',
+  'tab.old': 'branches' | 'optimizations' | 'overview'
 }
 ```
 

@@ -8,10 +8,10 @@ import type { TreemapMode } from '../../../../plus/treemap/protocol.js';
 import { emitTelemetrySentEvent } from '../../../shared/telemetry.js';
 import { graphStateContext } from '../context.js';
 import { getSelectedRepo } from '../utils/repository.utils.js';
+import type { GraphModeSwitcherChangeDetail, GraphModeSwitcherItem } from './gl-graph-mode-switcher.js';
 import type { GraphVisualizationKey } from './visualizations.utils.js';
 import { getEffectiveVisualizationKey } from './visualizations.utils.js';
-import '@gitlens/components/components/codeIcon.js';
-import '@gitlens/components/components/overlays/tooltip.js';
+import './gl-graph-mode-switcher.js';
 
 /** Flat enumeration of the visualizations the switcher offers. Each entry collapses the two-axis
  *  (mode × treemapMode) state into a single key, so the UI is one button group instead of two nested
@@ -64,61 +64,6 @@ export class GlGraphVisualizationsSwitcher extends SignalWatcher(LitElement) {
 	static override styles = css`
 		:host {
 			display: inline-flex;
-			gap: var(--gl-space-2);
-			align-items: center;
-			padding: var(--gl-space-2);
-			background: var(--vscode-editorWidget-background, transparent);
-			border-radius: var(--gl-radius-sm);
-		}
-
-		.visualization-tablist {
-			display: contents;
-		}
-
-		.visualization-button {
-			display: inline-flex;
-			align-items: center;
-			justify-content: center;
-			padding: var(--gl-space-4) var(--gl-space-6);
-			font: inherit;
-			color: var(--vscode-descriptionForeground);
-			appearance: none;
-			cursor: pointer;
-			background: none;
-			border: var(--gl-border-width) solid transparent;
-			border-radius: var(--gl-radius-sm);
-			--code-icon-size: 1.6rem;
-		}
-
-		.visualization-button:hover:not(:disabled) {
-			color: var(--vscode-foreground);
-			background: var(--gl-color-action-quiet-bg-hover);
-		}
-
-		/* High-contrast hover cue; toolbar.hoverOutline is unset outside HC. Not while focused, so the focus ring wins */
-		.visualization-button:not(:disabled, :focus-visible):hover {
-			outline: var(--gl-border-width) dashed var(--gl-color-action-quiet-outline-hover);
-			outline-offset: -1px;
-		}
-
-		.visualization-button[aria-pressed='true'] {
-			color: var(--vscode-button-foreground, var(--vscode-foreground));
-			background: var(--vscode-button-background);
-			border-color: var(--vscode-button-background);
-		}
-
-		.visualization-button[aria-pressed='true']:hover {
-			background: var(--vscode-button-hoverBackground, var(--vscode-button-background));
-		}
-
-		.visualization-button:focus-visible {
-			outline: var(--gl-border-width) solid var(--gl-color-border-focus);
-			outline-offset: 1px;
-		}
-
-		.visualization-button:disabled {
-			cursor: not-allowed;
-			opacity: 0.45;
 		}
 	`;
 
@@ -178,39 +123,33 @@ export class GlGraphVisualizationsSwitcher extends SignalWatcher(LitElement) {
 		});
 	}
 
-	private renderButton(
-		key: VisualizationKey,
-		active: VisualizationKey,
-		disabled: boolean,
-		disabledMessage: string | undefined,
-	) {
-		const config = visualizationConfigs[key];
-		const selected = key === active;
-		const tooltipContent = disabled ? (disabledMessage ?? config.label) : config.label;
-		return html`<gl-tooltip placement="bottom" content=${tooltipContent} .distance=${6}>
-			<button
-				class="visualization-button"
-				aria-pressed=${selected ? 'true' : 'false'}
-				aria-label=${config.label}
-				?disabled=${disabled}
-				@click=${() => this.select(key)}
-			>
-				<code-icon icon=${config.icon}></code-icon>
-			</button>
-		</gl-tooltip>`;
-	}
+	private readonly onChange = (e: CustomEvent<GraphModeSwitcherChangeDetail>): void => {
+		const key = visualizationOrder.find(k => k === e.detail.key);
+		if (key == null) return;
+
+		this.select(key);
+	};
 
 	override render(): unknown {
-		const active = this.activeKey;
 		const commitsUnavailable = this.commitsUnavailable;
+		const items = visualizationOrder.map((key): GraphModeSwitcherItem => {
+			const config = visualizationConfigs[key];
+			const disabled = key === 'treemap-commits' && commitsUnavailable;
+			return {
+				key: key,
+				icon: config.icon,
+				label: config.label,
+				disabled: disabled,
+				disabledLabel: disabled ? l10n.t('Commit history is unavailable for virtual repositories') : undefined,
+			};
+		});
 
-		return html`<div role="group" aria-label=${l10n.t('Visualization')} class="visualization-tablist">
-			${visualizationOrder.map(key => {
-				const disabled = key === 'treemap-commits' && commitsUnavailable;
-				const disabledMessage = disabled ? 'Commit history is unavailable for virtual repositories' : undefined;
-				return this.renderButton(key, active, disabled, disabledMessage);
-			})}
-		</div>`;
+		return html`<gl-graph-mode-switcher
+			label=${l10n.t('Visualization')}
+			active=${this.activeKey}
+			.items=${items}
+			@gl-graph-mode-switcher-change=${this.onChange}
+		></gl-graph-mode-switcher>`;
 	}
 }
 

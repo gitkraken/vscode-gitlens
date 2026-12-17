@@ -17,6 +17,7 @@ import { getAgentExtension } from '../../agents/utils/-webview/agentExtensions.j
 import { resumeAgentSessionInTerminal } from '../../agents/utils/-webview/agentResume.js';
 import type { StoredClaudeLiveListingState } from '../../constants.storage.js';
 import type { Container } from '../../container.js';
+import { BranchCleanupService } from '../../git/branchCleanupService.js';
 import type { GlGitProvider } from '../../git/gitProvider.js';
 import type { RepositoryLocationProvider } from '../../git/location/repositorylocationProvider.js';
 import { showClaudeLiveListingBlockedWarningMessage } from '../../messages.js';
@@ -34,6 +35,7 @@ import { GkCliService } from './gk/cli/gkCliService.js';
 import { runCLICommand } from './gk/cli/utils.js';
 import { GkMcpService } from './gk/mcp/gkMcpService.js';
 
+export type { BranchCleanupService } from '../../git/branchCleanupService.js';
 export type { ClaudeLiveListingGuard } from './agents/claudeLiveListingGuard.js';
 export type { GkCliService } from './gk/cli/gkCliService.js';
 export type { GkMcpService } from './gk/mcp/gkMcpService.js';
@@ -112,6 +114,10 @@ export function getGkCliService(container: Container): GkCliService {
 
 export function getGkMcpService(container: Container, gkCli: GkCliService): GkMcpService {
 	return new GkMcpService(container, gkCli);
+}
+
+export function getBranchCleanupService(container: Container): BranchCleanupService {
+	return new BranchCleanupService(container);
 }
 
 export function getClaudeLiveListingGuard(container: Container): ClaudeLiveListingGuard {
