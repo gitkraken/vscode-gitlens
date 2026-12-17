@@ -196,6 +196,8 @@ type PendingNode = Pick<ReviewNode, 'id' | 'state' | 'body' | 'commit'> & {
 };
 type TargetNode = PullRequestNode & {
 	changedFiles?: number;
+	baseRef?: { target: { oid: string } | null } | null;
+	headRef?: { target: { oid: string } | null } | null;
 	__typename: string;
 	baseRefOid: string;
 	viewerDidAuthor: boolean;
@@ -203,6 +205,7 @@ type TargetNode = PullRequestNode & {
 };
 type Target = {
 	ok: true;
+	baseSha?: string;
 	repository: RepositoryNode & { fullDatabaseId?: string; databaseId?: number };
 	node: TargetNode;
 	pending: boolean;
@@ -265,6 +268,7 @@ async function readTarget(
 				__typename
 				... on PullRequest {
 					${pullRequestFields} ${diff ? 'changedFiles' : ''}
+					${schema ? '' : 'baseRef { target { oid } } headRef { target { oid } }'}
 					${!schema || schema.pr.has('baseRefOid') ? 'baseRefOid' : ''} ${!schema || schema.pr.has('viewerDidAuthor') ? 'viewerDidAuthor' : ''}
 					pending: reviews(first: 1, states: [PENDING]) { nodes { ${pendingFields} } }
 				}
@@ -305,10 +309,24 @@ async function readTarget(
 		return { ok: false, reason: 'unknown' };
 	}
 
+	const live = !schema && node.state === 'OPEN';
+	const base = live ? node.baseRef?.target?.oid : node.baseRefOid;
+	const currentHead = !live || node.headRef?.target?.oid === node.headRefOid;
+	if (live) {
+		if (
+			action?.action === 'add-pending-comment' ||
+			(action?.action === 'submit' && (action.comments?.length || action.expectedBaseSha !== undefined))
+		) {
+			if (!currentHead) return { ok: false, reason: 'head-changed' };
+			if (!base) return { ok: false, reason: 'base-changed' };
+		}
+	}
+
 	return {
 		ok: true,
 		repository: repository,
-		node: node,
+		node: base && base !== node.baseRefOid ? { ...node, baseRefOid: base } : node,
+		baseSha: currentHead ? base : undefined,
 		entity: entity,
 		pending: node.pending.nodes.some(r => r.viewerDidAuthor),
 		writable: isRepositoryWritable(repository),
@@ -598,7 +616,7 @@ export async function getGitHubPullRequestDiff(
 	try {
 		const before = await readTarget(input, transport.graphql, { diff: true });
 		if (!before.ok) return before;
-		if (before.node.baseRefOid !== baseSha || before.node.headRefOid !== headSha) {
+		if (before.baseSha !== baseSha || before.node.headRefOid !== headSha) {
 			return { ok: false, reason: 'stale-diff' };
 		}
 
@@ -634,7 +652,7 @@ export async function getGitHubPullRequestDiff(
 		if (
 			after.repository.id !== before.repository.id ||
 			databaseId(after.repository) !== databaseId(before.repository) ||
-			after.node.baseRefOid !== baseSha ||
+			after.baseSha !== baseSha ||
 			after.node.headRefOid !== headSha ||
 			after.node.baseRefName !== before.node.baseRefName ||
 			after.node.changedFiles !== totalFiles
@@ -728,7 +746,7 @@ export async function getGitHubPullRequestReviews(
 			return {
 				ok: true,
 				pullRequest: toSnapshot(node, origin),
-				...(!origin && { baseSha: node.baseRefOid }),
+				...(!origin && target.baseSha && { baseSha: target.baseSha }),
 				...(supported && { supportedActions: supported }),
 				reviews: reviews,
 				threads: threads,
