@@ -190,17 +190,6 @@ async function dismissHover(page: Page): Promise<void> {
 	await expect(page.locator('.context-view .hover-contents')).toBeHidden({ timeout: MaxTimeout });
 }
 
-async function collapseOtherSideBarPanes(vscode: VSCodeInstance): Promise<void> {
-	const headers = vscode.gitlens.sidebar.locator.locator('.pane-header:not([aria-label="GitLens Section"])');
-	const expanded = headers.and(vscode.page.locator('[aria-expanded="true"]'));
-	for (const label of await expanded.evaluateAll(els => els.map(e => e.getAttribute('aria-label') ?? ''))) {
-		const header = headers.and(vscode.page.locator(`[aria-label="${label}"]`));
-		await header.locator('.title').click();
-		await expect(header).toHaveAttribute('aria-expanded', 'false', { timeout: MaxTimeout });
-	}
-	await expect(expanded).toHaveCount(0, { timeout: MaxTimeout });
-}
-
 async function expandWhile(row: Locator, check: () => Promise<void>): Promise<void> {
 	await row.click();
 	await expect(row).toHaveAttribute('aria-expanded', 'true', { timeout: MaxTimeout });
@@ -217,7 +206,7 @@ test.describe('Worktrees view', () => {
 		await vscode.gitlens.showWorktreesView();
 		await expect(rowNamed(vscode, 'feature')).toBeVisible({ timeout: MaxTimeout * 3 });
 		// KEEP: the GitLens pane shares Source Control with other panes and is too short to render a worktree's children
-		await collapseOtherSideBarPanes(vscode);
+		await vscode.gitlens.collapseOtherSideBarPanes();
 	});
 
 	test.beforeEach(async ({ vscode }) => {
