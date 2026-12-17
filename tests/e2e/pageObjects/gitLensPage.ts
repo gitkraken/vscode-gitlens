@@ -289,6 +289,15 @@ export class GitLensPage extends VSCodePage {
 					.click({ timeout: ShortTimeout * 2 });
 			}
 			await expect(expanded).toHaveCount(0, { timeout: ShortTimeout });
+			// KEEP: a sibling pane can render after the GitLens pane shows, so none may expand for a while after
+			const late = await expanded
+				.first()
+				.waitFor({ timeout: ShortTimeout * 2 })
+				.then(
+					() => true,
+					() => false,
+				);
+			if (late) throw new Error('a side bar pane expanded after the others were collapsed');
 		})
 			.toPass({ timeout: MaxTimeout })
 			.catch((ex: unknown) => {
