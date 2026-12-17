@@ -1116,7 +1116,10 @@ export class LinearIntegration extends IssuesIntegration<IssuesCloudHostIntegrat
 		const api = await this.getProvidersApi();
 		const token = toTokenWithInfo(this.id, session);
 		const issue = await api.getIssue(token, { resourceId: resourceId, number: id });
-		if (issue?.closedDate != null && (await api.getLinearIssueTrashed(token, issue.id))) return undefined;
+		if (issue?.trashed === true) return undefined;
+		if (issue?.closedDate != null && issue.trashed == null) {
+			throw new Error('Linear did not return trash status for the requested archived issue');
+		}
 
 		return issue;
 	}

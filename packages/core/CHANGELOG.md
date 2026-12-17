@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- Reads Linear issue trash status from the issue read itself instead of a second request for archived issues (plus/integrations)
+
 ## [0.84.0] - 2026-12-17
 
 ### Added
