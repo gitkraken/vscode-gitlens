@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-17
+
+### Added
+
+- Adds Jira Cloud and Jira Data Center support to `searchIssuesPage`: free-text search across a site's projects, narrowed by project, site, state and the `assigned` relationship (plus/integrations) ([#5958](https://github.com/gitkraken/vscode-gitlens/issues/5958))
+
 ## [0.83.2] - 2026-12-17
 
 ### Fixed
@@ -19,7 +25,6 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Added
 
 - Adds `getPullRequestDiff` for paged GitHub.com review hunks and `expectedBaseSha` for inline submissions (plus/integrations) ([#6643](https://github.com/gitkraken/vscode-gitlens/issues/6643))
-- Adds Jira Cloud and Jira Data Center support to `searchIssuesPage`: free-text search across a site's projects, narrowed by project, site, state and the `assigned` relationship (plus/integrations) ([#5958](https://github.com/gitkraken/vscode-gitlens/issues/5958))
 
 ## [0.82.0] - 2026-12-16
 
@@ -1875,7 +1880,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.83.2...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.84.0...core
+[0.84.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.83.2..releases/core/v0.84.0
 [0.83.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.83.1..releases/core/v0.83.2
 [0.83.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.83.0..releases/core/v0.83.1
 [0.83.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.82.0..releases/core/v0.83.0
