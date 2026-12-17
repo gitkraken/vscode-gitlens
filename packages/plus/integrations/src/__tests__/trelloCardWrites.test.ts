@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { suite, teardown, test } from 'mocha';
 import { RequestRateLimitError } from '@gitlens/git/errors.js';
 import { Emitter } from '@gitlens/utils/event.js';
@@ -213,40 +214,55 @@ suite('Trello card writes', () => {
 		fixture = undefined;
 	});
 
-	test('requires a nonempty app key in the pinned session acceptance policy', async () => {
-		const service = createIntegrationService(createFakeRuntime());
-		try {
-			const integration = await service.get(providerId);
-			assert.ok(integration instanceof TrelloIntegration);
-			let policy: ((session: ProviderAuthenticationSession) => boolean) | undefined;
-			stubPinnedSession(integration, async (_connection, _isSelectionCurrent, accept) => {
-				policy = accept;
-				return undefined;
-			});
-			assert.equal(
-				await integration.getCardWriteConnection(
-					{ id: 'selected', cloud: true, integrationId: providerId, scopes: '' },
+	for (const [label, appKey] of [
+		['missing', undefined],
+		['empty', ''],
+		['valid', 'key'],
+	] as const) {
+		test(`applies the pinned session acceptance policy before tracking (${label} app key)`, async () => {
+			const service = createIntegrationService(createFakeRuntime());
+			try {
+				const session: ProviderAuthenticationSession = {
+					id: scope.connectionId,
+					accessToken: 'token',
+					account: { id: member.id, label: 'Selected' },
+					scopes: [],
+					cloud: true,
+					type: 'oauth',
+					domain: 'trello.com',
+					...(appKey !== undefined ? { appKey: appKey } : {}),
+				};
+				await service['configuredIntegrationService'].storeSession(providerId, session);
+				const integration = await service.get(providerId);
+				assert.ok(integration instanceof TrelloIntegration);
+				const trackWriteSession = mock.method(
+					integration as unknown as { trackWriteSession: TrelloIntegration['trackWriteSession'] },
+					'trackWriteSession',
+				);
+				const trackStoredSession = mock.method(service['authenticationService'], 'trackStoredSession');
+				const connection = await integration.getCardWriteConnection(
+					{ id: session.id, cloud: true, integrationId: providerId, scopes: '' },
 					() => true,
-				),
-				undefined,
-			);
-			assert.ok(policy);
-			const session: ProviderAuthenticationSession = {
-				id: 'selected',
-				accessToken: 'token',
-				account: { id: member.id, label: 'Selected' },
-				scopes: [],
-				cloud: true,
-				type: 'oauth',
-				domain: 'trello.com',
-			};
-			assert.equal(policy(session), false);
-			assert.equal(policy({ ...session, appKey: '' }), false);
-			assert.equal(policy({ ...session, appKey: 'key' }), true);
-		} finally {
-			service.dispose();
-		}
-	});
+				);
+
+				if (appKey) {
+					assert.equal(connection?.appKey, appKey);
+					assert.equal(connection.accessToken, session.accessToken);
+					assert.equal(trackWriteSession.mock.callCount(), 1);
+					assert.ok(trackStoredSession.mock.callCount() > 0);
+				} else {
+					assert.equal(connection, undefined);
+					assert.deepEqual(
+						{ write: trackWriteSession.mock.callCount(), stored: trackStoredSession.mock.callCount() },
+						{ write: 0, stored: 0 },
+					);
+				}
+			} finally {
+				mock.restoreAll();
+				service.dispose();
+			}
+		});
+	}
 
 	test('refuses a pinned session without an app key and preserves a valid connection', async () => {
 		const service = createIntegrationService(createFakeRuntime());
@@ -301,7 +317,7 @@ suite('Trello card writes', () => {
 	test('refuses a session without an app key before provider requests', async () => {
 		fixture = await setup(undefined, undefined, { appKey: undefined });
 		assert.deepEqual(await fixture.manager.deleteTrelloCard(deletion), refused('no-connection'));
-		assert.deepEqual(fixture.calls, []);
+		assert.deepEqual(fixture.requests, []);
 	});
 
 	test('refuses a read with a malformed expected account before provider requests', async () => {
