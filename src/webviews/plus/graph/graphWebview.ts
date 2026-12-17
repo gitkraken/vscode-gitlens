@@ -28,6 +28,7 @@ import { RemoteResourceType } from '@gitlens/git/models/remoteResource.js';
 import { uncommitted } from '@gitlens/git/models/revision.js';
 import type { SearchQuery } from '@gitlens/git/models/search.js';
 import { getLocalBranchByUpstream } from '@gitlens/git/utils/branch.utils.js';
+import type { BranchCleanupDeleteRequest, BranchCleanupDeleteResult } from '@gitlens/git/utils/branchCleanup.utils.js';
 import { getLastFetchedUpdateInterval } from '@gitlens/git/utils/fetch.utils.js';
 import { isConflictStatus } from '@gitlens/git/utils/fileStatus.utils.js';
 import { normalizeHiddenRefPatterns } from '@gitlens/git/utils/hiddenRefs.utils.js';
@@ -304,7 +305,7 @@ import type {
 	SidebarWorktreeChange,
 	State,
 } from './protocol.js';
-import { normalizeHealthTab, normalizeVisualizationMode } from './protocol.js';
+import { getStateHealthTab, normalizeVisualizationMode } from './protocol.js';
 import type { GraphWebviewShowingArgs } from './registration.js';
 
 export interface SelectedRowState {
@@ -662,6 +663,16 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			// Bridge the host-side health signal onto the RPC event, carrying the repo path so the
 			// view can filter to the one it's showing instead of re-fetching on every repo's change.
 			this.container.gitHealth.onDidChange(repoPath => this._gitHealthChangedEvent.fire({ repoPath: repoPath })),
+			...(this.container.branchCleanup != null
+				? [
+						this.container.branchCleanup.onDidChange(repoPath =>
+							this._branchCleanupChangedEvent.fire({ repoPath: repoPath }),
+						),
+						this.container.branchCleanup.onDidChangeDeleteProgress(e =>
+							this._branchCleanupDeleteProgressEvent.fire(e),
+						),
+					]
+				: []),
 			this.container.subscription.onDidChangeFeaturePreview(this.onFeaturePreviewChanged, this),
 			this.container.git.onDidChangeMergeTargets(e => this._mergeTarget.onMergeTargetsChanged(e)),
 			// The bar's primary continue swaps between automatic/manual with the session
@@ -1165,6 +1176,14 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	// `signal` (not `save-last`): the view re-fetches on receipt, so coalescing a burst of
 	// probe/apply/revert changes for the same repo into one wake-up is exactly the desired behavior.
 	private readonly _gitHealthChangedEvent = createRpcEvent<{ repoPath: string }>('gitHealthChanged', 'signal');
+	private readonly _branchCleanupChangedEvent = createRpcEvent<{ repoPath: string }>(
+		'branchCleanupChanged',
+		'signal',
+	);
+	private readonly _branchCleanupDeleteProgressEvent = createRpcEvent<BranchCleanupDeleteResult>(
+		'branchCleanupDeleteProgress',
+		'save-last',
+	);
 	// `signal`: the toolbar command that fires this is only reachable from a visible graph, so there is
 	// no cold/hidden path to buffer for.
 	private readonly _requestShowFeedbackEvent = createRpcEvent<DidRequestShowFeedbackParams>(
@@ -1378,6 +1397,17 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 				dismissBanner: repoPath => this.container.gitHealth.dismissBanner(repoPath),
 				markHealthViewVisited: repoPath => this.container.gitHealth.markHealthViewVisited(repoPath),
 				onHealthChanged: this._gitHealthChangedEvent.subscribe(buffer, tracker),
+			},
+			branchCleanup: {
+				getSummary: (repoPath, signal) =>
+					this.container.branchCleanup?.getSummary(repoPath, signal) ?? Promise.resolve(undefined),
+				scan: (repoPath, signal) =>
+					this.container.branchCleanup?.scan(repoPath, signal) ?? Promise.resolve(undefined),
+				delete: (repoPath, request, signal) => this.onBranchCleanupDelete(repoPath, request, signal),
+				getLastDeleteResult: repoPath =>
+					Promise.resolve(this.container.branchCleanup?.getLastDeleteResult(repoPath)),
+				onChanged: this._branchCleanupChangedEvent.subscribe(buffer, tracker),
+				onDeleteProgress: this._branchCleanupDeleteProgressEvent.subscribe(buffer, tracker),
 			},
 			feedback: {
 				send: input => this.onSendFeedback(input),
@@ -3156,6 +3186,27 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 	/** Fires the toolbar's "open the Send Feedback dialog" push — see {@link GraphFeedbackService}. */
 	showFeedback(): void {
 		this._requestShowFeedbackEvent.fire({ source: 'toolbar' });
+	}
+
+	private async onBranchCleanupDelete(
+		repoPath: string,
+		request: BranchCleanupDeleteRequest,
+		signal: AbortSignal | undefined,
+	): Promise<BranchCleanupDeleteResult | undefined> {
+		const result = await this.container.branchCleanup?.delete(repoPath, request, signal);
+		if (result != null) {
+			const { totals } = result;
+			this.host.sendTelemetryEvent('graph/gitHealth/branchCleanup/completed', {
+				'items.deleted': totals.deleted,
+				'items.failed': totals.failed,
+				'items.skipped': totals.skipped,
+				'remotes.deleted': totals.remotesDeleted,
+				'remotes.failed': totals.remotesFailed,
+				'remotes.skipped': totals.remotesSkipped,
+				cancelled: result.cancelled,
+			});
+		}
+		return result;
 	}
 
 	/** RPC handler for the Send Feedback dialog's submit — sends the record, opens a prefilled GitHub
@@ -5514,6 +5565,8 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			// the view would render an all-clear for a repository it never actually examined.
 			gitHealthAvailable:
 				this.repository?.git.maintenance != null && configuration.get('gitOptimizations.enabled') === true,
+			branchCleanupAvailable:
+				this.repository != null && this.container.branchCleanup?.supports(this.repository) === true,
 			activityDecay: configuration.get('graph.experimental.visualizations.activityDecay') ?? '5m',
 			activityDecayMs: activityDecayToMs(
 				configuration.get('graph.experimental.visualizations.activityDecay') ?? '5m',
@@ -6462,7 +6515,7 @@ export class GraphWebviewProvider implements WebviewProvider<State, State, Graph
 			displayMode: this._pendingHealthTab != null ? 'health' : undefined,
 			visualizationMode: normalizeVisualizationMode(storedGraphState?.visualizationMode),
 			treemapMode: storedGraphState?.treemap?.mode,
-			healthTab: this._pendingHealthTab ?? normalizeHealthTab(storedGraphState?.healthTab),
+			healthTab: getStateHealthTab(this._pendingHealthTab, storedGraphState?.healthTab, bootstrap === true),
 		};
 		// Only the bootstrap build emits the side bar slice, so only it may consume the pending panel —
 		// clearing it on a refresh would drop the request. It's set only while `loading`, so a bootstrap

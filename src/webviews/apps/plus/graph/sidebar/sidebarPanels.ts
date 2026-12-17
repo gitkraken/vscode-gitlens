@@ -26,11 +26,11 @@ export type SidebarRailEntry =
 	| { kind: 'panel'; panel: GraphSidebarPanel }
 	| { kind: 'displayMode'; mode: Exclude<GraphDisplayMode, 'graph'> };
 
-export function visibleSidebarRailEntries(virtual: boolean, gitHealthAvailable: boolean): readonly SidebarRailEntry[] {
+export function visibleSidebarRailEntries(virtual: boolean, healthAvailable: boolean): readonly SidebarRailEntry[] {
 	const entries: SidebarRailEntry[] = visibleSidebarPanels(virtual).map(panel => ({ kind: 'panel', panel: panel }));
 	entries.push({ kind: 'displayMode', mode: 'kanban' });
 	entries.push({ kind: 'displayMode', mode: 'visualizations' });
-	if (gitHealthAvailable) {
+	if (healthAvailable) {
 		entries.push({ kind: 'displayMode', mode: 'health' });
 	}
 	return entries;

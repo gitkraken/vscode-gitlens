@@ -435,11 +435,21 @@ export function normalizeVisualizationMode(mode: string | undefined): Visualizat
 	}
 }
 
-export const graphHealthTabs = ['overview', 'optimizations'] as const;
+export const graphHealthTabs = ['overview', 'branches', 'optimizations'] as const;
 export type GraphHealthTab = (typeof graphHealthTabs)[number];
 
 export function normalizeHealthTab(tab: string | undefined): GraphHealthTab {
 	return graphHealthTabs.find(t => t === tab) ?? 'overview';
+}
+
+export function getStateHealthTab(
+	pending: GraphHealthTab | undefined,
+	stored: string | undefined,
+	bootstrap: boolean,
+): GraphHealthTab | undefined {
+	if (pending != null) return pending;
+
+	return bootstrap ? normalizeHealthTab(stored) : undefined;
 }
 
 /** Aliased from the canonical treemap protocol so both the storage type and the graph state refer
@@ -902,6 +912,7 @@ export interface GraphComponentConfig {
 	 * since it would render with nothing to report and every lever unavailable.
 	 */
 	gitHealthAvailable?: boolean;
+	branchCleanupAvailable?: boolean;
 	/** Raw setting value for the Activity-mode treemap decay window — drives the picker selection. */
 	activityDecay?: GraphActivityDecay;
 	/** Resolved decay window (ms) for the Activity-mode treemap heatmap. Drives how long a file's

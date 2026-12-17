@@ -14,6 +14,12 @@ import type { GitGraphRowKind } from '@gitlens/git/models/graph.js';
 import type { GitGraphSessionMoreResult } from '@gitlens/git/models/graphSession.js';
 import type { GitCommitSearchContext, SearchQuery } from '@gitlens/git/models/search.js';
 import type { GitHealthDetails, GitMaintenanceTask, GitOptimizationId } from '@gitlens/git/providers/maintenance.js';
+import type {
+	BranchCleanupDeleteRequest,
+	BranchCleanupDeleteResult,
+	BranchCleanupScan,
+	BranchCleanupSummary,
+} from '@gitlens/git/utils/branchCleanup.utils.js';
 import type { ConflictKind } from '@gitlens/git/utils/conflictResolution.utils.js';
 import type { GraphBranchesVisibility } from '../../../config.js';
 import type { GlCommands } from '../../../constants.commands.js';
@@ -1686,6 +1692,20 @@ export interface GraphHealthService {
 	readonly onHealthChanged: RpcEventSubscription<{ repoPath: string }>;
 }
 
+export interface GraphBranchCleanupService {
+	getSummary(repoPath: string, signal?: AbortSignal): Promise<BranchCleanupSummary | undefined>;
+	scan(repoPath: string, signal?: AbortSignal): Promise<BranchCleanupScan | undefined>;
+	delete(
+		repoPath: string,
+		request: BranchCleanupDeleteRequest,
+		signal?: AbortSignal,
+	): Promise<BranchCleanupDeleteResult | undefined>;
+	getLastDeleteResult(repoPath: string): Promise<BranchCleanupDeleteResult | undefined>;
+
+	readonly onChanged: RpcEventSubscription<{ repoPath: string }>;
+	readonly onDeleteProgress: RpcEventSubscription<BranchCleanupDeleteResult>;
+}
+
 /**
  * Host→app navigation plane: the WARM pushes that steer an already-open graph — enter a mode, focus a
  * branch, open compare/timeline, switch visualization or sidebar panel.
@@ -1816,6 +1836,7 @@ export interface GraphServices extends SharedWebviewServices {
 	readonly filters: GraphFiltersService;
 	readonly graphInspect: GraphInspectService;
 	readonly graphHealth: GraphHealthService;
+	readonly branchCleanup: GraphBranchCleanupService;
 	readonly feedback: GraphFeedbackService;
 	readonly launchpad: GraphLaunchpadService;
 	readonly navigation: GraphNavigationService;

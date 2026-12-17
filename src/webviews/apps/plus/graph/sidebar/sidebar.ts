@@ -9,13 +9,16 @@ import { ifDefined } from 'lit/directives/if-defined.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { focusOutlineButton } from '@gitlens/components/components/styles/lit/a11y.css.js';
 import { RovingTabindexController } from '@gitlens/components/controllers/rovingTabindex.js';
-import { formatPlural } from '@gitlens/utils/plural.js';
+import type { BranchCleanupSummary } from '@gitlens/git/utils/branchCleanup.utils.js';
 import type { OnboardingKeys } from '../../../../../constants.onboarding.js';
 import type { GraphDisplayMode, GraphSidebarPanel } from '../../../../plus/graph/protocol.js';
 import { filterAgentSessionsForFamily } from '../../../shared/agentUtils.js';
 import { emitTelemetrySentEvent } from '../../../shared/telemetry.js';
 import { graphStateContext } from '../context.js';
-import { getEffectiveDisplayMode } from '../utils/displayMode.utils.js';
+import { getEffectiveDisplayMode, isRepositoryHealthAvailable } from '../utils/displayMode.utils.js';
+import { getSelectedRepoPath } from '../utils/repository.utils.js';
+import type { HealthToggleStatKind } from './displayModeTooltip.utils.js';
+import { getHealthToggleAriaLabel, getHealthToggleStats } from './displayModeTooltip.utils.js';
 import { sidebarActionsContext } from './sidebarContext.js';
 import type { SidebarRailEntry } from './sidebarPanels.js';
 import { visibleSidebarRailEntries } from './sidebarPanels.js';
@@ -62,6 +65,12 @@ interface DisplayModeToggle {
 	/** When set, the toggle carries a "new" dot until the user first interacts with it. */
 	onboardingKey?: OnboardingKeys;
 }
+
+const healthToggleStatIcons: Record<HealthToggleStatKind, string> = {
+	suggested: 'heart',
+	safe: 'git-branch',
+	review: 'warning',
+};
 
 const displayModeToggleByMode: Record<Exclude<GraphDisplayMode, 'graph'>, DisplayModeToggle> = {
 	kanban: {
@@ -258,6 +267,28 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			--button-foreground: var(--gl-color-action-quiet-fg);
 		}
 
+		.display-mode-toggle .health-count {
+			position: absolute;
+			inset-inline-end: -0.3rem;
+			top: -0.2rem;
+			min-width: 1.1rem;
+			height: 1.1rem;
+			padding: 0 0.2rem;
+			font-size: 0.8rem;
+			font-weight: var(--gl-font-weight-semibold);
+			line-height: 1.1rem;
+			color: var(--vscode-activityBarBadge-foreground);
+			text-align: center;
+			pointer-events: none;
+			background: var(--vscode-activityBarBadge-background);
+			border-radius: var(--gl-radius-circle);
+		}
+
+		:host-context(.vscode-high-contrast:not(.vscode-high-contrast-light)) .display-mode-toggle .health-count {
+			color: var(--vscode-editor-background);
+			background: var(--vscode-foreground);
+		}
+
 		.display-mode-toggle .health-dot {
 			position: absolute;
 			inset-inline-end: 0.1rem;
@@ -269,8 +300,6 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			border-radius: var(--gl-radius-circle);
 		}
 
-		/* Rich tooltip content for the evidence-dot path — the plain tooltip strings need no styling
-   of their own, only the appended "suggested" hint line. */
 		.toggle-tooltip__hint {
 			display: flex;
 			gap: var(--gl-space-4);
@@ -380,7 +409,7 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 
 	private get railEntries(): readonly SidebarRailEntry[] {
 		const repo = this._state.repositories?.find(item => item.id === this._state.selectedRepository);
-		return visibleSidebarRailEntries(repo?.virtual ?? false, this._state.config?.gitHealthAvailable === true);
+		return visibleSidebarRailEntries(repo?.virtual ?? false, isRepositoryHealthAvailable(this._state.config));
 	}
 
 	/** The selected repo's family path (`commonPath ?? path`), for scoping the agents badge count
@@ -458,7 +487,10 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 	private toggleReserve = 0;
 
 	override render(): unknown {
-		const displayMode = getEffectiveDisplayMode(this._state.displayMode, this._state.config?.gitHealthAvailable);
+		const displayMode = getEffectiveDisplayMode(
+			this._state.displayMode,
+			isRepositoryHealthAvailable(this._state.config),
+		);
 		const isGraphMode = displayMode === 'graph';
 		const visible = this.visibleIcons;
 		const overflowAt = this.overflowFromIndex;
@@ -538,42 +570,64 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 		const banner = toggle.mode === 'health' ? this._state.gitHealthBanner : undefined;
 		const suggestedCount = banner?.suggestedCount ?? 0;
 		const showHint = this._state.config?.gitHealthAvailable === true && suggestedCount > 0;
-		const showEvidenceDot = showHint && banner?.indicator === true;
+		const cleanup = toggle.mode === 'health' ? this.getCleanupCounts() : undefined;
+		const safeCount = cleanup?.safe ?? 0;
+		const showEvidenceDot = safeCount === 0 && showHint && banner?.indicator === true;
+
+		const stats = getHealthToggleStats({
+			suggested: showHint ? suggestedCount : 0,
+			safe: safeCount,
+			review: cleanup?.review ?? 0,
+		});
+
+		if (!stats.length) {
+			return html`<gl-new-indicator class="display-mode-toggle" key=${ifDefined(toggle.onboardingKey)}>
+				${this.renderDisplayModeButton(toggle, isActive, tooltip, tooltip, undefined, false)}
+			</gl-new-indicator>`;
+		}
 
 		return html`<gl-new-indicator
 			class="display-mode-toggle"
-			key=${ifDefined(showEvidenceDot ? undefined : toggle.onboardingKey)}
+			key=${ifDefined(showEvidenceDot || safeCount > 0 ? undefined : toggle.onboardingKey)}
 		>
-			${
-				showHint
-					? html`<gl-tooltip placement="inline-end">
-							${this.renderDisplayModeButton(toggle, isActive, tooltip, undefined, showEvidenceDot)}
-							<div slot="content" class="toggle-tooltip">
-								${tooltip}
-								<span class="toggle-tooltip__hint">
-									<code-icon icon="heart"></code-icon>
-									${formatPlural(
-										l10n.t(
-											'{0, plural, one{{0} optimization suggested} other{{0} optimizations suggested}}',
-										),
-										[suggestedCount],
-									)}
-								</span>
-							</div>
-						</gl-tooltip>`
-					: this.renderDisplayModeButton(toggle, isActive, tooltip, tooltip, false)
-			}
+			<gl-tooltip placement="inline-end">
+				${this.renderDisplayModeButton(
+					toggle,
+					isActive,
+					getHealthToggleAriaLabel(tooltip, stats),
+					undefined,
+					safeCount > 0 ? safeCount : undefined,
+					showEvidenceDot,
+				)}
+				<div slot="content" class="toggle-tooltip">
+					${tooltip}
+					${stats.map(
+						stat => html`<span class="toggle-tooltip__hint">
+							<code-icon aria-hidden="true" icon=${healthToggleStatIcons[stat.kind]}></code-icon>
+							${stat.text}
+						</span>`,
+					)}
+				</div>
+			</gl-tooltip>
 		</gl-new-indicator>`;
 	}
 
-	/** Shared button markup for a display-mode toggle — `visibleTooltip` is omitted when the caller
-	 *  wraps the button in its own `<gl-tooltip>` instead (the evidence-dot path), since a set
-	 *  `tooltip` attribute on `<gl-button>` would otherwise render a second, plain tooltip of its own. */
+	private getCleanupCounts(): BranchCleanupSummary | undefined {
+		if (this._state.config?.branchCleanupAvailable !== true) return undefined;
+
+		const cleanup = this._state.branchCleanupSummary;
+		if (cleanup == null || cleanup.repoPath !== getSelectedRepoPath(this._state)) return undefined;
+
+		return cleanup.summary;
+	}
+
+	// KEEP: no `visibleTooltip` when the caller wraps this in a `<gl-tooltip>`, or gl-button renders a second one
 	private renderDisplayModeButton(
 		toggle: DisplayModeToggle,
 		isActive: boolean,
 		ariaLabel: string,
 		visibleTooltip: string | undefined,
+		count: number | undefined,
 		showHealthDot: boolean,
 	) {
 		return html`<gl-button
@@ -587,7 +641,13 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			@click=${() => this.handleDisplayModeToggle(toggle)}
 		>
 			<code-icon icon=${toggle.icon}></code-icon>
-			${showHealthDot ? html`<span class="health-dot" aria-hidden="true"></span>` : nothing}
+			${
+				count != null
+					? html`<span class="health-count" aria-hidden="true">${count > 99 ? '99+' : String(count)}</span>`
+					: showHealthDot
+						? html`<span class="health-dot" aria-hidden="true"></span>`
+						: nothing
+			}
 		</gl-button>`;
 	}
 

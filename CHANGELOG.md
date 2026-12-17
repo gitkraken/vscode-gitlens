@@ -6,8 +6,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds a cleanup wizard to _Repository Health_ in the _Commit Graph_ that finds local branches that were merged or rebased into their merge target, branches whose remote branch is gone, stale branches, and worktrees whose folder is missing &mdash; review each one with the reasons it's offered, confirm what deleting them means (unmerged commits, uncommitted changes, an attached agent session), optionally delete their remote branches too, then follow the progress, cancel at any time, and see what happened to each item; open it from the _Branches & Worktrees_ tab, or with _Clean Up Branches & Worktrees..._ from the Command Palette or the _Branches_ and _Worktrees_ views
+  - Adds `gitlens.branchCleanup.protectedBranches` to choose branches that are never offered for cleanup (`*` wildcards supported) and `gitlens.branchCleanup.staleThresholdDays` to choose how long an unmerged branch goes without new commits before it's suggested for review
+
 ### Changed
 
+- Changes _Repository Health_ into its own _Commit Graph_ view, with its own button in the side bar and _Overview_, _Branches & Worktrees_ and _Optimizations_ tabs, instead of one of the _Visualizations_ &mdash; toggle it with <kbd>Alt+H</kbd>; the button shows how many branches and worktrees are safe to delete
 - Changes page and section titles in GitLens views and editors to follow VS Code's title size ([#6663](https://github.com/gitkraken/vscode-gitlens/issues/6663))
 
 ### Fixed

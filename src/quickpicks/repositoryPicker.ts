@@ -76,7 +76,13 @@ export async function showRepositoryPicker(
 	title: string | undefined,
 	placeholder?: string,
 	repositories?: readonly GlRepository[],
-	options?: { excludeWorktrees?: boolean; filter?: (r: GlRepository) => Promise<boolean>; picked?: GlRepository },
+	options?: {
+		excludeWorktrees?: boolean;
+		filter?: (r: GlRepository) => Promise<boolean>;
+		getDetail?: (repository: GlRepository, signal: AbortSignal) => Promise<string | undefined>;
+		ignoreFocusOut?: boolean;
+		picked?: GlRepository;
+	},
 ): Promise<GlRepository | undefined> {
 	const result = await showRepositoryPicker2(container, title, placeholder, repositories, options);
 	return result?.value;
@@ -92,6 +98,8 @@ export async function showRepositoryPicker2(
 		autoPick?: boolean;
 		excludeWorktrees?: boolean;
 		filter?: (r: GlRepository) => Promise<boolean>;
+		getDetail?: (repository: GlRepository, signal: AbortSignal) => Promise<string | undefined>;
+		ignoreFocusOut?: boolean;
 		picked?: GlRepository;
 	},
 ): Promise<QuickPickResult<GlRepository>> {
@@ -130,14 +138,18 @@ export async function showRepositoryPicker2(
 	}
 
 	const quickpick = window.createQuickPick<DirectiveQuickPickItem | RepositoryQuickPickItem>();
-	quickpick.ignoreFocusOut = getQuickPickIgnoreFocusOut();
+	quickpick.ignoreFocusOut = options?.ignoreFocusOut ?? getQuickPickIgnoreFocusOut();
 
 	const disposables: Disposable[] = [];
+	const abortController = new AbortController();
 
 	try {
 		const pick = await new Promise<QuickPickResult<GlRepository>>(resolve => {
 			disposables.push(
-				quickpick.onDidHide(() => resolve({ value: undefined })),
+				quickpick.onDidHide(() => {
+					abortController.abort();
+					resolve({ value: undefined });
+				}),
 				quickpick.onDidAccept(() => {
 					if (!quickpick.activeItems.length) return;
 
@@ -158,10 +170,33 @@ export async function showRepositoryPicker2(
 			quickpick.activeItems = items.filter(i => i.picked);
 
 			quickpick.show();
+
+			const { getDetail } = options ?? {};
+			if (getDetail != null) {
+				const repoItems = items.filter((i): i is RepositoryQuickPickItem => !isDirectiveQuickPickItem(i));
+				quickpick.busy = repoItems.length > 0;
+
+				void Promise.allSettled(
+					repoItems.map(async item => {
+						const detail = await getDetail(item.item, abortController.signal);
+						if (abortController.signal.aborted || !detail) return;
+
+						item.detail = detail;
+						const active = quickpick.activeItems;
+						quickpick.items = [...quickpick.items];
+						quickpick.activeItems = active;
+					}),
+				).then(() => {
+					if (abortController.signal.aborted) return;
+
+					quickpick.busy = false;
+				});
+			}
 		});
 
 		return pick;
 	} finally {
+		abortController.abort();
 		quickpick.dispose();
 		disposables.forEach(d => void d.dispose());
 	}
