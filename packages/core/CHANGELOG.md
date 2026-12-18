@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds whole-file comments to GitHub.com pull request reviews (plus/integrations) ([#6648](https://github.com/gitkraken/vscode-gitlens/issues/6648))
+  - `writePullRequestReview` accepts `subjectType: 'FILE'` alongside line and range comments in a single submission, including on binary files, pure renames and files without a patch
+  - `getPullRequestReviews` reports `capabilities.fileComment` and distinguishes `FILE` from `LINE` on threads and pending comments
+
 ## [0.86.0] - 2026-12-18
 
 ### Added

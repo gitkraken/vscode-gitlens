@@ -4,6 +4,7 @@ import type { ReviewRequestTransport } from './pullRequestReviewRequests.js';
 import type {
 	PullRequestDiffFile,
 	PullRequestReviewFailure,
+	PullRequestReviewFileComment,
 	PullRequestReviewInlineComment,
 } from './pullRequestReviews.js';
 
@@ -13,10 +14,19 @@ function validLine(line: number): boolean {
 	return Number.isInteger(line) && line > 0 && line <= 2147483647;
 }
 
-function isAnchor(comment: PullRequestReviewInlineComment): boolean {
+function isAnchor(comment: PullRequestReviewInlineComment | PullRequestReviewFileComment): boolean {
+	if (typeof comment.path !== 'string' || !comment.path.length) return false;
+	if (comment.subjectType === 'FILE') {
+		return (
+			comment.line === undefined &&
+			comment.side === undefined &&
+			comment.startLine === undefined &&
+			comment.startSide === undefined
+		);
+	}
+
 	return (
-		typeof comment.path === 'string' &&
-		comment.path.length > 0 &&
+		(comment.subjectType === undefined || comment.subjectType === 'LINE') &&
 		validLine(comment.line) &&
 		(comment.side === 'LEFT' || comment.side === 'RIGHT') &&
 		(comment.startLine === undefined
@@ -152,7 +162,7 @@ export async function reviewComparison(
 }
 
 export async function validateReviewAnchors(
-	comments: PullRequestReviewInlineComment[],
+	comments: (PullRequestReviewInlineComment | PullRequestReviewFileComment)[],
 	repositoryId: string,
 	base: string,
 	head: string,
@@ -173,15 +183,19 @@ export async function validateReviewAnchors(
 	const parsed = new Map<string, PullRequestDiffFile['hunks']>();
 	for (const [index, comment] of comments.entries()) {
 		const file = files.find(item => item.filename === comment.path);
-		if (file == null ? files.length >= comparisonFileLimit : !file.patch) {
-			return { ok: false, reason: 'invalid-anchor', commentIndex: index, unverifiable: true };
+		if (!file) {
+			return {
+				ok: false,
+				reason: 'invalid-anchor',
+				commentIndex: index,
+				...(files.length >= comparisonFileLimit && { unverifiable: true }),
+			};
 		}
+		if (comment.subjectType === 'FILE') continue;
 
-		const hunks = file && (parsed.get(file.filename) ?? parseHunks(file));
-		if (file && !hunks) return { ok: false, reason: 'invalid-anchor', commentIndex: index, unverifiable: true };
-		if (!hunks || !containsAnchor(hunks, comment)) {
-			return { ok: false, reason: 'invalid-anchor', commentIndex: index };
-		}
+		const hunks = parsed.get(file.filename) ?? parseHunks(file);
+		if (!hunks) return { ok: false, reason: 'invalid-anchor', commentIndex: index, unverifiable: true };
+		if (!containsAnchor(hunks, comment)) return { ok: false, reason: 'invalid-anchor', commentIndex: index };
 
 		parsed.set(comment.path, hunks);
 	}

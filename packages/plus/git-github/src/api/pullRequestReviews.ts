@@ -28,7 +28,17 @@ import {
 import { comparisonFileLimit, parseReviewFile, reviewComparison, validateReviewAnchors } from './reviewAnchors.js';
 import { savePendingReview } from './savePendingReview.js';
 
+export type PullRequestReviewFileComment = {
+	subjectType: 'FILE';
+	path: string;
+	body: string;
+	line?: never;
+	side?: never;
+	startLine?: never;
+	startSide?: never;
+};
 export type PullRequestReviewInlineComment = {
+	subjectType?: 'LINE';
 	path: string;
 	line: number;
 	side: 'LEFT' | 'RIGHT';
@@ -38,7 +48,15 @@ export type PullRequestReviewInlineComment = {
 };
 type ReviewAnchor = Pick<
 	PullRequestReviewThread,
-	'path' | 'line' | 'side' | 'startLine' | 'startSide' | 'originalLine' | 'originalStartLine' | 'isOutdated'
+	| 'subjectType'
+	| 'path'
+	| 'line'
+	| 'side'
+	| 'startLine'
+	| 'startSide'
+	| 'originalLine'
+	| 'originalStartLine'
+	| 'isOutdated'
 >;
 export type PullRequestPendingReviewComment = ReviewAnchor & {
 	id: string;
@@ -74,7 +92,7 @@ export type GitHubPullRequestReviewWrite = GitHubPullRequestWriteTarget &
 				event: 'approve' | 'request-changes' | 'comment';
 				expectedHeadSha: string;
 				body?: string;
-				comments?: PullRequestReviewInlineComment[];
+				comments?: (PullRequestReviewInlineComment | PullRequestReviewFileComment)[];
 		  }
 		| { action: 'start-pending'; expectedHeadSha: string; body?: string }
 		| PendingWrite
@@ -131,6 +149,7 @@ export type PullRequestReviewThread = {
 	viewerCanUnresolve: boolean;
 	viewerCanReply: boolean;
 	viewerCanReplyPending?: boolean;
+	subjectType?: 'FILE' | 'LINE';
 	path: string;
 	line: number | null;
 	side: 'LEFT' | 'RIGHT';
@@ -157,7 +176,7 @@ export type PullRequestReviewsSnapshot = {
 		unresolve: boolean;
 		dismiss: boolean;
 	};
-	capabilities: { approve: boolean; requestChanges: boolean; comment: boolean };
+	capabilities: { approve: boolean; requestChanges: boolean; comment: boolean; fileComment?: boolean };
 };
 export type PullRequestReviewsResult = ({ ok: true } & PullRequestReviewsSnapshot) | PullRequestReviewFailure;
 export type PullRequestReviewWriteResult =
@@ -432,6 +451,7 @@ function threadAnchor(thread: ThreadNode): ReviewAnchor {
 	const { diffSide, startDiffSide } = thread;
 	const startSide = diffSide == null ? null : (startDiffSide ?? null);
 	return {
+		...(thread.subjectType && { subjectType: thread.subjectType }),
 		path: thread.path,
 		side: diffSide ?? 'RIGHT',
 		line: diffSide == null ? null : (thread.line ?? null),
@@ -805,6 +825,7 @@ export async function getGitHubPullRequestReviews(
 					approve: supported?.approve !== false && comment && !node.viewerDidAuthor,
 					requestChanges: supported?.requestChanges !== false && comment && !node.viewerDidAuthor,
 					comment: supported?.comment !== false && comment,
+					fileComment: !origin && comment && Boolean(target.baseSha && databaseId(target.repository)),
 				},
 			};
 		});
@@ -863,7 +884,10 @@ function validPendingWrite(input: PendingWrite): boolean {
 		case 'update-pending':
 			return typeof input.body === 'string';
 		case 'add-pending-comment':
-			return nonempty(input.comment?.body);
+			return (
+				nonempty(input.comment?.body) &&
+				(input.comment.subjectType === undefined || input.comment.subjectType === 'LINE')
+			);
 		case 'reply-pending':
 			return nonempty(input.threadId) && nonempty(input.expectedAnchor?.path) && nonempty(input.body);
 		case 'edit-pending-comment':
@@ -1003,6 +1027,7 @@ function sameDraftComment(
 
 function sameAnchor(current: ReviewAnchor, expected: ReviewAnchor): boolean {
 	return (
+		(current.subjectType ?? 'LINE') === (expected.subjectType ?? 'LINE') &&
 		current.path === expected.path &&
 		current.line === expected.line &&
 		current.side === expected.side &&
@@ -1321,14 +1346,18 @@ async function submit(
 	const threads =
 		input.action !== 'submit' || !input.comments?.length
 			? undefined
-			: input.comments.map(({ path, line, side, startLine, startSide, body }) => ({
-					path: path,
-					line: line,
-					side: side,
-					startLine: startLine,
-					startSide: startSide,
-					body: body,
-				}));
+			: input.comments.map(({ subjectType, path, line, side, startLine, startSide, body }) =>
+					subjectType === 'FILE'
+						? { path: path, body: body }
+						: {
+								path: path,
+								line: line,
+								side: side,
+								startLine: startLine,
+								startSide: startSide,
+								body: body,
+							},
+				);
 	const mutation = pending ? 'submitPullRequestReview' : 'addPullRequestReview';
 	const data = await transport.graphql<
 		Record<
@@ -1513,6 +1542,7 @@ function confirmsDraft(
 
 	const { path, line, side, startLine, startSide, body } = input.comment;
 	return (
+		added.subjectType !== 'FILE' &&
 		added.replyToId === null &&
 		added.body === body &&
 		added.path === path &&
@@ -1551,10 +1581,25 @@ function confirms(input: GitHubPullRequestReviewWrite, receipt: Receipt, after: 
 				);
 			}
 
-			return (
-				after.threads.filter(thread => thread.comments[0]?.reviewId === receipt.reviewId).length ===
-				(input.comments?.length ?? 0)
-			);
+			const threads = after.threads.filter(thread => thread.comments[0]?.reviewId === receipt.reviewId);
+			const comments = input.comments ?? [];
+			if (threads.length !== comments.length) return false;
+			if (!comments.some(c => c.subjectType === 'FILE')) return threads.every(t => t.subjectType !== 'FILE');
+			if (review.body !== (input.body ?? '')) return false;
+
+			for (const comment of comments) {
+				const index = threads.findIndex(
+					thread =>
+						thread.subjectType === (comment.subjectType ?? 'LINE') &&
+						thread.path === comment.path &&
+						thread.comments[0].body === comment.body,
+				);
+				if (index === -1) return false;
+
+				threads.splice(index, 1);
+			}
+
+			return true;
 		}
 		case 'dismissed':
 			return after.reviews.some(review => review.id === receipt.reviewId && review.state === 'dismissed');
@@ -1592,6 +1637,9 @@ export async function writeGitHubPullRequestReview(
 	transport: ReviewRequestTransport,
 ): Promise<PullRequestReviewWriteResult> {
 	if (!validWrite(input)) return { ok: false, reason: 'invalid-input' };
+	if (transport.origin && input.action === 'submit' && input.comments?.some(c => c.subjectType === 'FILE')) {
+		return { ok: false, reason: 'unsupported' };
+	}
 
 	const target = await prepare(input, transport).catch((ex: unknown) => pullRequestWriteFailure(ex));
 	if (!target.ok) return target;
