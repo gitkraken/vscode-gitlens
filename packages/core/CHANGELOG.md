@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds Linear and Asana support to `searchIssuesPage` (plus/integrations) ([#6535](https://github.com/gitkraken/vscode-gitlens/issues/6535))
+  - Linear matches every term of `text` in an issue's title or description, over the selected teams of the connection's workspace, narrowed by `state`, the `assigned` relationship and the new `linearProjects` option. An issue identifier or one of the workspace's issue URLs is also read directly
+  - Asana searches each workspace of the connection, or the workspaces and projects named, one workspace after another. A full page of 100 tasks continues from its last creation time and ends as `page.truncated` when that cannot be proved; a workspace without a paid plan is a scoped warning with `fetchFailed`
+  - `getSupportedFilters().issueSearch` reports both. Asana's `sorts` is empty and any `sort` is refused, since its pages have no order across workspaces
+- Adds `orgId` to the Linear team rows of `listProjects`: the id of the connection's workspace, which `searchIssuesPage` takes as `org` or a `repos` entry's `namespace` (plus/integrations)
+
 ## [0.85.0] - 2026-12-17
 
 ### Added

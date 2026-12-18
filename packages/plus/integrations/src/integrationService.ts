@@ -1593,6 +1593,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		repos?: ProviderReposInput;
 		org?: string;
 		criteria?: IssueSearchCriteria;
+		linearProjects?: string[];
 		page?: number;
 		cursor?: string;
 		itemsPerPage?: number;

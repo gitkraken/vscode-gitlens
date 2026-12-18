@@ -435,7 +435,7 @@ suite('IntegrationManager.searchIssuesPage', () => {
 			const manager = createIntegrationManager(createFakeRuntime());
 			try {
 				const result = await manager.searchIssuesPage({
-					providerId: IssuesCloudHostIntegrationId.Linear,
+					providerId: IssuesCloudHostIntegrationId.Trello,
 					org: 'acme',
 				});
 

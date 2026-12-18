@@ -285,6 +285,31 @@ const azureServerIssueSearchCapabilities: IssueSearchCapabilities = {
 	sorts: azureWorkItemSearchSorts,
 };
 
+const linearIssueSearchCapabilities: IssueSearchCapabilities = {
+	relationships: ['assigned'],
+	text: true,
+	labels: false,
+	milestone: false,
+	updatedAfter: false,
+	createdAfter: false,
+	withoutLinkedPullRequest: false,
+	states: true,
+	sorts: linearIssueSorts,
+};
+
+// KEEP: no sorts; each workspace is paged by creation time in turn, which is no order across the result.
+const asanaIssueSearchCapabilities: IssueSearchCapabilities = {
+	relationships: ['assigned'],
+	text: true,
+	labels: false,
+	milestone: false,
+	updatedAfter: false,
+	createdAfter: false,
+	withoutLinkedPullRequest: false,
+	states: true,
+	sorts: asanaIssueSorts,
+};
+
 // KEEP: only `assigned`; a union of relationships would need a cross-query merge the cursor can't page.
 const jiraIssueSearchCapabilities: IssueSearchCapabilities = {
 	relationships: ['assigned'],
@@ -616,6 +641,8 @@ export const providersMetadata: ProvidersMetadata = {
 		// A workflow-state type clause on both reads (`completed`/`canceled`/`duplicate` are closed), the same types
 		// the SDK normalizes to a terminal category (`DONE`, or `CANCELED` for the last two).
 		supportsIssueStates: true,
+		supportedIssueSearch: linearIssueSearchCapabilities,
+		exactSearchScopeNames: true,
 	},
 	[IssuesCloudHostIntegrationId.Trello]: {
 		domain: 'trello.com',
@@ -646,6 +673,8 @@ export const providersMetadata: ProvidersMetadata = {
 		supportedIssueSorts: asanaIssueSorts,
 		// Completion is the only state Asana has: open reads incomplete tasks, closed the completed ones.
 		supportsIssueStates: true,
+		supportedIssueSearch: asanaIssueSearchCapabilities,
+		exactSearchScopeNames: true,
 	},
 };
 

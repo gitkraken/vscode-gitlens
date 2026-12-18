@@ -2,12 +2,14 @@ import type { IssueSearchCriteria, IssueShape } from '@gitlens/git/models/issue.
 import { effectiveIssueSort } from '@gitlens/git/utils/issue.utils.js';
 import { mergeAssessmentInto } from '../collectionMetadata.js';
 import type { IntegrationIds } from '../constants.js';
+import { IssuesCloudHostIntegrationId } from '../constants.js';
 import { isGitHostIntegration, isIssuesIntegration } from '../models/publicIntegration.js';
 import type { ProviderReposInput } from '../providers/models.js';
 import { mergeCollectionMetadata } from '../providers/utils/providerPaging.js';
 import type { ProviderPagedResult, ProviderWarning } from '../results.js';
 import { isIssuesHostIntegrationId, warnOnMissingSessionForDomain } from '../utils/integration.utils.js';
 import type { ProviderReadContext } from './context.js';
+import { linearProjectIds } from './cursors.js';
 import { runCaptured } from './drains.js';
 import { resolveIssueSearchCriteria, resolveIssueSearchScope, supportsFilteredIssueSearch } from './filters.js';
 import {
@@ -24,6 +26,7 @@ import {
 	otherWarning,
 	truncationWarning,
 	unsupportedIssueSearchCriteriaWarning,
+	unsupportedWarning,
 	unusableSearchScopeMessage,
 } from './warnings.js';
 
@@ -67,6 +70,8 @@ export async function searchIssuesPage(
 		 * rather than serving a list that was never narrowed.
 		 */
 		criteria?: IssueSearchCriteria;
+		/** Linear Project ids to narrow a Linear search to, ANDed with its teams. Refused on any other provider. */
+		linearProjects?: string[];
 		page?: number;
 		cursor?: string;
 		/** Per relationship, not per page; see {@link IntegrationManager.searchIssuesPage}. */
@@ -90,6 +95,32 @@ export async function searchIssuesPage(
 		return refused(
 			gitHostOnlySurfaceWarning(options.providerId, undefined, options.connectionId, 'Filtered issue search'),
 		);
+	}
+
+	if (options.linearProjects != null) {
+		if (
+			!Array.isArray(options.linearProjects) ||
+			options.linearProjects.some(id => typeof id !== 'string' || id.length === 0)
+		) {
+			return refused(
+				otherWarning(
+					options.providerId,
+					undefined,
+					options.connectionId,
+					'Linear Projects must be a list of non-empty ids.',
+				),
+			);
+		}
+		if (options.linearProjects.length > 0 && options.providerId !== IssuesCloudHostIntegrationId.Linear) {
+			return refused(
+				unsupportedWarning(
+					options.providerId,
+					undefined,
+					options.connectionId,
+					`Narrowing by Linear Project is not supported by '${options.providerId}'.`,
+				),
+			);
+		}
 	}
 
 	const integration = await ctx.getIntegrationForRead(options.providerId, options.connectionId, options.domain);
@@ -183,6 +214,7 @@ export async function searchIssuesPage(
 						criteria: options.criteria,
 						cursor: cursor,
 						pageSize: options.itemsPerPage,
+						linearProjects: linearProjectIds(options.linearProjects),
 					},
 					undefined,
 					options.connectionId,
