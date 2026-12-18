@@ -41,6 +41,7 @@ import type {
 } from '../models/azurePullRequestWrites.js';
 import type { BitbucketPullRequestCreateCapabilityOptions } from '../models/bitbucketPullRequestWrites.js';
 import type { BitbucketServerPullRequestWriteScope } from '../models/bitbucketServerPullRequestWrites.js';
+import type { GitHubIssueAssignableUsersOptions, GitHubIssueAssignee } from '../models/githubIssueAssignees.js';
 import type { IssueTrackerWriteConnection } from '../models/issueTrackerWrites.js';
 import type { ProviderPullRequestCount, ProviderPullRequestSearchPage } from '../models/pullRequestReads.js';
 import type { AzureServerWorkItemWriteScope, AzureServicesWorkItemWriteScope } from '../models/workItemWrites.js';
@@ -392,6 +393,7 @@ export type AzureServerWriteConnection = {
 export class ProvidersApi implements Disposable {
 	private readonly providers: Providers;
 	private readonly request: ProviderRequestFunction;
+	private readonly github: GitHub;
 	readonly githubRelationships: Pick<GitHub, 'getIssueRelationships' | 'writeIssueRelationship'>;
 	private azureRestApi: AzureDevOps;
 	private azureServerDiscoveryApi: AzureDevOps;
@@ -404,6 +406,7 @@ export class ProvidersApi implements Disposable {
 		const http = authenticationService.ctx.http;
 		this.request = createProviderApiRequest(http, http.userAgent);
 		const providerApis = makeProviderAPIs({ request: this.request });
+		this.github = providerApis.github;
 		this.githubRelationships = {
 			getIssueRelationships: (input, options) => providerApis.github.getIssueRelationships(input, options),
 			writeIssueRelationship: (input, options) =>
@@ -630,6 +633,50 @@ export class ProvidersApi implements Disposable {
 
 	dispose(): void {
 		this.disposable?.dispose();
+	}
+
+	async getGitHubIssueAssignableUsers(
+		token: string,
+		options: Pick<GitHubIssueAssignableUsersOptions, 'owner' | 'repo' | 'query' | 'cursor' | 'limit'>,
+	): Promise<{ repositoryNodeId: string; users: GitHubIssueAssignee[]; nextCursor?: string }> {
+		const page = await this.github.getAssignableUsersForRepo(
+			{
+				repo: { namespace: options.owner, name: options.repo },
+				query: options.query,
+				cursor: options.cursor,
+				maxPageSize: options.limit,
+			},
+			{ token: token },
+		);
+		const users = page.data.map(account => {
+			if (!account.username || !account.graphQLId) throw new Error('Missing GitHub account identity');
+
+			return { login: account.username, nodeId: account.graphQLId };
+		});
+		return {
+			repositoryNodeId: page.repository.id,
+			users: users,
+			...(page.pageInfo.hasNextPage && page.pageInfo.endCursor && { nextCursor: page.pageInfo.endCursor }),
+		};
+	}
+
+	writeGitHubIssueAssignees(
+		token: string,
+		action: 'add' | 'remove',
+		issueId: string,
+		ids: string[],
+		beforeDispatch: () => boolean,
+	): Promise<void> {
+		const input = { issueGraphQLId: issueId, assigneeGraphQLIds: ids };
+		const requestMutation: ProviderRequestFunction = init => {
+			if (!beforeDispatch()) throw new Error('GitHub issue selection expired');
+
+			return this.request(init, 'mutation');
+		};
+		const options = { token: token, requestMutation: requestMutation };
+		return action === 'add'
+			? this.github.addIssueAssignees(input, options)
+			: this.github.removeIssueAssignees(input, options);
 	}
 
 	getScopesForProvider(providerId: IntegrationIds): string[] | undefined {
