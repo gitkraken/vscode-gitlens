@@ -18,6 +18,7 @@ const target = {
 const head = 'b'.repeat(40);
 const base = 'a'.repeat(40);
 const inline = { path: 'src/file.ts', line: 4, side: 'RIGHT', body: 'Change this' } as const;
+const fileComment = { subjectType: 'FILE' as const, path: inline.path, body: 'Review the whole file' };
 const submit = { ...target, action: 'submit', expectedHeadSha: head, event: 'comment', body: 'Feedback' } as const;
 const reply = { ...target, action: 'reply', threadId: 'Thread', body: 'Answer' } as const;
 const dismiss = { ...target, action: 'dismiss', reviewId: 'Review', message: 'Fixed' } as const;
@@ -1148,6 +1149,258 @@ suite('IntegrationManager GitHub pending pull request reviews', () => {
 	});
 });
 
+suite('GitHub.com file review comments', () => {
+	const fileThread = {
+		...thread,
+		subjectType: 'FILE',
+		line: 1,
+		originalLine: 1,
+		comments: page([{ ...root, body: fileComment.body }]),
+	};
+	const fileSubmit = { ...submit, expectedBaseSha: base, comments: [fileComment] };
+	const commented = { ...review, state: 'COMMENTED' };
+
+	test('publishes a file and a range on the same path in one review and reads their subjects independently', async () => {
+		const range = { ...inline, startLine: 2, startSide: 'RIGHT' } as const;
+		const comment = { ...fileComment };
+		await fixture(
+			async (manager, calls) => {
+				const writing = manager.writePullRequestReview({
+					...fileSubmit,
+					comments: [comment, { ...range, subjectType: 'LINE' }],
+				});
+				comment.body = 'Late change';
+				const result = await writing;
+				assert.ok(result.ok && result.status === 'submitted' && result.snapshot);
+				assert.equal(result.commitSha, head);
+				assert.equal(result.snapshot.capabilities.fileComment, true);
+				assert.deepEqual(
+					result.snapshot.threads.map(t => [t.subjectType, t.line]),
+					[
+						['LINE', 4],
+						['FILE', 1],
+					],
+				);
+				assert.ok(
+					calls.some(c => c.query.includes('items: reviewThreads(') && c.query.includes('subjectType')),
+				);
+				assert.equal(calls.filter(c => c.path === `/repositories/10/compare/${base}...${head}`).length, 1);
+				assert.deepEqual(
+					mutations(calls).map(c => c.variables.input),
+					[
+						{
+							pullRequestId: pr.id,
+							event: 'COMMENT',
+							commitOID: head,
+							body: submit.body,
+							threads: [{ path: fileComment.path, body: fileComment.body }, range],
+						},
+					],
+				);
+			},
+			({ query, mutation }) => {
+				if (mutation) return submitted(2);
+				if (query.includes('items: reviews(')) return items(pr.id, [commented]);
+				if (query.includes('items: reviewThreads(')) {
+					return items(pr.id, [
+						{
+							...thread,
+							id: 'Range',
+							subjectType: 'LINE',
+							startLine: 2,
+							startDiffSide: 'RIGHT',
+							comments: page([{ ...root, id: 'RangeRoot', body: inline.body }]),
+						},
+						fileThread,
+					]);
+				}
+				return undefined;
+			},
+		);
+	});
+
+	test('accepts a binary, a pure rename and an omitted patch without a summary or coordinates', async () => {
+		const files = [
+			{ filename: 'image.png', status: 'added' },
+			{ filename: 'new.ts', previous_filename: 'old.ts', status: 'renamed' },
+			{ filename: 'large.ts', status: 'modified' },
+		];
+		await fixture(
+			async (manager, calls) => {
+				const comments = files.map(f => ({ ...fileComment, path: f.filename }));
+				const result = await manager.writePullRequestReview({
+					...fileSubmit,
+					body: undefined,
+					comments: comments,
+				});
+				assert.ok(result.ok && result.status === 'submitted' && result.snapshot);
+				assert.deepEqual(
+					mutations(calls).map(c => c.variables.input),
+					[
+						{
+							pullRequestId: pr.id,
+							event: 'COMMENT',
+							commitOID: head,
+							threads: files.map(f => ({ path: f.filename, body: fileComment.body })),
+						},
+					],
+				);
+				assert.deepEqual(
+					await manager.writePullRequestReview({
+						...fileSubmit,
+						comments: [{ ...fileComment, path: 'old.ts' }],
+					}),
+					{ ok: false, reason: 'invalid-anchor', commentIndex: 0 },
+				);
+				assert.equal(mutations(calls).length, 1);
+			},
+			({ query, mutation, path }) => {
+				if (path.includes('/compare/')) return { ...comparison, files: files };
+				if (mutation) return submitted(3);
+				if (query.includes('items: reviews(')) return items(pr.id, [{ ...commented, body: '' }]);
+				if (query.includes('items: reviewThreads(')) {
+					return items(
+						pr.id,
+						files.map(f => ({
+							...fileThread,
+							id: f.filename,
+							path: f.filename,
+							comments: page([{ ...root, id: `${f.filename}-root`, body: fileComment.body }]),
+						})),
+					);
+				}
+				return undefined;
+			},
+		);
+	});
+
+	test('fails closed on absent paths, conflicting coordinates and unknown subjects', async () => {
+		await fixture(async (manager, calls) => {
+			for (const invalid of [
+				{ ...fileComment, path: 'absent' },
+				{ ...fileComment, path: '' },
+				{ ...fileComment, line: 1 },
+				{ ...fileComment, side: 'RIGHT' },
+				{ ...fileComment, startSide: 'LEFT' },
+				{ ...fileComment, startLine: 1 },
+				{ ...inline, subjectType: 'OTHER' },
+			]) {
+				assert.deepEqual(
+					await manager.writePullRequestReview({
+						...submit,
+						comments: [inline, invalid as unknown as typeof inline],
+					}),
+					{ ok: false, reason: 'invalid-anchor', commentIndex: 1 },
+				);
+			}
+			assert.deepEqual(
+				await manager.writePullRequestReview({
+					...addDraft,
+					comment: fileComment,
+				} as unknown as PullRequestReviewWriteOptions),
+				{ ok: false, reason: 'invalid-input' },
+			);
+			assert.equal(mutations(calls).length, 0);
+		});
+	});
+
+	test('reports an unverifiable path at the comparison limit', async () => {
+		await fixture(
+			async (manager, calls) => {
+				assert.deepEqual(await manager.writePullRequestReview(fileSubmit), {
+					ok: false,
+					reason: 'invalid-anchor',
+					commentIndex: 0,
+					unverifiable: true,
+				});
+				assert.equal(mutations(calls).length, 0);
+			},
+			({ path }) =>
+				path.includes('/compare/')
+					? { ...comparison, files: Array.from({ length: 300 }, (_, i) => ({ filename: String(i) })) }
+					: undefined,
+		);
+	});
+
+	test('withholds the snapshot for a mismatched subject, path or text even with a matching count', async () => {
+		for (const row of [
+			{ ...fileThread, subjectType: 'LINE' },
+			{ ...fileThread, path: 'different' },
+			{ ...fileThread, comments: page([root]) },
+		]) {
+			await fixture(
+				async (manager, calls) => {
+					const result = await manager.writePullRequestReview(fileSubmit);
+					assert.ok(result.ok && result.status === 'submitted');
+					assert.equal(result.snapshot, undefined);
+					assert.equal(mutations(calls).length, 1);
+				},
+				({ query, mutation }) => {
+					if (mutation) return submitted(1);
+					if (query.includes('items: reviews(')) return items(pr.id, [commented]);
+					if (query.includes('items: reviewThreads(')) return items(pr.id, [row]);
+					return undefined;
+				},
+			);
+		}
+	});
+
+	test('keeps an external FILE draft private and refuses a LINE anchor with the same coordinates', async () => {
+		await fixture(
+			async (manager, calls) => {
+				const read = await manager.getPullRequestReviews(target);
+				assert.ok(read.ok && read.pendingReview);
+				assert.equal(read.pendingReview.comments[0].subjectType, 'FILE');
+				assert.deepEqual(read.threads, []);
+				assert.equal(read.capabilities.fileComment, false);
+				assert.deepEqual(await manager.writePullRequestReview(fileSubmit), {
+					ok: false,
+					reason: 'pending-review',
+				});
+				const changed = {
+					...read.pendingReview,
+					comments: [{ ...read.pendingReview.comments[0], subjectType: 'LINE' as const }],
+				};
+				assert.deepEqual(await manager.writePullRequestReview({ ...discard, expectedPendingReview: changed }), {
+					ok: false,
+					reason: 'pending-review-changed',
+				});
+				assert.equal(mutations(calls).length, 0);
+			},
+			call => draftRead(call, [draftComment], [{ ...fileThread, comments: page([draftComment]) }]),
+		);
+	});
+
+	test('never retries a rejected or uncertain file submission', async () => {
+		for (const [response, reason] of [
+			[{ errors: [{ type: 'FORBIDDEN', message: 'Policy denied' }] }, 'forbidden'],
+			[
+				{
+					errors: [
+						{ type: 'UNPROCESSABLE', message: 'User can only have one pending review per pull request' },
+					],
+				},
+				'pending-review',
+			],
+			[submitted(0), 'outcome-unknown'],
+			[undefined, 'outcome-unknown'],
+		] as const) {
+			await fixture(
+				async (manager, calls) => {
+					assert.deepEqual(await manager.writePullRequestReview(fileSubmit), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 1);
+				},
+				({ mutation }) => {
+					if (!mutation) return undefined;
+					if (!response) throw new Error('connection lost');
+
+					return response;
+				},
+			);
+		}
+	});
+});
+
 suite('IntegrationManager GitHub pull request reviews', () => {
 	test('reads every review, thread and nested comment page, excluding pending content', async () => {
 		await fixture(
@@ -1156,7 +1409,12 @@ suite('IntegrationManager GitHub pull request reviews', () => {
 				assert.ok(result.ok);
 				assert.equal(result.viewerHasPendingReview, true);
 				assert.equal(result.threads[0].viewerCanReply, false);
-				assert.deepEqual(result.capabilities, { approve: false, requestChanges: false, comment: false });
+				assert.deepEqual(result.capabilities, {
+					approve: false,
+					requestChanges: false,
+					comment: false,
+					fileComment: false,
+				});
 				assert.deepEqual(
 					result.reviews.map(r => [r.id, r.state, r.commitSha, r.viewerCanDismiss]),
 					[
@@ -1219,10 +1477,13 @@ suite('IntegrationManager GitHub pull request reviews', () => {
 				[{ number: 6 }, 'not-found'],
 				[{ owner: 'elsewhere' }, 'not-found'],
 			] as const) {
-				assert.deepEqual(await manager.writePullRequestReview({ ...submit, ...input }), {
-					ok: false,
-					reason: reason,
-				});
+				assert.deepEqual(
+					await manager.writePullRequestReview({ ...submit, comments: [fileComment], ...input }),
+					{
+						ok: false,
+						reason: reason,
+					},
+				);
 			}
 			assert.equal(mutations(calls).length, 0);
 		});
@@ -1395,14 +1656,19 @@ suite('IntegrationManager GitHub pull request reviews', () => {
 			[{ headRef: { target: { oid: base } } }, 'head-changed'],
 			[{ headRef: null }, 'head-changed'],
 			[{ state: 'MERGED' }, 'blocked'],
+			[{ pending: pending }, 'pending-review'],
+			[{ id: 'PR_other' }, 'not-found'],
 		] as const) {
 			let compared = false;
 			await fixture(
 				async (manager, calls) => {
-					assert.deepEqual(await manager.writePullRequestReview({ ...submit, comments: [inline] }), {
-						ok: false,
-						reason: reason,
-					});
+					assert.deepEqual(
+						await manager.writePullRequestReview({ ...submit, comments: [inline, fileComment] }),
+						{
+							ok: false,
+							reason: reason,
+						},
+					);
 					assert.equal(mutations(calls).length, 0);
 				},
 				({ path, query }) => {
@@ -1618,7 +1884,12 @@ suite('IntegrationManager GitHub pull request reviews', () => {
 				async (manager, calls) => {
 					const result = await manager.getPullRequestReviews(target);
 					assert.ok(result.ok);
-					assert.deepEqual(result.capabilities, { approve: false, requestChanges: false, comment: false });
+					assert.deepEqual(result.capabilities, {
+						approve: false,
+						requestChanges: false,
+						comment: false,
+						fileComment: false,
+					});
 					assert.equal(result.reviews[0].viewerCanDismiss, false);
 					assert.equal(result.threads[0].viewerCanReply, true);
 					assert.equal(result.threads[0].viewerCanResolve, true);
@@ -1957,6 +2228,12 @@ suite('IntegrationManager GitHub Enterprise Server reviews', () => {
 				const read = await manager.getPullRequestReviews(enterpriseTarget);
 				assert.ok(read.ok);
 				assert.equal(read.pullRequest.domain, domain);
+				assert.equal(read.capabilities.fileComment, false);
+				assert.deepEqual(
+					await manager.writePullRequestReview({ ...enterpriseSubmit, comments: [fileComment] }),
+					unsupported,
+				);
+				assert.equal(mutations(calls).length, 0);
 				assert.deepEqual(read.supportedActions, {
 					approve: true,
 					requestChanges: true,
@@ -3178,6 +3455,12 @@ suite('IntegrationManager GitHub published review edits', () => {
 			],
 			[deleteComment, { comments: [{ ...writtenReply, replyTo: null }] }, 'target-changed'],
 			[editComment, { thread: { isOutdated: true, line: null } }, 'target-changed'],
+			[editComment, { thread: { subjectType: 'FILE' } }, 'target-changed'],
+			[
+				{ ...deleteComment, expectedAnchor: { ...writtenAnchor, subjectType: 'FILE' } },
+				{ thread: { subjectType: 'LINE' } },
+				'target-changed',
+			],
 			[deleteComment, { thread: { path: 'src/renamed.ts' } }, 'target-changed'],
 			[editComment, { comments: [writtenRoot] }, 'not-found'],
 			[deleteComment, { comments: [] }, 'not-found'],

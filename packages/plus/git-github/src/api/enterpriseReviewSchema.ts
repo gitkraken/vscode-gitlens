@@ -18,6 +18,7 @@ export type ReviewSchema = {
 };
 
 const optionalThreadFields = [
+	'subjectType',
 	'line',
 	'originalLine',
 	'startLine',
