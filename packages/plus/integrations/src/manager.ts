@@ -930,6 +930,11 @@ export interface IntegrationManager {
 		org?: string;
 		criteria?: IssueSearchCriteria;
 		/**
+		 * Linear Project ids (from {@link listLinearProjects}) to narrow a Linear search to, ANDed with its
+		 * teams. Refused with a warning and `fetchFailed` on any other provider.
+		 */
+		linearProjects?: string[];
+		/**
 		 * Requested 1-based page. This read is cursor-only, so without a `cursor` reaching page N costs O(N)
 		 * upstream requests; pass the previous page's cursor to make it exactly one.
 		 */

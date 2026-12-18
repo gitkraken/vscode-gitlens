@@ -154,8 +154,8 @@ export interface IssueSearchCapabilities {
 	/** Whether {@link IssueSearchCriteria.state} can select anything other than the provider's default (open). */
 	states: boolean;
 	/**
-	 * Sort keys the search can express IN SERVER. Always contains at least `updated:desc` — the historical default
-	 * — when the search exists at all, so it is never empty for a usable surface; a provider without a filtered
+	 * Sort keys the search can express IN SERVER. Contains at least `updated:desc` — the historical default — on
+	 * every provider but Asana, whose search takes no `sort` and reports none. A provider without a filtered
 	 * search reports an empty `relationships`, which is already the signal that there is no surface to order.
 	 */
 	sorts: IssueSorting[];
