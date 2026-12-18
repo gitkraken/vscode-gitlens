@@ -1,6 +1,7 @@
 import type { FrameLocator, Locator } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { VSCodeInstance } from './baseTest.js';
-import { expect, MaxTimeout, ShortTimeout } from './baseTest.js';
+import { MaxTimeout, ShortTimeout } from './timeouts.js';
 
 /**
  * Wait until the graph has painted commit rows. The tree container (role="tree", aria-label

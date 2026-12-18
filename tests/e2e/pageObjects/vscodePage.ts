@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import type { CodeLens, DocumentSymbol, Hover, MarkdownString, SymbolKind, Uri } from 'vscode';
-import { DefaultTimeout, MaxTimeout, ShortTimeout } from '../baseTest.js';
 import type { VSCodeEvaluator } from '../fixtures/vscodeEvaluator.js';
+import { DefaultTimeout, MaxTimeout, ShortTimeout } from '../timeouts.js';
 import { ActivityBar } from './components/activityBar.js';
 import { Panel } from './components/panel.js';
 import { QuickPick } from './components/quickPick.js';

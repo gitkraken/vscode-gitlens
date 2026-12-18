@@ -9,7 +9,7 @@
 import * as process from 'node:process';
 import type { FrameLocator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, DefaultTimeout, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import {
 	dismissCommitHover,
 	ensureGraphDetailsPanelOpen,
@@ -18,6 +18,7 @@ import {
 	waitForGraphRowsRendered,
 	widenSideBarForGraph,
 } from '../graphHelpers.js';
+import { DefaultTimeout, MaxTimeout } from '../timeouts.js';
 
 // Build a repo with enough commits and files to exercise the tree thoroughly
 const test = base.extend({

@@ -37,10 +37,6 @@ export { GitFixture } from './fixtures/git.js';
 export { canSignIn, requiredIntegrations } from './fixtures/gkSignIn.js';
 export type { VSCode } from './fixtures/vscodeEvaluator.js';
 
-export const MaxTimeout = 10000;
-export const DefaultTimeout = 2000;
-export const ShortTimeout = 500;
-
 /** GitLens extension identifier (publisher.name) */
 const gitlensExtensionId = 'eamodio.gitlens';
 

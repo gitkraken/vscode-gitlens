@@ -38,7 +38,7 @@
  * non-expiring account token).
  */
 import * as process from 'node:process';
-import { canSignIn, createTmpDir, MaxTimeout } from '../baseTest.js';
+import { canSignIn, createTmpDir } from '../baseTest.js';
 import {
 	decodeStartResult,
 	expect,
@@ -57,6 +57,7 @@ import {
 	worktreePaths,
 } from '../fixtures/testRepository.js';
 import { quickInputSelector } from '../pageObjects/components/quickPick.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const repoUrl = testRepositoryUrl;
 const issueUrl = process.env.E2E_GITHUB_ISSUE_URL;

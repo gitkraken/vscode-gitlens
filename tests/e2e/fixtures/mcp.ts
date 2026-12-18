@@ -1,9 +1,10 @@
 import * as process from 'node:process';
 import { expect } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, GitFixture } from '../baseTest.js';
 import type { McpMessage, McpReadiness } from '../helpers/mcpHelper.js';
 import { findGkCliFromArgs, McpClient, waitForMcpReady } from '../helpers/mcpHelper.js';
+import { MaxTimeout } from '../timeouts.js';
 import { worktreeBranches } from './testRepository.js';
 
 export type {
