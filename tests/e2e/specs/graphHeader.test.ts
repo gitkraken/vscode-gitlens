@@ -18,8 +18,9 @@
 import * as process from 'node:process';
 import type { FrameLocator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout, ShortTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import { ensureGraphDetailsPanelOpen, graphDetailsRegion, widenSideBarForGraph } from '../graphHelpers.js';
+import { MaxTimeout, ShortTimeout } from '../timeouts.js';
 
 let git: GitFixture;
 

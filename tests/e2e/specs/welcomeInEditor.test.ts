@@ -10,7 +10,8 @@
  */
 import * as process from 'node:process';
 import type { Locator, Page } from '@playwright/test';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout, requirePrecondition } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture, requirePrecondition } from '../baseTest.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const test = base.extend({
 	vscodeOptions: [

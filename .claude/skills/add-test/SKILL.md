@@ -67,7 +67,8 @@ teardown(() => {
 Creates `tests/e2e/specs/feature.test.ts`:
 
 ```typescript
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const test = base.extend({
 	vscodeOptions: [

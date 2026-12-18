@@ -29,7 +29,7 @@
 import * as process from 'node:process';
 import type { FrameLocator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, DefaultTimeout, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import {
 	dismissCommitHover,
 	ensureGraphRowsRendered,
@@ -37,6 +37,7 @@ import {
 	scrollDetailsToFileTree,
 	widenSideBarForGraph,
 } from '../graphHelpers.js';
+import { DefaultTimeout, MaxTimeout } from '../timeouts.js';
 
 const uncommittedSha = '0000000000000000000000000000000000000000';
 
@@ -89,26 +90,56 @@ function conflictFileContext(webview: FrameLocator) {
  * Gated on the pane's `inert` attribute rather than the toggle's label: `inert` is bound directly to
  * `graphState.details.visible` (`graph-app.ts`, `?inert=${!detailsVisible}`), so it can't report a
  * transient pre-render label the way a single `aria-label` read can, and it is the same invariant
- * `graphDetails.test.ts` asserts. Retried, because the click and that state land a frame apart.
+ * `graphDetails.test.ts` asserts. The click is repeated only when it failed.
  */
 async function setDetailsPanel(webview: FrameLocator, open: boolean): Promise<void> {
 	const pane = webview.locator('.graph__details-pane').first();
-	const toggle = webview.locator(`gl-button[aria-label="${open ? 'Show' : 'Hide'} Details Panel"]`).first();
+	const label = `${open ? 'Show' : 'Hide'} Details Panel`;
+	const toggle = webview.locator(`gl-button[aria-label="${label}"]`).first();
+	const isOpen = async (): Promise<boolean | undefined> =>
+		pane
+			.getAttribute('inert', { timeout: DefaultTimeout })
+			.then(inert => inert == null)
+			.catch(() => undefined);
+	const describe = async (): Promise<string> => {
+		const labels = await webview
+			.locator('gl-button[aria-label$="Details Panel"]')
+			.evaluateAll(els => els.map(el => el.getAttribute('aria-label')))
+			.catch(() => []);
+		return `pane open=${String(await isOpen())}, toggles=${JSON.stringify(labels)}`;
+	};
 
-	await expect(async () => {
-		if (await toggle.isVisible().catch(() => false)) {
-			// A row's hover card, left open where the previous click parked the pointer, can cover the toolbar on a
-			// narrow side bar (Windsurf in CI) and intercept the click — dismiss it first, then click for real.
+	const attempts: string[] = [];
+	for (let attempt = 0; attempt < 2; attempt++) {
+		if ((await isOpen()) === open) return;
+
+		let clickFailed: string | undefined;
+		try {
+			// KEEP: dismiss the hover card first; left over a narrow side bar (Windsurf in CI) it intercepts the click
 			await dismissCommitHover(webview);
-			await toggle.click({ timeout: DefaultTimeout }).catch(() => {});
+			await toggle.click({ timeout: DefaultTimeout });
+		} catch (ex) {
+			clickFailed = `click on "${label}" failed: ${ex instanceof Error ? ex.message.split('\n')[0] : String(ex)}`;
 		}
 
-		if (open) {
-			await expect(pane).not.toHaveAttribute('inert', '', { timeout: DefaultTimeout });
-		} else {
-			await expect(pane).toHaveAttribute('inert', '', { timeout: DefaultTimeout });
+		try {
+			// KEEP: a click that landed is waited for, never repeated; the toggle flips, so a second click reverts a late state
+			const timeout = clickFailed == null ? MaxTimeout : DefaultTimeout;
+			if (open) {
+				await expect(pane).not.toHaveAttribute('inert', '', { timeout: timeout });
+			} else {
+				await expect(pane).toHaveAttribute('inert', '', { timeout: timeout });
+			}
+			return;
+		} catch {
+			if ((await isOpen()) === open) return;
+
+			attempts.push(`#${attempt + 1} ${clickFailed ?? 'clicked'}; then ${await describe()}`);
+			if (clickFailed == null) break;
 		}
-	}).toPass({ timeout: MaxTimeout });
+	}
+
+	throw new Error(`The details panel never became ${open ? 'open' : 'collapsed'}: ${attempts.join(' | ')}`);
 }
 
 /**

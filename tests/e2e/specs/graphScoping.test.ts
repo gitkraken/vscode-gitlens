@@ -19,7 +19,7 @@
  */
 import * as path from 'node:path';
 import * as process from 'node:process';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import {
 	branchPill,
 	clickGraphRowAction,
@@ -44,6 +44,7 @@ import {
 	unscopeWorktreeButton,
 	visibleGraphRows,
 } from '../graphScopeHelpers.js';
+import { MaxTimeout } from '../timeouts.js';
 
 /** The main checkout the test window is opened on — the graph's HOME. */
 let home: GitFixture;

@@ -1,6 +1,7 @@
 import * as process from 'node:process';
 import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import { ensureGraphRowsRendered } from '../graphHelpers.js';
+import { MaxTimeout } from '../timeouts.js';
 
 type GraphInstanceProbe = {
 	rowId: string | undefined;
@@ -463,33 +464,75 @@ test.describe('Graph — embedding host contract', () => {
 				)
 				.toEqual(['Agent two', 'Agent two', 'Agent two']);
 
-			await element.evaluate((_, sha) => {
-				const second = (globalThis as HostGlobals).__glHostGraph!;
-				second.querySelector<HTMLElement>('[role="tree"]')!.focus();
-				second.focusRow(sha);
-			}, mounted.headSha);
-			let focusedChip = false;
-			for (let i = 0; i < 4 && !focusedChip; i++) {
-				await vscode.page.keyboard.press('Tab');
-				focusedChip = await element.evaluate(() => {
-					const active = (globalThis as HostGlobals).__glHostGraph!.ownerDocument.activeElement;
-					return active?.classList.contains('e2e-host-chip') === true;
+			const describeFocus = (): Promise<string> =>
+				element.evaluate(original => {
+					type Tooltip = { _open?: boolean; _showTimer?: unknown; _anchor?: Element; _text?: string };
+					const second = (globalThis as HostGlobals).__glHostGraph;
+					const doc = original.ownerDocument;
+					const active = doc.activeElement;
+					const owner =
+						active == null
+							? 'none'
+							: second?.contains(active)
+								? 'host graph'
+								: original.contains(active)
+									? 'GitLens graph'
+									: 'outside both graphs';
+					const popover = second?.querySelector<HTMLElement & { open?: boolean }>(
+						'gl-popover.gl-graph__tooltip',
+					);
+					const tooltip = (second as unknown as { _tooltip?: Tooltip } | undefined)?._tooltip;
+					return [
+						`document focused=${doc.hasFocus()}`,
+						`active=${active?.localName ?? 'null'}.${(active?.getAttribute('class') ?? '').trim().replace(/\s+/g, '.')} (${owner})`,
+						`popover open=${String(popover?.open)}`,
+						`tooltip open=${String(tooltip?._open)}, show pending=${tooltip?._showTimer != null}`,
+						`anchor=${tooltip?._anchor?.getAttribute('class') ?? 'none'}, text=${JSON.stringify(tooltip?._text)}`,
+					].join(', ');
 				});
+			const focusSteps: string[] = [];
+			const recordFocus = async (step: string): Promise<void> => {
+				focusSteps.push(`${step}: ${await describeFocus().catch(() => 'focus state unavailable')}`);
+			};
+
+			// KEEP: diagnostics only; a failure in the Tab, chip or tooltip steps reports the focus state at each step
+			try {
+				await element.evaluate((_, sha) => {
+					const second = (globalThis as HostGlobals).__glHostGraph!;
+					second.querySelector<HTMLElement>('[role="tree"]')!.focus();
+					second.focusRow(sha);
+				}, mounted.headSha);
+				await recordFocus('before Tab');
+				let focusedChip = false;
+				for (let i = 0; i < 4 && !focusedChip; i++) {
+					await vscode.page.keyboard.press('Tab');
+					focusedChip = await element.evaluate(() => {
+						const active = (globalThis as HostGlobals).__glHostGraph!.ownerDocument.activeElement;
+						return active?.classList.contains('e2e-host-chip') === true;
+					});
+					await recordFocus(`Tab ${i + 1}`);
+				}
+				expect(focusedChip, 'Tab never reached the host chip').toBe(true);
+				await expect
+					.poll(
+						() =>
+							element.evaluate(() => {
+								const second = (globalThis as HostGlobals).__glHostGraph!;
+								const popover = second.querySelector<HTMLElement & { open?: boolean }>(
+									'gl-popover.gl-graph__tooltip',
+								);
+								return popover?.open === true
+									? (second.querySelector('.gl-graph__tooltip-content')?.textContent?.trim() ?? '')
+									: '';
+							}),
+						{ timeout: MaxTimeout, message: 'the focused host chip never showed its tooltip' },
+					)
+					.toBe('Agent two');
+			} catch (ex) {
+				await recordFocus('at failure');
+				const reason = ex instanceof Error ? ex.message : String(ex);
+				throw new Error(`${reason}\nFocus state: ${focusSteps.join(' | ')}`, { cause: ex });
 			}
-			expect(focusedChip).toBe(true);
-			await expect
-				.poll(() =>
-					element.evaluate(() => {
-						const second = (globalThis as HostGlobals).__glHostGraph!;
-						const popover = second.querySelector<HTMLElement & { open?: boolean }>(
-							'gl-popover.gl-graph__tooltip',
-						);
-						return popover?.open === true
-							? (second.querySelector('.gl-graph__tooltip-content')?.textContent?.trim() ?? '')
-							: '';
-					}),
-				)
-				.toBe('Agent two');
 		} finally {
 			await element.evaluate(() => {
 				const globals = globalThis as HostGlobals;

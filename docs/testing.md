@@ -134,6 +134,18 @@ Pick the mode by what the tests need from each other:
   one worker, which Playwright rejects with "inconsistent test.use() options", so retries never run (#6248).
   Configure each describe instead, as `graphPin.test.ts` does.
 
+### Page objects and webview frames
+
+Shared timeouts (`MaxTimeout`, `DefaultTimeout`, `ShortTimeout`) live in `tests/e2e/timeouts.ts`, and every file
+imports them from there. Page objects, and any other module `baseTest.ts` imports, never import `baseTest.ts` and take
+`expect` from `@playwright/test`: `baseTest.ts` constructs `GitLensPage`, so importing it back makes an import cycle.
+
+A GitLens webview area (the Commit Graph first) gets a page object under `tests/e2e/pageObjects/gitlens/` that
+extends `GitLensWebviewArea` and is held by `GitLensPage` (`vscode.gitlens.graph`). The area resolves its own frame
+through `getGitLensWebview` on every call and never caches it: the returned frame is bound to its iframe's position
+among the GitLens webviews, which shifts as GitLens webviews open and close. Area methods call `frame()`, which
+throws when the webview is not found; `findFrame()` returns `null` instead, for checks that the webview is absent.
+
 ### Extension bundle load check
 
 `pnpm run check:bundles` loads the built desktop and web bundles with a stand-in `vscode`, and fails if either throws
@@ -435,6 +447,8 @@ too. On a login-walled fork nothing runs — UI or `mcp*` — until the fork is 
 ### E2E results in CI
 
 With `CI` set, a functional run writes an HTML report, `results.json` and `junit.xml` to `out/e2e-report/` and rejects a committed `test.only` (`forbidOnly`); `CI` also turns on 2 retries and 4 workers. `GL_E2E_REPORT_DIR` moves the reports (a relative path resolves against `tests/e2e/`). The `@performance` benchmark reports to the console and writes to `out/test-results-performance/`, so it can't overwrite the functional run's report or traces; both folders are uploaded as `playwright-results-vscode`.
+
+A CI run keeps the trace of every failed attempt (`trace: 'retain-on-failure'`), a flaky test's first failure included, and none for passing ones. Locally there are no retries, so `on-first-retry` keeps none — pass `--trace on` instead. Any failed test also gets a `gitlens-log` attachment: the GitLens log lines its worker wrote during the test — for a worker's first test, the log since launch — at most the last 512 KB per log file. A failure while the editor launches, or in a `beforeAll`, gets none: the worker's profile is gone or no test is running yet. Signed-in workers get none, since their log can carry account data.
 
 `scripts/e2eSummary.mjs` then writes a summary to the run page and `summary.json` next to the report: totals, the failed tests, the **flaky** ones (failed, then passed on a retry — still green, so they show up only here), known bugs (a `test.fail`, with the issue number from its reason; one that passed on some attempts only is listed here too, not as flaky), a `test.fail` that passed (the bug no longer reproduces — remove the pin), tests that did not run (a serial group stopped, interrupted or max failures), and skips grouped by reason (paths and quoted values are masked so the same reason groups). Tests are keyed as `file > describe > title` — keep titles stable, with no line numbers or editor names in them (the JUnit report names the same test `describe › title` in its file's `classname`). The summary never includes error text.
 

@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import * as process from 'node:process';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import { withoutSignInSecrets } from '../fixtures/gkSignIn.js';
 import type { EditorHoverContent } from '../pageObjects/vscodePage.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const file = 'hover.txt';
 const alice = { name: 'Alice Hover', email: 'alice@example.com' };

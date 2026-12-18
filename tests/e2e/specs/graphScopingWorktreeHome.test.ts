@@ -11,7 +11,7 @@
  */
 import * as path from 'node:path';
 import * as process from 'node:process';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import {
 	branchPill,
 	doubleClickWipRow,
@@ -23,6 +23,7 @@ import {
 	sidebarRowScopedBadge,
 	unscopeWorktreeButton,
 } from '../graphScopeHelpers.js';
+import { MaxTimeout } from '../timeouts.js';
 
 /** The repository's main checkout — a scope TARGET here, not home. */
 let mainCheckoutPath: string;

@@ -3,7 +3,8 @@ import * as path from 'node:path';
 import * as process from 'node:process';
 import type { FrameLocator, Locator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, DefaultTimeout, expect, GitFixture, ShortTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
+import { DefaultTimeout, ShortTimeout } from '../timeouts.js';
 
 /**
  * The rebase editor's DEFAULT action: *Start Rebase* before the rebase runs, *Continue* while it is

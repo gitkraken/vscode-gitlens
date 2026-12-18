@@ -35,10 +35,10 @@
  */
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { MaxTimeout } from '../baseTest.js';
 import type { McpMessage } from '../fixtures/mcp.js';
 import { expect, mcpTest as test } from '../fixtures/mcp.js';
 import { quickInputSelector } from '../pageObjects/components/quickPick.js';
+import { MaxTimeout } from '../timeouts.js';
 
 type ToolResult = { content?: { text?: string }[]; isError?: boolean };
 type RefusalPayload = { message?: string; error?: boolean };

@@ -1,16 +1,20 @@
 import type { FrameLocator, Locator } from '@playwright/test';
 import { expect } from '@playwright/test';
 import type { AccountStatus, SimulationState } from '../../../src/plus/gk/__debug__accountDebug.js';
-import { MaxTimeout, ShortTimeout } from '../baseTest.js';
+import { MaxTimeout, ShortTimeout } from '../timeouts.js';
+import { CommitGraph } from './gitlens/graph.js';
 import { VSCodePage } from './vscodePage.js';
 
 export type FileAnnotationGlyph = { lineNumber: number; line: string; decoration: string; fill: string };
+export type GitLensWebviewPurpose = 'webviewView' | 'webviewPanel' | 'customEditor';
 
 /**
  * Page object for GitLens-specific UI interactions.
  * Extends VSCodePage with GitLens views, commands, and components.
  */
 export class GitLensPage extends VSCodePage {
+	readonly graph = new CommitGraph(this);
+
 	async isActivated(): Promise<boolean> {
 		return this.gitlensTab.isVisible();
 	}
@@ -205,7 +209,7 @@ export class GitLensPage extends VSCodePage {
 
 	/** Commit Graph webview */
 	get commitGraphViewWebview(): Promise<FrameLocator | null> {
-		return this.getGitLensWebview('Graph', 'webviewView');
+		return this.graph.findFrame();
 	}
 
 	async showCommitGraphView(): Promise<void> {
@@ -474,7 +478,7 @@ export class GitLensPage extends VSCodePage {
 	 */
 	async getGitLensWebview(
 		title: string,
-		purpose: 'webviewView' | 'webviewPanel' | 'customEditor',
+		purpose: GitLensWebviewPurpose,
 		timeout = MaxTimeout / 2,
 	): Promise<FrameLocator | null> {
 		let iterations = 0;

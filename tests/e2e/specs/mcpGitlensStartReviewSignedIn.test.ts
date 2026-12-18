@@ -1,5 +1,5 @@
 import * as process from 'node:process';
-import { canSignIn, createTmpDir, MaxTimeout } from '../baseTest.js';
+import { canSignIn, createTmpDir } from '../baseTest.js';
 import {
 	decodeLaunchpadItems,
 	decodeStartResult,
@@ -21,6 +21,7 @@ import {
 	worktreePaths,
 } from '../fixtures/testRepository.js';
 import { quickInputSelector } from '../pageObjects/components/quickPick.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const launchpadTitle = 'gitlens_launchpad returns the pull request';
 

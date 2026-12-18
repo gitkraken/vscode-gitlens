@@ -5,7 +5,8 @@
  * Uses a purpose-built test repository for consistent, self-contained tests.
  */
 import * as process from 'node:process';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout, requirePrecondition } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture, requirePrecondition } from '../baseTest.js';
+import { MaxTimeout } from '../timeouts.js';
 
 // Configure vscodeOptions with setup callback to create a purpose-built test repository
 const test = base.extend({

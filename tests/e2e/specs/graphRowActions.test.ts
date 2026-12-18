@@ -6,8 +6,9 @@
  */
 import * as process from 'node:process';
 import type { Locator } from '@playwright/test';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import { ensureGraphRowsRendered } from '../graphHelpers.js';
+import { MaxTimeout } from '../timeouts.js';
 
 type RowSurfaceStyles = {
 	rowBackgroundColor: string;

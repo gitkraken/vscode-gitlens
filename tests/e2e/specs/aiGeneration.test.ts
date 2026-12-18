@@ -1,6 +1,6 @@
 import * as process from 'node:process';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, expect, GitFixture } from '../baseTest.js';
 import {
 	createRepoWithStagedAndUnstagedChanges,
 	expectAIServedThenCleanUp,
@@ -13,6 +13,7 @@ import {
 	unique,
 	unstagedMarker,
 } from '../helpers/aiSimulator.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const test = base.extend({
 	vscodeOptions: [
