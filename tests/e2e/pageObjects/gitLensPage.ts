@@ -271,14 +271,42 @@ export class GitLensPage extends VSCodePage {
 	}
 
 	async collapseOtherSideBarPanes(): Promise<void> {
-		const headers = this.sidebar.locator.locator('.pane-header:not([aria-label="GitLens Section"])');
-		const expanded = headers.and(this.page.locator('[aria-expanded="true"]'));
-		for (const label of await expanded.evaluateAll(els => els.map(e => e.getAttribute('aria-label') ?? ''))) {
-			const header = headers.and(this.page.locator(`[aria-label="${label}"]`));
-			await header.locator('.title').click();
-			await expect(header).toHaveAttribute('aria-expanded', 'false', { timeout: MaxTimeout });
-		}
-		await expect(expanded).toHaveCount(0, { timeout: MaxTimeout });
+		const panes = this.sidebar.locator.locator('.pane-header');
+		const gitlens = panes.and(this.page.locator('[aria-label="GitLens Section"]'));
+		// KEEP: with the container not shown yet no pane is visible, and the check below would pass at once
+		await expect(gitlens).toBeVisible({ timeout: MaxTimeout * 3 });
+
+		const expanded = panes
+			.and(this.page.locator('[aria-expanded="true"]:not([aria-label="GitLens Section"])'))
+			.filter({ visible: true });
+		// KEEP: panes can still be rendering when the container opens, so collapse until none is left
+		let failure: Error | undefined;
+		await expect(async () => {
+			for (let i = await expanded.count(); i > 0; i--) {
+				await expanded
+					.first()
+					.locator('.title')
+					.click({ timeout: ShortTimeout * 2 });
+			}
+			await expect(expanded).toHaveCount(0, { timeout: ShortTimeout });
+			// KEEP: a sibling pane can render after the GitLens pane shows, so none may expand for a while after
+			const late = await expanded
+				.first()
+				.waitFor({ timeout: ShortTimeout * 2 })
+				.then(
+					() => true,
+					() => false,
+				);
+			if (late) throw new Error('a side bar pane expanded after the others were collapsed');
+		})
+			.toPass({ timeout: MaxTimeout })
+			.catch((ex: unknown) => {
+				failure = ex instanceof Error ? ex : undefined;
+			});
+		expect(
+			await expanded.evaluateAll(els => els.map(e => e.getAttribute('aria-label') ?? '')),
+			`side bar panes left expanded besides GitLens${failure != null ? `; last attempt: ${failure.message.split('\n')[0]}` : ''}`,
+		).toEqual([]);
 	}
 
 	async getWorktreeNames(): Promise<string[]> {
