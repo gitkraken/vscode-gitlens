@@ -431,9 +431,11 @@ jobs:
             # is its own runner with an empty CLI data dir, so enabling it costs a pre-release core
             # download per editor, not once per run.
             # `@signed-in` specs run in their own job (`e2e-signed-in`, below) — this job holds no credentials.
+            # KEEP: E2E_REQUIRE_PRECONDITIONS on the VS Code leg only — a missing precondition fails there; fork legs still skip
             - name: Run E2E tests
               env:
                   GL_E2E_CLI_INSIDERS: ${{ inputs.cli_insiders && '1' || '' }}
+                  E2E_REQUIRE_PRECONDITIONS: ${{ matrix.editor.id == 'vscode' && '1' || '' }}
               run: >
                   xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x16"
                   pnpm exec playwright test -c tests/e2e/playwright.config.ts

@@ -174,6 +174,10 @@ is feature code rather than a new dependency or a chunk move. Local and CI byte 
 bytes of platform noise, well inside the allowances. Commit the resulting baseline file alongside the
 change that grew the bundle.
 
+### Skips for a missing precondition (`requirePrecondition`)
+
+A skip is for a test that cannot apply here: another platform (`process.platform`), a fork that lacks the UI (`editorId`), or an opt-in that is off. When a test needs something the editor or the environment should provide (an activity bar on VS Code, a network clone, a Git state that setup created, data GitLens should report), gate it with `requirePrecondition(met, reason)` from `baseTest.ts` rather than `test.skip`. Locally it skips with the reason; under `E2E_REQUIRE_PRECONDITIONS` it fails, naming the reason. CI sets the variable on the VS Code leg only, so a regression that removes the precondition turns that leg red instead of retiring the test silently, while the fork legs keep skipping. Set it locally with `--project=vscode` to check a run the way CI will (on a fork project it fails where CI skips). In a `test.fail` pin, call `requirePrecondition` before `test.fail`, or the failure counts as the known bug.
+
 ### Opt-in specs: the GK CLI insiders channel (`@cli-insiders`)
 
 `mcpCliChannel.test.ts` skips unless `GL_E2E_CLI_INSIDERS=1`, because running it makes GitLens install

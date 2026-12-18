@@ -3,7 +3,7 @@ import path from 'node:path';
 import * as process from 'node:process';
 import type { FrameLocator, Locator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture, requirePrecondition } from '../baseTest.js';
 import { widenSideBarForGraph } from '../graphHelpers.js';
 import { MaxTimeout } from '../timeouts.js';
 
@@ -73,7 +73,7 @@ test.describe(`RTL webviews — ${locale}`, () => {
 	test.skip(!hasCatalog, `GitLens ships no ${locale} catalog yet`);
 
 	test.beforeEach(async ({ vscode }) => {
-		test.skip(!(await vscode.gitlens.hasActivityBar()), 'Editor has no standard activity bar (e.g. Cursor)');
+		requirePrecondition(await vscode.gitlens.hasActivityBar(), 'Editor has no standard activity bar (e.g. Cursor)');
 
 		expect(await vscode.gitlens.getLanguage(), 'Editor did not resolve the requested display language').toBe(
 			locale,
