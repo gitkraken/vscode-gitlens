@@ -5,6 +5,20 @@ import type { GitHubIssueMutation, IssueWriteResult } from '@gitlens/git-github/
 import { issueWriteFailure, isValidGitHubIssueMutation } from '@gitlens/git-github/api/issueWrites.js';
 import type { GitHubPullRequestActivityTarget } from '@gitlens/git-github/api/pullRequestActivity.js';
 import { decodePullRequestActivityCursor } from '@gitlens/git-github/api/pullRequestActivity.js';
+import type {
+	GitHubPullRequestReviewRequestOptionsQuery,
+	GitHubPullRequestReviewRequestWrite,
+	PullRequestReviewRequestOptionsResult,
+	PullRequestReviewRequestsResult,
+	PullRequestReviewRequestWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviewRequests.js';
+import type {
+	GitHubPullRequestDiff,
+	GitHubPullRequestReviewWrite,
+	PullRequestDiffResult,
+	PullRequestReviewsResult,
+	PullRequestReviewWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviews.js';
 import { gitHubPullRequestRelationshipQualifiers } from '@gitlens/git-github/api/pullRequestSearchQuery.js';
 import type {
 	GitHubPullRequestCreateTarget,
@@ -73,6 +87,11 @@ import type { IntegrationConnectionChangeEvent } from '../integrationService.js'
 import type { PullRequestActivityCoordinate, PullRequestCheckLogCoordinate } from '../models/gitHostIntegration.js';
 import { GitHostIntegration } from '../models/gitHostIntegration.js';
 import type {
+	GitHubIssueAssignableUsersResult,
+	GitHubIssueAssigneeFailure,
+	GitHubIssueAssigneesResult,
+} from '../models/githubIssueAssignees.js';
+import type {
 	ProviderIssueSearchPage,
 	ProviderPullRequestCount,
 	ProviderPullRequestSearchPage,
@@ -104,6 +123,7 @@ import { areDomainsOnSameHostname, isWebRemoteScheme, matchesInstallationOrigin 
 import { getGitHubEnterprisePullRequestWriteOrigin } from '../utils/integration.utils.js';
 import type { GitHubIntegrationIds } from './github/github.utils.js';
 import { getGitHubPullRequestIdentityFromMaybeUrl } from './github/github.utils.js';
+import { GitHubIssueAssignees, toAssigneeFailure } from './github/issueAssignees.js';
 import { providersMetadata } from './metadata.js';
 import type {
 	ProviderApiPagedResult,
@@ -117,6 +137,12 @@ import type { ProvidersApi } from './providersApi.js';
 import { providerFanOutConcurrency, resolveBranchPullRequests } from './utils/providerPaging.js';
 
 type GitHubPullRequestFacetCursor = Record<string, string>;
+type PullRequestSessionResult = { ok: true } | { ok: false; reason: string };
+type PullRequestWriteRun<T> = (
+	api: GitHubApi,
+	token: GitHubTokenInfo,
+	options: { baseUrl?: string; onUnauthorized: () => void; isSessionCurrent: () => Promise<boolean> },
+) => Promise<T>;
 
 function toPullRequestFacetCursor(value: unknown): GitHubPullRequestFacetCursor {
 	if (value == null || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -425,19 +451,141 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		);
 	}
 
-	private async withPullRequestWriteSession<T extends { ok: true } | PullRequestWriteFailure>(
+	async getPullRequestDiff(
+		connectionId: string,
+		input: GitHubPullRequestDiff,
+		scope: { expectedLogin: string },
+	): Promise<PullRequestDiffResult> {
+		if (this.id !== GitCloudHostIntegrationId.GitHub) return { ok: false, reason: 'unsupported' };
+
+		return this.withReviewSession(connectionId, 'read', scope, (api, token, options) =>
+			api.getPullRequestDiff(this, token, input, options.isSessionCurrent, options.onUnauthorized),
+		);
+	}
+
+	async getPullRequestReviews(
+		connectionId: string,
+		input: GitHubPullRequestWriteTarget,
+		scope: { expectedLogin: string; installationOrigin?: string },
+	): Promise<PullRequestReviewsResult> {
+		return this.withReviewSession(connectionId, 'read', scope, (api, token, options) =>
+			api.getPullRequestReviews(this, token, input, options.onUnauthorized, options.baseUrl),
+		);
+	}
+
+	async writePullRequestReview(
+		connectionId: string,
+		input: GitHubPullRequestReviewWrite,
+		scope: { expectedLogin: string; installationOrigin?: string },
+	): Promise<PullRequestReviewWriteResult> {
+		const result = await this.withReviewSession(connectionId, 'write', scope, (api, token, options) =>
+			api.writePullRequestReview(
+				this,
+				token,
+				input,
+				options.isSessionCurrent,
+				options.onUnauthorized,
+				options.baseUrl,
+			),
+		);
+		if (result.ok || result.reason === 'outcome-unknown') {
+			this.ctx.cache.deletePullRequests(undefined);
+		}
+
+		if (result.ok && result.credentialChanged) {
+			delete result.snapshot;
+		}
+
+		return result;
+	}
+
+	async getPullRequestReviewRequests(
+		connectionId: string,
+		input: GitHubPullRequestWriteTarget,
+		scope: { expectedLogin: string; installationOrigin?: string },
+	): Promise<PullRequestReviewRequestsResult> {
+		return this.withReviewSession(connectionId, 'read', scope, (api, token, options) =>
+			api.getPullRequestReviewRequests(this, token, input, options.onUnauthorized, options.baseUrl),
+		);
+	}
+
+	async listPullRequestReviewRequestOptions(
+		connectionId: string,
+		input: GitHubPullRequestReviewRequestOptionsQuery,
+		scope: { expectedLogin: string; installationOrigin?: string },
+	): Promise<PullRequestReviewRequestOptionsResult> {
+		return this.withReviewSession(connectionId, 'read', scope, (api, token, options) =>
+			api.listPullRequestReviewRequestOptions(
+				this,
+				token,
+				input,
+				`${connectionId}:${scope.expectedLogin.toLowerCase()}`,
+				options.onUnauthorized,
+				options.baseUrl,
+			),
+		);
+	}
+
+	async writePullRequestReviewRequests(
+		connectionId: string,
+		input: GitHubPullRequestReviewRequestWrite,
+		scope: { expectedLogin: string; installationOrigin?: string },
+	): Promise<PullRequestReviewRequestWriteResult> {
+		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise || scope.installationOrigin != null) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
+		const result = await this.withReviewSession(connectionId, 'write', scope, (api, token, options) =>
+			api.writePullRequestReviewRequests(this, token, input, options.isSessionCurrent, options.onUnauthorized),
+		);
+		if (result.ok || result.reason === 'outcome-unknown') {
+			this.ctx.cache.deletePullRequests(undefined);
+		}
+
+		return result.ok && result.credentialChanged
+			? { ok: true, status: result.status, credentialChanged: true }
+			: result;
+	}
+
+	private async withReviewSession<T extends PullRequestSessionResult>(
 		connectionId: string,
 		operation: 'read' | 'write',
-		{ expectedLogin, installationOrigin }: { expectedLogin?: string; installationOrigin?: string },
-		run: (
-			api: GitHubApi,
-			token: GitHubTokenInfo,
-			options: {
-				baseUrl?: string;
-				onUnauthorized: () => void;
-				isSessionCurrent: () => Promise<boolean>;
+		{ expectedLogin, installationOrigin }: { expectedLogin: string; installationOrigin?: string },
+		run: PullRequestWriteRun<T>,
+	): Promise<T | PullRequestWriteFailure | { ok: false; reason: 'account-mismatch' }> {
+		if (typeof expectedLogin !== 'string' || !expectedLogin) return { ok: false, reason: 'invalid-input' };
+		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && installationOrigin == null) {
+			return { ok: false, reason: 'no-connection' };
+		}
+
+		return this.withPullRequestWriteSession<T | { ok: false; reason: 'account-mismatch' }>(
+			connectionId,
+			operation,
+			{
+				expectedLogin: expectedLogin,
+				installationOrigin: installationOrigin,
+				flagCredentialChange: true,
+				accountMismatch: { ok: false, reason: 'account-mismatch' },
 			},
-		) => Promise<T>,
+			run,
+		);
+	}
+
+	private async withPullRequestWriteSession<T extends PullRequestSessionResult>(
+		connectionId: string,
+		operation: 'read' | 'write',
+		{
+			expectedLogin,
+			installationOrigin,
+			flagCredentialChange,
+			accountMismatch,
+		}: {
+			expectedLogin?: string;
+			installationOrigin?: string;
+			flagCredentialChange?: boolean;
+			accountMismatch?: NoInfer<T>;
+		},
+		run: PullRequestWriteRun<T>,
 	): Promise<T | PullRequestWriteFailure> {
 		try {
 			const session = await this.resolveReadSessionOrThrow(connectionId, undefined);
@@ -484,9 +632,12 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 					if (!(await isSessionCurrent())) return { ok: false, reason: 'no-connection' };
 
 					const login = await api.getWriteViewer(this, token, baseUrl, onUnauthorized);
-					if (login?.toLowerCase() !== expectedLogin.toLowerCase() || !(await isSessionCurrent())) {
+					const matches = login?.toLowerCase() === expectedLogin.toLowerCase();
+					if ((!matches && (login == null || accountMismatch == null)) || !(await isSessionCurrent())) {
 						return { ok: false, reason: 'no-connection' };
 					}
+
+					if (!matches && accountMismatch != null) return accountMismatch;
 				}
 
 				result = await run(api, token, {
@@ -512,7 +663,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 					this.resetRequestExceptionCount('writePullRequest', connectionId);
 				} else if (operation === 'read') {
 					return { ok: false, reason: 'no-connection' };
-				} else if (baseUrl != null) {
+				} else if (baseUrl != null || flagCredentialChange) {
 					return { ...result, credentialChanged: true };
 				}
 			}
@@ -1889,7 +2040,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 	}
 }
 
-function isSelectedRelationshipSession(
+function isSelectedIssueSession(
 	session: ProviderAuthenticationSession | undefined,
 	connectionId: string,
 ): session is ProviderAuthenticationSession {
@@ -1910,13 +2061,13 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		return metadata.domain;
 	}
 
-	private readonly relationshipCredentials = new Map<
+	private readonly issueCredentials = new Map<
 		string,
 		{ proof: string; session: ProviderAuthenticationSession; guard: RelationshipSessionGuard }
 	>();
 
 	override dispose(): void {
-		this.relationshipCredentials.clear();
+		this.issueCredentials.clear();
 		super.dispose();
 	}
 
@@ -1947,6 +2098,93 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
+	private async getIssueSession(options: IssueRelationshipConnection, isHostSessionCurrent?: () => boolean) {
+		const credential = await this.getIssueCredential(options).catch((ex: unknown) =>
+			isCancellationError(ex) ? undefined : issueWriteFailure(ex),
+		);
+		if (credential == null) return { ok: false, reason: 'no-connection' } as const;
+		if ('reason' in credential) return credential;
+
+		const isCurrent = () =>
+			credential.guard.isCurrent() &&
+			(isHostSessionCurrent == null || isHostSessionCurrent()) &&
+			this.isIntegrationAccessEnabled() &&
+			this.issueCredentials.get(options.connectionId) === credential;
+		const isSessionCurrent = async () => isCurrent() && (await credential.guard.verify()) && isCurrent();
+		return { ok: true, credential: credential, isCurrent: isCurrent, isSessionCurrent: isSessionCurrent } as const;
+	}
+
+	async withAssigneeSession<T extends GitHubIssueAssignableUsersResult | GitHubIssueAssigneesResult>(
+		options: IssueRelationshipConnection & { expectedLogin: string },
+		isHostSessionCurrent: () => boolean,
+		captureCurrency: CaptureRelationshipCurrency | undefined,
+		run: (api: GitHubIssueAssignees) => Promise<T>,
+	): Promise<T | GitHubIssueAssigneeFailure> {
+		const selected = await this.getIssueSession(options, isHostSessionCurrent);
+		if (!selected.ok) return { ...selected, mutationDispatched: false };
+
+		const { credential, isCurrent, isSessionCurrent } = selected;
+		const disconnected = { ok: false, reason: 'no-connection', mutationDispatched: false } as const;
+		const uncertain = { ok: false, reason: 'unknown' } as const;
+		let dispatched = false;
+		let unauthorized = false;
+		const onUnauthorized = () => {
+			unauthorized = true;
+		};
+		let result: T | GitHubIssueAssigneeFailure;
+		try {
+			const github = await this.authenticationService.apis.github;
+			if (github == null) return { ok: false, reason: 'unsupported', mutationDispatched: false };
+
+			const providers = await this.getProvidersApi();
+			if (!(await isSessionCurrent()) || !isCurrent()) return disconnected;
+
+			captureCurrency?.(isCurrent);
+			const mismatch = await this.checkIssueLogin(
+				credential.session,
+				options.expectedLogin,
+				isCurrent,
+				onUnauthorized,
+			);
+			if (mismatch != null) {
+				result = { ok: false, reason: mismatch, mutationDispatched: false };
+			} else if ((await isSessionCurrent()) && isCurrent()) {
+				const token = toTokenWithInfo(this.id, credential.session);
+				const api = new GitHubIssueAssignees(
+					credential.proof,
+					isSessionCurrent,
+					(input, checkPermission) =>
+						github.getIssueAssignees(this, token, input, checkPermission, onUnauthorized),
+					input => providers.getGitHubIssueAssignableUsers(token.accessToken, input),
+					(action, issueId, ids) =>
+						providers.writeGitHubIssueAssignees(token.accessToken, action, issueId, ids, () => {
+							if (dispatched || !isCurrent()) return false;
+
+							dispatched = true;
+							return true;
+						}),
+				);
+				result = await run(api);
+			} else {
+				return disconnected;
+			}
+		} catch (ex) {
+			result = toAssigneeFailure(ex, dispatched, onUnauthorized);
+		}
+
+		if (!(await isSessionCurrent().catch(() => false)) || !isCurrent()) {
+			return dispatched ? uncertain : disconnected;
+		}
+		if (unauthorized) {
+			this.handleConnectionAuthenticationRejection(options.connectionId, true, credential.session.accessToken);
+			if (!result.ok && result.reason === 'no-connection') return result;
+
+			return dispatched ? uncertain : disconnected;
+		}
+
+		return result;
+	}
+
 	private async withRelationshipSession<T extends IssueRelationshipsResult | IssueRelationshipWriteResult>(
 		options: IssueRelationshipConnection,
 		write: boolean,
@@ -1961,18 +2199,10 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		const notSent = write ? ({ mutationDispatched: false, outcome: 'not-sent' } as const) : {};
 		const disconnected = { ok: false, reason: 'no-connection', ...notSent } as const;
 		const { connectionId, expectedLogin } = options;
-		const credential = await this.getRelationshipCredential(options).catch((ex: unknown) =>
-			isCancellationError(ex) ? undefined : issueWriteFailure(ex),
-		);
-		if (credential == null) return disconnected;
-		if ('reason' in credential) return { ...credential, ...notSent };
+		const selected = await this.getIssueSession(options, isHostSessionCurrent);
+		if (!selected.ok) return { ...selected, ...notSent };
 
-		const isCurrent = () =>
-			credential.guard.isCurrent() &&
-			(isHostSessionCurrent == null || isHostSessionCurrent()) &&
-			this.isIntegrationAccessEnabled() &&
-			this.relationshipCredentials.get(connectionId) === credential;
-		const isSessionCurrent = async () => isCurrent() && (await credential.guard.verify()) && isCurrent();
+		const { credential, isCurrent, isSessionCurrent } = selected;
 		let unauthorized = false;
 		const onUnauthorized = () => {
 			unauthorized = true;
@@ -1988,7 +2218,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			const viewerFailure =
 				expectedLogin === undefined
 					? undefined
-					: await this.checkRelationshipLogin(credential.session, expectedLogin, isCurrent, onUnauthorized);
+					: await this.checkIssueLogin(credential.session, expectedLogin, isCurrent, onUnauthorized);
 
 			if (viewerFailure != null) {
 				result = { ok: false, reason: viewerFailure, ...notSent };
@@ -2045,12 +2275,12 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		return result;
 	}
 
-	private async checkRelationshipLogin(
+	private async checkIssueLogin(
 		session: ProviderAuthenticationSession,
 		expectedLogin: string,
 		isCurrent: () => boolean,
 		onUnauthorized: () => void,
-	): Promise<IssueRelationshipFailure['reason'] | undefined> {
+	): Promise<'no-connection' | 'unknown' | 'unsupported' | undefined> {
 		const github = await this.authenticationService.apis.github;
 		if (github == null) return 'unsupported';
 		if (!isCurrent()) return 'no-connection';
@@ -2060,11 +2290,11 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		return login.toLowerCase() === expectedLogin.toLowerCase() ? undefined : 'no-connection';
 	}
 
-	private async getRelationshipCredential({ connectionId, expectedConnectionProof }: IssueRelationshipConnection) {
+	private async getIssueCredential({ connectionId, expectedConnectionProof }: IssueRelationshipConnection) {
 		const selectionCurrent = await this.authenticationService.captureConfiguredConnection(this.id, connectionId);
 		if (!selectionCurrent?.()) return undefined;
 
-		const cached = this.relationshipCredentials.get(connectionId);
+		const cached = this.issueCredentials.get(connectionId);
 		if (expectedConnectionProof != null && cached?.proof !== expectedConnectionProof) return undefined;
 
 		const provider = await this.authenticationService.get(this.id);
@@ -2074,7 +2304,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 				? provider.captureRelationshipSession(descriptor)
 				: undefined;
 		let session = await this.resolveReadSessionOrThrow(connectionId, undefined);
-		if (!isSelectedRelationshipSession(session, connectionId)) return undefined;
+		if (!isSelectedIssueSession(session, connectionId)) return undefined;
 
 		if (
 			cached?.guard.isCurrent() &&
@@ -2090,7 +2320,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			const accountId = session.account.id;
 			const capture = provider.captureRelationshipSession(descriptor);
 			session = await this.resolveReadSessionOrThrow(connectionId, undefined);
-			if (!isSelectedRelationshipSession(session, connectionId) || session.account.id !== accountId) {
+			if (!isSelectedIssueSession(session, connectionId) || session.account.id !== accountId) {
 				return undefined;
 			}
 
@@ -2102,7 +2332,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 				: { isCurrent: () => selectionCurrent() && observed.isCurrent(), verify: observed.verify };
 		if (!selectionCurrent() || !guard?.isCurrent()) return undefined;
 
-		const latest = this.relationshipCredentials.get(connectionId);
+		const latest = this.issueCredentials.get(connectionId);
 		if (latest !== cached) {
 			return latest?.guard.isCurrent() && isSameAuthenticationSession(latest.session, session)
 				? latest
@@ -2110,7 +2340,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		}
 
 		const credential = { proof: uuid(), session: session, guard: guard };
-		this.relationshipCredentials.set(connectionId, credential);
+		this.issueCredentials.set(connectionId, credential);
 		return credential;
 	}
 

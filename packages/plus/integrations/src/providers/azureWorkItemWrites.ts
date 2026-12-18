@@ -416,12 +416,15 @@ export class AzureWorkItemWriter {
 		const issue = this.getReceipt(current, metadata);
 		await this.assertSessionCurrent();
 		try {
-			const { body, status } = await this.request<AzureDeletedWorkItem>({
-				method: 'DELETE',
-				url: this.url(`/workitems/${issue.id}`),
-				headers: this.headers,
-				redirect: 'error',
-			});
+			const { body, status } = await this.request<AzureDeletedWorkItem>(
+				{
+					method: 'DELETE',
+					url: this.url(`/workitems/${issue.id}`),
+					headers: this.headers,
+					redirect: 'error',
+				},
+				'mutation',
+			);
 			let deleted =
 				status === 200 && isDeletedItem(body, issue.id) && body.deletedDate != null ? body : undefined;
 			if (deleted == null || getDeletedRevision(deleted, issue.id) === undefined) {
@@ -648,13 +651,16 @@ export class AzureWorkItemWriter {
 		const body = JSON.stringify(patch);
 		await this.assertSessionCurrent();
 		try {
-			const { body: item } = await this.request<AzureWorkItem>({
-				method: method,
-				url: this.url(path),
-				headers: { ...this.headers, 'Content-Type': 'application/json-patch+json' },
-				body: body,
-				redirect: 'error',
-			});
+			const { body: item } = await this.request<AzureWorkItem>(
+				{
+					method: method,
+					url: this.url(path),
+					headers: { ...this.headers, 'Content-Type': 'application/json-patch+json' },
+					body: body,
+					redirect: 'error',
+				},
+				'mutation',
+			);
 			if (
 				!this.isInProject(item) ||
 				(expected != null && item.id !== expected.id) ||

@@ -3,11 +3,11 @@ import type {
 	PullRequestActivityItem,
 	PullRequestActivityPage,
 } from '@gitlens/git/models/pullRequestActivity.js';
-import { base64, fromBase64ToString } from '@gitlens/utils/base64.js';
 import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import type { ScopedLogger } from '@gitlens/utils/logger.scoped.js';
 import type { AliasedGraphql, GraphqlAliasError } from './aliasedQuery.js';
 import { getAliasErrorVerdict } from './aliasedQuery.js';
+import { decodeOpaqueCursor, encodeOpaqueCursor } from './opaqueCursor.js';
 
 export interface GitHubPullRequestActivityCursor {
 	readonly t: string;
@@ -299,28 +299,14 @@ function describeTarget(target: GitHubPullRequestActivityTarget): string {
 }
 
 export function encodePullRequestActivityCursor(cursor: GitHubPullRequestActivityCursor): string {
-	return base64(JSON.stringify({ v: 1, t: cursor.t, ids: cursor.ids }))
-		.replace(/\+/g, '-')
-		.replace(/\//g, '_')
-		.replace(/=+$/, '');
+	return encodeOpaqueCursor({ v: 1, t: cursor.t, ids: cursor.ids });
 }
 
 export function decodePullRequestActivityCursor(cursor: string): GitHubPullRequestActivityCursor | undefined {
-	if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return undefined;
+	const parsed = decodeOpaqueCursor(cursor);
+	if (parsed == null) return undefined;
 
-	let parsed: unknown;
-	try {
-		const padded = cursor
-			.replace(/-/g, '+')
-			.replace(/_/g, '/')
-			.padEnd(Math.ceil(cursor.length / 4) * 4, '=');
-		parsed = JSON.parse(fromBase64ToString(padded));
-	} catch {
-		return undefined;
-	}
-	if (parsed == null || typeof parsed !== 'object') return undefined;
-
-	const { v, t, ids } = parsed as { v?: unknown; t?: unknown; ids?: unknown };
+	const { v, t, ids } = parsed;
 	if (v !== 1 || typeof t !== 'string' || Number.isNaN(Date.parse(t))) return undefined;
 	if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === 'string')) return undefined;
 
@@ -483,7 +469,7 @@ function authorOf(actor: ActivityActorNode | undefined): { author?: PullRequestA
 	};
 }
 
-function fromGitHubReviewState(state: string): 'approved' | 'changes-requested' | 'commented' | 'dismissed' {
+export function fromGitHubReviewState(state: string): 'approved' | 'changes-requested' | 'commented' | 'dismissed' {
 	switch (state) {
 		case 'APPROVED':
 			return 'approved';

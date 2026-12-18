@@ -191,7 +191,8 @@ export function azureRestDiscoveryResponse(
 		[
 			'git',
 			'9946fd70-0d40-406e-b686-b4744cbbcc37',
-			'{project}/_apis/git/repositories/{repositoryId}/pullRequests/{pullRequestId}',
+			'{project}/_apis/{area}/repositories/{repositoryId}/{resource}/{pullRequestId}',
+			'pullRequests',
 		],
 		['git', '225f7195-f9c7-4d14-ab28-a83f7ff77e1f', '{project}/_apis/git/repositories/{repositoryId}'],
 		[
@@ -206,8 +207,9 @@ export function azureRestDiscoveryResponse(
 	return Response.json({
 		value: definitions
 			.filter(([name]) => name === area)
-			.map(([, id, route]) => ({
+			.map(([, id, route, resourceName]) => ({
 				id: id,
+				...(resourceName != null && { area: area, resourceName: resourceName }),
 				routeTemplate: route,
 				minVersion: '1.0',
 				maxVersion: options.maxVersion ?? '7.1',

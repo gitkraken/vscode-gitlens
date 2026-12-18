@@ -31,7 +31,7 @@ type RawIssue = {
 	createdAt: string;
 	updatedAt: string | null;
 	archivedAt: string | null;
-	trashed: true | null;
+	trashed?: true | null;
 	description: string | null;
 	creator: null;
 	assignee: null;
@@ -40,6 +40,7 @@ type RawIssue = {
 	team: { id: string; name: string; key: string; icon: null };
 	state: { id: string; name: string; color: string; type: string } | null;
 	syncedWith: unknown[] | null;
+	labels: { nodes: { id: string; name: string; color: string; description: string | null }[] };
 };
 
 function linearIssue(
@@ -49,6 +50,7 @@ function linearIssue(
 		updatedAt?: string | null;
 		archivedAt?: string | null;
 		syncedWith?: unknown[] | null;
+		labels?: { name: string; color: string }[];
 	},
 ): RawIssue {
 	const [key, number] = identifier.split('-');
@@ -71,6 +73,9 @@ function linearIssue(
 		team: { id: `team-${key}`, name: key, key: key, icon: null },
 		state: type != null ? { id: `state-${type}`, name: type, color: '#000000', type: type } : null,
 		syncedWith: options?.syncedWith === undefined ? [] : options.syncedWith,
+		labels: {
+			nodes: (options?.labels ?? []).map((label, i) => ({ id: `label-${i}`, description: null, ...label })),
+		},
 	};
 }
 
@@ -84,7 +89,6 @@ interface RecordedRequest {
 	authorization: string | undefined;
 	/** The identifier a full read asked for. */
 	identifier?: string;
-	trashId?: string;
 	/** The team key a cheap check asked for. */
 	teamKey?: string;
 	/** The numbers a cheap check asked for. */
@@ -130,8 +134,6 @@ function fakeLinear(
 		};
 		if (query.includes('query GetIssue(')) {
 			request.identifier = variables.identifier as string;
-		} else if (query.includes('query GetLinearIssueTrashStatus(')) {
-			request.trashId = variables.id as string;
 		} else if (query.includes('query GetIssuesEtagFields(')) {
 			request.teamKey = variables.teamKey as string;
 			request.numbers = variables.numbers as number[];
@@ -143,18 +145,16 @@ function fakeLinear(
 		const overridden = options?.respond?.(request);
 		if (overridden != null) return Promise.resolve(overridden);
 
-		if (request.trashId != null) {
-			const issue = issues.find(i => i.id === request.trashId);
-			return Promise.resolve(
-				jsonResponse(200, { data: { issue: issue == null ? null : { id: issue.id, trashed: issue.trashed } } }),
-			);
-		}
-
 		if (request.identifier != null) {
 			const asked = request.identifier.toUpperCase();
 			const current = options?.aliases?.[asked] ?? asked;
 			const issue = issues.find(i => i.identifier === current) ?? null;
-			return Promise.resolve(jsonResponse(200, { data: { issue: issue } }));
+			const row: Partial<RawIssue> | null = issue == null ? null : { ...issue };
+			if (row != null && !selects(query, 'trashed')) {
+				delete row.trashed;
+			}
+
+			return Promise.resolve(jsonResponse(200, { data: { issue: row } }));
 		}
 
 		const nodes = issues
@@ -172,6 +172,9 @@ function fakeLinear(
 				}
 				if (selects(query, 'syncedWith')) {
 					node.syncedWith = i.syncedWith;
+				}
+				if (/(^|\n)\s*labels\(first: 10\)\s*\{\s*nodes\s*\{\s*name\s+color\s*\}/.test(query)) {
+					node.labels = { nodes: i.labels.nodes.map(l => ({ name: l.name, color: l.color })) };
 				}
 				return node;
 			});
@@ -225,8 +228,7 @@ function fulfilled<T>(slots: BatchSlot<T>[] | undefined): T[] {
 
 const cheapChecks = (requests: RecordedRequest[]) => requests.filter(r => r.numbers != null);
 const fullReads = (requests: RecordedRequest[]) => requests.filter(r => r.identifier != null);
-const kinds = (requests: RecordedRequest[]) =>
-	requests.map(r => (r.numbers != null ? 'cheap' : r.trashId != null ? 'trash' : 'full'));
+const kinds = (requests: RecordedRequest[]) => requests.map(r => (r.numbers != null ? 'cheap' : 'full'));
 
 /** The etags a full read hands back, by caller key, to send on a second call. */
 async function seedEtags(
@@ -247,7 +249,7 @@ suite('Linear issue trash status', () => {
 		['archived', archivedAt, null],
 		['trashed', archivedAt, true],
 	] as const) {
-		test(`reads the issue by identifier when ${status}`, async () => {
+		test(`reads the issue by identifier with one request when ${status}`, async () => {
 			const runtime = createFakeRuntime();
 			const issue = { ...linearIssue('ENG-1', { archivedAt: archive }), trashed: trashed };
 			const requests = fakeLinear(runtime, [issue]);
@@ -256,11 +258,7 @@ suite('Linear issue trash status', () => {
 				const result = await linear.getIssueResult(resource, issue.identifier);
 				assert.equal(result?.error, undefined);
 				assert.equal(result?.value?.state, trashed ? undefined : archive ? 'closed' : 'opened');
-				assert.deepEqual(kinds(requests), archive ? ['full', 'trash'] : ['full']);
-				if (archive) {
-					assert.equal(requests[1].trashId, issue.id);
-					assert.equal(requests[1].authorization, requests[0].authorization);
-				}
+				assert.deepEqual(kinds(requests), ['full']);
 
 				requests.length = 0;
 				const batch = await manager.getIssuesBatch({
@@ -270,34 +268,72 @@ suite('Linear issue trash status', () => {
 				assert.equal(batch.fetchFailed, undefined);
 				assert.equal(batch.items.length, 1);
 				assert.equal(batch.items[0].issue?.closed, trashed ? undefined : archive != null);
-				assert.deepEqual(kinds(requests), archive ? ['full', 'trash'] : ['full']);
+				assert.deepEqual(kinds(requests), ['full']);
 			} finally {
 				manager.dispose();
 			}
 		});
 	}
 
-	for (const body of [
-		{ errors: [{ message: 'Unavailable' }] },
-		{ data: { issue: { id: 'wrong', trashed: true } } },
-		{ data: { issue: null } },
-	]) {
-		test(`refuses an archived point read when the trash check returns ${JSON.stringify(body)}`, async () => {
+	const unknownTrash: [string, (request: RecordedRequest, issue: RawIssue) => Response | undefined][] = [
+		[
+			'omits trashed',
+			(r, i) => {
+				if (r.identifier == null) return undefined;
+
+				const { trashed: _omitted, ...rest } = i;
+				return jsonResponse(200, { data: { issue: rest } });
+			},
+		],
+		[
+			'returns a malformed trashed',
+			(r, i) =>
+				r.identifier == null ? undefined : jsonResponse(200, { data: { issue: { ...i, trashed: 'yes' } } }),
+		],
+		[
+			'returns partial data with errors',
+			(r, i) =>
+				r.identifier == null
+					? undefined
+					: jsonResponse(200, {
+							data: { issue: { ...i, trashed: null } },
+							errors: [{ message: 'Unavailable', path: ['issue', 'trashed'] }],
+						}),
+		],
+	];
+
+	for (const [name, respond] of unknownTrash) {
+		test(`refuses an archived read when Linear ${name}`, async () => {
 			const runtime = createFakeRuntime();
 			const issue = linearIssue('ENG-1', { archivedAt: archivedAt });
-			const requests = fakeLinear(runtime, [issue], {
-				respond: request => (request.trashId != null ? jsonResponse(200, body) : undefined),
-			});
+			const requests = fakeLinear(runtime, [issue], { respond: request => respond(request, issue) });
 			const { manager, linear } = await connectedLinear(runtime);
 			try {
 				const result = await linear.getIssueResult(resource, issue.identifier);
 				assert.ok(result?.error);
 				assert.equal(result.value, undefined);
-				assert.deepEqual(kinds(requests), ['full', 'trash']);
+				assert.deepEqual(kinds(requests), ['full']);
 
 				const batch = await linear.getIssuesByResourceIdBatchResult([target(issue.identifier)]);
 				assert.ok(batch?.error, 'the batch with only a failed target returns an error');
 				assert.equal(batch.value, undefined);
+			} finally {
+				manager.dispose();
+			}
+		});
+	}
+
+	for (const [name, respond] of unknownTrash) {
+		test(`still reads an active issue when Linear ${name}`, async () => {
+			const runtime = createFakeRuntime();
+			const issue = linearIssue('ENG-1');
+			const requests = fakeLinear(runtime, [issue], { respond: request => respond(request, issue) });
+			const { manager, linear } = await connectedLinear(runtime);
+			try {
+				const result = await linear.getIssueResult(resource, issue.identifier);
+				assert.equal(result?.error, undefined);
+				assert.equal(result?.value?.state, 'opened');
+				assert.deepEqual(kinds(requests), ['full']);
 			} finally {
 				manager.dispose();
 			}
@@ -382,10 +418,7 @@ suite('Linear cheap etag check', () => {
 				assert.equal(full.closed, c.closed, 'the full read maps the state as expected');
 				assert.equal(issueEtag(cheap, []), issueEtag(issueEtagFieldsFromShape(full), []));
 				assert.equal(cheap.updatedDate.getTime(), new Date(c.updatedAt).getTime());
-				assert.deepEqual(
-					kinds(requests),
-					c.archivedAt == null ? ['full', 'cheap'] : ['full', 'trash', 'cheap'],
-				);
+				assert.deepEqual(kinds(requests), ['full', 'cheap']);
 				assert.deepEqual(cheapChecks(requests)[0].numbers, [1]);
 				assert.equal(cheapChecks(requests)[0].teamKey, 'ENG');
 
@@ -420,6 +453,63 @@ suite('Linear cheap etag check', () => {
 			assert.notEqual(updated, before);
 			assert.notEqual(completed, updated);
 			assert.notEqual(archived, updated);
+
+			manager.dispose();
+		});
+
+		// #6593: Linear keeps an issue's update time when one of its labels is renamed.
+		test('a label renamed or recolored changes the etag at the same update time', async () => {
+			const runtime = createFakeRuntime();
+			const issues = [linearIssue('ENG-1', { labels: [{ name: 'bug', color: '#ff0000' }] })];
+			fakeLinear(runtime, issues);
+			const { manager, linear } = await connectedLinear(runtime);
+			const targets = [{ resourceId: 'workspace-1', identifier: 'ENG-1' }];
+			const etag = async () => {
+				const [fields] = fulfilled(
+					(await linear.getIssuesEtagFieldsByResourceIdBatchResult(targets, {}))?.value,
+				);
+				return issueEtag(fields!, []);
+			};
+
+			const before = await etag();
+			issues[0] = linearIssue('ENG-1', { labels: [{ name: 'defect', color: '#ff0000' }] });
+			const renamed = await etag();
+			issues[0] = linearIssue('ENG-1', { labels: [{ name: 'defect', color: '#00ff00' }] });
+			const recolored = await etag();
+			issues[0] = linearIssue('ENG-1');
+			const removed = await etag();
+
+			assert.notEqual(renamed, before);
+			assert.notEqual(recolored, renamed);
+			assert.notEqual(removed, recolored);
+
+			manager.dispose();
+		});
+
+		test('a labeled issue computes the same etag on both reads, whatever the order of its labels', async () => {
+			const runtime = createFakeRuntime();
+			const requests = fakeLinear(runtime, [
+				linearIssue('ENG-1', {
+					labels: [
+						{ name: 'ui', color: '#0000ff' },
+						{ name: 'bug', color: '#ff0000' },
+					],
+				}),
+			]);
+			const { manager, linear } = await connectedLinear(runtime);
+			const targets = [{ resourceId: 'workspace-1', identifier: 'ENG-1' }];
+
+			const [full] = fulfilled<IssueShape | undefined>(
+				(await linear.getIssuesByResourceIdBatchResult(targets))?.value,
+			);
+			const [cheap] = fulfilled<IssueEtagFields | undefined>(
+				(await linear.getIssuesEtagFieldsByResourceIdBatchResult(targets, {}))?.value,
+			);
+
+			assert.ok(full != null && cheap != null);
+			assert.deepEqual(cheap.labelKeys, ['["bug","#ff0000"]', '["ui","#0000ff"]']);
+			assert.equal(issueEtag(cheap, []), issueEtag(issueEtagFieldsFromShape(full), []));
+			assert.ok(cheapChecks(requests)[0].query.includes('labels(first: 10)'));
 
 			manager.dispose();
 		});
@@ -547,7 +637,41 @@ suite('Linear cheap etag check', () => {
 			assert.equal(full.syncedWith, undefined);
 			assert.equal(
 				issueEtag(issueEtagFieldsFromShape(full), []),
-				'is1:["opened",1767312000000,"synced-with:unknown"]',
+				'is1:["opened",1767312000000,2,["labels"],"synced-with:unknown"]',
+			);
+
+			manager.dispose();
+		});
+
+		test('an issue the cheap check returns without labels falls through to the full read', async () => {
+			const runtime = createFakeRuntime();
+			fakeLinear(runtime, [linearIssue('ENG-1'), linearIssue('ENG-2')], {
+				respond: r =>
+					r.numbers != null
+						? jsonResponse(200, {
+								data: {
+									issues: {
+										pageInfo: { hasNextPage: false },
+										nodes: [
+											{ ...linearIssue('ENG-1'), labels: null },
+											{ ...linearIssue('ENG-2'), labels: { nodes: null } },
+										],
+									},
+								},
+							})
+						: undefined,
+			});
+			const { manager, linear } = await connectedLinear(runtime);
+			const targets = [
+				{ resourceId: 'workspace-1', identifier: 'ENG-1' },
+				{ resourceId: 'workspace-1', identifier: 'ENG-2' },
+			];
+
+			const slots = (await linear.getIssuesEtagFieldsByResourceIdBatchResult(targets, {}))?.value;
+
+			assert.deepEqual(
+				slots?.map(slot => (slot.status === 'rejected' ? String(slot.reason) : slot.status)),
+				['Error: Linear returned no labels for ENG-1', 'Error: Linear returned no labels for ENG-2'],
 			);
 
 			manager.dispose();

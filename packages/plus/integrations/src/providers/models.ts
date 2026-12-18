@@ -41,7 +41,6 @@ import type {
 	NumberedPageInput,
 	Organization,
 	Issue as ProviderApiIssue,
-	RequestFunction,
 	RequestOptions,
 	Response,
 	SetPullRequestInput,
@@ -83,6 +82,7 @@ import {
 	GitSelfManagedHostIntegrationId,
 	IssuesCloudHostIntegrationId,
 } from '../constants.js';
+import type { HttpWriteIntent } from '../context.js';
 import {
 	ActionablePullRequestBuildStatusState,
 	ActionablePullRequestReviewState,
@@ -282,7 +282,10 @@ export type ProviderApiCollectionResult<T> = {
 
 export const ProviderPullRequestReviewState = GitPullRequestReviewState;
 export const ProviderBuildStatusState = GitBuildStatusState;
-export type ProviderRequestFunction = RequestFunction;
+export type ProviderRequestFunction = <T>(
+	options: ProviderRequestOptions,
+	intent?: HttpWriteIntent,
+) => Promise<ProviderRequestResponse<T>>;
 export type ProviderRequestResponse<T> = Response<T>;
 export type ProviderRequestOptions = RequestOptions;
 
@@ -390,6 +393,7 @@ export interface GetIssuesOptions {
 	 * deliberately does not.
 	 */
 	sort?: IssueSorting;
+	search?: string;
 }
 
 export interface GetIssuesForRepoInput extends GetIssuesOptions {
@@ -724,6 +728,9 @@ export type GetAsanaCurrentUserFn = Asana['getCurrentUser'];
 export type GetAsanaWorkspacesForCurrentUserFn = Asana['getWorkspacesForCurrentUser'];
 export type GetAsanaProjectsForWorkspaceFn = Asana['getProjectsForWorkspace'];
 export type GetAsanaIssueFn = Asana['getIssue'];
+export type SearchAsanaIssuesForWorkspaceFn = Asana['searchIssuesForWorkspace'];
+export type ProviderAsanaIssueSearchInput = Parameters<SearchAsanaIssuesForWorkspaceFn>[0];
+export type ProviderAsanaIssueSearchPage = Awaited<ReturnType<SearchAsanaIssuesForWorkspaceFn>>;
 export type GetAsanaIssuesForProjectFn = Asana['getIssuesForProject'];
 export type GetAsanaIssuesForCurrentUserFn = Asana['getIssuesForCurrentUser'];
 
@@ -785,6 +792,7 @@ export interface ProviderInfo extends ProviderMetadata {
 	getAsanaWorkspacesForCurrentUserFn?: GetAsanaWorkspacesForCurrentUserFn;
 	getAsanaProjectsForWorkspaceFn?: GetAsanaProjectsForWorkspaceFn;
 	getAsanaIssueFn?: GetAsanaIssueFn;
+	searchAsanaIssuesForWorkspaceFn?: SearchAsanaIssuesForWorkspaceFn;
 	getAsanaIssuesForProjectFn?: GetAsanaIssuesForProjectFn;
 	getAsanaIssuesForCurrentUserFn?: GetAsanaIssuesForCurrentUserFn;
 }

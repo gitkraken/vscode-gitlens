@@ -1,15 +1,19 @@
 import * as assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { suite, teardown, test } from 'mocha';
 import { RequestRateLimitError } from '@gitlens/git/errors.js';
 import { Emitter } from '@gitlens/utils/event.js';
 import { defer } from '@gitlens/utils/promise.js';
 import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
-import type { ProviderAuthenticationSession } from '../authentication/models.js';
+import type { ConfiguredIntegrationDescriptor, ProviderAuthenticationSession } from '../authentication/models.js';
 import { IssuesCloudHostIntegrationId } from '../constants.js';
 import { createExtensionIntegrationManager } from '../extensionManager.js';
 import type { TrelloCardDeleteOptions, TrelloCardWriteFailure } from '../index.js';
 import { createIntegrationManager } from '../index.js';
+import { createIntegrationService } from '../integrationService.js';
+import { TrelloIntegration } from '../providers/trello.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { assertRestWriteIntents, recordHttpRequests } from './recordingHttp.js';
 
 const providerId = IssuesCloudHostIntegrationId.Trello;
 const member = { id: '000000000000000000000001', username: 'viewer', fullName: 'Trello Viewer' };
@@ -58,6 +62,7 @@ type Respond = (call: Call) => Response | undefined | Promise<Response | undefin
 async function setup(
 	respond?: Respond,
 	hostGetSession?: (session: ProviderAuthenticationSession) => Promise<ProviderAuthenticationSession>,
+	sessionOverrides?: Partial<ProviderAuthenticationSession>,
 ) {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
@@ -70,6 +75,7 @@ async function setup(
 		cloud: true,
 		type: 'oauth',
 		domain: 'trello.com',
+		...sessionOverrides,
 	} as const;
 	await configured.storeSession(providerId, session);
 	await configured.storeSession(providerId, { ...session, id: 'primary', accessToken: 'primary-token' });
@@ -166,6 +172,7 @@ async function setup(
 	};
 
 	return {
+		requests: recordHttpRequests(runtime.http),
 		manager: manager,
 		calls: calls,
 		mutations: () => calls.filter(call => call.method !== 'GET'),
@@ -186,11 +193,213 @@ function refused(reason: TrelloCardWriteFailure['reason']): TrelloCardWriteFailu
 	return { ok: false, reason: reason, mutationDispatched: false };
 }
 
+function stubPinnedSession(
+	integration: TrelloIntegration,
+	resolve: (
+		connection: ConfiguredIntegrationDescriptor,
+		isSelectionCurrent: () => boolean,
+		accept?: (session: ProviderAuthenticationSession) => boolean,
+	) => Promise<
+		| { session: ProviderAuthenticationSession; isCurrent: () => Promise<boolean>; isRetired: () => boolean }
+		| undefined
+	>,
+): void {
+	(integration as unknown as { getPinnedWriteSession: typeof resolve }).getPinnedWriteSession = resolve;
+}
+
 suite('Trello card writes', () => {
 	let fixture: Awaited<ReturnType<typeof setup>> | undefined;
 	teardown(() => {
 		fixture?.dispose();
 		fixture = undefined;
+	});
+
+	for (const [label, appKey] of [
+		['missing', undefined],
+		['empty', ''],
+		['valid', 'key'],
+	] as const) {
+		test(`applies the pinned session acceptance policy before tracking (${label} app key)`, async () => {
+			const service = createIntegrationService(createFakeRuntime());
+			try {
+				const session: ProviderAuthenticationSession = {
+					id: scope.connectionId,
+					accessToken: 'token',
+					account: { id: member.id, label: 'Selected' },
+					scopes: [],
+					cloud: true,
+					type: 'oauth',
+					domain: 'trello.com',
+					...(appKey !== undefined ? { appKey: appKey } : {}),
+				};
+				await service['configuredIntegrationService'].storeSession(providerId, session);
+				const integration = await service.get(providerId);
+				assert.ok(integration instanceof TrelloIntegration);
+				const trackWriteSession = mock.method(
+					integration as unknown as { trackWriteSession: TrelloIntegration['trackWriteSession'] },
+					'trackWriteSession',
+				);
+				const trackStoredSession = mock.method(service['authenticationService'], 'trackStoredSession');
+				const connection = await integration.getCardWriteConnection(
+					{ id: session.id, cloud: true, integrationId: providerId, scopes: '' },
+					() => true,
+				);
+
+				if (appKey) {
+					assert.equal(connection?.appKey, appKey);
+					assert.equal(connection.accessToken, session.accessToken);
+					assert.equal(trackWriteSession.mock.callCount(), 1);
+					assert.ok(trackStoredSession.mock.callCount() > 0);
+				} else {
+					assert.equal(connection, undefined);
+					assert.deepEqual(
+						{ write: trackWriteSession.mock.callCount(), stored: trackStoredSession.mock.callCount() },
+						{ write: 0, stored: 0 },
+					);
+				}
+			} finally {
+				mock.restoreAll();
+				service.dispose();
+			}
+		});
+	}
+
+	test('refuses a pinned session without an app key and preserves a valid connection', async () => {
+		const service = createIntegrationService(createFakeRuntime());
+		try {
+			const integration = await service.get(providerId);
+			assert.ok(integration instanceof TrelloIntegration);
+			const session: ProviderAuthenticationSession = {
+				id: 'selected',
+				accessToken: 'token',
+				account: { id: member.id, label: 'Selected' },
+				scopes: [],
+				cloud: true,
+				type: 'oauth',
+				domain: 'trello.com',
+			};
+			const isCurrent = async () => true;
+			const isRetired = () => false;
+			stubPinnedSession(integration, async () => ({
+				session: session,
+				isCurrent: isCurrent,
+				isRetired: isRetired,
+			}));
+			assert.equal(
+				await integration.getCardWriteConnection(
+					{ id: 'selected', cloud: true, integrationId: providerId, scopes: '' },
+					() => true,
+				),
+				undefined,
+			);
+			stubPinnedSession(integration, async () => ({
+				session: { ...session, appKey: 'key' },
+				isCurrent: isCurrent,
+				isRetired: isRetired,
+			}));
+			assert.deepEqual(
+				await integration.getCardWriteConnection(
+					{ id: 'selected', cloud: true, integrationId: providerId, scopes: '' },
+					() => true,
+				),
+				{
+					appKey: 'key',
+					accessToken: 'token',
+					isCurrent: isCurrent,
+					isRetired: isRetired,
+				},
+			);
+		} finally {
+			service.dispose();
+		}
+	});
+
+	test('refuses a session without an app key before provider requests', async () => {
+		fixture = await setup(undefined, undefined, { appKey: undefined });
+		assert.deepEqual(await fixture.manager.deleteTrelloCard(deletion), refused('no-connection'));
+		assert.deepEqual(fixture.requests, []);
+	});
+
+	test('refuses a read with a malformed expected account before provider requests', async () => {
+		fixture = await setup();
+		assert.deepEqual(
+			await fixture.manager.getTrelloCardWriteOptions({ ...pin, expectedAccountId: 'malformed' }),
+			refused('invalid-input'),
+		);
+		assert.deepEqual(fixture.calls, []);
+	});
+
+	(['deactivated', 'unconfirmed'] as const).forEach(flag => {
+		test(`refuses writes for a ${flag} normal board member`, async () => {
+			fixture = await setup(call =>
+				call.path === `/1/boards/${board.id}`
+					? Response.json({ ...board, memberships: [{ ...board.memberships[0], [flag]: true }] })
+					: undefined,
+			);
+			assert.deepEqual(await fixture.manager.deleteTrelloCard(deletion), refused('forbidden'));
+			assert.deepEqual(fixture.mutations(), []);
+		});
+	});
+
+	(['archive', 'restore'] as const).forEach(action => {
+		test(`reports an uncertain ${action} when only the receipt archived state disagrees`, async () => {
+			fixture = await setup(call =>
+				call.path === `/1/cards/${card.id}`
+					? Response.json({ ...card, closed: action === 'restore' })
+					: undefined,
+			);
+			assert.deepEqual(await fixture.manager.writeTrelloCard({ ...pin, action: action }), {
+				ok: false,
+				reason: 'unknown',
+				applied: 'maybe',
+			});
+			assert.deepEqual(fixture.mutations(), [
+				{ method: 'PUT', path: `/1/cards/${card.id}`, fields: { closed: action === 'archive' } },
+			]);
+		});
+	});
+
+	([401, 403] as const).forEach(status => {
+		test(`classifies a Trello ${status} insufficient_scope challenge without body evidence`, async () => {
+			fixture = await setup(call =>
+				call.method === 'DELETE'
+					? new Response(null, {
+							status: status,
+							headers: { 'WWW-Authenticate': 'Bearer error="insufficient_scope"' },
+						})
+					: undefined,
+			);
+			assert.deepEqual(await fixture.manager.deleteTrelloCard(deletion), {
+				ok: false,
+				reason: 'insufficient-scope',
+			});
+			assert.equal(fixture.mutations().length, 1);
+		});
+	});
+
+	test('refuses to restore an open card before dispatch', async () => {
+		fixture = await setup();
+		assert.deepEqual(await fixture.manager.writeTrelloCard({ ...pin, action: 'restore' }), refused('card-open'));
+		assert.deepEqual(fixture.mutations(), []);
+	});
+
+	test('accepts a 204 delete receipt without a response body', async () => {
+		fixture = await setup(call => (call.method === 'DELETE' ? new Response(null, { status: 204 }) : undefined));
+		const result = await fixture.manager.deleteTrelloCard(deletion);
+		assert.ok(result.ok);
+		assert.deepEqual(result.deletion, { permanent: true });
+		assert.equal(result.card.id, card.id);
+		assert.equal(fixture.mutations().length, 1);
+	});
+
+	test('reports an uncertain delete on an unexpected successful transport status', async () => {
+		fixture = await setup(call => (call.method === 'DELETE' ? new Response(null, { status: 202 }) : undefined));
+		assert.deepEqual(await fixture.manager.deleteTrelloCard(deletion), {
+			ok: false,
+			reason: 'unknown',
+			applied: 'maybe',
+		});
+		assert.equal(fixture.mutations().length, 1);
 	});
 
 	test('discovers the Trello member, writable open boards and their open lists', async () => {
@@ -217,6 +426,7 @@ suite('Trello card writes', () => {
 		const result = await fixture.manager.writeTrelloCard(create);
 		assert.ok(result.ok);
 		assert.equal(result.action, 'create');
+		assertRestWriteIntents(fixture.requests, ['POST']);
 		assert.equal(result.card.id, '000000000000000000000008');
 		assert.equal(result.card.desc, '**Markdown**');
 		assert.equal(result.card.dateLastActivity, card.dateLastActivity);
@@ -341,6 +551,7 @@ suite('Trello card writes', () => {
 		const deleted = await manager.deleteTrelloCard(deletion);
 		assert.ok(deleted.ok);
 		assert.deepEqual(deleted.deletion, { permanent: true });
+		assertRestWriteIntents(fixture.requests, ['PUT', 'PUT', 'DELETE']);
 		assert.deepEqual(deleted.card, restored.card);
 		assert.deepEqual(await manager.getTrelloCardWriteOptions(pin), refused('not-found'));
 		assert.deepEqual(

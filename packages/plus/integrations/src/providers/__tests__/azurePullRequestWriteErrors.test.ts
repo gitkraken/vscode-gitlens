@@ -84,7 +84,15 @@ suite('Azure pull request write errors', () => {
 	test('distinguishes required reviewers without reclassifying generic policies', () => {
 		assert.deepEqual(
 			toAzurePullRequestWriteFailure(
-				{ response: { status: 400, body: { message: 'Required reviewers have not been approved' } } },
+				{
+					response: {
+						status: 400,
+						body: {
+							message:
+								'The pull request needs to be approved by all required reviewers before it can be completed.',
+						},
+					},
+				},
 				{ complete: true },
 			),
 			{
@@ -104,4 +112,22 @@ suite('Azure pull request write errors', () => {
 			},
 		);
 	});
+
+	for (const message of [
+		'The pull request needs a minimum number of approvals (1) from other users before it can be completed.',
+		"This pull request requires an explicit override to bypass policies that aren't currently passing.",
+	]) {
+		for (const status of [400, 403]) {
+			test(`recognizes observed generic policy refusals without a typeKey (${status}, ${message})`, () => {
+				assert.deepEqual(
+					toAzurePullRequestWriteFailure(
+						{ response: { status: status, body: { message: message } } },
+						{ complete: true },
+						[],
+					),
+					{ ok: false, reason: 'policy-blocked', messages: [message] },
+				);
+			});
+		}
+	}
 });

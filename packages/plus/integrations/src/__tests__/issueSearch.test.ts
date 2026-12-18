@@ -431,11 +431,11 @@ suite('IntegrationManager.searchIssuesPage', () => {
 			});
 		}
 
-		test('refuses an issue-tracker provider — this surface is git-host shaped', async () => {
+		test('refuses an issue tracker that declares no filtered issue search', async () => {
 			const manager = createIntegrationManager(createFakeRuntime());
 			try {
 				const result = await manager.searchIssuesPage({
-					providerId: IssuesCloudHostIntegrationId.Jira,
+					providerId: IssuesCloudHostIntegrationId.Trello,
 					org: 'acme',
 				});
 

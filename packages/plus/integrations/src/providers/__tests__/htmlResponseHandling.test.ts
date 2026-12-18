@@ -40,9 +40,9 @@ suite('Linear read response classification', () => {
 		[401, 'text/plain', 'Unauthorized'],
 	] as const) {
 		test(`preserves HTTP ${status} with a ${contentType} body`, async () => {
-			const request = createProviderApiRequest(
-				async () => new Response(body, { status: status, headers: { 'Content-Type': contentType } }),
-			);
+			const request = createProviderApiRequest({
+				fetch: async () => new Response(body, { status: status, headers: { 'Content-Type': contentType } }),
+			});
 			await assert.rejects(requestLinearIssuesEtagFields(request, 'token', 'ENG', [123]), (ex: unknown) => {
 				if (status === 503) return isProviderUnreachableError(ex);
 

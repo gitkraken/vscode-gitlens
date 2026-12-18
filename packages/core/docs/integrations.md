@@ -108,6 +108,13 @@ A complete, type-checked, dependency-free example (including the optional-cache 
 It runs against the packed artifact in CI, so it catches missing exports as well as source-level mistakes:
 use that file's `buildRuntime()` as your starting point.
 
+Hosts can implement `http.fetchMutation(input, init, intent)` to route tracker mutations through
+their write transport. `HttpWriteIntent` is `'mutation'` for a single write. A GitHub.com parent
+replacement emits `'detach'` and `'attach'` on its two separate writes. The intent is a host
+argument outside the HTTP request. Preflight, account checks and read-back use `http.fetch`,
+including GraphQL reads sent over POST. If the optional method is absent, mutations also use
+`http.fetch`.
+
 Each cache method gets the lookup's arguments, an `IntegrationCacheDescriptor`, a loader (called on a miss), and
 cache controls (`connectionId`, `etag`, expiry). The optional methods are:
 
@@ -201,7 +208,7 @@ it with `page` + `hasMore` + `cursor?`. **No read throws for a provider-side fai
 | `searchPullRequestsPage`     | `PullRequestShape`           | PRs involving the user that match structured criteria, optionally repo/org-scoped.           |
 | `countPullRequests`          | `PullRequestCountResult`     | How many PRs match each scope, fetching none where the provider can count. See §5.1.         |
 | `listIssuesPage`             | `IssueShape`                 | Same split, for a **git host**'s issues.                                                     |
-| `searchIssuesPage`           | `IssueShape`                 | Issues matching structured criteria over a repo/org scope — **no** `@me` binding.            |
+| `searchIssuesPage`           | `IssueShape`                 | Issues matching structured criteria. Scope requirements vary by provider. See §5.1.          |
 | `countIssues`                | `IssueCountResult`           | How many match each scope, fetching none of them. See §5.1.                                  |
 | `getIssuesBatch`             | `IssueBatchResult`           | Resolves N issues by coordinate or tracker identifier; an absence is proven.                 |
 | `getPullRequestsBatch`       | `PullRequestBatchResult`     | Resolves N PRs by `(owner, repo, number)`, in any state; an absence is proven.               |
@@ -325,14 +332,16 @@ The hosts with a cheap check select only the change state:
   leaves out a key it can't answer (deleted, not visible, malformed or moved), so such a key falls through to its own
   full read, whose 404 is what proves an absence.
 - **Linear** (the tracker form of `getIssuesBatch`): one query per team per 50 issues, archived ones included, where
-  the full read checks each issue by ID. An archived issue gets one additional check for its trash status.
-  Trash is a proven absence in either read. The query matches the team's current key, while the full read may also
-  resolve an identifier the issue no longer carries (its team was renamed, or it moved), so an issue the query leaves
-  out, or an identifier that isn't a team key and a number, falls through to its own full read, which decides whether
-  it is absent. The check also reads each issue's GitHub sync links (`syncedWith`) with their coordinates, so a link
-  added, removed or moved changes the etag even when Linear leaves the update time alone. A row without `syncedWith`
+  the full read checks each issue by ID. The full read returns the trash status with the issue, and an archived
+  issue whose status it doesn't return fails that target. Trash is a proven absence in either read. The query matches
+  the team's current key, while the full read may also resolve an identifier the issue no longer carries (its team was
+  renamed, or it moved), so an issue the query leaves out, or an identifier that isn't a team key and a number, falls
+  through to its own full read, which decides whether it is absent. The check also reads each issue's GitHub sync links
+  (`syncedWith`) with their coordinates, so a link added, removed or moved changes the etag even when Linear leaves the
+  update time alone. A row without `syncedWith`
   (held from before the field, or read while Linear failed to resolve its link list) never compares unchanged, so it is
   read in full again.
+  A Linear etag from before labels were read compares unequal once and costs one full read.
 
 Every other host and tracker accepts the `etag`, reads the target in full, and etags the row. On a host with a cheap check, a call is up to three integration calls: the cheap check
 of the targets that sent an `etag`, a full read of the rest started alongside it, and a full read of the targets
@@ -725,7 +734,7 @@ What holds for all of them:
   and so does an Asana like, which is a thumbs-up on the task.
 - **Placeholders.** GitLens' own reads leave a field they didn't fetch `undefined`, but provider-apis' converters,
   which GitLens doesn't own, still fill some: Bitbucket's and Bitbucket Data Center's `mergeableState` is a literal
-  Mergeable, GitLab turns a null count into 0, Linear's `labels` is an empty list, and an Azure DevOps work item's
+  Mergeable, GitLab turns a null count into 0, and an Azure DevOps work item's
   `thumbsUpCount` is 0 (GitLens' own batch read of one leaves it `undefined`). Each is `not-requested` or
   `unavailable` in the tables.
 
@@ -856,15 +865,15 @@ What holds for all of them:
 
 <!-- field-presence: jira-issues -->
 
-| Group       | point         | account       | project       | batch                   |
-| ----------- | ------------- | ------------- | ------------- | ----------------------- |
-| description | fetched       | fetched       | fetched       | fetched                 |
-| assignees   | fetched       | fetched       | fetched       | fetched                 |
-| labels      | fetched       | fetched       | fetched       | fetched                 |
-| comments    | not-requested | not-requested | not-requested | fetched / not-requested |
-| reactions   | unavailable   | unavailable   | unavailable   | unavailable             |
-| access      | unavailable   | unavailable   | unavailable   | unavailable             |
-| milestone   | unavailable   | unavailable   | unavailable   | unavailable             |
+| Group       | point         | search        | account       | project       | batch                   |
+| ----------- | ------------- | ------------- | ------------- | ------------- | ----------------------- |
+| description | fetched       | fetched       | fetched       | fetched       | fetched                 |
+| assignees   | fetched       | fetched       | fetched       | fetched       | fetched                 |
+| labels      | fetched       | fetched       | fetched       | fetched       | fetched                 |
+| comments    | not-requested | not-requested | not-requested | not-requested | fetched / not-requested |
+| reactions   | unavailable   | unavailable   | unavailable   | unavailable   | unavailable             |
+| access      | unavailable   | unavailable   | unavailable   | unavailable   | unavailable             |
+| milestone   | unavailable   | unavailable   | unavailable   | unavailable   | unavailable             |
 
 <!-- field-presence: linear-issues -->
 
@@ -872,7 +881,7 @@ What holds for all of them:
 | ----------- | ------------- | ------------- | ------------- | ------------- |
 | description | fetched       | fetched       | fetched       | fetched       |
 | assignees   | fetched       | fetched       | fetched       | fetched       |
-| labels      | not-requested | not-requested | not-requested | not-requested |
+| labels      | fetched       | fetched       | fetched       | fetched       |
 | comments    | not-requested | not-requested | not-requested | not-requested |
 | reactions   | not-requested | not-requested | not-requested | not-requested |
 | access      | unavailable   | unavailable   | unavailable   | unavailable   |
@@ -906,7 +915,8 @@ What holds for all of them:
 - provider-apis' Jira converter counts the comments embedded in the issue rather than reading their total, so only
   Jira Cloud's batch read, which is GitLens' own by-key read, has a comment count. Jira Data Center's batch read goes
   through provider-apis.
-- provider-apis' Linear fragment selects no labels (it fills an empty list), comments or reactions.
+- provider-apis' Linear fragment selects the first ten labels, and no comments or reactions: `labels` is `fetched`, but
+  an issue with more than ten reports only ten.
 - A Trello card's description is never read. Trello has no batch or account-wide read.
 - An Asana task's tags are its labels and its likes, a thumbs-up on the task, its reactions. Its comments are stories, which a task doesn't
   count, so reading them would cost a request per task. Asana has no batch read.
@@ -984,6 +994,39 @@ An `ok: false` result contains a typed reason. GitHub can report inaccessible pr
 `not-found`. Check GitHub before retrying an `unknown` result, since GitHub may have applied the mutation
 before the response was lost. For an Enterprise failure with `mutationDispatched: false`, Core stopped
 before sending a mutation.
+
+### GitHub.com issue assignees
+
+Use the selected GitHub.com `providerId`, `connectionId`, `expectedLogin`, `owner`, and `repo` on all three
+calls. Core checks the viewer with the selected credential. Each success includes a `connectionProof` and
+`repositoryNodeId`. Return these as `expectedConnectionProof` and `expectedRepositoryNodeId` when continuing
+a list or submitting an approved change. A manager restart or credential change invalidates the proof.
+As with issue relationships, the optional second argument checks whether the host selection is current,
+and the third captures a function the host can use to check it again before showing results.
+
+1. Call `listGitHubIssueAssignableUsers` with an optional `query` and `limit` (1 to 100). Each entry in
+   `users` has a GitHub `login` and a GraphQL `nodeId`. Pass `nextCursor` as `cursor` with the same query,
+   connection proof, and repository ID for the next page.
+2. Call `resolveGitHubIssueAssignees` with the issue `number` and, when available, `expectedNodeId` from
+   the issue read or creation receipt. This returns the canonical `issue` snapshot and its current
+   `assignees`. Include `action` (`add` or `remove`) and one to ten unique `logins` to resolve `selected`
+   for approval. Core checks assignment permission when an action is requested. Additions require an
+   exact login match among assignable users. If a login search still has more results after ten pages
+   of up to 100 candidates, Core returns `unknown` without dispatching. Removals use the current
+   assignees, including people who no longer appear in the candidate list.
+3. Call `writeGitHubIssueAssignees` with the same scope, both pins, `number`, `expectedNodeId` set to
+   `issue.nodeId`, the approved `action`, and the approved `selected` accounts as `assignees`. Core
+   rechecks the selection and sends at most one additive or subtractive mutation. An already satisfied
+   addition succeeds without a mutation only if all selected users are still assignable. GitHub allows [ten assignees per issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/assigning-issues-and-pull-requests-to-other-github-users).
+   A successful write returns the issue and all assignees confirmed by a fresh read.
+
+The operation returns `no-connection` if the account differs, `not-assignable` for an unavailable addition,
+and `not-assigned` for a removal that no longer matches. Other failures use the issue write reasons.
+`mutationDispatched: false` means Core stopped before dispatch. For `unknown` without that flag, read the
+issue again before deciding what to do. This includes a read that cannot confirm preservation of other
+assignees, even if a concurrent edit could explain the change. Never replay an unconfirmed mutation
+automatically. A rejected credential can be refreshed on a later operation. Resolve the selection again
+with the same account before submitting another change.
 
 ### GitLab issue writes
 
@@ -1399,6 +1442,13 @@ The following `IntegrationManager` methods and their types are exported from
 | `writeAzurePullRequest`               | `connectionId`, `expectedAccountId`, `organization`, `projectId`, `repositoryId` and one of the actions below. | A typed write status and pull request receipt.                                                 |
 
 - `create` takes fully qualified `sourceRef` and `targetRef` in the selected repository, `title` and optional `description`.
+  When `supportsDraft` is true on the create capability, pass `draft: true` to create a draft.
+- `publish` and `convert-to-draft` take `number`, `expectedVoteEffect` and `expectedReviewerVotes`.
+  Use the action and vote effect from `capabilities.draftTransition` and the sorted nonzero votes from
+  `pullRequest.reviewerVotes`. Core compares the PR creator with the selected account's authenticated user ID in the organization.
+  It offers transitions for active PRs authored by that user.
+  Before asking for confirmation, show that converting to draft clears all votes. Publishing resumes
+  review, enables voting and triggers reviewer and policy evaluation. [Azure draft PR workflow](https://learn.microsoft.com/en-us/azure/devops/repos/git/pull-requests?view=azure-devops#draft-pull-requests).
 - `edit` takes `number` and at least one of `title` or `description`. Pass an empty description to clear it.
 - `abandon` and `reactivate` take `number`.
 - `complete` takes `number`, `strategy`, `expectedSourceRef`, `expectedSourceSha`, `expectedTargetRef` and `expectedTargetSha`.
@@ -1417,6 +1467,13 @@ policies at dispatch. Draft and fork PRs are unavailable for completion through 
 Azure requires a ready PR. The completion contract carries the source ref in the selected repository,
 which cannot identify a fork repository.
 
+Core checks the selected user's effective repository permission to contribute to pull requests before
+offering a draft action and again before writing. A draft transition rereads the PR and compares the
+approved votes before dispatch. Azure provides no atomic vote precondition, so a vote may change
+between the read and PATCH. After dispatch, Core reads
+the canonical PR again and returns `updated` with `isDraft` and `reviewerVotes` when the state and
+vote effect match. An unconfirmed result returns `outcome-unknown`.
+
 Keep both fully qualified refs and SHAs from a resolved target with completion available. In that
 snapshot, `targetSha` is the exact live target ref tip. Azure's `lastMergeTargetCommit` describes its
 last merge preview and can remain behind the branch tip. Core checks the preview's source commit against
@@ -1434,9 +1491,15 @@ and [scoped policy configurations API](https://learn.microsoft.com/en-us/rest/ap
 
 `insufficient-scope` identifies an explicit missing-scope response from Azure; ordinary permission
 rejections remain `forbidden`, and an expired or rejected credential remains `no-connection` before dispatch.
+Azure DevOps Server 2020 has been observed to reject a read-only PAT with an empty `401` response
+and a Basic/NTLM challenge. This does not identify a missing scope: it remains `forbidden` after
+dispatch or `no-connection` before dispatch. Consumers cannot rely on `insufficient-scope` for that case.
 Validation rejections of dispatched writes can include bounded, redacted provider `messages`.
 A completion refused explicitly for required reviewers carries `policy: 'required-reviewers'` alongside
-`reason: 'policy-blocked'`; other policy refusals retain the generic reason.
+`reason: 'policy-blocked'`. When the provider message is generic, Core reads the PR's policy
+evaluations to identify a pending or rejected blocking Required reviewers policy. If that optional
+read fails, the original policy failure is preserved without additional detail. Other policy refusals
+retain the generic reason.
 `policy-blocked`, `invalid-input`,
 `conflict`, `source-changed`, and `target-changed` distinguish provider and preflight failures.
 `completed` confirms Azure reported the PR completed and the merge succeeded. `pending` acknowledges a queued completion.
@@ -1508,6 +1571,45 @@ which accepts repository, target ref and policy type filters. Blocking policies 
 strategies, including legacy `useSquashMerge` settings. A policy read failure makes completion unavailable;
 it never enables all strategies. An unsupported version or unavailable PR resource prevents mutation.
 Provider validation, permission and policy failures remain typed failures, with no fallback write.
+
+Server draft actions use the Services action shapes: `create` with `draft`, and `publish` and
+`convert-to-draft` with `expectedVoteEffect` and `expectedReviewerVotes`. Core offers each one only for a
+released PR REST version on which a real installation confirmed that action, and only when the selected
+collection's own `OPTIONS {collection}/_apis/git` discovery reports the `pullRequests` resource
+(`9946fd70-0d40-406e-b686-b4744cbbcc37`) with its repository route, that same released version and the
+resource revision the confirming installation reported.
+Version negotiation alone does not enable a draft action.
+
+| Negotiated PR REST API | Draft create | Publish                        | Convert to draft                 |
+| ---------------------- | ------------ | ------------------------------ | -------------------------------- |
+| 5.0 (Server 2019)      | Unavailable  | Unavailable                    | Unavailable                      |
+| 6.0 (Server 2020)      | Verified     | Verified, draft without a vote | Verified, resets every vote to 0 |
+| 7.0 (Server 2022+)     | Unavailable  | Unavailable                    | Unavailable                      |
+
+On Server 2020 a vote on a draft is refused, converting an active PR keeps its reviewers and resets their
+votes, and a draft transition on an abandoned PR is refused. Core therefore reports `convert-to-draft` with
+`voteEffect: 'clear'` and offers `publish` only while the draft reports no nonzero vote. The Microsoft
+[6.0 update contract](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/update?view=azure-devops-rest-6.0)
+carries `isDraft` in the request body without listing it as updatable, so these rows record observed
+behavior. 5.0 and 7.0 stay unavailable until an installation confirms them.
+
+Where a draft action is available, snapshots and receipts add `isDraft` and `reviewerVotes`. Elsewhere
+they are absent, and a missing `isDraft` is never treated as published. The PR author is compared with the
+collection's authenticated user, the `accountId` these methods return. Core reads the effective
+`PullRequestContribute` permission from the collection before offering a draft action and again before
+writing. A denied or unreadable permission never becomes a write.
+
+When Core cannot offer draft creation, the create capability carries `draftUnavailableReason` instead of
+`supportsDraft`. When an active PR has no draft transition, `capabilities.draftUnavailableReason` replaces
+`draftTransition`. Both fields are Server-only and use the write failure reasons: `unsupported` for an
+unverified version, resource or prestate, `forbidden` for a denied permission or another author,
+`insufficient-scope` for an explicit missing scope, and `unknown` when discovery or the permission could
+not be read. The other capabilities stay available. A `draft` flag of either value, `publish` or `convert-to-draft` sent
+without the capability returns that reason before any mutation. A `create` without `draft` keeps its
+existing behavior on every supported version.
+
+Each draft write is one request followed by a read of the canonical PR. Core returns `created` or `updated`
+only when that read confirms the draft state and votes, and `outcome-unknown` otherwise.
 
 The Services completion invariants described above also apply to Server: approved source/target refs and
 SHAs are rechecked (`expectedTargetSha` is the live target ref tip, even when the Server merge preview
@@ -1763,6 +1865,11 @@ the canonical repository ID. Pass it as `expectedRepositoryId` to prevent select
 repository at the same address. For an active repository, `canCreate` is `true` when GitHub reports
 a repository role for the viewer, and `undefined` when the role is unavailable. GitHub determines
 whether the viewer may create a pull request between the chosen branches when it receives the write.
+`draft` is `true` when the repository's plan allows draft pull requests, and `undefined` when GitHub
+does not report the plan; treat anything but `true` as unavailable, since the write refuses it as
+`unsupported`. On GitHub Enterprise Server it is `false` when the installation does not expose draft
+creation or the plan, and `undefined` when Core cannot read the installation's schema. Combine it with
+`canCreate` before offering a draft.
 
 For GitHub Enterprise Server, pass `providerId: 'cloud-github-enterprise'`, the connection ID,
 the full HTTP(S) installation origin as `domain`, and the expected GitHub login as `expectedLogin`
@@ -1772,13 +1879,14 @@ Core accepts `/api` and `/api/v3` as aliases for the root installation on the co
 and selected credential. Any other path on either returns `no-connection` before a provider request.
 Core verifies the credential's live login and requires `expectedRepositoryId` on create.
 
-| Action for `writePullRequest` | Required input and result                                                                                                                                          |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `create`                      | `headRef` and `baseRef` are branch names in the selected repository. Pass a `title` and optional `body`. Returns `created`.                                        |
-| `edit`                        | Pass at least one of `title` and `body`. An empty body clears the description. Returns `updated`.                                                                  |
-| `set-state`                   | Pass `state: 'closed'` or `state: 'open'`. Returns `closed` or `reopened`.                                                                                         |
-| `merge`                       | Pass `expectedHeadSha`, `expectedBaseRef` and a `mergeMethod` listed in the direct merge capability. Returns `merged`.                                             |
-| `enqueue`                     | Pass `expectedHeadSha` and `expectedBaseRef` for a target with the queue capability. The base branch’s queue configuration selects the strategy. Returns `queued`. |
+| Action for `writePullRequest` | Required input and result                                                                                                                                               |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create`                      | `headRef` and `baseRef` are branch names in the selected repository. Pass a `title`, optional `body` and optional `draft: true`. Returns `created`.                     |
+| `edit`                        | Pass at least one of `title` and `body`. An empty body clears the description. Returns `updated`.                                                                       |
+| `set-state`                   | Pass `state: 'closed'` or `state: 'open'`. Returns `closed` or `reopened`.                                                                                              |
+| `set-draft`                   | Pass `draft: false` to mark a draft ready for review, or `draft: true` to convert an open pull request back to a draft. Returns `marked-ready` or `converted-to-draft`. |
+| `merge`                       | Pass `expectedHeadSha`, `expectedBaseRef` and a `mergeMethod` listed in the direct merge capability. Returns `merged`.                                                  |
+| `enqueue`                     | Pass `expectedHeadSha` and `expectedBaseRef` for a target with the queue capability. The base branch’s queue configuration selects the strategy. Returns `queued`.      |
 
 The target read is uncached. Core checks active branch restrictions for direct merge and marks that
 capability unavailable if it cannot read them. Edit, close and reopen use the viewer’s permissions
@@ -1786,6 +1894,36 @@ on the pull request. GitHub still applies its permissions, checks and policy at 
 write. The write preflight checks the observed base branch. GitHub checks the expected head atomically
 for direct merge and enqueue.
 Stacked merge actions can land more than one pull request and are unavailable through this API.
+
+Every target and snapshot carries GitHub's authoritative `draft`. A draft has no merge capability until
+it is marked ready. `markReady` and `convertToDraft` follow the same rule `set-draft` applies before
+dispatching: the repository is writable, the pull request is open and not already in that state, and the
+viewer authored it or has write access. Converting also needs a plan that allows drafts and a pull request
+outside the merge queue. `set-draft` refuses with `blocked` for the state checks, `unsupported` for the plan,
+`forbidden` without authorship or write access, and `unknown` when GitHub does not report the viewer's role.
+A draft `create` refuses with `unsupported` unless the plan allows drafts, and its receipt is confirmed only
+when GitHub reports a draft.
+
+On GitHub Enterprise Server, Core reads the installation's schema with each draft-related read and write
+(`resolvePullRequestWriteTarget`, `getPullRequestCreateCapability`, a draft `create` and `set-draft`) and
+asks only for the fields it exposes. Each action answers `unsupported` without a write when the installation lacks
+what it needs: a draft `create` needs `CreatePullRequestInput.draft` and `Repository.planFeatures`,
+marking ready needs `markPullRequestReadyForReview`, and converting needs `convertPullRequestToDraft` and
+`Repository.planFeatures`. Each action reports `blocked` for the repository's state or the pull request's
+state or draft status, and a draft `create` `invalid-input` for its branches, before `unsupported`.
+Without `PullRequest.viewerDidAuthor`, a viewer who can update the pull request but has no write access
+gets `unknown` rather than `forbidden`; one who cannot update it still gets `forbidden`. Without `PullRequest.isInMergeQueue` on an installation with merge queues, converting
+answers `unknown` for a viewer allowed to change it. With it, `resolvePullRequestWriteTarget` reports a
+queued pull request's merge as `blocked` before the viewer's permission, as on GitHub.com; the merge
+write itself still answers `forbidden` for a viewer without write access. If the schema read fails, those
+reads and writes answer `rate-limit` or `no-connection` for those causes. A write answers `forbidden` for a
+refusal and `unknown` otherwise; the capability reads still succeed, with `markReady` and
+`convertToDraft` `false` and the create capability's `draft` `undefined`.
+
+If GHES advertises a draft field but its resolver errors, Core reads the target again without draft
+fields and reports both draft transitions as unavailable. A failed plan lookup leaves the create
+capability's `draft` unknown. Draft writes that encounter these resolver errors return `unknown`
+before dispatch. Normal creation and actions with verified permissions remain available.
 
 On GitHub Enterprise Server, Core checks the installed mutation schema, active branch rules and
 legacy linear-history policy before offering a merge strategy. It offers enqueue when the branch
@@ -1806,6 +1944,436 @@ Enterprise snapshots include the canonical origin in `domain`. An Enterprise enq
 pull request attached to the queue entry. If the selected credential changes while GitHub processes
 a write, a confirmed result still carries its status and adds `credentialChanged: true`. Use that
 status to refresh by origin and read the snapshot under the current credential.
+
+### GitHub and GitHub Enterprise Server pull request review requests
+
+**Enterprise Server support is read-only.** Use the same target as `resolvePullRequestWriteTarget` with
+`providerId: 'cloud-github-enterprise'`, the installation origin in `domain`, and the selected connection's
+`expectedLogin`. Pending requests and user options use GraphQL without schema introspection.
+Team options on a personal repository return `not-applicable`. For organizations, Core reads
+`Repository.fullDatabaseId` by canonical node ID and uses only `GET /repositories/{id}/teams`.
+A missing field or unavailable route returns `unsupported`. The
+[3.20 public schema](https://docs.github.com/en/enterprise-server@3.20/graphql/overview/public-schema)
+lacks both the repository field and `rerequestReviews`.
+
+Both `capabilities.requestReviews` and `canRequestReviews` are always false on Enterprise Server.
+The pending request read reports `requestReviewsUnavailable: 'unsupported'` unless the viewer has
+`READ` permission, which reports `'forbidden'`. All three write actions return `unsupported` before
+any network request. A successful read does not establish support for incremental writes.
+
+**GitHub.com.** All three methods use `providerId: 'github'`, `connectionId`, `owner`, `repo`,
+`number`, `expectedNodeId` and `expectedLogin`. On both hosts, reads check the live login and
+return `account-mismatch` on a mismatch. GitHub.com writes also check the live login.
+A successful read or options page carries the canonical pull request snapshot. A
+successful write carries `snapshot` only when an independent read shows the change.
+`resolvePullRequestWriteTarget` reports `capabilities.requestReviews`. It is `true` on GitHub.com when the
+repository is writable, the pull request is open, and the viewer has the triage role or higher. It is
+`false` when the repository is not writable, the pull request is not open, the viewer is a reader, or on GitHub
+Enterprise Server. It is `undefined` only when none of those apply and GitHub does not report the viewer's permission;
+`canRequestReviews` follows the same rule. It is a role hint, not a promise: the token's scopes or
+fine-grained permissions can still refuse the write (see the permissions table below). The field is
+optional so that hosts which build this shape themselves, such as test doubles, keep compiling. The three
+methods are required members of `IntegrationManager`; a host that implements the interface itself instead
+of using `createIntegrationManager` must add them.
+
+| Method                                | Returns                                                                                                                                              |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getPullRequestReviewRequests`        | `reviewRequests`, the complete set of pending requests, with `users`, `teams` and a count of `others`, plus `canRequestReviews`                      |
+| `listPullRequestReviewRequestOptions` | One page of eligible `users` or `teams` for `kind: 'user' \| 'team'`, an optional `query`, a `limit` from 1 to 100 (default 30) and `cursor`         |
+| `writePullRequestReviewRequests`      | `action: 'request' \| 'remove' \| 're-request'` with explicit `users` (logins) and `teams` (slugs). Returns `requested`, `removed` or `re-requested` |
+
+**Pending requests.** Users carry `id` (node ID), `login`, and `name` and `avatarUrl` when GitHub reports
+them. Teams carry `id`, `slug`, `organization` and `name`. Each request has `asCodeOwner`. Requests for bots,
+mannequins, enterprise teams and reviewers the viewer cannot see are counted in `others` and cannot be changed
+through this API. Core reads every page of `PullRequest.reviewRequests`. Team fields need a connection that can
+read the organization's teams (`read:org`); without it, GitHub can refuse the read, which answers `forbidden`.
+GitKraken's GitHub OAuth connections request `read:org`; other tokens may lack it.
+Core never derives the set from submitted reviews, because GitHub drops a request once that reviewer submits a
+review. A successful read is complete. When a page is missing or malformed, the result is a failure (`unknown`)
+rather than a partial set.
+
+**Eligible recipients.** Users come from `Repository.collaborators` (affiliation `ALL`) when the viewer has write,
+maintain or admin access, since GitHub only lists collaborators to those roles (`coverage: 'collaborators'`).
+For triage and moderate viewers, users come from `Repository.assignableUsers`. Their coverage is
+`'assignable-users'`, which can miss read-only outside collaborators that GitHub would still accept. A reader
+gets `forbidden`. The pull request author is excluded. Teams come from `GET /repositories/{id}/teams` (the repository teams endpoint, by database ID), which
+lists teams with repository access that the viewer can see (`coverage: 'repository-teams'`). Core filters them
+by slug and name across pages. A personal repository answers an empty page with `coverage: 'not-applicable'`.
+Options are the candidates the viewer can see, not a promise that GitHub accepts them, and a missing option
+is a coverage limit, not a refusal. A page with a missing or malformed entry, or that reports another page
+without its cursor, answers `unknown` rather than a shorter list. A `cursor` appears only when another page
+exists. It is bound to the installation, pull request node, connection and login, kind and query. Any other
+combination answers `invalid-input`.
+
+GitHub checks each operation against the token separately. GitHub documents fine-grained permissions only for
+REST, so the GraphQL rows give the permission of the matching REST endpoint. See
+[fine-grained token permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens),
+[repository teams](https://docs.github.com/en/rest/repos/repos#list-repository-teams) and
+[OAuth scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps):
+
+| Operation              | GitHub call                                                               | Classic and OAuth tokens                                   | Fine-grained tokens                                         |
+| ---------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
+| Read pending requests  | GraphQL `PullRequest.reviewRequests`                                      | `repo` for a private repository, plus `read:org` for teams | Pull requests: read                                         |
+| User options           | GraphQL `Repository.collaborators` or `assignableUsers`                   | `repo` for a private repository                            | Metadata: read, or Pull requests: read for assignable users |
+| Team options           | `GET /repositories/{id}/teams`                                            | `repo`, or `public_repo` for a public repository           | Administration: read                                        |
+| `request` and `remove` | `POST` and `DELETE /repositories/{id}/pulls/{number}/requested_reviewers` | `repo`, or `public_repo` for a public repository           | Pull requests: write                                        |
+| `re-request`           | GraphQL `rerequestReviews`                                                | `repo`, or `public_repo` for a public repository           | Pull requests: write                                        |
+
+So a token that can request reviews can still fail to list teams. GitHub answers `404` instead of `403` for
+a resource the token cannot see, so a `not-found` from the target read or the team options can also mean
+missing access rather than a missing pull request or repository.
+
+**GitHub.com writes.** Recipients are deduplicated case-insensitively (up to 100 of each kind), and at least one is
+required. Core first reads the target and resolves every user and team, for every action. Recipients GitHub
+would refuse or silently ignore answer `invalid-recipient` with `recipients` before any write:
+
+- `not-found`: an unknown login, or a team slug missing in the repository's organization or on a personal repository.
+- `author`: requesting or re-requesting the pull request author.
+- `not-reviewer`: re-requesting a user who has never submitted a review. A pending draft review does not
+  count; approved, changes requested, commented and dismissed reviews do.
+
+`request` sends one `POST /repositories/{id}/pulls/{number}/requested_reviewers` and `remove` one `DELETE` to
+the same path, where `id` is the repository's database ID (`fullDatabaseId`) from the first read. GitHub
+does not document this ID route; Core verified live that it answers like the owner and name route. A rename, or another
+repository taking the name, between the read and the write therefore cannot redirect the write. Both send
+only the named recipients, so requests added by others are kept, even if they arrive between the read and
+the write. `re-request` sends GraphQL `rerequestReviews` with the resolved node IDs. Core answers `unknown`
+without writing when the first read is incomplete: a missing or malformed recipient, author or count of
+submitted reviews, a user that is absent without GitHub's `NOT_FOUND` error, or, for `request` and `remove`,
+no repository ID. The same applies to every read: a malformed entry anywhere answers `unknown`.
+GitHub's REST `requested_reviewers/rerequest` answered HTTP 500 to the refused cases Core probed, so it is not
+used. GitHub's GraphQL `requestReviews` without `union: true` replaces the whole set, and it ignores refused
+recipients without an error. Core uses neither.
+
+Each write is sent once, without retries or redirects, through the host's `fetchMutation` when it provides
+one. A `422` naming non-collaborators answers `invalid-recipient`. The refused recipient is attributed only when the write named exactly one, since GitHub
+does not say which one it refused. Other failures are `forbidden`, `rate-limit`, `not-found`,
+`invalid-input` (any other `422`), and `blocked` when the pull request is not open or the repository is
+archived or locked. A reader gets `forbidden` before the write.
+
+GitHub's receipt for the same pull request confirms a write when it lists every requested or re-requested
+user as pending, or every removed recipient as absent. A requested team is confirmed by the receipt alone,
+since GitHub refuses an invalid REST team with a `422` and code review assignment can replace the team with
+members. A re-requested team must appear in the receipt. A receipt with a malformed entry, or a re-request
+receipt that has more than one page, confirms nothing. Otherwise a fresh read must show the change. A lost reply, a server error, a receipt for another
+pull request, or a reply that neither the receipt nor the read confirms answers `outcome-unknown`, for
+example when `rerequestReviews` ignores a recipient or code review assignment replaces a re-requested team.
+Never resend after `outcome-unknown`. Read the requests again instead.
+
+A confirmed write carries `snapshot` (`pullRequest` and the pending `reviewRequests`) only when an
+independent read after the write shows the change. A team that code review assignment replaces with members,
+a read that lags behind the write, or a failed read leave the result without `snapshot`. When the selected
+credential changed during the write or the read, the result has no `snapshot` and carries
+`credentialChanged: true`. In every case without a snapshot, refresh before showing the new state.
+
+GitHub documents that requesting a review needs write access, while its repository roles table grants it to
+triage. GitHub enforces its own rule when it receives the write. See
+[review requests](https://docs.github.com/en/rest/pulls/review-requests),
+[requesting a review](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/requesting-a-pull-request-review),
+[repository roles](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization) and
+[team review assignment](https://docs.github.com/en/organizations/organizing-members-into-teams/managing-code-review-settings-for-your-team).
+
+### GitHub pull request reviews and threads
+
+Import the types from `@gitkraken/core-gitlens/plus/integrations/index.js`. Call
+`getPullRequestReviews(options: PullRequestReviewsOptions)` on the integration manager with
+`providerId: 'github'`, `connectionId`, `expectedLogin`, `owner`, `repo`, `number` and the pull request's
+`expectedNodeId` from `resolvePullRequestWriteTarget`. Both review methods check the live viewer, installation
+and canonical repository and pull request. For GitHub Enterprise Server use
+`providerId: 'cloud-github-enterprise'` with `domain` set to the installation's full HTTP(S) origin, including
+any port. The origin must match the selected connection. Core sends all requests, including confirmation
+reads, to that installation and rejects redirects. Other providers return `unsupported`.
+
+A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` with these fields.
+
+- `pullRequest` is the current write target. Capture its `headSha` **when reviewing the diff**. Keep the SHA,
+  identity, event, body and all file and line anchors together through confirmation.
+- `reviews` lists submitted reviews with node ID, URL, author login, body, submission time, state, reviewed
+  commit SHA and `viewerCanDismiss`. The author or commit can be missing. States are `approved`,
+  `changes-requested`, `commented` and `dismissed`. GitHub exposes no per-review dismissal flag. Core estimates
+  it from review state and repository write access. Unknown permission yields `undefined`. Branch protection
+  and rulesets can still prevent dismissal. A REST reply creates a `commented` review with an empty body.
+  Core keeps it so consumers can link the reply by `reviewId`. Inline-only submissions can also have an
+  empty body, so check the linked comments before hiding an empty review. On GitHub.com, `viewerCanUpdate`
+  hints whether the viewer can change the summary. It is false for an empty summary.
+- `threads` lists review threads with node ID, resolution, outdated status, current and original line numbers,
+  diff sides, path and published comments. A comment's `reviewId` links to its review when available.
+  On GitHub.com, use `subjectType` to distinguish a whole file (`FILE`) from a line or range (`LINE`).
+  GitHub can report line 1 even for `FILE`. Display only the path for those threads and preserve the
+  coordinates for anchor checks. Older Enterprise Server schemas may omit `subjectType`.
+  Single-line threads have null `startSide`, `startLine` and `originalStartLine`. An outdated line may have
+  only its original coordinates. Use `viewerCanResolve`, `viewerCanUnresolve` and
+  `viewerCanReply` as hints. GitHub makes the final access decision. Where the installation reports reply
+  targets, a comment's `replyToId` is the root comment ID, or null for the root. On GitHub.com each comment
+  also carries `viewerCanUpdate` and `viewerCanDelete` hints. GitHub Enterprise Server omits all three
+  edit and delete hints.
+- `viewerHasPendingReview` blocks new reviews (`submit`) and immediate replies (`reply`). The `capabilities` flags
+  describe new reviews only. They reflect repository availability, open state and the author's restriction
+  to comments. Check `capabilities.fileComment` alongside the event flag for whole-file submissions.
+  It is true only on GitHub.com with a current head, a live base and an addressable repository.
+- On GitHub.com, `pendingReview` is the live viewer's `PullRequestPendingReview`, present only while that viewer
+  has a draft. It contains the review node `id`, `body`, nullable reviewed `commitSha` and every draft comment,
+  including replies. Each `PullRequestPendingReviewComment` has a node `id`, `body`, `path`, `side`, `line`,
+  `startSide`, `startLine`, `originalLine`, `originalStartLine` and `isOutdated`. The same `subjectType` and
+  coordinate rules apply as for published threads. GitHub.com returns the owning `threadId` and `replyToId` (the root comment ID for a reply,
+  null for a new thread). A published thread can offer `viewerCanReplyPending` while a draft exists.
+  Draft comments never appear in the published conversation. Keep draft data private to
+  the selected account. GitHub Enterprise Server reports only the pending flag.
+- On GitHub Enterprise Server, `supportedActions` reports current support for `comment`, `approve`,
+  `requestChanges`, `inline`, `reply`, `resolve`, `unresolve` and `dismiss`. Check the event and also `inline`
+  for submissions with anchors. Combine support with the viewer and state checks above. This optional object
+  is absent on GitHub.com. An unsupported write returns `{ ok: false, reason: 'unsupported' }`.
+
+Core inspects the installation schema for each operation. Missing or failing optional fields can disable
+individual controls without hiding the conversation. Without a diff side the line coordinates are null.
+Treat a thread with unavailable outdated status as outdated. For REST operations Core uses positive numeric
+IDs from `fullDatabaseId` or `databaseId`. Inline submission requires a successful comparison by repository ID.
+
+Treat every `supportedActions` flag as a hint for this pull request at the time of the read. Never cache
+these flags across reads. A failed REST probe can temporarily turn off `inline` or `reply`. If GraphQL
+rejects an introspection query, Core omits the optional fields and actions that depend on it. Transport,
+authentication, permission and rate-limit errors during discovery fail the read or prevent dispatch.
+If discovery fails during confirmation, Core returns the mutation receipt without a snapshot.
+
+On every GHES version, Core checks the REST repository by numeric ID against its GraphQL node ID. Before
+posting a reply it also fetches the root comment by numeric ID, matches its node ID and rechecks the thread
+and pending review state. Neither REST operation falls back to repository names. A missing ID route during
+these checks returns `unsupported`. After both checks, a reply POST returning 404 or 410 means `not-found`
+(the target may have disappeared or become inaccessible). A 405 or 501 means `unsupported`. None is retried.
+
+Core follows all GraphQL pages of reviews, threads and nested comments. A page failure fails the read.
+Pages can reflect concurrent edits. On GitHub.com, if the pending review and draft comments disagree,
+the read returns `pending-review-changed`. Read again before showing the draft or requesting confirmation.
+General conversation comments still come from `getPullRequestActivity`,
+whose timeline previews omit thread controls. Pending reviewer assignments use `getPullRequestReviewRequests`.
+
+Pass the same target to `writePullRequestReview(options: PullRequestReviewWriteOptions)` with one action.
+All actions require a writable repository. Core requires an open pull request for submission and dismissal.
+On a closed or merged pull request, Core still allows replies, resolution and reopening when the thread's
+viewer flags permit them. Core checks the node type, exact ID and parent pull request before dispatch.
+
+| Action                   | Additional input                                                                                             | Successful receipt                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| `submit`                 | `event` of `approve`, `request-changes` or `comment`, full `expectedHeadSha`, optional `body` and `comments` | `submitted`, `reviewId`, `commitSha`, optional `headChanged` |
+| `start-pending`          | `expectedHeadSha`, optional summary `body`                                                                   | `saved`, `reviewId`                                          |
+| `update-pending`         | `expectedHeadSha`, `expectedPendingReview`, nonblank summary `body`                                          | `saved`, `reviewId`                                          |
+| `add-pending-comment`    | `expectedHeadSha`, `expectedPendingReview`, one inline `comment`                                             | `saved`, `reviewId`, `commentId`                             |
+| `reply-pending`          | `expectedHeadSha`, `expectedPendingReview`, `threadId`, `expectedAnchor`, nonblank `body`                    | `saved`, `reviewId`, `commentId`                             |
+| `edit-pending-comment`   | `expectedHeadSha`, `expectedPendingReview`, `commentId`, nonblank `body`                                     | `saved`, `reviewId`, `commentId`                             |
+| `delete-pending-comment` | `expectedHeadSha`, `expectedPendingReview`, `commentId`                                                      | `saved`, `reviewId`, `commentId`                             |
+| `submit-pending`         | `expectedPendingReview`, `expectedHeadSha`, explicit `event` as for `submit`, optional replacement `body`    | `submitted`, `reviewId`, `commitSha`, optional `headChanged` |
+| `discard-pending`        | `expectedPendingReview`, `expectedHeadSha`                                                                   | `discarded`, `reviewId`                                      |
+| `reply`                  | `threadId`, nonblank `body`                                                                                  | `replied`, `threadId`, `commentId`                           |
+| `resolve` or `unresolve` | `threadId`                                                                                                   | `resolved` or `unresolved`, `threadId`                       |
+| `dismiss`                | `reviewId` for an approval or change request and nonblank `message`                                          | `dismissed`, `reviewId`                                      |
+| `edit-review`            | `reviewId`, `expectedBody`, nonblank `body`                                                                  | `review-edited`, `reviewId`                                  |
+| `edit-comment`           | `commentId`, `threadId`, `expectedAnchor`, `expectedReplyToId`, `expectedBody`, nonblank `body`              | `comment-edited`, `threadId`, `commentId`                    |
+| `delete-comment`         | `commentId`, `threadId`, `expectedAnchor`, `expectedReplyToId`, `expectedBody`                               | `comment-deleted`, `threadId`, `commentId`                   |
+
+**Saving a pending review (GitHub.com only).** Confirm the connection, account, pull request, head SHA,
+complete draft and proposed change before each save. Confirm a deletion separately. Start on an open pull
+request with `start-pending`. Core omits the review event and returns `pending-review` if a draft exists.
+Include a nonblank initial summary if the viewer may need to change it later. GitHub.com rejects updates
+once the summary is empty. Core returns `unsupported` for changing an empty summary, clearing a summary,
+or deleting the last comment of a draft without a summary (GitHub would discard the review).
+
+Pass the complete `pendingReview` from the last read as `expectedPendingReview` for every subsequent change.
+New draft threads require line or range coordinates. Preserve `subjectType` on drafts created elsewhere.
+For a draft reply, pass the published thread's `subjectType`, `path`, `side`, `line`, `startSide`, `startLine`,
+`originalLine`, `originalStartLine` and `isOutdated` as `expectedAnchor`. Core checks these coordinates and the thread's parent and reply permission. GitHub.com
+accepts draft replies to outdated threads, but Core returns `invalid-anchor` for an outdated target.
+Both creation paths supply the explicit pending review ID. Editing and deletion address one viewer-owned
+draft comment by node ID. A saved receipt includes a snapshot only if a fresh read confirms the same draft,
+the requested change and all remaining comments. Reload before continuing if the snapshot is absent.
+
+**Finishing a pending review (GitHub.com only).** Show the viewer the exact draft, including every comment
+and anchor, the reviewed commit, the intended event and any replacement summary. Confirm destructive discard
+separately. Pass the complete, unchanged `pendingReview` as `expectedPendingReview` and the observed PR head
+as `expectedHeadSha` for either action. Core binds the operation to the selected connection, live login,
+canonical pull request and viewer-owned pending review. Discard deletes the whole pending review and is allowed even on a closed pull request.
+
+For `submit-pending`, omit `body` to preserve the existing summary or supply a nonblank replacement.
+A `comment` needs a summary or draft comments. GitHub.com GraphQL also accepts `approve` and `request-changes`
+without text on an existing review. Only a non-author can use those decisions. Submission requires an open
+pull request, the reviewed SHA equal to the current head and no outdated anchors. An outdated anchor returns
+`invalid-anchor` with its zero-based `commentIndex`. A missing or stale reviewed SHA blocks submission with
+`head-changed`. The viewer can still discard a stale draft after reviewing it against the current head.
+
+Core checks the head and draft again before dispatch. A different head returns `head-changed`. A changed,
+missing or already submitted draft returns `pending-review-changed`. Refresh and seek fresh confirmation.
+GitHub's GraphQL inputs identify the review by ID but offer no conditional head or draft version check.
+A concurrent edit, submission or push can still land between the last read and a save, submission or
+discard. GitHub's summary and comment edit or delete mutations address a node by ID and cannot require
+that it is still pending when the server processes the request. Core never replays these mutations.
+A lost response remains `outcome-unknown` even if a subsequent read shows the draft gone. After a successful
+receipt, Core only attaches a snapshot when a separate read confirms removal or the submitted review with
+the expected event, commit, body and published comments.
+
+#### Editing and deleting published content (GitHub.com only)
+
+Show the viewer the account, repository, pull request, review or comment, file, any applicable lines
+and the complete new or deleted text. Confirm a deletion separately. From the last read, pass the current text
+as `expectedBody`. For a comment also pass its thread's `id` as `threadId`, the thread's `subjectType`, `path`, `side`,
+`line`, `startSide`, `startLine`, `originalLine`, `originalStartLine` and `isOutdated` as `expectedAnchor`,
+and the comment's `replyToId` as `expectedReplyToId`. An omitted subject defaults to `LINE`.
+The new `body` must differ from `expectedBody`.
+
+Before the mutation Core rereads the review, or the comment and its thread, by node ID under the selected
+connection and live login. Each must belong to the canonical pull request. A node that is missing, of
+another type or on another pull request returns `not-found`. A pending review or draft comment returns
+`blocked`. Use the pending actions for those. Different text, a different reply target, another thread or
+different thread coordinates return `target-changed`. Read again and seek fresh confirmation. A false or
+missing viewer flag returns `forbidden`. None of these sends a mutation. Published content stays editable
+on a closed or merged pull request and while the viewer has a pending review.
+
+GitHub.com rejects any update to a review whose summary is empty, accepts clearing a summary only when the
+review has comments, and then rejects every later update. Core returns `unsupported` for changing an empty
+summary and for a blank new summary. GitHub rejects a blank comment body. It stores review and comment
+text unchanged, including line endings and surrounding whitespace.
+
+Deleting a thread's root comment keeps the thread while replies remain. The thread keeps its node ID,
+coordinates and resolution. Its earliest remaining reply becomes the root with a null `replyToId`, and
+the other replies point to it. Deleting the only comment removes the thread. GitHub also removes that
+comment's review when it has no summary and no other comment. Deleting a reply leaves the rest of the
+thread unchanged. If the viewer has a draft reply in a thread whose published comments are all deleted,
+the thread remains visible only to that viewer until the draft is submitted or discarded. A deleted
+comment cannot be restored. Deleting a whole submitted review is not available on GitHub.
+
+GitHub addresses all three mutations by node ID with no condition on the current text or state. An edit or
+deletion made elsewhere between the last check and the mutation can still be overwritten or lost. Core
+never replays them. A lost response stays `outcome-unknown` even if a later read shows the new text or the
+comment gone, because someone else may have made that change. The snapshot is attached only when a
+separate read shows the new text, or no longer lists the deleted comment. Verified on GitHub.com with a
+private fixture pull request on 2026-12-17.
+
+#### Picking file and line anchors on GitHub.com
+
+For an open PR, GitHub can retain an earlier `baseRefOid` after a push to the base branch. Core uses
+`baseRef.target.oid` and checks that `headRef.target.oid` matches the PR head. If either live ref is
+unavailable or the head is inconsistent, the snapshot omits `baseSha`. Refresh before selecting lines.
+
+Capture `baseSha` from the reviews snapshot and `pullRequest.headSha` together. Pass both as
+`baseSha` and `headSha` (full lowercase commit IDs) alongside the same review target and live login to
+`getPullRequestDiff(options: PullRequestDiffOptions)`. Keep `perPage` fixed (1–100, default 30) and follow
+`nextPage` from page 1. Discard all pages on `stale-diff` and reload the review. `diff-unavailable` means
+Core could not verify the comparison or GitHub could not render it.
+
+`PullRequestDiffResult` reports the PR's `totalFiles`, the comparison's `fileLimit` and whether the entire
+comparison is `complete`. Check `nextPage` separately. A short comparison or any unavailable patch makes
+`complete` false even on pages containing only valid hunks. Show that limitation. Binary, rename-only and
+omitted patches can all yield `missing-patch`. Malformed or truncated patches that fail hunk or change
+counts yield `invalid-patch`. Neither has selectable lines. Both still allow a whole-file comment when
+the exact path appears in the comparison.
+
+Use `path` even for renames (`previousPath` is for display). Use `LEFT` with a deletion's `left`, including
+in deleted files, and `RIGHT` with an addition or context line's `right`. Context also carries its old
+line number for display. Markers have no coordinates. A range needs two selectable endpoints in the
+same hunk on the same side with the smaller number first. Send `expectedBaseSha` and `expectedHeadSha`
+with the confirmed submission. Core rechecks both around anchor validation. GitHub's review mutation
+accepts a commit ID but has no atomic base precondition.
+
+Each page normally costs one viewer query, two canonical target queries and one REST
+[comparison](https://docs.github.com/en/rest/commits/commits#compare-two-commits) with Contents read
+access. Budget for three GraphQL queries and one REST GET per page. Each query and most GETs also cost
+one [secondary rate-limit point](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
+Core pages the comparison locally. GitHub returns at most 300 files on the first comparison page and
+paginates commits only. The [PR files endpoint](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files)
+allows 3,000 files but cannot pin the SHA pair, so Core never fills gaps from that endpoint.
+
+#### Submitting reviews
+
+**New reviews (`submit`).** A change request requires a body. A comment needs a body or at least one
+entry in `comments`. Every entry needs a `body` and the exact repository-relative `path`.
+
+- For a whole file on GitHub.com, pass a `PullRequestReviewFileComment` with `subjectType: 'FILE'`.
+  Omit all line and side fields. Enterprise Server returns `unsupported` for submissions containing a file comment.
+- For a `PullRequestReviewInlineComment`, supply a one-based `line` and `side` (`LEFT` for deletions,
+  `RIGHT` for additions or context). The optional `subjectType` is `LINE`. For a range, provide both
+  `startLine` and `startSide` on the same side and in the same hunk, starting before the end line.
+
+A review can include both kinds, even on the same path.
+
+```ts
+await manager.writePullRequestReview({
+	...target,
+	action: 'submit',
+	expectedBaseSha: baseSha,
+	expectedHeadSha: headSha,
+	event: 'comment',
+	comments: [
+		{ subjectType: 'FILE', path: 'image.png', body: 'Please include a higher-resolution image.' },
+		{ path: 'src/view.ts', line: 12, side: 'RIGHT', body: 'Use the new image here.' },
+	],
+});
+```
+
+Core compares immutable base and head SHAs by repository ID. An incorrect anchor returns `invalid-anchor`
+with the zero-based `commentIndex`. The failure includes `unverifiable: true` for a missing path at GitHub's
+300-file comparison limit or a line anchor without a usable patch. Neither failure sends a mutation.
+Replying to a published thread uses its root comment ID, even when the thread's original line has moved.
+
+On a private GitHub.com fixture on 2026-12-18, [GraphQL](https://docs.github.com/en/graphql/reference/pulls#draftpullrequestreviewthread)
+`addPullRequestReview` with an explicit event and `commitOID` published file and line threads together.
+The draft thread input has no `subjectType` field. Sending only `path` and `body` created a `FILE` thread.
+With an existing pending review GitHub rejected the mutation and left the draft intact.
+In contrast, `addPullRequestReviewThread` created or extended a pending review.
+[REST review creation](https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request)
+rejected file comments. [REST comment creation](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request)
+with `subject_type: file` published one comment on the specified commit and returned 422 with a pending review.
+Core submits each new review with one GraphQL mutation.
+
+Core rechecks the target after diff validation. A changed head returns `head-changed` and a changed
+base during validation returns `base-changed`. Refresh and seek confirmation for the new diff.
+GitHub accepts an older `commitOID` and offers no conditional review submission against the current head.
+A push between the final check and submission can therefore leave a published review on the previous commit.
+The receipt confirms the reviewed SHA and comment count. `headChanged: true` means the receipt or the
+independent read observed another head. False describes only those observations. An absent value means
+no head observation was available. Never infer approval of a newer commit from this receipt.
+
+Each action sends one mutation through the host's `fetchMutation` when supplied, with redirects and retries
+disabled. A review and all its threads travel together. REST replies target the numeric root because
+GraphQL comment mutations can silently append to a pending review. The REST reply path was tested on GitHub.com and
+GHES 3.16.1. On other releases the server's behavior if a pending review appears between the final check
+and the POST is unverified. A reply receipt without a confirming snapshot does not prove publication.
+
+`PullRequestReviewWriteResult` includes `snapshot` only after a separate read confirms the change. A
+submission containing file comments also requires a matching summary and a published root for each
+subject, path and comment body under the returned review ID before Core includes the snapshot. A
+confirmed receipt survives failed or lagging reads. If the credential changed, `credentialChanged: true`
+suppresses the snapshot. Refresh under the current credential. After a lost response Core checks the
+target state for resolution and dismissal. A matching body alone cannot identify a submission or reply.
+On `outcome-unknown`, reconcile by reading before offering another attempt. Never automatically resend.
+Other failures include `pending-review`, `pending-review-changed`, `target-changed`, `account-mismatch`, `no-connection`, `invalid-input`, `blocked`,
+`forbidden`, `not-found`, `rate-limit` and `unknown`. GitHub can hide inaccessible resources behind a 404.
+After local validation, `invalid-input` can mean GitHub rejected the request, for example when a force-push
+removed the reviewed commit or GitHub rejected an anchor. Refresh the pull request and diff before
+asking the viewer to confirm another attempt.
+
+**Token permissions.** The table uses the corresponding REST permissions for GraphQL where available.
+Thread resolution has no REST equivalent. Its write permission is an estimate. Check GitHub's returned
+viewer flags and handle refusals. File and line validation also require access to repository contents.
+
+| Operation                          | GitHub call                                                                  | Classic PAT or OAuth                            | Fine-grained PAT                |
+| ---------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
+| Read reviews and threads           | GraphQL `reviews`, `reviewThreads`, `comments`                               | `repo` for private repositories                 | Pull requests read              |
+| Validate file and line anchors     | REST `GET /repositories/{id}/compare/{base}...{head}`                        | `repo` for private repositories                 | Contents read                   |
+| Start or submit review             | GraphQL `addPullRequestReview`                                               | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Save summary                       | GraphQL `updatePullRequestReview`                                            | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Add draft thread or reply          | GraphQL `addPullRequestReviewThread` or `addPullRequestReviewThreadReply`    | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Edit or remove draft comment       | GraphQL `updatePullRequestReviewComment` or `deletePullRequestReviewComment` | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Submit or discard a pending review | GraphQL `submitPullRequestReview` or `deletePullRequestReview`               | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Reply                              | REST `POST /repositories/{id}/pulls/{number}/comments/{root}/replies`        | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Resolve or reopen                  | GraphQL `resolveReviewThread`, `unresolveReviewThread`                       | `repo` or `public_repo` for public repositories | Pull requests write (estimated) |
+| Dismiss                            | GraphQL `dismissPullRequestReview`                                           | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Edit published summary             | GraphQL `updatePullRequestReview`                                            | `repo` or `public_repo` for public repositories | Pull requests write             |
+| Edit or delete published comment   | GraphQL `updatePullRequestReviewComment` or `deletePullRequestReviewComment` | `repo` or `public_repo` for public repositories | Pull requests write             |
+
+See [GraphQL pull requests](https://docs.github.com/en/graphql/reference/pulls),
+[reviews](https://docs.github.com/en/rest/pulls/reviews),
+[review comments](https://docs.github.com/en/rest/pulls/comments),
+[commit comparisons](https://docs.github.com/en/rest/commits/commits#compare-two-commits),
+[dismissal rules](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/dismissing-a-pull-request-review)
+and [OAuth scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps).
 
 ## 5. Paging
 
@@ -1960,11 +2528,11 @@ cover those with `getPullRequestsBatch` etags.
 `searchIssuesPage` answers "every issue in this scope matching X", which no other issue read can: the
 account-wide `listIssuesPage` is bound to the user's own relationships, and its repo-scoped path goes through
 the SDK read whose over-limit recovery walk can spend up to 128 sequential requests and still return an
-incomplete set. This one is a single request per page.
+incomplete set. Filtered search returns a page of matches with a continuation cursor when more are available.
 
 ```ts
 const caps = manager.getSupportedFilters(providerId).issueSearch;
-if (caps.relationships.length === 0) return; // provider has no filtered issue search — hide the surface
+if (!caps.relationships.includes('unassigned')) return;
 
 const result = await manager.searchIssuesPage({
 	providerId: providerId,
@@ -1978,7 +2546,7 @@ const result = await manager.searchIssuesPage({
 
 Parts of the contract that are decisions, not incidentals:
 
-- **Scope is mandatory.** Pass `repos`, `org`, or a user relationship (`authored` / `assigned` / `mentioned`).
+- **Git-host searches require a scope.** Pass `repos`, `org`, or a user relationship (`authored` / `assigned` / `mentioned`).
   `any-assignee` and `unassigned` do **not** scope anything — they describe the issue, not the caller, so
   either one alone matches every such issue on the host. A call carrying only those is refused (warning +
   `fetchFailed`), as is one scoping by repository **id**: a search names repositories by path, so ids would
@@ -1993,9 +2561,8 @@ Parts of the contract that are decisions, not incidentals:
   names — an edge character on a half is an interior character of the path, and both halves must be
   non-empty. `org: ''` still means "no org supplied" and falls through to the remaining scopes. A provider with no
   filtered search at all is reported as such first, so an unusable scope never masks it.
-- **Ordering is always most-recently-updated-first.** Not an option: a "show the N most recent" policy at the
-  result ceiling is only correct under a guaranteed order.
-- **`itemsPerPage` is per RELATIONSHIP**, since each becomes its own provider query: a page of an
+- **Ordering defaults to most recently updated first.** Choose another order from the provider's `issueSearch.sorts`.
+- **On GitHub and GHE, `itemsPerPage` is per relationship**, since each becomes its own provider query: a page of an
   N-relationship search returns up to `N × itemsPerPage` items before deduplication, and fewer where they
   overlap. Read `page.itemsPerPage` for what actually came back and size the list off that, not off the value
   you sent; a provider may also cap the `itemsPerPage` it honors below what you asked for.
@@ -2004,8 +2571,61 @@ Parts of the contract that are decisions, not incidentals:
   `omission.limit` (how many are reachable) and `recovery: 'none'` — the rest is unreachable however you page,
   so never offer a "load more" here. Narrowing the criteria is the only way through.
 
+**Jira Cloud and Jira Data Center** search their projects with JQL rather than a git host's search:
+
+- `repos` name projects: `namespace` is the Cloud site id (or the Data Center host) and `name` the project key.
+  `org` selects a site. With neither, the search covers every project of every site the connection can see,
+  so it needs no other scope; it still implies no relationship to the current user.
+- Each connection searches the intersection of its visible projects and the requested scope. If discovery
+  succeeds and that intersection is empty, the connection returns a successful empty page without issuing JQL.
+  Discovery failures still surface as warnings.
+- One cursor walks each site, then each chunk of up to 50 projects, in turn. The requested order holds within
+  each of those searches, not across them.
+- `relationships` takes only `assigned`, and `text` matches Jira's text search; a text that is exactly an issue
+  key also matches that issue. `countIssues` is not available for them.
+- A cursor is bound to the connection, account, search criteria and visible projects. Start a new search if any of them change.
+  If a request fails and the search advances past that segment, subsequent pages retain its incomplete status.
+
+**Linear** searches the teams of the connection's one workspace:
+
+- `org` and a `repos` entry's `namespace` name the workspace, and `name` a team, each by id, key or display name
+  as discovery reported it (a team row of `listProjects` carries its workspace's id as `orgId`). With neither, the
+  search covers every team the connection discovered. A workspace or team outside that discovery matches nothing
+  and sends no request. `linearProjects` narrows further to Linear Project ids (`listLinearProjects`), ANDed with
+  the teams; any other provider refuses it.
+- `text` is split on whitespace and every term must appear in the title or description, without regard to case.
+  Comments are not searched. `relationships` takes only `assigned`, and `state` and every Linear sort are honored.
+- A text that is exactly an issue identifier (`ENG-123`) is also read directly and served first on the first page
+  when it is in the selected teams, Projects, state and relationship. One of the workspace's own issue URLs is
+  read directly and nothing else.
+- Pages are Linear's own, 100 issues each; `itemsPerPage` is not forwarded. `countIssues` is not available.
+
+**Asana** searches tasks with its workspace search, which a workspace without a paid plan refuses (`402`):
+
+- `org` and a `repos` entry's `namespace` are a workspace gid, and `name` a project gid. With neither, one cursor
+  walks every workspace the connection discovered. A workspace or project outside that discovery is never
+  searched. A project scope matches tasks placed in the project and tasks that inherit it from a parent task; an
+  inherited row reports the project Asana lists for it, or its workspace.
+- `text` is required. `relationships` takes only `assigned`. The search declares no `sorts` and refuses any
+  `sort`: one cursor pages each workspace to its end before the next, oldest created first within a workspace,
+  so the result as a whole has no order.
+- A text that is a task gid, or a task URL, is read directly and served first, ahead of the text matches, when
+  its workspace (and, under a project scope, one of its own project memberships) is in scope. A URL is read
+  directly and nothing else. A direct read that fails keeps the text matches and reports the read as failed, on
+  Linear too.
+- Asana returns at most 100 tasks and no cursor. A full page continues from the creation time of its last task,
+  dropping the tasks already served, so a later page can hold fewer than 100. When a full page cannot move that
+  time forward (100 tasks created in the same millisecond, a task with no creation time, or tasks out of order)
+  the workspace ends there: `page.truncated` with a `pagination-incomplete` omission, and no cursor for it.
+- A workspace whose search fails (the `402` included) is a scoped warning with `fetchFailed`; the other
+  workspaces' rows are still returned. A workspace list cut short by its page backstop is reported as incomplete. Asana indexes tasks with a delay, so a task missing from a search is not
+  evidence that it was deleted.
+
+Trello declares no filtered issue search: its board search takes operators the facade cannot escape, and reports
+no cap.
+
 `criteria` is validated all-or-nothing against the capability table before the read runs, exactly like
-`filters` (§7). Free-form values (`text`, `labels`, `milestone`) are sanitized so user input cannot inject a
+`filters` (§7). On GitHub and GHE, free-form values (`text`, `labels`, `milestone`) are sanitized so user input cannot inject a
 qualifier and re-scope the search; `text` additionally drops tokens containing `:`, since the structured
 criteria are the qualifier channel.
 
@@ -2416,8 +3036,8 @@ const filters = wanted.filter(f => capability.includes(f));
   (`listIssueTrackerIssuesPage` validates against this field).
 - `issuesAccountWide` — the account-wide git-host read only. Usually narrower (GitLab can express
   `Assignee` and `Author`, but not `Mention`), and empty for issue trackers.
-- `issueSearch` — the **filtered issue search** (`searchIssuesPage`, and `countIssues` over the same
-  criteria). A third, wider surface: not bound to the user at all, so it takes relationships the other two
+- `issueSearch` — the **filtered issue search** (`searchIssuesPage`, and `countIssues` where the count probe is supported).
+  A third, wider surface: not bound to the user at all, so it takes relationships the other two
   can't name. Reported as per-criterion flags rather than a list, and **always present** — a provider with no
   filtered issue search reports empty `relationships` and all-false flags, which is the signal to hide the
   surface rather than individual chips.
@@ -2530,7 +3150,7 @@ footnote says otherwise.
 | `countPullRequests`          |      ✓       |          ✗           |     ✗     |      ✓       |           ✗²            |      ✗      |   ✗    |   ✗    |   ✗   |
 | Issues, repo-scoped          |      ✓       |          ✓           |     ✗     |      ✗       |            ✓            |      —      |   —    |   —    |   —   |
 | Issues, account-wide         |      ✓       |          ✓           |     ✗     |      ✗       |            ✓            |      —      |   —    |   —    |   —   |
-| `searchIssuesPage`           |      ✓       |          ✗           |     ✗     |      ✗       |           ✗²            |      ✗      |   ✗    |   ✗    |   ✗   |
+| `searchIssuesPage`           |      ✓       |          ✗           |     ✗     |      ✗       |           ✗²            |      ✓      |   ✓    |   ✗    |   ✓   |
 | `countIssues`                |      ✓       |          ✗           |     ✗     |      ✗       |           ✗²            |      ✗      |   ✗    |   ✗    |   ✗   |
 | `getIssuesBatch`             |      ✓       |          ✓           |     ✗     |      ✗       |            ✓            |      ✓      |   ✓    |   ✗    |   ✗   |
 | `getPullRequestsBatch`       |      ✓       |          ✓           |     ✓     |      ✓       |            ✓            |      ✗      |   ✗    |   ✗    |   ✗   |
@@ -2627,7 +3247,9 @@ relationships `authored, assigned, mentioned, any-assignee, unassigned`, plus `t
 `authored, assigned, any-assignee, unassigned`, `text` (a title substring), `labels` (whole tags), `updatedAfter`,
 `createdAfter` and `state`, and sorts `updated`, `created`, `closed`, `comments` and `title` in both directions —
 not `mentioned` (`@RecentMentions` only reaches back 30 days), `milestone` or `withoutLinkedPullRequest`, and not
-`priority`/`resolved`, whose process-template fields an on-premises collection may not define. Every other provider
+`priority`/`resolved`, whose process-template fields an on-premises collection may not define. Jira Cloud and Data Center support
+`text`, `state` and the `assigned` relationship, with `created`, `updated`, `resolved`, `priority`, `dueDate` and
+`title` sorts in both directions. Every other provider
 declares none, so the read is refused there rather than serving a list that was never narrowed. GitLab and Azure
 DevOps Services could express most of it, so the gap is unimplemented rather than impossible.
 
@@ -2760,7 +3382,7 @@ Markdown by this package.
   cursor; the filtered account-wide `listPullRequestsPage` read is one search per state × relationship facet
   behind a composite cursor that resumes only active facets. Each search caps
   at GitHub's own 1,000-result ceiling, surfaced as `page.truncated` — and on the filtered searches additionally
-  as an omission carrying the total match count (§5.1). The only provider with a filtered issue search today.
+  as an omission carrying the total match count (§5.1).
   `includeAllAssignees` is refused on the **account-wide** issue read: it becomes `assignee:*`, which needs a
   scope to mean anything (unscoped it matches millions of issues across all of GitHub) and that read has none
   to offer. Any scope works, though — one repository, several, or an org — so "assigned to anyone over these
@@ -2854,7 +3476,7 @@ Markdown by this package.
     Azure's close date (or creation date while open), since Azure reports no last-activity date. `itemsPerPage`
     is per page here, not per facet. A repository name of `.` or `..` is refused rather than resolved as a path.
 
-- **Jira (Cloud + Data Center) / Linear / Trello / Asana** — paged by **project**, not by issue: `itemsPerPage` counts projects (default
+- **Jira (Cloud + Data Center) / Linear / Trello / Asana** — `listIssueTrackerIssuesPage` pages by **project**: `itemsPerPage` counts projects (default
   20), each drained in full. Passing none of `page`/`cursor`/`itemsPerPage` aggregates every matched project
   in one page. A single project exceeding its internal drain backstop shows up as `page.truncated`. On Jira it gets a
   warning of its own, naming it in its message and its `omission.scope`, published even when another project failed

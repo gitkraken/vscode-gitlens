@@ -7,6 +7,7 @@ import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../c
 import type { WorkItemDeleteOptions, WorkItemWriteOptions, WorkItemWriteScope } from '../index.js';
 import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
+import { assertRestWriteIntents, recordHttpRequests } from './recordingHttp.js';
 
 const project = { id: '12ba3e78-27d9-4ad4-82a2-4142734e75f0', name: 'Example Project' };
 const secondProject = { id: '58650c76-e42c-4377-9ddd-8c2fdecabaa5', name: 'Other Project' };
@@ -236,6 +237,7 @@ async function setup(respond?: (call: Call) => unknown, auth: ProviderAuthentica
 	};
 	const manager = createIntegrationManager(runtime);
 	return {
+		requests: recordHttpRequests(runtime.http),
 		runtime: runtime,
 		configured: configured,
 		manager: manager,
@@ -339,6 +341,7 @@ suite('IntegrationManager Azure DevOps Services work item writes', () => {
 			assert.deepEqual(transitioned.issue.state, { name: 'Archived', category: 'Removed' });
 			assertVerifiedAddresses(fixture.calls);
 			const [posted, titleOnly, routedCall, patched, transitionedCall] = fixture.mutations();
+			assertRestWriteIntents(fixture.requests, ['POST', 'POST', 'PATCH', 'PATCH', 'PATCH']);
 			assert.deepEqual(titleOnly.body, [{ op: 'add', path: '/fields/System.Title', value: 'Title only' }]);
 			assert.deepEqual(routedCall.body, [
 				{ op: 'test', path: '/rev', value: 7 },
@@ -445,6 +448,7 @@ suite('IntegrationManager Azure DevOps Services work item writes', () => {
 				[`/${organization.accountName}/${project.id}/_apis/wit/workitems/42`],
 			);
 			assert.equal(fixture.calls.at(-1)?.path, 'wit/recyclebin/42');
+			assertRestWriteIntents(fixture.requests, ['DELETE']);
 			assertVerifiedAddresses(fixture.calls);
 			assert.ok(fixture.calls.some(call => call.path === 'wit/workitemtypecategories'));
 			assert.ok(fixture.calls.some(call => call.path.startsWith('permissions/')));

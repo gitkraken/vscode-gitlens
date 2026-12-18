@@ -19,7 +19,15 @@ export type AzurePullRequestRepository = {
 	repositoryName: string;
 };
 
+export type AzurePullRequestReviewerVote = { reviewerId: string; vote: number };
+
+export type AzurePullRequestDraftTransition =
+	| { action: 'publish'; voteEffect: 'preserve' }
+	| { action: 'convert-to-draft'; voteEffect: 'clear' };
+
 export type AzureWrittenPullRequest = {
+	isDraft?: boolean;
+	reviewerVotes?: AzurePullRequestReviewerVote[];
 	repository: AzurePullRequestRepository;
 	number: number;
 	url: string;
@@ -64,7 +72,14 @@ export type AzurePullRequestCreateCapabilityOptions = {
 export type AzureServerPullRequestWriteScope = AzureServerWorkItemWriteScope & { repository: string };
 
 export type AzurePullRequestCreateCapabilityResult =
-	| { ok: true; repository: AzurePullRequestRepository; accountId: string }
+	| {
+			ok: true;
+			repository: AzurePullRequestRepository;
+			accountId: string;
+			supportsDraft?: true;
+			/** Server only: why draft creation is not offered. */
+			draftUnavailableReason?: AzurePullRequestWriteFailure['reason'];
+	  }
 	| AzurePullRequestWriteFailure;
 
 export type AzurePullRequestWriteTargetOptions = AzurePullRequestCreateCapabilityOptions & { number: number };
@@ -77,6 +92,9 @@ export type AzurePullRequestWriteTargetResult =
 			accountId: string;
 			pullRequest: AzureWrittenPullRequest;
 			capabilities: {
+				draftTransition?: AzurePullRequestDraftTransition;
+				/** Server only: why an active pull request offers no draft transition. */
+				draftUnavailableReason?: AzurePullRequestWriteFailure['reason'];
 				edit: boolean;
 				abandon: boolean;
 				reactivate: boolean;
@@ -87,8 +105,15 @@ export type AzurePullRequestWriteTargetResult =
 	  }
 	| AzurePullRequestWriteFailure;
 
-export type AzurePullRequestWriteAction =
-	| { action: 'create'; sourceRef: string; targetRef: string; title: string; description?: string }
+type AzurePullRequestCreateAction = {
+	action: 'create';
+	sourceRef: string;
+	targetRef: string;
+	title: string;
+	description?: string;
+};
+
+type AzurePullRequestCommonUpdateAction =
 	| { action: 'edit'; number: number; title?: string; description?: string }
 	| { action: 'abandon' | 'reactivate'; number: number }
 	| {
@@ -99,6 +124,16 @@ export type AzurePullRequestWriteAction =
 			expectedTargetRef: string;
 			expectedSourceSha: string;
 			expectedTargetSha: string;
+	  };
+
+export type AzurePullRequestWriteAction =
+	| (AzurePullRequestCreateAction & { draft?: boolean })
+	| AzurePullRequestCommonUpdateAction
+	| {
+			action: 'publish' | 'convert-to-draft';
+			number: number;
+			expectedVoteEffect: 'preserve' | 'clear';
+			expectedReviewerVotes: readonly AzurePullRequestReviewerVote[];
 	  };
 
 export type AzurePullRequestWriteOptions = {

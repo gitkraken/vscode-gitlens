@@ -1,6 +1,16 @@
 import type { GitHubApi } from '@gitlens/git-github/api/github.js';
 import type { IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 import type {
+	PullRequestReviewRequestOptionsResult,
+	PullRequestReviewRequestsResult,
+	PullRequestReviewRequestWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviewRequests.js';
+import type {
+	PullRequestDiffResult,
+	PullRequestReviewsResult,
+	PullRequestReviewWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviews.js';
+import type {
 	PullRequestCreateCapabilityResult,
 	PullRequestWriteResult,
 	PullRequestWriteTargetResult,
@@ -75,6 +85,12 @@ import type {
 	ListProjectsOptions,
 	ProviderBroadenOrg,
 	PullRequestCreateCapabilityOptions,
+	PullRequestDiffOptions,
+	PullRequestReviewRequestOptionsQuery,
+	PullRequestReviewRequestsOptions,
+	PullRequestReviewRequestWriteOptions,
+	PullRequestReviewsOptions,
+	PullRequestReviewWriteOptions,
 	PullRequestSweepOptions,
 	PullRequestWriteOptions,
 	PullRequestWriteTargetOptions,
@@ -127,6 +143,13 @@ import type {
 	BitbucketServerPullRequestWriteTargetResult,
 } from './models/bitbucketServerPullRequestWrites.js';
 import type { GitHostIntegration } from './models/gitHostIntegration.js';
+import type {
+	GitHubIssueAssignableUsersOptions,
+	GitHubIssueAssignableUsersResult,
+	GitHubIssueAssigneesResolveOptions,
+	GitHubIssueAssigneesResult,
+	GitHubIssueAssigneesWriteOptions,
+} from './models/githubIssueAssignees.js';
 import type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
@@ -1577,6 +1600,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		repos?: ProviderReposInput;
 		org?: string;
 		criteria?: IssueSearchCriteria;
+		linearProjects?: string[];
 		page?: number;
 		cursor?: string;
 		itemsPerPage?: number;
@@ -1830,6 +1854,10 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	): Promise<AzurePullRequestWriteResult> {
 		const input = { ...options };
 		if (!isAzurePullRequestWrite(input)) return { ok: false, reason: 'invalid-input' };
+
+		if (input.action === 'publish' || input.action === 'convert-to-draft') {
+			input.expectedReviewerVotes = input.expectedReviewerVotes.map(vote => ({ ...vote }));
+		}
 
 		const result = await this.withAzurePullRequestWriter(
 			input.providerId === GitSelfManagedHostIntegrationId.AzureDevOpsServer
@@ -2540,7 +2568,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		if (options == null) return { ok: false, reason: 'invalid-input' };
 
 		const input = structuredClone(options);
-		const target = await this.getIssueRelationshipConnection(input, isHostSessionCurrent);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		return target.ok ? target.integration.getIssueRelationships(input, target.isCurrent, captureCurrency) : target;
 	}
 
@@ -2558,13 +2586,13 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			return { ok: false, reason: 'invalid-input', mutationDispatched: false, outcome: 'not-sent' };
 		}
 
-		const target = await this.getIssueRelationshipConnection(input, isHostSessionCurrent);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		return target.ok
 			? target.integration.writeIssueRelationship(input, target.isCurrent, captureCurrency)
 			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
 	}
 
-	private async getIssueRelationshipConnection(
+	private async getGitHubIssueConnection(
 		options: Pick<IssueRelationshipsOptions, 'providerId' | 'connectionId' | 'expectedLogin'>,
 		isHostSessionCurrent?: () => boolean,
 	) {
@@ -2589,6 +2617,58 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			integration: target.integration,
 			isCurrent: () => selectionCurrent() && (isHostSessionCurrent == null || isHostSessionCurrent()),
 		} as const;
+	}
+
+	listGitHubIssueAssignableUsers(
+		options: GitHubIssueAssignableUsersOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueAssignableUsersResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withAssigneeSession(input, isCurrent, captureCurrency, api => api.list(input)),
+		);
+	}
+
+	resolveGitHubIssueAssignees(
+		options: GitHubIssueAssigneesResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueAssigneesResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withAssigneeSession(input, isCurrent, captureCurrency, api => api.resolve(input)),
+		);
+	}
+
+	writeGitHubIssueAssignees(
+		options: GitHubIssueAssigneesWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueAssigneesResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withAssigneeSession(input, isCurrent, captureCurrency, api => api.write(input)),
+		);
+	}
+
+	private async withGitHubIssueConnection<
+		T extends
+			| GitHubIssueAssignableUsersOptions
+			| GitHubIssueAssigneesResolveOptions
+			| GitHubIssueAssigneesWriteOptions,
+		R extends GitHubIssueAssignableUsersResult | GitHubIssueAssigneesResult,
+	>(
+		options: T,
+		isHostSessionCurrent: (() => boolean) | undefined,
+		run: (integration: GitHubIntegration, input: T, isCurrent: () => boolean) => Promise<R>,
+	): Promise<R | Extract<GitHubIssueAssigneesResult, { ok: false }>> {
+		if (options == null || typeof options.expectedLogin !== 'string') {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false };
+		}
+
+		const input = structuredClone(options);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		if (!target.ok) return { ...target, mutationDispatched: false };
+
+		return run(target.integration, input, target.isCurrent);
 	}
 
 	async writeIssue(options: IssueWriteOptions): Promise<IssueWriteResult> {
@@ -2738,6 +2818,130 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
 		return connection.ok
 			? connection.integration.writePullRequest(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
+					installationOrigin: connection.installationOrigin,
+				})
+			: connection;
+	}
+
+	async getPullRequestDiff(options: PullRequestDiffOptions): Promise<PullRequestDiffResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = { ...options };
+		if (input.providerId !== GitCloudHostIntegrationId.GitHub) return { ok: false, reason: 'unsupported' };
+
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
+		return connection.ok
+			? connection.integration.getPullRequestDiff(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
+				})
+			: connection;
+	}
+
+	async getPullRequestReviews(options: PullRequestReviewsOptions): Promise<PullRequestReviewsResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+		if (options.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && options.domain == null) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
+		const input = { ...options };
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
+		return connection.ok
+			? connection.integration.getPullRequestReviews(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
+					installationOrigin: connection.installationOrigin,
+				})
+			: connection;
+	}
+
+	async writePullRequestReview(options: PullRequestReviewWriteOptions): Promise<PullRequestReviewWriteResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+		if (options.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && options.domain == null) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
+		const input = { ...options };
+		if (input.action === 'submit' && Array.isArray(input.comments)) {
+			input.comments = Array.from(input.comments, comment => ({ ...comment }));
+		}
+		if (
+			(input.action === 'start-pending' ||
+				input.action === 'edit-review' ||
+				input.action === 'edit-comment' ||
+				input.action === 'delete-comment' ||
+				'expectedPendingReview' in input) &&
+			input.providerId !== GitCloudHostIntegrationId.GitHub
+		) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
+		if (input.action === 'add-pending-comment') {
+			input.comment = { ...input.comment };
+		}
+		if ('expectedAnchor' in input) {
+			input.expectedAnchor = { ...input.expectedAnchor };
+		}
+		if ('expectedPendingReview' in input) {
+			if (!Array.isArray(input.expectedPendingReview?.comments)) return { ok: false, reason: 'invalid-input' };
+
+			input.expectedPendingReview = {
+				...input.expectedPendingReview,
+				comments: Array.from(input.expectedPendingReview.comments, comment => ({ ...comment })),
+			};
+		}
+
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
+		return connection.ok
+			? connection.integration.writePullRequestReview(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
+					installationOrigin: connection.installationOrigin,
+				})
+			: connection;
+	}
+
+	async getPullRequestReviewRequests(
+		options: PullRequestReviewRequestsOptions,
+	): Promise<PullRequestReviewRequestsResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = { ...options };
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
+		return connection.ok
+			? connection.integration.getPullRequestReviewRequests(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
+					installationOrigin: connection.installationOrigin,
+				})
+			: connection;
+	}
+
+	async listPullRequestReviewRequestOptions(
+		options: PullRequestReviewRequestOptionsQuery,
+	): Promise<PullRequestReviewRequestOptionsResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = { ...options };
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
+		return connection.ok
+			? connection.integration.listPullRequestReviewRequestOptions(input.connectionId, input, {
+					expectedLogin: input.expectedLogin,
+					installationOrigin: connection.installationOrigin,
+				})
+			: connection;
+	}
+
+	async writePullRequestReviewRequests(
+		options: PullRequestReviewRequestWriteOptions,
+	): Promise<PullRequestReviewRequestWriteResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		if (options.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
+			return { ok: false, reason: 'unsupported' };
+		}
+
+		const input = { ...options };
+		const connection = await this.getGitHubWriteConnection(input, 'pull-request');
+		return connection.ok
+			? connection.integration.writePullRequestReviewRequests(input.connectionId, input, {
 					expectedLogin: input.expectedLogin,
 					installationOrigin: connection.installationOrigin,
 				})

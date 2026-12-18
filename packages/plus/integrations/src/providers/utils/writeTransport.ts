@@ -68,16 +68,19 @@ export async function sendPinnedWriteRequest<T, E extends Error>(
 	const mutation = options.method !== 'GET';
 	let response: ProviderRequestResponse<T>;
 	try {
-		response = await request<T>({
-			url: options.url,
-			method: options.method,
-			redirect: 'error',
-			credentials: 'omit',
-			signal: AbortSignal.timeout(30_000),
-			headers:
-				options.body == null ? options.headers : { ...options.headers, 'Content-Type': 'application/json' },
-			body: options.body,
-		});
+		response = await request<T>(
+			{
+				url: options.url,
+				method: options.method,
+				redirect: 'error',
+				credentials: 'omit',
+				signal: AbortSignal.timeout(30_000),
+				headers:
+					options.body == null ? options.headers : { ...options.headers, 'Content-Type': 'application/json' },
+				body: options.body,
+			},
+			mutation ? 'mutation' : undefined,
+		);
 	} catch (ex) {
 		throw toError(ex, mutation ? 'rejected' : 'none');
 	}

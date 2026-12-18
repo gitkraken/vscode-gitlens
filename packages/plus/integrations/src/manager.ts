@@ -1,6 +1,20 @@
 import type { GitHubApi } from '@gitlens/git-github/api/github.js';
 import type { GitHubIssueDelete, GitHubIssueWrite, IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 import type {
+	GitHubPullRequestReviewRequestOptionsQuery,
+	GitHubPullRequestReviewRequestWrite,
+	PullRequestReviewRequestOptionsResult,
+	PullRequestReviewRequestsResult,
+	PullRequestReviewRequestWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviewRequests.js';
+import type {
+	GitHubPullRequestDiff,
+	GitHubPullRequestReviewWrite,
+	PullRequestDiffResult,
+	PullRequestReviewsResult,
+	PullRequestReviewWriteResult,
+} from '@gitlens/git-github/api/pullRequestReviews.js';
+import type {
 	GitHubPullRequestCreateTarget,
 	GitHubPullRequestWrite,
 	GitHubPullRequestWriteTarget,
@@ -71,6 +85,13 @@ import type {
 	BitbucketServerPullRequestWriteTargetOptions,
 	BitbucketServerPullRequestWriteTargetResult,
 } from './models/bitbucketServerPullRequestWrites.js';
+import type {
+	GitHubIssueAssignableUsersOptions,
+	GitHubIssueAssignableUsersResult,
+	GitHubIssueAssigneesResolveOptions,
+	GitHubIssueAssigneesResult,
+	GitHubIssueAssigneesWriteOptions,
+} from './models/githubIssueAssignees.js';
 import type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
@@ -213,6 +234,17 @@ type PullRequestWriteConnection = WriteConnection & {
 export type PullRequestWriteOptions = PullRequestWriteConnection & GitHubPullRequestWrite;
 export type PullRequestWriteTargetOptions = PullRequestWriteConnection & GitHubPullRequestWriteTarget;
 export type PullRequestCreateCapabilityOptions = PullRequestWriteConnection & GitHubPullRequestCreateTarget;
+
+type PullRequestReviewRequestConnection = PullRequestWriteConnection & { expectedLogin: string };
+
+export type PullRequestReviewRequestsOptions = PullRequestReviewRequestConnection & GitHubPullRequestWriteTarget;
+export type PullRequestReviewsOptions = PullRequestReviewRequestsOptions;
+export type PullRequestDiffOptions = PullRequestReviewRequestConnection & GitHubPullRequestDiff;
+export type PullRequestReviewWriteOptions = PullRequestReviewRequestConnection & GitHubPullRequestReviewWrite;
+export type PullRequestReviewRequestOptionsQuery = PullRequestReviewRequestConnection &
+	GitHubPullRequestReviewRequestOptionsQuery;
+export type PullRequestReviewRequestWriteOptions = PullRequestReviewRequestConnection &
+	GitHubPullRequestReviewRequestWrite;
 
 /** Neutral repository input accepted by repo-scoped provider reads. */
 export interface ProviderRepositoryInput {
@@ -905,6 +937,11 @@ export interface IntegrationManager {
 		org?: string;
 		criteria?: IssueSearchCriteria;
 		/**
+		 * Linear Project ids (from {@link listLinearProjects}) to narrow a Linear search to, ANDed with its
+		 * teams. Refused with a warning and `fetchFailed` on any other provider.
+		 */
+		linearProjects?: string[];
+		/**
 		 * Requested 1-based page. This read is cursor-only, so without a `cursor` reaching page N costs O(N)
 		 * upstream requests; pass the previous page's cursor to make it exactly one.
 		 */
@@ -1467,6 +1504,21 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueRelationshipWriteResult>;
+	listGitHubIssueAssignableUsers(
+		options: GitHubIssueAssignableUsersOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueAssignableUsersResult>;
+	resolveGitHubIssueAssignees(
+		options: GitHubIssueAssigneesResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueAssigneesResult>;
+	writeGitHubIssueAssignees(
+		options: GitHubIssueAssigneesWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueAssigneesResult>;
 	writeIssue(options: IssueWriteOptions): Promise<IssueWriteResult>;
 	deleteIssue(options: IssueDeleteOptions): Promise<IssueWriteResult>;
 	resolveIssueWriteTarget(options: IssueWriteTargetOptions): Promise<IssueWriteTargetResult>;
@@ -1476,6 +1528,16 @@ export interface IntegrationManager {
 		options: PullRequestCreateCapabilityOptions,
 	): Promise<PullRequestCreateCapabilityResult>;
 	writePullRequest(options: PullRequestWriteOptions): Promise<PullRequestWriteResult>;
+	getPullRequestDiff(options: PullRequestDiffOptions): Promise<PullRequestDiffResult>;
+	getPullRequestReviews(options: PullRequestReviewsOptions): Promise<PullRequestReviewsResult>;
+	writePullRequestReview(options: PullRequestReviewWriteOptions): Promise<PullRequestReviewWriteResult>;
+	getPullRequestReviewRequests(options: PullRequestReviewRequestsOptions): Promise<PullRequestReviewRequestsResult>;
+	listPullRequestReviewRequestOptions(
+		options: PullRequestReviewRequestOptionsQuery,
+	): Promise<PullRequestReviewRequestOptionsResult>;
+	writePullRequestReviewRequests(
+		options: PullRequestReviewRequestWriteOptions,
+	): Promise<PullRequestReviewRequestWriteResult>;
 	resolveRepository(options: {
 		providerId?: IntegrationIds;
 		remoteUrl: string;

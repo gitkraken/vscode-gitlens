@@ -470,7 +470,7 @@ suite('Jira project identity', () => {
 		});
 	}
 
-	test('Linear keeps selecting a team and workspace by any identifier, and publishes no orgId', async () => {
+	test('Linear keeps selecting a team and workspace by any identifier, and publishes its workspace as orgId', async () => {
 		const { ctx } = trackerContext(
 			IssuesCloudHostIntegrationId.Linear,
 			[{ key: 'workspace-id', id: 'workspace-id', name: 'Workspace' }],
@@ -480,7 +480,7 @@ suite('Jira project identity', () => {
 		const catalog = await listProjects(ctx, { providerId: IssuesCloudHostIntegrationId.Linear });
 		assert.equal(catalog.items[0].name, 'Engineering');
 		assert.equal(catalog.items[0].org, 'Workspace');
-		assert.equal('orgId' in catalog.items[0], false);
+		assert.equal(catalog.items[0].orgId, 'workspace-id');
 
 		const page = await listIssueTrackerIssuesPage(ctx, {
 			providerId: IssuesCloudHostIntegrationId.Linear,

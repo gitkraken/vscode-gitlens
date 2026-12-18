@@ -106,6 +106,7 @@ function toApiIssue(node: LinearNode) {
 		// Synced with nothing, as Linear answers for an issue outside its GitHub Issues sync: one the viewer created but
 		// someone else is assigned is not part of their issues.
 		syncedWith: [],
+		labels: { nodes: [] },
 	};
 }
 

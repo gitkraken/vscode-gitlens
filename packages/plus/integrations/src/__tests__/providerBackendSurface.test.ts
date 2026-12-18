@@ -2515,6 +2515,7 @@ suite('ProviderBackend surface facade (#5438)', () => {
 				providerId: IssuesCloudHostIntegrationId.Linear,
 				name: 'Project One',
 				org: 'Linear Org',
+				orgId: 'org-1',
 				url: '',
 			},
 		]);

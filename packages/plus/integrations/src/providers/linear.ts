@@ -1,7 +1,7 @@
 import type { CollectionMetadata, CollectionScopeFailure, GitIssueState } from '@gitkraken/provider-apis';
 import type { Account } from '@gitlens/git/models/author.js';
 import type { AutolinkReference, DynamicAutolinkReference } from '@gitlens/git/models/autolink.js';
-import type { Issue, IssueShape } from '@gitlens/git/models/issue.js';
+import type { Issue, IssueSearchCriteria, IssueShape } from '@gitlens/git/models/issue.js';
 import type { IssueOrPullRequest, IssueOrPullRequestType } from '@gitlens/git/models/issueOrPullRequest.js';
 import type { IssueResourceDescriptor, ResourceDescriptor } from '@gitlens/git/models/resourceDescriptor.js';
 import { isIssueResourceDescriptor } from '@gitlens/git/utils/resourceDescriptor.utils.js';
@@ -27,6 +27,7 @@ import type {
 	IssuesForProjectOptions,
 	ProjectIssuesDrain,
 	ProjectIssuesRequest,
+	ProviderIssueSearchPage,
 	SearchMyIssuesOptions,
 } from '../models/issueReads.js';
 import {
@@ -37,6 +38,7 @@ import {
 import type { IntegrationResult } from '../models/publicIntegration.js';
 import { IssueFilter } from '../providerFilters.js';
 import type { IssueEtagFields } from '../reads/etag.js';
+import { resourceMatchesOrg } from '../reads/hierarchy.utils.js';
 import type { LinearIssueEtagNode } from './linearIssuesEtag.js';
 import { linearIssuesEtagMaxNumbers, toLinearIssueEtagFields } from './linearIssuesEtag.js';
 import type { LinearIssueWriteConnection } from './linearIssueWriteTransport.js';
@@ -46,10 +48,12 @@ import type {
 	ProviderHierarchyResult,
 	ProviderIssue,
 	ProviderLinearProject,
+	ProviderRepoInput,
 } from './models.js';
 import { fromProviderIssue, toIssueShape, toProviderIssueStates } from './models.js';
 import { DiscoveryCache, isAutolinkSetExpired } from './utils/discoveryCache.js';
 import { createIssueAutolinkReferences } from './utils/issueAutolinks.js';
+import { linearIdentifier, searchLinearIssuesPage } from './utils/linearIssueSearch.js';
 import {
 	collectProviderPagedResult,
 	mergeCollectionMetadata,
@@ -79,8 +83,6 @@ const linearImplicitTeamsPageSize = 50;
 const maxWorkspaceProjectPages = 20;
 /** Long enough to span one tracker read, short enough that a profile change shows on the next. */
 const recentAccountTTL = 60 * 1000;
-/** A team key and issue number, as Linear writes an issue's identifier (`ENG-123`). */
-const linearIdentifier = /^([A-Za-z0-9]+)-(\d+)$/;
 
 export interface LinearTeamDescriptor extends IssueResourceDescriptor {
 	avatarUrl: string | undefined;
@@ -741,6 +743,52 @@ export class LinearIntegration extends IssuesIntegration<IssuesCloudHostIntegrat
 		);
 	}
 
+	protected override async searchProviderIssuesPage(
+		session: ProviderAuthenticationSession,
+		options: {
+			repos?: ProviderRepoInput[];
+			org?: string;
+			criteria?: IssueSearchCriteria;
+			cursor?: string;
+			linearProjects?: string[];
+		},
+	): Promise<ProviderIssueSearchPage | undefined> {
+		const organization = await this.getOrganization(session);
+		if (organization == null) return undefined;
+
+		const isWorkspace = (value: string) => resourceMatchesOrg(organization, value);
+		const inScope = !options.org || isWorkspace(options.org);
+		const teams = inScope ? await this.getTeamsWithMetadata(session) : undefined;
+		const names = options.repos?.filter(repo => isWorkspace(repo.namespace)).map(repo => repo.name);
+		// KEEP: id, then key, then name, so a team named like another team's key or id never widens the search.
+		const matched = new Set(
+			names?.map(
+				name =>
+					teams?.values.find(team => team.id === name) ??
+					teams?.values.find(team => team.key === name) ??
+					teams?.values.find(team => team.name === name),
+			),
+		);
+		const selected = (teams?.values ?? []).filter(team => (options.repos?.length ? matched.has(team) : true));
+
+		const api = await this.getProvidersApi();
+		const tokenWithInfo = toTokenWithInfo(this.id, session);
+		return searchLinearIssuesPage(this, {
+			connectionId: session.id,
+			accountId: session.account.id,
+			organizationUrl: organization.url,
+			teams: selected,
+			linearProjects: options.linearProjects,
+			criteria: options.criteria,
+			cursor: options.cursor,
+			metadata: teams?.metadata,
+			viewerId: () => this.getViewerId(session, {}),
+			getIssue: identifier => this.getVisibleProviderIssue(session, organization.id, identifier),
+			fetchPage: (filter, cursor, sort) =>
+				api.getLinearIssues(tokenWithInfo, filter, { cursor: cursor, sort: sort }),
+		});
+	}
+
 	private readonly _viewerIds = new PromiseCache<string, string | undefined>({ capacity: 10 });
 	/**
 	 * The viewer's Linear user id: the caller's resolved `userId` when it has one, else the viewer query, shared per
@@ -1116,7 +1164,10 @@ export class LinearIntegration extends IssuesIntegration<IssuesCloudHostIntegrat
 		const api = await this.getProvidersApi();
 		const token = toTokenWithInfo(this.id, session);
 		const issue = await api.getIssue(token, { resourceId: resourceId, number: id });
-		if (issue?.closedDate != null && (await api.getLinearIssueTrashed(token, issue.id))) return undefined;
+		if (issue?.trashed === true) return undefined;
+		if (issue?.closedDate != null && issue.trashed == null) {
+			throw new Error('Linear did not return trash status for the requested archived issue');
+		}
 
 		return issue;
 	}

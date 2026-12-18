@@ -1,4 +1,5 @@
 import { captureProviderRead } from '@gitkraken/provider-apis/read-provenance';
+import type { HttpProvider, HttpWriteIntent } from '../context.js';
 import { getAuthenticatedUser } from '../errors.js';
 import type { ProviderRequestFunction, ProviderRequestOptions, ProviderRequestResponse } from './models.js';
 import {
@@ -9,17 +10,23 @@ import {
 } from './providerErrors.js';
 
 export function createProviderApiRequest(
-	fetch: (input: string | URL, init?: RequestInit) => Promise<Response>,
+	http: Pick<HttpProvider, 'fetch' | 'fetchMutation'>,
 	userAgent?: string,
 	parseGraphQLErrorBody = false,
 ): ProviderRequestFunction {
-	return async <T>({ url, ...options }: ProviderRequestOptions): Promise<ProviderRequestResponse<T>> => {
+	return async <T>(
+		{ url, ...options }: ProviderRequestOptions,
+		intent?: HttpWriteIntent,
+	): Promise<ProviderRequestResponse<T>> => {
 		try {
 			return await captureProviderRead(async () => {
-				const response = await fetch(url, {
+				const init: RequestInit = {
 					...options,
 					headers: { ...(userAgent != null ? { 'User-Agent': userAgent } : {}), ...options.headers },
-				});
+				};
+				const response = await (intent != null && http.fetchMutation != null
+					? http.fetchMutation(url, init, intent)
+					: http.fetch(url, init));
 				return parseFetchResponseForApi<T>(
 					response,
 					() => hasAuthorization(options.headers),

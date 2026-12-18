@@ -41,6 +41,7 @@ import type {
 } from '../models/azurePullRequestWrites.js';
 import type { BitbucketPullRequestCreateCapabilityOptions } from '../models/bitbucketPullRequestWrites.js';
 import type { BitbucketServerPullRequestWriteScope } from '../models/bitbucketServerPullRequestWrites.js';
+import type { GitHubIssueAssignableUsersOptions, GitHubIssueAssignee } from '../models/githubIssueAssignees.js';
 import type { IssueTrackerWriteConnection } from '../models/issueTrackerWrites.js';
 import type { ProviderPullRequestCount, ProviderPullRequestSearchPage } from '../models/pullRequestReads.js';
 import type { AzureServerWorkItemWriteScope, AzureServicesWorkItemWriteScope } from '../models/workItemWrites.js';
@@ -80,7 +81,7 @@ import { requestJiraIssueByKey, requestJiraIssuesEtagFields } from './jiraIssueB
 import { JiraIssueWriteError } from './jiraIssueWriteErrors.js';
 import { JiraIssueWriter } from './jiraIssueWrites.js';
 import type { LinearIssueEtagNode } from './linearIssuesEtag.js';
-import { requestLinearIssuesEtagFields, requestLinearIssueTrashed } from './linearIssuesEtag.js';
+import { requestLinearIssuesEtagFields } from './linearIssuesEtag.js';
 import type { PagingMode } from './metadata.js';
 import { providersMetadata } from './metadata.js';
 import type {
@@ -100,6 +101,8 @@ import type {
 	ProviderAccount,
 	ProviderApiCollectionResult,
 	ProviderApiPagedResult,
+	ProviderAsanaIssueSearchInput,
+	ProviderAsanaIssueSearchPage,
 	ProviderAsanaProject,
 	ProviderAsanaWorkspace,
 	ProviderAzureProject,
@@ -390,6 +393,7 @@ export type AzureServerWriteConnection = {
 export class ProvidersApi implements Disposable {
 	private readonly providers: Providers;
 	private readonly request: ProviderRequestFunction;
+	private readonly github: GitHub;
 	readonly githubRelationships: Pick<GitHub, 'getIssueRelationships' | 'writeIssueRelationship'>;
 	private azureRestApi: AzureDevOps;
 	private azureServerDiscoveryApi: AzureDevOps;
@@ -400,9 +404,17 @@ export class ProvidersApi implements Disposable {
 		private readonly azureWorkItemDescriptions = new AzureWorkItemDescriptionsCache(),
 	) {
 		const http = authenticationService.ctx.http;
-		this.request = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent);
+		this.request = createProviderApiRequest(http, http.userAgent);
 		const providerApis = makeProviderAPIs({ request: this.request });
-		this.githubRelationships = providerApis.github;
+		this.github = providerApis.github;
+		this.githubRelationships = {
+			getIssueRelationships: (input, options) => providerApis.github.getIssueRelationships(input, options),
+			writeIssueRelationship: (input, options) =>
+				providerApis.github.writeIssueRelationship(
+					input,
+					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
+				),
+		};
 		this.azureRestApi = providerApis.azureDevOps;
 		this.azureServerDiscoveryApi = this.createAzureServerDiscoveryApi();
 		this.providers = {
@@ -596,6 +608,7 @@ export class ProvidersApi implements Disposable {
 				),
 				getAsanaProjectsForWorkspaceFn: providerApis.asana.getProjectsForWorkspace.bind(providerApis.asana),
 				getAsanaIssueFn: providerApis.asana.getIssue.bind(providerApis.asana),
+				searchAsanaIssuesForWorkspaceFn: providerApis.asana.searchIssuesForWorkspace.bind(providerApis.asana),
 				getAsanaIssuesForProjectFn: providerApis.asana.getIssuesForProject.bind(providerApis.asana),
 				getAsanaIssuesForCurrentUserFn: providerApis.asana.getIssuesForCurrentUser.bind(providerApis.asana),
 			},
@@ -620,6 +633,50 @@ export class ProvidersApi implements Disposable {
 
 	dispose(): void {
 		this.disposable?.dispose();
+	}
+
+	async getGitHubIssueAssignableUsers(
+		token: string,
+		options: Pick<GitHubIssueAssignableUsersOptions, 'owner' | 'repo' | 'query' | 'cursor' | 'limit'>,
+	): Promise<{ repositoryNodeId: string; users: GitHubIssueAssignee[]; nextCursor?: string }> {
+		const page = await this.github.getAssignableUsersForRepo(
+			{
+				repo: { namespace: options.owner, name: options.repo },
+				query: options.query,
+				cursor: options.cursor,
+				maxPageSize: options.limit,
+			},
+			{ token: token },
+		);
+		const users = page.data.map(account => {
+			if (!account.username || !account.graphQLId) throw new Error('Missing GitHub account identity');
+
+			return { login: account.username, nodeId: account.graphQLId };
+		});
+		return {
+			repositoryNodeId: page.repository.id,
+			users: users,
+			...(page.pageInfo.hasNextPage && page.pageInfo.endCursor && { nextCursor: page.pageInfo.endCursor }),
+		};
+	}
+
+	writeGitHubIssueAssignees(
+		token: string,
+		action: 'add' | 'remove',
+		issueId: string,
+		ids: string[],
+		beforeDispatch: () => boolean,
+	): Promise<void> {
+		const input = { issueGraphQLId: issueId, assigneeGraphQLIds: ids };
+		const requestMutation: ProviderRequestFunction = init => {
+			if (!beforeDispatch()) throw new Error('GitHub issue selection expired');
+
+			return this.request(init, 'mutation');
+		};
+		const options = { token: token, requestMutation: requestMutation };
+		return action === 'add'
+			? this.github.addIssueAssignees(input, options)
+			: this.github.removeIssueAssignees(input, options);
 	}
 
 	getScopesForProvider(providerId: IntegrationIds): string[] | undefined {
@@ -1463,12 +1520,12 @@ export class ProvidersApi implements Disposable {
 	} {
 		const http = this.authenticationService.ctx.http;
 		return {
-			request: o =>
+			request: (o, intent) =>
 				http.wrapForForcedInsecureSSL(connection.ignoreSSLErrors, () =>
 					// KEEP: no await between this check and the fetch, so a retirement cannot land in between.
 					o.method != null && o.method !== 'GET' && connection.isSessionCurrent.isRetired()
 						? Promise.reject(notDispatched())
-						: this.request(o),
+						: this.request(o, intent),
 				),
 			negotiate: async (resource, version) =>
 				(
@@ -1498,14 +1555,14 @@ export class ProvidersApi implements Disposable {
 			throw new JiraIssueWriteError('no-connection');
 		}
 
-		const request: ProviderRequestFunction = o => {
+		const request: ProviderRequestFunction = (o, intent) => {
 			const ignoreSSLErrors = getIgnoreSSLErrors();
 			return this.authenticationService.ctx.http.wrapForForcedInsecureSSL(ignoreSSLErrors, () => {
 				if (!isCurrent() || ignoreSSLErrors !== getIgnoreSSLErrors()) {
 					return Promise.reject(new JiraIssueWriteError('no-connection'));
 				}
 
-				return this.request(o);
+				return this.request(o, intent);
 			});
 		};
 		return JiraIssueWriter.connectServer(request, session, options, verify);
@@ -1607,6 +1664,7 @@ export class ProvidersApi implements Disposable {
 			githubSyncedCreators?: string[];
 			/** Omitted reads open issues (workflow state type other than `completed`/`canceled`). */
 			states?: GitIssueState[];
+			search?: string[];
 		},
 		options?: PagingInput & {
 			/** See {@link GetIssuesOptions.sort}. Linear expresses `created`/`updated`, descending only. */
@@ -1640,17 +1698,6 @@ export class ProvidersApi implements Disposable {
 			return await requestLinearIssuesEtagFields(this.request, tokenWithInfo.accessToken, teamKey, numbers);
 		} catch (e) {
 			return this.handleProviderError<LinearIssueEtagNode[]>(tokenWithInfo, e);
-		}
-	}
-
-	async getLinearIssueTrashed(
-		tokenWithInfo: TokenWithInfo<IssuesCloudHostIntegrationId.Linear>,
-		id: string,
-	): Promise<boolean> {
-		try {
-			return await requestLinearIssueTrashed(this.request, tokenWithInfo.accessToken, id);
-		} catch (e) {
-			return this.handleProviderError<boolean>(tokenWithInfo, e);
 		}
 	}
 
@@ -3165,6 +3212,21 @@ export class ProvidersApi implements Disposable {
 			if (isProviderIssueNotFoundError(tokenWithInfo.providerId, e)) return undefined;
 
 			return this.handleProviderError<ProviderIssue | undefined>(tokenWithInfo, e);
+		}
+	}
+
+	async searchAsanaIssuesForWorkspace(
+		tokenOptInfo: TokenWithInfo<IssuesCloudHostIntegrationId.Asana>,
+		input: ProviderAsanaIssueSearchInput,
+	): Promise<ProviderAsanaIssueSearchPage> {
+		const { provider, tokenWithInfo } = await this.ensureProviderTokenAndFunction(
+			tokenOptInfo,
+			'searchAsanaIssuesForWorkspaceFn',
+		);
+		try {
+			return await provider.searchAsanaIssuesForWorkspaceFn!(input, { token: tokenWithInfo.accessToken });
+		} catch (e) {
+			return this.handleProviderError<ProviderAsanaIssueSearchPage>(tokenWithInfo, e);
 		}
 	}
 

@@ -1365,3 +1365,26 @@ suite('Azure DevOps Server etag check', () => {
 		manager.dispose();
 	});
 });
+
+suite('Azure DevOps pull request number (GKDEV-3694)', () => {
+	test('a full read numbers the pull request by its pullRequestId, not its codeReviewId', async () => {
+		const runtime = createFakeRuntime();
+		serveAzure(runtime, {
+			prs: new Map([[26774, azurePr(26774, { codeReviewId: 31337 })]]),
+			workItems: new Map(),
+		});
+		const { manager, azure } = await connectedAzure(runtime);
+
+		const [shape] = fulfilled(
+			(await azure.getPullRequestsBatchResult([{ owner: 'org', repo: 'r', number: 26774, project: 'proj' }]))
+				?.value,
+		);
+
+		assert.ok(shape != null);
+		assert.equal(shape.number, 26774);
+		assert.equal(shape.id, '26774');
+		assert.ok(shape.url.endsWith('/pullrequest/26774'), shape.url);
+
+		manager.dispose();
+	});
+});

@@ -1,11 +1,12 @@
 import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { mock } from 'node:test';
 import type { FileWatchEvent, GitIgnoreRefreshReason, GitIgnoreWatchInputs } from '@gitlens/git/watching/provider.js';
 import { RepositoryWatchService } from '@gitlens/git/watching/watchService.js';
 import { createDisposable } from '@gitlens/utils/disposable.js';
+import { normalizePath } from '@gitlens/utils/path.js';
 import { defer, pauseOnCancelOrTimeout } from '@gitlens/utils/promise.js';
 import { fileUri } from '@gitlens/utils/uri.js';
 import { createCliGitService } from '../../../service.js';
@@ -225,8 +226,13 @@ suite('CliGitProvider native Git ignore inputs', () => {
 	let repo: TestRepo;
 	let provider: ReturnType<typeof createProvider>;
 
+	function canonicalRepoPath(path: string): string {
+		return normalizePath(realpathSync.native(path));
+	}
+
 	setup(() => {
 		repo = createTestRepo();
+		repo.path = canonicalRepoPath(repo.path);
 		provider = createProvider({
 			gitOptions: {
 				env: {
@@ -496,9 +502,10 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		const first = createWorktree(repo.path, 'first');
 		const second = createWorktree(repo.path, 'second');
 		try {
-			const gitDir = await provider.config.getGitDir(first.path);
+			const firstPath = canonicalRepoPath(first.path);
+			const paths = [firstPath, canonicalRepoPath(second.path)];
+			const gitDir = await provider.config.getGitDir(firstPath);
 			config('core.ignorecase', 'false');
-			const paths = [first.path, second.path];
 			for (const path of paths) {
 				const dir = await provider.config.getGitDir(path);
 				provider.cache.registerRepoPath(fileUri(path), dir);
@@ -519,10 +526,12 @@ suite('CliGitProvider native Git ignore inputs', () => {
 			});
 
 			assert.strictEqual(
-				await provider.getGitIgnoreWatchInputs(first.path, gitDir, { refreshConfig: true }),
+				await provider.getGitIgnoreWatchInputs(firstPath, gitDir, { refreshConfig: true }),
 				undefined,
 			);
 			for (const path of paths) {
+				assert.strictEqual(await provider.config.getConfig(path, 'core.excludesFile'), excludes);
+				assert.strictEqual(await provider.config.getConfig(path, 'core.ignorecase'), 'true');
 				assert.deepStrictEqual(await provider.config.getIgnoreConfig(path), {
 					excludesFile: excludes,
 					ignoreCase: 'true',
@@ -625,12 +634,13 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		createBranch(repo.path, 'linked');
 		const linked = createWorktree(repo.path, 'linked');
 		try {
-			const folder = join(linked.path, 'linked-only');
+			const linkedPath = canonicalRepoPath(linked.path);
+			const folder = join(linkedPath, 'linked-only');
 			mkdirSync(folder);
 			writeFileSync(join(folder, 'keep.js'), 'x\n');
-			execFileSync('git', ['add', '-f', 'linked-only/keep.js'], { cwd: linked.path, stdio: 'pipe' });
-			const gitDir = await provider.config.getGitDir(linked.path);
-			const resolved = await provider.getGitIgnoreWatchInputs(linked.path, gitDir);
+			execFileSync('git', ['add', '-f', 'linked-only/keep.js'], { cwd: linkedPath, stdio: 'pipe' });
+			const gitDir = await provider.config.getGitDir(linkedPath);
+			const resolved = await provider.getGitIgnoreWatchInputs(linkedPath, gitDir);
 
 			assert.strictEqual(resolved?.infoExcludePath, join(repo.path, '.git', 'info', 'exclude'));
 			assert.ok(resolved?.configWatchPaths?.includes(join(repo.path, '.git', 'config')));
@@ -652,14 +662,15 @@ suite('CliGitProvider native Git ignore inputs', () => {
 		createBranch(repo.path, 'linked');
 		const linked = createWorktree(repo.path, 'linked');
 		try {
+			const linkedPath = canonicalRepoPath(linked.path);
 			config('core.ignorecase', 'false');
 			const configPath = join(repo.path, '.git', 'config');
 			const target = join(repo.path, 'external-config');
 			renameSync(configPath, target);
 			symlinkSync(target, configPath);
 
-			const gitDir = await provider.config.getGitDir(linked.path);
-			const before = await provider.getGitIgnoreWatchInputs(linked.path, gitDir);
+			const gitDir = await provider.config.getGitDir(linkedPath);
+			const before = await provider.getGitIgnoreWatchInputs(linkedPath, gitDir);
 			assert.ok(before?.configWatchPaths);
 			assert.ok(before.configWatchPaths.includes(configPath));
 			assert.strictEqual(before.ignoreCase, false);
@@ -667,7 +678,7 @@ suite('CliGitProvider native Git ignore inputs', () => {
 			const originalLink = lstatSync(configPath);
 			execFileSync('git', ['config', '--file', target, 'core.ignorecase', 'true']);
 			assert.strictEqual(lstatSync(configPath).ino, originalLink.ino);
-			const after = await provider.getGitIgnoreWatchInputs(linked.path, gitDir, { refreshConfig: true });
+			const after = await provider.getGitIgnoreWatchInputs(linkedPath, gitDir, { refreshConfig: true });
 			assert.deepStrictEqual(after?.configWatchPaths, before.configWatchPaths);
 			assert.strictEqual(after?.ignoreCase, true);
 		} finally {

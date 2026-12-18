@@ -461,6 +461,7 @@ const jiraIssues: PresenceTable<IssueProjection, IssueFieldGroup> = {
 	point: jiraProviderApis,
 	account: jiraProviderApis,
 	project: jiraProviderApis,
+	search: jiraProviderApis,
 	// GitLens' own by-key read, which reads the comment total.
 	batch: issuePresenceOf(['description', 'assignees', 'labels', 'comments'], trackerUnavailable),
 };
@@ -470,8 +471,8 @@ const jiraServerIssues: PresenceTable<IssueProjection, IssueFieldGroup> = {
 	batch: jiraProviderApis,
 };
 
-/** provider-apis' Linear fragment selects no labels (it fills an empty list), comments or reactions. */
-const linearIssue = issuePresenceOf(['description', 'assignees', 'milestone'], ['access']);
+/** provider-apis' Linear fragment selects the first ten labels, and no comments or reactions. */
+const linearIssue = issuePresenceOf(['description', 'assignees', 'labels', 'milestone'], ['access']);
 const linearIssues: PresenceTable<IssueProjection, IssueFieldGroup> = {
 	point: linearIssue,
 	account: linearIssue,

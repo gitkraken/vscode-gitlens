@@ -54,10 +54,25 @@ export type {
 	ProviderSweepTarget,
 	ProviderSweepTargetEvent,
 	PullRequestCreateCapabilityOptions,
+	PullRequestDiffOptions,
+	PullRequestReviewRequestOptionsQuery,
+	PullRequestReviewRequestsOptions,
+	PullRequestReviewRequestWriteOptions,
+	PullRequestReviewsOptions,
+	PullRequestReviewWriteOptions,
 	PullRequestSweepOptions,
 	PullRequestWriteOptions,
 	PullRequestWriteTargetOptions,
 } from './manager.js';
+export type {
+	GitHubIssueAssignableUsersOptions,
+	GitHubIssueAssignableUsersResult,
+	GitHubIssueAssignee,
+	GitHubIssueAssigneeFailure,
+	GitHubIssueAssigneesResolveOptions,
+	GitHubIssueAssigneesResult,
+	GitHubIssueAssigneesWriteOptions,
+} from './models/githubIssueAssignees.js';
 export type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
@@ -172,8 +187,10 @@ export type {
 export type {
 	AzurePullRequestCreateCapabilityOptions,
 	AzurePullRequestCreateCapabilityResult,
+	AzurePullRequestDraftTransition,
 	AzurePullRequestMergeStrategy,
 	AzurePullRequestRepository,
+	AzurePullRequestReviewerVote,
 	AzurePullRequestWriteAction,
 	AzurePullRequestWriteFailure,
 	AzurePullRequestWriteOptions,
@@ -259,6 +276,31 @@ export type {
 	PullRequestWriteSnapshot,
 	PullRequestWriteTargetResult,
 } from '@gitlens/git-github/api/pullRequestWrites.js';
+export type {
+	PullRequestReviewRecipientRejection,
+	PullRequestReviewRequestFailure,
+	PullRequestReviewRequestOptionsResult,
+	PullRequestReviewRequests,
+	PullRequestReviewRequestsResult,
+	PullRequestReviewRequestWriteResult,
+	PullRequestReviewTeam,
+	PullRequestReviewUser,
+} from '@gitlens/git-github/api/pullRequestReviewRequests.js';
+export type {
+	PullRequestDiffFile,
+	PullRequestDiffResult,
+	PullRequestPendingReview,
+	PullRequestPendingReviewComment,
+	PullRequestReviewFailure,
+	PullRequestReviewFileComment,
+	PullRequestReviewInlineComment,
+	PullRequestReviewsResult,
+	PullRequestReviewsSnapshot,
+	PullRequestReviewThread,
+	PullRequestReviewThreadComment,
+	PullRequestReviewWriteResult,
+	PullRequestSubmittedReview,
+} from '@gitlens/git-github/api/pullRequestReviews.js';
 
 /**
  * Construct an `@gitlens/integrations` manager bound to the supplied runtime.
@@ -274,15 +316,14 @@ export type {
  */
 export function createIntegrationManager(ctx: IntegrationManagerContext): IntegrationManager {
 	const http = ctx.http;
-	const linearRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent, true);
-	const trelloRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent);
-	const asanaRequest = createProviderApiRequest((input, init) => http.fetch(input, init), http.userAgent);
+	const linearRequest = createProviderApiRequest(http, http.userAgent, true);
+	const trackerRequest = createProviderApiRequest(http, http.userAgent);
 	const activeTrelloWrites = new Set<string>();
 	const activeAsanaWrites = new Set<string>();
 	return createIntegrationService(toIntegrationServiceContext(ctx), {
 		asanaTask: {
 			create: connection =>
-				new AsanaTaskWriter(new AsanaTaskWriteTransport(asanaRequest, connection), activeAsanaWrites),
+				new AsanaTaskWriter(new AsanaTaskWriteTransport(trackerRequest, connection), activeAsanaWrites),
 			validateScope: isAsanaTaskWriteScope,
 			toFailure: toAsanaTaskWriteFailure,
 		},
@@ -295,7 +336,7 @@ export function createIntegrationManager(ctx: IntegrationManagerContext): Integr
 		},
 		trelloCard: {
 			create: connection =>
-				new TrelloCardWriter(new TrelloCardWriteTransport(trelloRequest, connection), activeTrelloWrites),
+				new TrelloCardWriter(new TrelloCardWriteTransport(trackerRequest, connection), activeTrelloWrites),
 			validateScope: isTrelloCardWriteScope,
 			toFailure: toTrelloCardWriteFailure,
 		},
@@ -310,6 +351,7 @@ export type {
 	ConfigProvider,
 	RepositoriesProvider,
 	HttpProvider,
+	HttpWriteIntent,
 	IntegrationsRemoteConfig,
 	IntegrationServiceHooks,
 	IntegrationStorageProvider,

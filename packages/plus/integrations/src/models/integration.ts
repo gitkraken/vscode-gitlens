@@ -2,7 +2,7 @@ import type { CollectionMetadata, CollectionScope } from '@gitkraken/provider-ap
 import { takeDeferredRequestFailure } from '@gitlens/git/errors.js';
 import type { Account } from '@gitlens/git/models/author.js';
 import type { AutolinkReference, DynamicAutolinkReference } from '@gitlens/git/models/autolink.js';
-import type { Issue, IssueShape } from '@gitlens/git/models/issue.js';
+import type { Issue, IssueSearchCriteria, IssueShape } from '@gitlens/git/models/issue.js';
 import type { IssueOrPullRequest, IssueOrPullRequestType } from '@gitlens/git/models/issueOrPullRequest.js';
 import type { PullRequest } from '@gitlens/git/models/pullRequest.js';
 import type { ResourceDescriptor } from '@gitlens/git/models/resourceDescriptor.js';
@@ -53,6 +53,7 @@ import {
 } from '../errors.js';
 import type { IntegrationConnectionChangeEvent } from '../integrationService.js';
 import { providersMetadata } from '../providers/metadata.js';
+import type { ProviderRepoInput } from '../providers/models.js';
 import { isAzureProviderId } from '../providers/providerErrors.js';
 import type { ProvidersApi } from '../providers/providersApi.js';
 import { throwIfAllSettledFailed } from '../providers/utils/providerPaging.js';
@@ -63,7 +64,7 @@ import { FailureBackoff } from '../utils/failureBackoff.js';
 import { isSelfManagedHostIntegrationId } from '../utils/integration.utils.js';
 import type { GitHostIntegration } from './gitHostIntegration.js';
 import { getCachedIssue } from './issueCache.js';
-import type { AccountWideIssuesResult, SearchMyIssuesOptions } from './issueReads.js';
+import type { AccountWideIssuesResult, ProviderIssueSearchPage, SearchMyIssuesOptions } from './issueReads.js';
 import type { IssuesIntegration } from './issuesIntegration.js';
 import type {
 	IntegrationCacheDescriptor,
@@ -1530,6 +1531,47 @@ export abstract class IntegrationBase<
 	getIgnoreSSLErrors(): boolean | 'force' {
 		return this.authenticationService.ignoreSSLErrors(this);
 	}
+
+	async searchIssuesPageResult(
+		options: {
+			repos?: ProviderRepoInput[];
+			org?: string;
+			criteria?: IssueSearchCriteria;
+			cursor?: string;
+			pageSize?: number;
+			linearProjects?: string[];
+		},
+		cancellation?: AbortSignal,
+		connectionId?: string,
+	): Promise<IntegrationResult<ProviderIssueSearchPage | undefined>> {
+		const scope = getScopedLogger();
+		const session = await this.resolveReadSession(connectionId, scope);
+		if (session == null || isReadSessionFailure(session)) return session && { error: session.error };
+
+		const start = performance.now();
+		try {
+			const result = await this.searchProviderIssuesPage?.(session, options, cancellation);
+			await this.confirmScopedAuthFailures(session, result?.metadata);
+			this.resetRequestExceptionCount('searchIssuesPage', connectionId);
+			return { value: result, duration: performance.now() - start };
+		} catch (ex) {
+			this.handleProviderException('searchIssuesPage', ex, { scope: scope, connectionId: connectionId });
+			return { error: toError(ex), duration: performance.now() - start };
+		}
+	}
+
+	protected searchProviderIssuesPage?(
+		session: ProviderAuthenticationSession,
+		options: {
+			repos?: ProviderRepoInput[];
+			org?: string;
+			criteria?: IssueSearchCriteria;
+			cursor?: string;
+			pageSize?: number;
+			linearProjects?: string[];
+		},
+		cancellation?: AbortSignal,
+	): Promise<ProviderIssueSearchPage | undefined>;
 
 	async searchMyIssues(
 		resource?: ResourceDescriptor,

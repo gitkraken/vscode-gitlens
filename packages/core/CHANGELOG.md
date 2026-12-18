@@ -6,9 +6,212 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.88.0] - 2026-12-18
+
+### Added
+
+- Adds GitHub.com issue assignee management to `IntegrationManager` (plus/integrations, plus/git-github) ([#6287](https://github.com/gitkraken/vscode-gitlens/issues/6287))
+  - `listGitHubIssueAssignableUsers` searches assignable users by repository and returns a page of logins and node IDs.
+  - `resolveGitHubIssueAssignees` reads current assignees and resolves a selection for approval. `writeGitHubIssueAssignees` checks the same account and issue, adds or removes only the selected users, and verifies the result.
+
+## [0.87.0] - 2026-12-18
+
+### Added
+
+- Adds whole-file comments to GitHub.com pull request reviews (plus/integrations) ([#6648](https://github.com/gitkraken/vscode-gitlens/issues/6648))
+  - `writePullRequestReview` accepts `subjectType: 'FILE'` alongside line and range comments in a single submission, including on binary files, pure renames and files without a patch
+  - `getPullRequestReviews` reports `capabilities.fileComment` and distinguishes `FILE` from `LINE` on threads and pending comments
+
+## [0.86.0] - 2026-12-18
+
+### Added
+
+- Adds Linear and Asana support to `searchIssuesPage` (plus/integrations) ([#6535](https://github.com/gitkraken/vscode-gitlens/issues/6535))
+  - Linear matches every term of `text` in an issue's title or description, over the selected teams of the connection's workspace, narrowed by `state`, the `assigned` relationship and the new `linearProjects` option. An issue identifier or one of the workspace's issue URLs is also read directly
+  - Asana searches each workspace of the connection, or the workspaces and projects named, one workspace after another. A full page of 100 tasks continues from its last creation time and ends as `page.truncated` when that cannot be proved; a workspace without a paid plan is a scoped warning with `fetchFailed`
+  - `getSupportedFilters().issueSearch` reports both. Asana's `sorts` is empty and any `sort` is refused, since its pages have no order across workspaces
+- Adds `orgId` to the Linear team rows of `listProjects`: the id of the connection's workspace, which `searchIssuesPage` takes as `org` or a `repos` entry's `namespace` (plus/integrations)
+
+## [0.85.0] - 2026-12-17
+
+### Added
+
+- Adds edits and deletion of published GitHub.com pull request review content (plus/integrations) ([#6647](https://github.com/gitkraken/vscode-gitlens/issues/6647))
+  - `writePullRequestReview` can edit a submitted review's summary and edit or delete a published review comment
+  - `getPullRequestReviews` reports `viewerCanUpdate` per review and `viewerCanUpdate`, `viewerCanDelete` and `replyToId` per comment
+
+## [0.84.1] - 2026-12-17
+
+### Changed
+
+- Reads Linear issue trash status from the issue read itself instead of a second request for archived issues (plus/integrations)
+
+## [0.84.0] - 2026-12-17
+
+### Added
+
+- Adds Jira Cloud and Jira Data Center support to `searchIssuesPage`: free-text search across a site's projects, narrowed by project, site, state and the `assigned` relationship (plus/integrations) ([#5958](https://github.com/gitkraken/vscode-gitlens/issues/5958))
+
+## [0.83.2] - 2026-12-17
+
+### Fixed
+
+- Fixes GitHub.com inline reviews using a stale comparison after a push to the base branch (plus/integrations) ([#6643](https://github.com/gitkraken/vscode-gitlens/issues/6643))
+
+## [0.83.1] - 2026-12-17
+
+## [0.83.0] - 2026-12-17
+
+### Added
+
+- Adds `getPullRequestDiff` for paged GitHub.com review hunks and `expectedBaseSha` for inline submissions (plus/integrations) ([#6643](https://github.com/gitkraken/vscode-gitlens/issues/6643))
+
+## [0.82.0] - 2026-12-16
+
+### Added
+
+- Adds support for starting and editing a pending GitHub.com pull request review without publishing it (plus/integrations) ([#6679](https://github.com/gitkraken/vscode-gitlens/issues/6679))
+  - `writePullRequestReview` can start a draft, update its summary, add an inline comment or reply, and edit or delete a draft comment
+  - `getPullRequestReviews` identifies each draft comment's thread and reply target with `threadId` and `replyToId`
+
+## [0.81.3] - 2026-12-16
+
+## [0.81.2] - 2026-12-16
+
+### Fixed
+
+- Releases retired Jira Cloud secondary-account tokens from project eviction counters after a refresh ([#6333](https://github.com/gitkraken/vscode-gitlens/issues/6333))
+
+## [0.81.1] - 2026-12-16
+
+## [0.81.0] - 2026-12-16
+
+### Added
+
+- Adds support for the viewer's pending GitHub.com pull request review (plus/integrations) ([#6646](https://github.com/gitkraken/vscode-gitlens/issues/6646))
+  - `getPullRequestReviews` returns the draft and its anchored comments in `pendingReview`, separate from published reviews and threads
+  - `writePullRequestReview` accepts `submit-pending` and `discard-pending` with the expected draft and pull request head
+
+### Changed
+
+- GitHub.com review reads and writes require the exact pull request node ID from `resolvePullRequestWriteTarget`. Resolve the target again if you have a legacy ID.
+- If the pending review and its draft comments disagree during a read, `getPullRequestReviews` returns `pending-review-changed`. Read again to obtain a consistent snapshot.
+
+## [0.80.0] - 2026-12-13
+
+### Added
+
+- Adds GitHub Enterprise Server pull request reviews and review threads (plus/integrations) ([#6650](https://github.com/gitkraken/vscode-gitlens/issues/6650))
+  - `getPullRequestReviews` reports `supportedActions` for the selected installation. Pass its full origin as `domain` to both review methods
+  - `writePullRequestReview` supports review decisions, inline comments, replies, thread resolution and reopening, and dismissal where available. Core checks repository and root comment IDs on the selected installation before each reply. Live verification covered GHES 3.16.1
+  - With the installation origin in `domain`, both methods now send requests to GitHub Enterprise Server. Omitting `domain` still answers `unsupported` without a request. Hosts that relied on the earlier refusal for every GHES connection must check the provider themselves, and should read `supportedActions` from each snapshot before offering an action
+  - Direct importers of `@gitkraken/core-gitlens/plus/git-github/api/pullRequestReviews.js` must pass a `ReviewRequestTransport` to `getGitHubPullRequestReviews`, which took a GraphQL callback in 0.79.0. The `IntegrationManager` signatures are unchanged
+
+## [0.79.0] - 2026-12-13
+
+### Added
+
+- Adds GitHub.com pull request reviews and review threads (plus/integrations) ([#6328](https://github.com/gitkraken/vscode-gitlens/issues/6328))
+  - `getPullRequestReviews` reads submitted reviews, published threads and viewer capabilities for the selected connection and pull request
+  - `writePullRequestReview` submits an approval, change request or comment with optional inline threads on the reviewed commit. It also replies to threads, resolves or reopens them and dismisses submitted reviews
+  - Inline anchors are checked against the reviewed diff. Receipts identify the affected review, thread or reply, and only a confirming read supplies a snapshot
+  - Both methods require `expectedLogin` and answer `account-mismatch` for another login, and GitHub Enterprise Server connections answer `unsupported`. Hosts that implement `IntegrationManager` themselves instead of using `createIntegrationManager` must add the two methods
+
+## [0.78.0] - 2026-12-13
+
+### Added
+
+- Adds read-only GitHub Enterprise Server support for pull request review requests (plus/integrations) ([#6640](https://github.com/gitkraken/vscode-gitlens/pull/6640)):
+  - `getPullRequestReviewRequests` reads pending requests for the selected installation and account. The optional `requestReviewsUnavailable` field distinguishes an unsupported operation from a known permission refusal
+  - `listPullRequestReviewRequestOptions` pages eligible users. Organization team options require `Repository.fullDatabaseId` and the repository teams endpoint by ID
+  - `writePullRequestReviewRequests` continues to return `unsupported` on GitHub Enterprise Server
+
+## [0.77.0] - 2026-12-12
+
+### Added
+
+- Adds GitHub.com pull request review requests to the pull request write contract (plus/integrations) ([#6327](https://github.com/gitkraken/vscode-gitlens/issues/6327)):
+  - `getPullRequestReviewRequests` reads every pending request for the canonical pull request: users by node ID and login, teams by node ID, slug and organization, and whether each one comes from a code owner. Requests for other reviewer types are counted. A successful read is always complete
+  - `listPullRequestReviewRequestOptions` pages eligible users (repository collaborators for writers, or assignable users for triage) and teams with repository access. Pages are searchable, report their coverage, exclude the author, and use a cursor bound to the pull request, account, kind and query
+  - `writePullRequestReviewRequests` requests, removes or re-requests reviews from explicit users and teams. It sends each write once and touches only the named recipients. It addresses REST writes by the repository's immutable ID, prevalidates unknown logins and teams, the author and re-requests for users who never submitted a review, and reports them as `invalid-recipient`. It confirms the write from GitHub's receipt or a fresh read and returns a snapshot of the pending requests only when that read shows the change
+  - `resolvePullRequestWriteTarget` reports the optional `capabilities.requestReviews`. All three methods require `expectedLogin` and answer `account-mismatch` for another login, and GitHub Enterprise Server connections answer `unsupported`. Hosts that implement `IntegrationManager` themselves instead of using `createIntegrationManager` must add the three methods
+
+### Changed
+
+- GitHub.com GraphQL issue writes and review re-requests fail on a redirect instead of following it, like GitHub Enterprise Server writes (plus/integrations) ([#6327](https://github.com/gitkraken/vscode-gitlens/issues/6327))
+
+## [0.76.0] - 2026-12-11
+
+### Added
+
+- Adds draft creation, publication and conversion for Azure DevOps Server installations that expose the verified REST 6.0 pull request resource. Callers can check which action is available and why an action is unavailable. Before returning a pull request to draft, Core rechecks the reviewer votes that Azure will clear. It reads the pull request after each draft write to confirm the result (plus/integrations) ([#6379](https://github.com/gitkraken/vscode-gitlens/issues/6379)).
+
+### Fixed
+
+- Ignores Git filesystem monitor daemon events in linked worktrees while continuing to observe worktree creation, removal and metadata changes (git) ([#6607](https://github.com/gitkraken/vscode-gitlens/pull/6607)).
+
+## [0.75.0] - 2026-12-11
+
+### Added
+
+- Adds Azure DevOps Services pull request draft creation, publication and conversion to the selected account's write capabilities. Callers can inspect the reviewer votes that returning an active pull request to draft will clear. Core rechecks those votes before writing and verifies the resulting draft state (plus/integrations) ([#6604](https://github.com/gitkraken/vscode-gitlens/issues/6604)).
+
+## [0.74.2] - 2026-12-11
+
+### Fixed
+
+- Keeps GitHub Enterprise Server pull requests editable and normal pull request creation available when an advertised draft field fails to resolve. Merging remains available when Core can verify the merge policy and queue state (plus/git-github) ([#6599](https://github.com/gitkraken/vscode-gitlens/issues/6599)).
+
+## [0.74.1] - 2026-12-11
+
+### Fixed
+
+- Identifies Azure pull request refusals for required reviewers from observed provider messages and blocking policy evaluations, including generic Server 2022 refusals and HTTP 200 merge rejections (plus/integrations) ([#6385](https://github.com/gitkraken/vscode-gitlens/issues/6385)).
+
+## [0.74.0] - 2026-12-11
+
+### Added
+
+- Adds GitHub Enterprise Server pull request drafts to the pull request write contract (plus/integrations, plus/git-github) ([#6586](https://github.com/gitkraken/vscode-gitlens/issues/6586)):
+  - `writePullRequest` accepts `draft: true` on `create` and the `set-draft` action on an Enterprise Server installation, with the same refusals and receipt checks as GitHub.com plus the installation origin, expected login and requested branches
+  - Core reads the installation's schema for each draft read and write and asks the installation only for the fields it exposes; it answers `unsupported`, without a write, when a draft create lacks `CreatePullRequestInput.draft` or `Repository.planFeatures`, marking ready lacks `markPullRequestReadyForReview`, or converting lacks `convertPullRequestToDraft` or `Repository.planFeatures`
+  - `resolvePullRequestWriteTarget` reports `markReady` and `convertToDraft`, and `getPullRequestCreateCapability` reports `draft`, for an Enterprise Server installation; they are `false` when the installation lacks the fields, and the capability's `draft` is `undefined` when its schema cannot be read; a rate-limited or rejected credential on that read answers `rate-limit` or `no-connection`
+  - Without `PullRequest.viewerDidAuthor`, a viewer who can update the pull request but has no write access gets `unknown` instead of `forbidden`; without `PullRequest.isInMergeQueue` on an installation with merge queues, converting to a draft answers `unknown`; with it, `resolvePullRequestWriteTarget` reports a queued pull request's merge as `blocked` before checking the viewer's permission, as on GitHub.com
+
+### Fixed
+
+- Fixes the Linear issue etag cheap check reporting an issue unchanged after one of its labels was renamed, which doesn't move the issue's `updatedAt` in Linear. The cheap check now reads each issue's first ten labels, and both sides of the etag list their names and colors; the labels rule moves to 2, so a Linear row a caller holds from before is read in full once (plus/integrations) ([#6593](https://github.com/gitkraken/vscode-gitlens/issues/6593))
+
+## [0.73.0] - 2026-12-11
+
+### Added
+
+- Adds optional `HttpProvider.fetchMutation` and the public `HttpWriteIntent` type for tracker writes. The host can route those writes separately while reads, including GraphQL queries sent over POST, continue through `fetch`. GitHub.com parent replacement emits distinct `detach` and `attach` intents. Hosts that omit the optional method continue to receive writes through `fetch` (plus/integrations) ([#6577](https://github.com/gitkraken/vscode-gitlens/issues/6577))
+
+### Changed
+
+- Changes `@gitkraken/provider-apis` to 0.74.0 for the GitHub.com issue relationship mutation transport (plus/integrations)
+
+## [0.72.0] - 2026-12-10
+
+### Changed
+
+- Changes `@gitkraken/provider-apis` to 0.73.1, which also brings 0.72.0's Linear issue labels and 0.73.0's case-insensitive Linear `labels` filter. A Linear issue now carries its first ten `labels` (one with more reports only ten), and `getIssueFieldPresence` answers `labels: 'fetched'` for it instead of `not-requested`. A Linear etag now carries a labels rule, so a Linear row a caller holds from before is read in full once (plus/integrations)
+
+### Fixed
+
+- Fixes Azure DevOps pull requests reading their `codeReviewId` as the pull request `number` instead of the `pullRequestId` Azure shows. A host that stored such a number must re-derive it from the pull request's `id` or URL, since core reads a pull request by the number it is given (plus/integrations) (GKDEV-3694)
+
+## [0.71.0] - 2026-12-10
+
 ### Added
 
 - Adds an optional `options.force` to `createTag` on the git tags sub-provider, passing `--force` to `git tag` so an existing tag can be moved (git, git-cli) ([#4256](https://github.com/gitkraken/vscode-gitlens/issues/4256))
+- Adds GitHub.com pull request drafts to the pull request write contract (plus/integrations) ([#6329](https://github.com/gitkraken/vscode-gitlens/issues/6329)):
+  - `writePullRequest` takes `draft?: boolean` on `create`; an omitted or `false` value sends the same create input as before, and a draft is refused as `unsupported` unless the repository's plan allows drafts, and its receipt is confirmed only when GitHub reports it as a draft, otherwise the result is `outcome-unknown`
+  - a new `set-draft` action marks a draft ready for review (`draft: false`, status `'marked-ready'`) or converts an open pull request back to a draft (`draft: true`, status `'converted-to-draft'`) for the selected connection and canonical node; it answers `blocked` when the pull request is not open, already in that state or in the merge queue, `forbidden` without write access or authorship, `unknown` when GitHub does not report the viewer's permission, and `unsupported` on a plan without drafts or one GitHub does not report
+  - `PullRequestWriteSnapshot` carries the authoritative `draft`, `resolvePullRequestWriteTarget` reports `markReady` and `convertToDraft`, and `getPullRequestCreateCapability` reports `draft` from the repository's plan
+  - GitHub Enterprise Server answers `unsupported` for drafts and transitions, and reports them unavailable
 
 ### Fixed
 
@@ -353,11 +556,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes the integrations' single-commit pull request lookups (`getPullRequestForCommit`) answering a commit without a pull request, which the lookup's per-SHA cache keeps, when the host's API client failed to load, and Azure DevOps' doing so when the pull request its query found reads back empty: both are now failures, which aren't cached and spend no disconnect strike (plus/integrations)
 - Fixes the batch reads (`getPullRequestsBatch`, `getPullRequestsForBranches` and `getIssuesBatch`) reporting a credential that expired partway through a call as a repository refusing access: a `401` for a target of a repository another target of the same call answered from was published as that repository's scoped `auth` warning, the failure budget was reset, and the connection's recovery never ran. Such targets now fail under the connection's `auth` warning, as does every other `401` of that call, the recovery runs once for the call, and the budget isn't reset; a `401` beside answers from other repositories only, in a call without such a `401`, and every `403`, still settle as before (plus/integrations)
 
-## [0.42.0] - 2026-11-21
+## [0.43.0] - 2026-11-21
 
 ### Added
 
 - Adds `IntegrationManager.resolveIssueWriteTarget` for GitHub.com. Validates the selected connection, repository, issue number, and expected node in one read and returns the canonical node ID so callers can serialize writes across aliases.
+- Adds optional `capturedAt` and `captureId` read provenance to issues and pull requests, preserving the capture pair through conversion, enrichment, and cursor replay so consumers can identify the provider read that supplied the facts (git, plus/integrations, plus/git-github) ([#6312](https://github.com/gitkraken/vscode-gitlens/issues/6312))
 
 ### Fixed
 
@@ -1716,7 +1920,33 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.8...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.88.0...core
+[0.88.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.87.0..releases/core/v0.88.0
+[0.87.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.86.0..releases/core/v0.87.0
+[0.86.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.85.0..releases/core/v0.86.0
+[0.85.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.84.1..releases/core/v0.85.0
+[0.84.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.84.0..releases/core/v0.84.1
+[0.84.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.83.2..releases/core/v0.84.0
+[0.83.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.83.1..releases/core/v0.83.2
+[0.83.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.83.0..releases/core/v0.83.1
+[0.83.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.82.0..releases/core/v0.83.0
+[0.82.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.81.3..releases/core/v0.82.0
+[0.81.3]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.81.2..releases/core/v0.81.3
+[0.81.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.81.1..releases/core/v0.81.2
+[0.81.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.81.0..releases/core/v0.81.1
+[0.81.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.80.0..releases/core/v0.81.0
+[0.80.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.79.0...releases/core/v0.80.0
+[0.79.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.78.0...releases/core/v0.79.0
+[0.78.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.77.0...releases/core/v0.78.0
+[0.77.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.76.0...releases/core/v0.77.0
+[0.76.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.75.0...releases/core/v0.76.0
+[0.75.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.2...releases/core/v0.75.0
+[0.74.2]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.1...releases/core/v0.74.2
+[0.74.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.74.0...releases/core/v0.74.1
+[0.74.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.73.0..releases/core/v0.74.0
+[0.73.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.72.0..releases/core/v0.73.0
+[0.72.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.71.0..releases/core/v0.72.0
+[0.71.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.8..releases/core/v0.71.0
 [0.70.8]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.7..releases/core/v0.70.8
 [0.70.7]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.6..releases/core/v0.70.7
 [0.70.6]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.70.5..releases/core/v0.70.6
@@ -1758,7 +1988,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 [0.46.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.45.0...gitkraken:releases/core/v0.46.0
 [0.45.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.44.0...gitkraken:releases/core/v0.45.0
 [0.44.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.43.0...gitkraken:releases/core/v0.44.0
-[0.42.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.41.0...gitkraken:releases/core/v0.42.0
+[0.43.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.41.0...gitkraken:releases/core/v0.43.0
 [0.41.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.40.0...gitkraken:releases/core/v0.41.0
 [0.40.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.39.0...gitkraken:releases/core/v0.40.0
 [0.39.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.38.4...gitkraken:releases/core/v0.39.0

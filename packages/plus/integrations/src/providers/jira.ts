@@ -2,7 +2,7 @@ import type { CollectionMetadata } from '@gitkraken/provider-apis';
 import { JIRA_MAX_PROJECT_KEYS_PER_REQUEST } from '@gitkraken/provider-apis';
 import type { Account } from '@gitlens/git/models/author.js';
 import type { AutolinkReference, DynamicAutolinkReference } from '@gitlens/git/models/autolink.js';
-import type { Issue, IssueShape } from '@gitlens/git/models/issue.js';
+import type { Issue, IssueSearchCriteria, IssueShape } from '@gitlens/git/models/issue.js';
 import type { IssueOrPullRequest } from '@gitlens/git/models/issueOrPullRequest.js';
 import type { IssueResourceDescriptor } from '@gitlens/git/models/resourceDescriptor.js';
 import { chunk } from '@gitlens/utils/array.js';
@@ -19,6 +19,7 @@ import type {
 	IssuesForProjectOptions,
 	ProjectIssuesDrain,
 	ProjectIssuesRequest,
+	ProviderIssueSearchPage,
 	SearchMyIssuesOptions,
 } from '../models/issueReads.js';
 import { groupProjectIssuesSearches, IssuesIntegration } from '../models/issuesIntegration.js';
@@ -26,7 +27,7 @@ import type { IssueEtagFields } from '../reads/etag.js';
 import type { JiraIssueEtagResponse } from './jiraIssueByKey.js';
 import { jiraBulkFetchMaxKeys, toJiraIssueEtagFields } from './jiraIssueByKey.js';
 import { providersMetadata } from './metadata.js';
-import type { ProviderApiCollectionResult } from './models.js';
+import type { ProviderApiCollectionResult, ProviderRepoInput } from './models.js';
 import { toAccount, toIssueShape, toProviderIssueStates } from './models.js';
 import { isJiraMissingProjectError } from './providerErrors.js';
 import { DiscoveryCache, isAutolinkSetExpired } from './utils/discoveryCache.js';
@@ -39,6 +40,7 @@ import {
 	summarizePageMetadata,
 	toUniqueJiraIssueShapes,
 } from './utils/jiraIssueDrains.js';
+import { searchJiraIssuesPage, selectJiraSearchResources, toJiraSearchSegments } from './utils/jiraIssueSearch.js';
 import {
 	collectProviderPagedResult,
 	mergeCollectionMetadata,
@@ -109,12 +111,22 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 	>();
 	private readonly _autolinksBuilds = new Map<string, Promise<(AutolinkReference | DynamicAutolinkReference)[]>>();
 	private readonly _autolinksBuildLifetimes = new WeakMap<Promise<unknown>, () => boolean>();
-	/**
-	 * Moves, by token, on every missing-project eviction, which drops one site's list without clearing the caches: a
-	 * build or project read that started before it puts neither the list it read back in `_projects` nor what it built
-	 * from it in `_autolinks` (#6176). Cleared with `_projects`, whose generation then refuses those same writes.
-	 */
-	private readonly _projectEvictions = new Map<string, number>();
+	private readonly _projectEvictions = new Map<string, { count: number }>();
+
+	private getProjectEvictionCount(accessToken: string): number {
+		return this._projectEvictions.get(accessToken)?.count ?? 0;
+	}
+
+	private captureProjectEvictions(session: ProviderAuthenticationSession): { count: number } | undefined {
+		if (!this.captureDiscoveryLifetime(session)()) return undefined;
+
+		let evictions = this._projectEvictions.get(session.accessToken);
+		if (evictions == null) {
+			evictions = { count: 0 };
+			this._projectEvictions.set(session.accessToken, evictions);
+		}
+		return evictions;
+	}
 
 	override async autolinks(): Promise<(AutolinkReference | DynamicAutolinkReference)[]> {
 		const connected = this.maybeConnected ?? (await this.isConnected());
@@ -172,14 +184,14 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 		const { accessToken } = session;
 		const isCurrent = this.captureDiscoveryLifetime(session);
 		const generation = this._projects.generation;
-		const evictions = this._projectEvictions.get(accessToken);
+		const evictions = this.getProjectEvictionCount(accessToken);
 		try {
 			const organizations = await this.getProviderResourcesForUser(session, false, reader, isCurrent);
 			if (
 				organizations != null &&
 				isCurrent() &&
 				this._projects.generation === generation &&
-				this._projectEvictions.get(accessToken) === evictions
+				this.getProjectEvictionCount(accessToken) === evictions
 			) {
 				const projects = await this.getProviderProjectsForResourcesWithMetadata(
 					session,
@@ -191,7 +203,7 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 				if (
 					(!isCurrent() ||
 						this._projects.generation !== generation ||
-						this._projectEvictions.get(accessToken) !== evictions) &&
+						this.getProjectEvictionCount(accessToken) !== evictions) &&
 					(projects.values.length > 0 || !projects.metadata?.failures?.length)
 				) {
 					// Existing waiters own this successful response, but the active generation must not retain it.
@@ -211,7 +223,7 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 			store:
 				isCurrent() &&
 				this._projects.generation === generation &&
-				this._projectEvictions.get(accessToken) === evictions,
+				this.getProjectEvictionCount(accessToken) === evictions,
 		});
 	}
 
@@ -367,7 +379,7 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 		const { accessToken } = session;
 		const projectsCache = this._projects;
 		const generation = projectsCache.generation;
-		const evictions = this._projectEvictions.get(accessToken);
+		const evictions = this.getProjectEvictionCount(accessToken);
 		const started = projectsCache.startRead();
 
 		// Taken before the read, so a clear while it is in flight can't empty what was cached when it started. A forced
@@ -390,7 +402,7 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 		for (const [resourceId, projects] of [...read.complete, ...read.incomplete]) {
 			// Not stored when the cache was dropped, a list evicted, or a read started after this one stored it, while
 			// this read was in flight: what it found is then no longer trusted for the next read.
-			if (this._projectEvictions.get(accessToken) !== evictions) continue;
+			if (this.getProjectEvictionCount(accessToken) !== evictions) continue;
 
 			const stored = projectsCache.set(`${accessToken}:${resourceId}`, projects, {
 				generation: generation,
@@ -412,7 +424,7 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 		const current =
 			isCurrent() &&
 			projectsCache.generation === generation &&
-			this._projectEvictions.get(accessToken) === evictions;
+			this.getProjectEvictionCount(accessToken) === evictions;
 		for (const resource of resources) {
 			const resourceProjects =
 				read.complete.get(resource.id) ?? read.incomplete.get(resource.id) ?? cachedProjects.get(resource.id);
@@ -529,6 +541,7 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 		project: JiraProjectDescriptor,
 		options?: IssuesForProjectOptions,
 	): Promise<ProjectIssuesDrain | undefined> {
+		const evictions = this.captureProjectEvictions(session);
 		const tokenWithInfo = toTokenWithInfo(this.id, session);
 
 		const api = await this.getProvidersApi();
@@ -552,12 +565,12 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 			// re-reads it, instead of failing the whole provider on every read until a restart (#5907).
 			isEmptyFailure: ex => {
 				if (!isJiraMissingProjectError(ex)) return false;
+				if (evictions == null || this._projectEvictions.get(session.accessToken) !== evictions) return true;
 
 				Logger.warn(`Jira project '${project.key}' no longer exists or is not visible`);
 				const { accessToken } = session;
 				this._projects.delete(`${accessToken}:${project.resourceId}`);
-				// A build or project read in flight may hold the list just dropped; see `_projectEvictions`.
-				this._projectEvictions.set(accessToken, (this._projectEvictions.get(accessToken) ?? 0) + 1);
+				evictions.count++;
 				this._autolinks.delete(accessToken);
 				this._autolinksBuilds.delete(accessToken);
 				return true;
@@ -650,6 +663,43 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 			},
 			this,
 		);
+	}
+
+	protected override async searchProviderIssuesPage(
+		session: ProviderAuthenticationSession,
+		options: {
+			repos?: ProviderRepoInput[];
+			org?: string;
+			criteria?: IssueSearchCriteria;
+			cursor?: string;
+			pageSize?: number;
+		},
+	): Promise<ProviderIssueSearchPage | undefined> {
+		const resources = await this.getProviderResourcesForUser(session);
+		if (resources == null) return undefined;
+
+		const selected = selectJiraSearchResources(this.name, resources, options);
+		const projects = await this.getProviderProjectsForResourcesWithMetadata(session, selected);
+		const segments = toJiraSearchSegments(projects.values, options.repos, project => project.key);
+		const api = await this.getProvidersApi();
+		const tokenWithInfo = toTokenWithInfo(this.id, session);
+		return searchJiraIssuesPage(this, segments, {
+			connectionId: session.id,
+			accountId: session.account.id,
+			criteria: options.criteria,
+			cursor: options.cursor,
+			pageSize: options.pageSize,
+			metadata: projects.metadata,
+			assignee: async resourceId => {
+				const resource = resources.find(r => r.id === resourceId);
+				return resource != null ? (await this.getProviderAccountForResource(session, resource))?.id : undefined;
+			},
+			fetchPage: (segment, cursor, pageOptions) =>
+				api.getIssuesForProjectsPaged(tokenWithInfo, segment.projects, segment.resourceId, {
+					...pageOptions,
+					cursor: cursor,
+				}),
+		});
 	}
 
 	protected override async searchProviderMyIssues(
@@ -898,6 +948,10 @@ export class JiraIntegration extends IssuesIntegration<IssuesCloudHostIntegratio
 		if (organizations?.length && isCurrent()) {
 			await this.getProviderProjectsForResourcesWithMetadata(session, organizations, true, undefined, isCurrent);
 		}
+	}
+
+	protected override onDiscoveryTokenRetired(accessToken: string): void {
+		this._projectEvictions.delete(accessToken);
 	}
 
 	protected override clearDiscoveryCaches(): void {
