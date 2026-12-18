@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
+- Adds _Files Touched_ under each contributor in branch comparisons &mdash; lists each file once and opens its final comparison diff, including changes by other contributors to the same file; excludes merge commits &mdash; refs [#762](https://github.com/gitkraken/vscode-gitlens/issues/762) by Arleigh ([@737](https://github.com/737))
 - Adds a cleanup wizard to _Repository Health_ in the _Commit Graph_ that finds local branches that were merged or rebased into their merge target, branches whose remote branch is gone, stale branches, and worktrees whose folder is missing &mdash; review each one with the reasons it's offered, confirm what deleting them means (unmerged commits, uncommitted changes, an attached agent session), optionally delete their remote branches too, then follow the progress, cancel at any time, and see what happened to each item; open it from the _Branches & Worktrees_ tab, or with _Clean Up Branches & Worktrees..._ from the Command Palette or the _Branches_ and _Worktrees_ views
   - Adds `gitlens.branchCleanup.protectedBranches` to choose branches that are never offered for cleanup (`*` wildcards supported) and `gitlens.branchCleanup.staleThresholdDays` to choose how long an unmerged branch goes without new commits before it's suggested for review
 
