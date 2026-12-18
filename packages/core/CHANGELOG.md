@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue assignee management to `IntegrationManager` (plus/integrations, plus/git-github) ([#6287](https://github.com/gitkraken/vscode-gitlens/issues/6287))
+  - `listGitHubIssueAssignableUsers` searches assignable users by repository and returns a page of logins and node IDs.
+  - `resolveGitHubIssueAssignees` reads current assignees and resolves a selection for approval. `writeGitHubIssueAssignees` checks the same account and issue, adds or removes only the selected users, and verifies the result.
+
 ## [0.87.0] - 2026-12-18
 
 ### Added
