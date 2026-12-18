@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.87.0] - 2026-12-18
+
 ### Added
 
 - Adds whole-file comments to GitHub.com pull request reviews (plus/integrations) ([#6648](https://github.com/gitkraken/vscode-gitlens/issues/6648))
@@ -1910,7 +1912,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.86.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.87.0...core
+[0.87.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.86.0..releases/core/v0.87.0
 [0.86.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.85.0..releases/core/v0.86.0
 [0.85.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.84.1..releases/core/v0.85.0
 [0.84.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.84.0..releases/core/v0.84.1
