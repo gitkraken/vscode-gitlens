@@ -134,6 +134,18 @@ Pick the mode by what the tests need from each other:
   one worker, which Playwright rejects with "inconsistent test.use() options", so retries never run (#6248).
   Configure each describe instead, as `graphPin.test.ts` does.
 
+### Page objects and webview frames
+
+Shared timeouts (`MaxTimeout`, `DefaultTimeout`, `ShortTimeout`) live in `tests/e2e/timeouts.ts`, and every file
+imports them from there. Page objects, and any other module `baseTest.ts` imports, never import `baseTest.ts` and take
+`expect` from `@playwright/test`: `baseTest.ts` constructs `GitLensPage`, so importing it back makes an import cycle.
+
+A GitLens webview area (the Commit Graph first) gets a page object under `tests/e2e/pageObjects/gitlens/` that
+extends `GitLensWebviewArea` and is held by `GitLensPage` (`vscode.gitlens.graph`). The area resolves its own frame
+through `getGitLensWebview` on every call and never caches it: the returned frame is bound to its iframe's position
+among the GitLens webviews, which shifts as GitLens webviews open and close. Area methods call `frame()`, which
+throws when the webview is not found; `findFrame()` returns `null` instead, for checks that the webview is absent.
+
 ### Extension bundle load check
 
 `pnpm run check:bundles` loads the built desktop and web bundles with a stand-in `vscode`, and fails if either throws
