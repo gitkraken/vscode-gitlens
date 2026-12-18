@@ -283,6 +283,7 @@ export type {
 	PullRequestPendingReview,
 	PullRequestPendingReviewComment,
 	PullRequestReviewFailure,
+	PullRequestReviewFileComment,
 	PullRequestReviewInlineComment,
 	PullRequestReviewsResult,
 	PullRequestReviewsSnapshot,

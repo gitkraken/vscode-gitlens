@@ -2054,7 +2054,7 @@ reads, to that installation and rejects redirects. Other providers return `unsup
 A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` with these fields.
 
 - `pullRequest` is the current write target. Capture its `headSha` **when reviewing the diff**. Keep the SHA,
-  identity, event, body and all inline anchors together through confirmation.
+  identity, event, body and all file and line anchors together through confirmation.
 - `reviews` lists submitted reviews with node ID, URL, author login, body, submission time, state, reviewed
   commit SHA and `viewerCanDismiss`. The author or commit can be missing. States are `approved`,
   `changes-requested`, `commented` and `dismissed`. GitHub exposes no per-review dismissal flag. Core estimates
@@ -2065,19 +2065,24 @@ A successful `PullRequestReviewsResult` contains a `PullRequestReviewsSnapshot` 
   hints whether the viewer can change the summary. It is false for an empty summary.
 - `threads` lists review threads with node ID, resolution, outdated status, current and original line numbers,
   diff sides, path and published comments. A comment's `reviewId` links to its review when available.
+  On GitHub.com, use `subjectType` to distinguish a whole file (`FILE`) from a line or range (`LINE`).
+  GitHub can report line 1 even for `FILE`. Display only the path for those threads and preserve the
+  coordinates for anchor checks. Older Enterprise Server schemas may omit `subjectType`.
   Single-line threads have null `startSide`, `startLine` and `originalStartLine`. An outdated line may have
   only its original coordinates. Use `viewerCanResolve`, `viewerCanUnresolve` and
   `viewerCanReply` as hints. GitHub makes the final access decision. Where the installation reports reply
   targets, a comment's `replyToId` is the root comment ID, or null for the root. On GitHub.com each comment
   also carries `viewerCanUpdate` and `viewerCanDelete` hints. GitHub Enterprise Server omits all three
   edit and delete hints.
-- `viewerHasPendingReview` blocks new reviews (`submit`) and immediate replies (`reply`). The three `capabilities` flags describe
-  new reviews only. They also reflect repository availability, open state and the author's restriction to comments.
+- `viewerHasPendingReview` blocks new reviews (`submit`) and immediate replies (`reply`). The `capabilities` flags
+  describe new reviews only. They reflect repository availability, open state and the author's restriction
+  to comments. Check `capabilities.fileComment` alongside the event flag for whole-file submissions.
+  It is true only on GitHub.com with a current head, a live base and an addressable repository.
 - On GitHub.com, `pendingReview` is the live viewer's `PullRequestPendingReview`, present only while that viewer
   has a draft. It contains the review node `id`, `body`, nullable reviewed `commitSha` and every draft comment,
   including replies. Each `PullRequestPendingReviewComment` has a node `id`, `body`, `path`, `side`, `line`,
-  `startSide`, `startLine`, `originalLine`, `originalStartLine` and `isOutdated`. Coordinates follow the same
-  rules as threads. GitHub.com returns the owning `threadId` and `replyToId` (the root comment ID for a reply,
+  `startSide`, `startLine`, `originalLine`, `originalStartLine` and `isOutdated`. The same `subjectType` and
+  coordinate rules apply as for published threads. GitHub.com returns the owning `threadId` and `replyToId` (the root comment ID for a reply,
   null for a new thread). A published thread can offer `viewerCanReplyPending` while a draft exists.
   Draft comments never appear in the published conversation. Keep draft data private to
   the selected account. GitHub Enterprise Server reports only the pending flag.
@@ -2140,9 +2145,9 @@ once the summary is empty. Core returns `unsupported` for changing an empty summ
 or deleting the last comment of a draft without a summary (GitHub would discard the review).
 
 Pass the complete `pendingReview` from the last read as `expectedPendingReview` for every subsequent change.
-Use the same inline coordinates as `submit` for a new thread. For a draft reply, pass the published thread's
-`path`, `side`, `line`, `startSide`, `startLine`, `originalLine`, `originalStartLine` and `isOutdated` as
-`expectedAnchor`. Core checks these coordinates and the thread's parent and reply permission. GitHub.com
+New draft threads require line or range coordinates. Preserve `subjectType` on drafts created elsewhere.
+For a draft reply, pass the published thread's `subjectType`, `path`, `side`, `line`, `startSide`, `startLine`,
+`originalLine`, `originalStartLine` and `isOutdated` as `expectedAnchor`. Core checks these coordinates and the thread's parent and reply permission. GitHub.com
 accepts draft replies to outdated threads, but Core returns `invalid-anchor` for an outdated target.
 Both creation paths supply the explicit pending review ID. Editing and deletion address one viewer-owned
 draft comment by node ID. A saved receipt includes a snapshot only if a fresh read confirms the same draft,
@@ -2173,11 +2178,12 @@ the expected event, commit, body and published comments.
 
 #### Editing and deleting published content (GitHub.com only)
 
-Show the viewer the account, repository, pull request, the review or comment, the thread's file and line and
-the complete new or deleted text. Confirm a deletion separately. From the last read, pass the current text
-as `expectedBody`. For a comment also pass its thread's `id` as `threadId`, the thread's `path`, `side`,
+Show the viewer the account, repository, pull request, review or comment, file, any applicable lines
+and the complete new or deleted text. Confirm a deletion separately. From the last read, pass the current text
+as `expectedBody`. For a comment also pass its thread's `id` as `threadId`, the thread's `subjectType`, `path`, `side`,
 `line`, `startSide`, `startLine`, `originalLine`, `originalStartLine` and `isOutdated` as `expectedAnchor`,
-and the comment's `replyToId` as `expectedReplyToId`. The new `body` must differ from `expectedBody`.
+and the comment's `replyToId` as `expectedReplyToId`. An omitted subject defaults to `LINE`.
+The new `body` must differ from `expectedBody`.
 
 Before the mutation Core rereads the review, or the comment and its thread, by node ID under the selected
 connection and live login. Each must belong to the canonical pull request. A node that is missing, of
@@ -2207,7 +2213,7 @@ comment gone, because someone else may have made that change. The snapshot is at
 separate read shows the new text, or no longer lists the deleted comment. Verified on GitHub.com with a
 private fixture pull request on 2026-12-17.
 
-#### Picking inline anchors on GitHub.com
+#### Picking file and line anchors on GitHub.com
 
 For an open PR, GitHub can retain an earlier `baseRefOid` after a push to the base branch. Core uses
 `baseRef.target.oid` and checks that `headRef.target.oid` matches the PR head. If either live ref is
@@ -2223,7 +2229,8 @@ Core could not verify the comparison or GitHub could not render it.
 comparison is `complete`. Check `nextPage` separately. A short comparison or any unavailable patch makes
 `complete` false even on pages containing only valid hunks. Show that limitation. Binary, rename-only and
 omitted patches can all yield `missing-patch`. Malformed or truncated patches that fail hunk or change
-counts yield `invalid-patch`. Neither has selectable lines.
+counts yield `invalid-patch`. Neither has selectable lines. Both still allow a whole-file comment when
+the exact path appears in the comparison.
 
 Use `path` even for renames (`previousPath` is for display). Use `LEFT` with a deletion's `left`, including
 in deleted files, and `RIGHT` with an addition or context line's `right`. Context also carries its old
@@ -2242,32 +2249,63 @@ allows 3,000 files but cannot pin the SHA pair, so Core never fills gaps from th
 
 #### Submitting reviews
 
-**New reviews (`submit`).** A change request requires a body. A comment needs a body or inline comments. Submit a single inline comment
-as a comment review with one entry in `comments`. Each entry needs `body`, exact repository-relative `path`,
-one-based `line` and `side` (`LEFT` for deletions, `RIGHT` for additions or context). For a range, provide
-both `startLine` and `startSide` on the same side and in the same hunk, starting before the end line.
-Core compares immutable base and head SHAs by repository ID. An incorrect anchor returns `invalid-anchor` with
-the zero-based `commentIndex`. The same failure includes `unverifiable: true` when GitHub omits the patch
-or the path is missing from a comparison at GitHub's 300-file limit. Tell the viewer that the diff is
-unavailable in that case. The paginated pull request file list can change between pages and cannot be
-pinned to the approved SHA. Neither failure sends a mutation. Replying to a published thread uses its root
-comment ID, even when the thread's original line has moved.
+**New reviews (`submit`).** A change request requires a body. A comment needs a body or at least one
+entry in `comments`. Every entry needs a `body` and the exact repository-relative `path`.
+
+- For a whole file on GitHub.com, pass a `PullRequestReviewFileComment` with `subjectType: 'FILE'`.
+  Omit all line and side fields. Enterprise Server returns `unsupported` for submissions containing a file comment.
+- For a `PullRequestReviewInlineComment`, supply a one-based `line` and `side` (`LEFT` for deletions,
+  `RIGHT` for additions or context). The optional `subjectType` is `LINE`. For a range, provide both
+  `startLine` and `startSide` on the same side and in the same hunk, starting before the end line.
+
+A review can include both kinds, even on the same path.
+
+```ts
+await manager.writePullRequestReview({
+	...target,
+	action: 'submit',
+	expectedBaseSha: baseSha,
+	expectedHeadSha: headSha,
+	event: 'comment',
+	comments: [
+		{ subjectType: 'FILE', path: 'image.png', body: 'Please include a higher-resolution image.' },
+		{ path: 'src/view.ts', line: 12, side: 'RIGHT', body: 'Use the new image here.' },
+	],
+});
+```
+
+Core compares immutable base and head SHAs by repository ID. An incorrect anchor returns `invalid-anchor`
+with the zero-based `commentIndex`. The failure includes `unverifiable: true` for a missing path at GitHub's
+300-file comparison limit or a line anchor without a usable patch. Neither failure sends a mutation.
+Replying to a published thread uses its root comment ID, even when the thread's original line has moved.
+
+On a private GitHub.com fixture on 2026-12-18, [GraphQL](https://docs.github.com/en/graphql/reference/pulls#draftpullrequestreviewthread)
+`addPullRequestReview` with an explicit event and `commitOID` published file and line threads together.
+The draft thread input has no `subjectType` field. Sending only `path` and `body` created a `FILE` thread.
+With an existing pending review GitHub rejected the mutation and left the draft intact.
+In contrast, `addPullRequestReviewThread` created or extended a pending review.
+[REST review creation](https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request)
+rejected file comments. [REST comment creation](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request)
+with `subject_type: file` published one comment on the specified commit and returned 422 with a pending review.
+Core submits each new review with one GraphQL mutation.
 
 Core rechecks the target after diff validation. A changed head returns `head-changed` and a changed
 base during validation returns `base-changed`. Refresh and seek confirmation for the new diff.
 GitHub accepts an older `commitOID` and offers no conditional review submission against the current head.
 A push between the final check and submission can therefore leave a published review on the previous commit.
-The receipt confirms the reviewed SHA and inline comment count. `headChanged: true` means the receipt or the
+The receipt confirms the reviewed SHA and comment count. `headChanged: true` means the receipt or the
 independent read observed another head. False describes only those observations. An absent value means
 no head observation was available. Never infer approval of a newer commit from this receipt.
 
 Each action sends one mutation through the host's `fetchMutation` when supplied, with redirects and retries
-disabled. A review and all its inline threads travel together. REST replies target the numeric root because
+disabled. A review and all its threads travel together. REST replies target the numeric root because
 GraphQL comment mutations can silently append to a pending review. The REST reply path was tested on GitHub.com and
 GHES 3.16.1. On other releases the server's behavior if a pending review appears between the final check
 and the POST is unverified. A reply receipt without a confirming snapshot does not prove publication.
 
 `PullRequestReviewWriteResult` includes `snapshot` only after a separate read confirms the change. A
+submission containing file comments also requires a matching summary and a published root for each
+subject, path and comment body under the returned review ID before Core includes the snapshot. A
 confirmed receipt survives failed or lagging reads. If the credential changed, `credentialChanged: true`
 suppresses the snapshot. Refresh under the current credential. After a lost response Core checks the
 target state for resolution and dismissal. A matching body alone cannot identify a submission or reply.
@@ -2275,17 +2313,17 @@ On `outcome-unknown`, reconcile by reading before offering another attempt. Neve
 Other failures include `pending-review`, `pending-review-changed`, `target-changed`, `account-mismatch`, `no-connection`, `invalid-input`, `blocked`,
 `forbidden`, `not-found`, `rate-limit` and `unknown`. GitHub can hide inaccessible resources behind a 404.
 After local validation, `invalid-input` can mean GitHub rejected the request, for example when a force-push
-removed the reviewed commit or GitHub rejected an inline anchor. Refresh the pull request and diff before
+removed the reviewed commit or GitHub rejected an anchor. Refresh the pull request and diff before
 asking the viewer to confirm another attempt.
 
 **Token permissions.** The table uses the corresponding REST permissions for GraphQL where available.
 Thread resolution has no REST equivalent. Its write permission is an estimate. Check GitHub's returned
-viewer flags and handle refusals. Inline validation also requires access to repository contents.
+viewer flags and handle refusals. File and line validation also require access to repository contents.
 
 | Operation                          | GitHub call                                                                  | Classic PAT or OAuth                            | Fine-grained PAT                |
 | ---------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
 | Read reviews and threads           | GraphQL `reviews`, `reviewThreads`, `comments`                               | `repo` for private repositories                 | Pull requests read              |
-| Validate inline anchors            | REST `GET /repositories/{id}/compare/{base}...{head}`                        | `repo` for private repositories                 | Contents read                   |
+| Validate file and line anchors     | REST `GET /repositories/{id}/compare/{base}...{head}`                        | `repo` for private repositories                 | Contents read                   |
 | Start or submit review             | GraphQL `addPullRequestReview`                                               | `repo` or `public_repo` for public repositories | Pull requests write             |
 | Save summary                       | GraphQL `updatePullRequestReview`                                            | `repo` or `public_repo` for public repositories | Pull requests write             |
 | Add draft thread or reply          | GraphQL `addPullRequestReviewThread` or `addPullRequestReviewThreadReply`    | `repo` or `public_repo` for public repositories | Pull requests write             |

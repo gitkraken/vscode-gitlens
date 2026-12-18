@@ -50,6 +50,7 @@ import {
 	type PullRequestDiffFile,
 	type PullRequestDiffOptions,
 	type PullRequestDiffResult,
+	type PullRequestReviewFileComment,
 	type PullRequestReviewWriteOptions,
 	type RefSet,
 	type Sources,
@@ -224,13 +225,18 @@ async function main(): Promise<void> {
 			page: 1,
 			perPage: 30,
 		};
+		const fileComment: PullRequestReviewFileComment = {
+			subjectType: 'FILE',
+			path: 'image.png',
+			body: 'File feedback',
+		};
 		const review: PullRequestReviewWriteOptions = {
 			...target,
 			action: 'submit',
 			event: 'comment',
 			expectedBaseSha: options.baseSha,
 			expectedHeadSha: options.headSha,
-			comments: [{ path: 'file.ts', side: 'RIGHT', line: 1, body: 'Feedback' }],
+			comments: [fileComment, { path: 'file.ts', side: 'RIGHT', line: 1, body: 'Feedback' }],
 		};
 		try {
 			const diff: PullRequestDiffResult = await manager.getPullRequestDiff(options);
