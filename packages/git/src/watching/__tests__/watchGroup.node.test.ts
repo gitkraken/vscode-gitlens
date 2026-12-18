@@ -3280,6 +3280,36 @@ describe('WatchGroup', () => {
 			});
 		}
 
+		it('distinguishes a probed ref change from the native report of the same ref', async () => {
+			const ref = 'refs/heads/main';
+			const path = `/repo/.git/${ref}`;
+			const fs = createFs(repoFiles.map(f => `/repo/.git/${f}`));
+			const { factory, watchers } = createMockFactory(() => 'unwatchable');
+			using poller = new GitDirPoller({
+				stat: fs.stat,
+				intervalMs: 0,
+				activeCheckMs: 60_000,
+				isActive: () => true,
+			});
+			using group = new WatchGroup('/repo/.git', factory, poller);
+			const source: (boolean | undefined)[] = [];
+			group.addSession('/repo', standardGitDir('/repo/.git'), {
+				getProbeRefs: () => [ref],
+				onRepoChanged: (_path, _changes, name, _overflow, _branches, _worktree, polled) => {
+					if (name === ref) {
+						source.push(polled);
+					}
+				},
+			});
+			await poller.tick();
+			source.length = 0;
+			fs.touch(path);
+			await poller.tick();
+			watchers[0].fire({ path: path, reason: 'change' });
+
+			assert.deepStrictEqual(source, [true, undefined]);
+		});
+
 		it('reports a moved logs/HEAD as HEAD, naming it', async () => {
 			const { group, poller, fs, log } = createPolledStandardRepo('unwatchable');
 			await poller.tick();
