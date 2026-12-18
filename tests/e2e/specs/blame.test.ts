@@ -9,7 +9,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import * as path from 'node:path';
 import * as process from 'node:process';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
+import { MaxTimeout } from '../timeouts.js';
 
 // ---------------------------------------------------------------------------
 // Small-file blame tests

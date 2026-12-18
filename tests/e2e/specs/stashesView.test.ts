@@ -5,8 +5,9 @@ import * as process from 'node:process';
 import { promisify } from 'node:util';
 import type { Locator, Page } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import { withoutSignInSecrets } from '../fixtures/gkSignIn.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const execFileAsync = promisify(execFile);
 

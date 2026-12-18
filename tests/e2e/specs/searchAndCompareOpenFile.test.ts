@@ -14,7 +14,8 @@
  */
 import * as process from 'node:process';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, DefaultTimeout, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
+import { DefaultTimeout, MaxTimeout } from '../timeouts.js';
 
 /** `count` lines, `line N`, with ` changed` appended to `changedLine` (1-based) */
 function lines(count: number, changedLine?: number): string {

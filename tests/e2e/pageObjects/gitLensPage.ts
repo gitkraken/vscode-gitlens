@@ -1,7 +1,7 @@
 import type { FrameLocator, Locator } from '@playwright/test';
 import { expect } from '@playwright/test';
 import type { AccountStatus, SimulationState } from '../../../src/plus/gk/__debug__accountDebug.js';
-import { MaxTimeout, ShortTimeout } from '../baseTest.js';
+import { MaxTimeout, ShortTimeout } from '../timeouts.js';
 import { VSCodePage } from './vscodePage.js';
 
 export type FileAnnotationGlyph = { lineNumber: number; line: string; decoration: string; fill: string };

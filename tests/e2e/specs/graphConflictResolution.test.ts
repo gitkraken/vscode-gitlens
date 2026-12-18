@@ -29,7 +29,7 @@
 import * as process from 'node:process';
 import type { FrameLocator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, DefaultTimeout, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import {
 	dismissCommitHover,
 	ensureGraphRowsRendered,
@@ -37,6 +37,7 @@ import {
 	scrollDetailsToFileTree,
 	widenSideBarForGraph,
 } from '../graphHelpers.js';
+import { DefaultTimeout, MaxTimeout } from '../timeouts.js';
 
 const uncommittedSha = '0000000000000000000000000000000000000000';
 

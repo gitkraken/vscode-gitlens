@@ -31,7 +31,7 @@
  */
 import * as path from 'node:path';
 import * as process from 'node:process';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import { ensureGraphRowsRendered } from '../graphHelpers.js';
 import {
 	branchPill,
@@ -42,6 +42,7 @@ import {
 	reloadGraphWebview,
 	unscopeWorktreeButton,
 } from '../graphScopeHelpers.js';
+import { MaxTimeout } from '../timeouts.js';
 
 /** The main checkout the test window is opened on — the graph's home. */
 let homePath: string;

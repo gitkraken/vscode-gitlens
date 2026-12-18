@@ -3,7 +3,7 @@ import * as process from 'node:process';
 import type { FrameLocator, Locator } from '@playwright/test';
 import type { AccountStatus, SimulationState } from '../../../src/plus/gk/__debug__accountDebug.js';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import { gitlensLogFiles } from '../fixtures/testRepository.js';
 import {
 	ensureGraphDetailsPanelOpen,
@@ -11,6 +11,7 @@ import {
 	waitForGraphRowsRendered,
 	widenSideBarForGraph,
 } from '../graphHelpers.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const partiallyStagedFile = 'notes.txt';
 const committedFile = 'feature.ts';

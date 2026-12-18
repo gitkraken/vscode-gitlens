@@ -1,7 +1,8 @@
 import type { FrameLocator, Locator } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { VSCodeInstance } from './baseTest.js';
-import { expect, MaxTimeout } from './baseTest.js';
 import { ensureGraphRowsRendered, widenSideBarForGraph } from './graphHelpers.js';
+import { MaxTimeout } from './timeouts.js';
 
 /**
  * Locators and gestures for the Commit Graph's two independent worktree states — SCOPE (the worktree

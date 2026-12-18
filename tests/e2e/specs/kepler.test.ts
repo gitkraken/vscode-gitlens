@@ -28,7 +28,8 @@ import { basename, resolve } from 'node:path';
 import * as process from 'node:process';
 import type { Locator, Page } from '@playwright/test';
 import { getKeplerInstallPaths, getKeplerProductName } from '../../../src/plus/kepler/keplerProviders.js';
-import { expect, MaxTimeout, test } from '../baseTest.js';
+import { expect, test } from '../baseTest.js';
+import { MaxTimeout } from '../timeouts.js';
 
 /** The gate reads the `production` channel here: the override needs a pre-release or Development host. */
 const channel = 'production';
