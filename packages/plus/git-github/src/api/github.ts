@@ -120,8 +120,13 @@ import {
 	toGitHubIssueSearchSlideQualifier,
 	toGitHubIssueSortQualifier,
 } from './issueSearchQuery.js';
-import type { GitHubIssueMutation, IssueWriteResult } from './issueWrites.js';
-import { mutateGitHubIssue } from './issueWrites.js';
+import type {
+	GitHubIssueAddress,
+	GitHubIssueAssigneeTarget,
+	GitHubIssueMutation,
+	IssueWriteResult,
+} from './issueWrites.js';
+import { mutateGitHubIssue, readGitHubIssueAssignees } from './issueWrites.js';
 import type { GitHubPullRequestActivityTarget } from './pullRequestActivity.js';
 import { readGitHubPullRequestActivity } from './pullRequestActivity.js';
 import type {
@@ -3871,6 +3876,18 @@ export class GitHubApi {
 			}, ms);
 			signal?.addEventListener('abort', onAbort, { once: true });
 		});
+	}
+
+	getIssueAssignees(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		input: GitHubIssueAddress,
+		onUnauthorized: () => void,
+	): Promise<GitHubIssueAssigneeTarget> {
+		return readGitHubIssueAssignees(
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			input,
+		);
 	}
 
 	async mutateIssue(

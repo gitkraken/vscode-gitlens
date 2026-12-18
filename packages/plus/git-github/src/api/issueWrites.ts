@@ -5,7 +5,8 @@ import { RequestRateLimitError } from '@gitlens/git/errors.js';
 
 type GitHubIssueWriteTarget = { owner: string; repo: string };
 
-export type GitHubIssueDelete = GitHubIssueWriteTarget & { number: number; expectedNodeId: string };
+export type GitHubIssueAddress = GitHubIssueWriteTarget & { number: number; expectedNodeId?: string };
+export type GitHubIssueDelete = GitHubIssueAddress & { expectedNodeId: string };
 
 export type GitHubIssueWrite =
 	| (GitHubIssueWriteTarget & { action: 'create'; title: string; body?: string })
@@ -74,28 +75,42 @@ type RepositoryNode = {
 
 type WriteTarget = {
 	repository: RepositoryNode | null;
-	node?: (IssueNode & { __typename: string; viewerCanDelete?: boolean }) | null;
+	node?:
+		| (IssueNode & {
+				__typename: string;
+				viewerCanDelete?: boolean;
+				assignees?: { nodes: { id: string; login: string }[]; totalCount: number };
+		  })
+		| null;
 };
+
+export function isGitHubIssueRepository(input: GitHubIssueWriteTarget): boolean {
+	return (
+		typeof input.owner === 'string' &&
+		/^[a-z\d_-]+$/i.test(input.owner) &&
+		typeof input.repo === 'string' &&
+		/^[a-z\d._-]+$/i.test(input.repo) &&
+		input.repo !== '.' &&
+		input.repo !== '..'
+	);
+}
+
+export function isValidGitHubIssueAddress(input: GitHubIssueAddress): boolean {
+	return (
+		isGitHubIssueRepository(input) &&
+		Number.isInteger(input.number) &&
+		input.number > 0 &&
+		input.number <= 2147483647 &&
+		(input.expectedNodeId === undefined ||
+			(typeof input.expectedNodeId === 'string' && input.expectedNodeId.trim().length > 0))
+	);
+}
 
 export function isValidGitHubIssueMutation(input: GitHubIssueMutation): boolean {
 	if (
-		typeof input.owner !== 'string' ||
-		!/^[a-z\d_-]+$/i.test(input.owner) ||
-		typeof input.repo !== 'string' ||
-		!/^[a-z\d._-]+$/i.test(input.repo) ||
-		input.repo === '.' ||
-		input.repo === '..'
-	) {
-		return false;
-	}
-
-	if (
-		input.action !== 'create' &&
-		(!Number.isInteger(input.number) ||
-			input.number < 1 ||
-			input.number > 2147483647 ||
-			typeof input.expectedNodeId !== 'string' ||
-			!input.expectedNodeId.trim())
+		input.action === 'create'
+			? !isGitHubIssueRepository(input)
+			: input.expectedNodeId === undefined || !isValidGitHubIssueAddress(input)
 	) {
 		return false;
 	}
@@ -173,6 +188,105 @@ export function issueWriteFailure(ex: unknown): Extract<IssueWriteResult, { ok: 
 	return { ok: false, reason: 'unknown' };
 }
 
+async function readIssueTarget(graphql: GraphqlRequest, input: GitHubIssueAddress, extraFields: string) {
+	const { owner, repo, expectedNodeId } = input;
+	const fields = `__typename ... on Issue { ${issueFields} ${extraFields} }`;
+	if (expectedNodeId === undefined) {
+		const result = await graphql<{ repository: (RepositoryNode & { issue: WriteTarget['node'] }) | null }>(
+			`query IssueByNumber($owner: String!, $repo: String!, $number: Int!) {
+				repository(owner: $owner, name: $repo, followRenames: false) {
+					id hasIssuesEnabled isArchived
+					issue(number: $number) { ${fields} }
+				}
+			}`,
+			{ owner: owner, repo: repo, number: input.number },
+		);
+		return { repository: result?.repository ?? null, node: result?.repository?.issue };
+	}
+
+	return graphql<WriteTarget>(
+		`query IssueWriteTarget($owner: String!, $repo: String!, $expectedNodeId: ID!) {
+			repository(owner: $owner, name: $repo, followRenames: false) {
+				id hasIssuesEnabled isArchived
+			}
+			node(id: $expectedNodeId) { ${fields} }
+		}`,
+		{ owner: owner, repo: repo, expectedNodeId: expectedNodeId },
+	);
+}
+
+function matchIssue(target: WriteTarget | undefined, input: GitHubIssueAddress, origin?: string) {
+	const { owner, repo } = input;
+	const issue = target?.node;
+	const repository = target?.repository;
+	if (
+		repository == null ||
+		issue?.__typename !== 'Issue' ||
+		!isGitHubWriteUrlOnInstallation(issue.url, origin) ||
+		issue.number !== input.number ||
+		issue.repository.id !== repository.id ||
+		issue.repository.owner.login.toLowerCase() !== owner.toLowerCase() ||
+		issue.repository.name.toLowerCase() !== repo.toLowerCase()
+	) {
+		return undefined;
+	}
+
+	return issue;
+}
+
+export type GitHubIssueAssigneeTarget =
+	| {
+			ok: true;
+			issue: Extract<IssueWriteResult, { ok: true }>['issue'];
+			repositoryNodeId: string;
+			assignees: { login: string; nodeId: string }[];
+	  }
+	| Extract<IssueWriteResult, { ok: false }>;
+
+export async function readGitHubIssueAssignees(
+	graphql: GraphqlRequest,
+	input: GitHubIssueAddress,
+): Promise<GitHubIssueAssigneeTarget> {
+	const target = await readIssueTarget(graphql, input, 'assignees(first: 10) { totalCount nodes { id login } }');
+	const issue = matchIssue(target, input, 'https://github.com');
+	if (
+		issue == null ||
+		target?.repository == null ||
+		issue.url.toLowerCase() !==
+			`https://github.com/${input.owner}/${input.repo}/issues/${input.number}`.toLowerCase()
+	) {
+		return { ok: false, reason: 'not-found' };
+	}
+
+	if (target.repository.isArchived) return { ok: false, reason: 'forbidden' };
+	if (!target.repository.hasIssuesEnabled) return { ok: false, reason: 'unsupported' };
+
+	const current = issue.assignees;
+	if (
+		typeof issue.id !== 'string' ||
+		!issue.id.trim() ||
+		typeof issue.repository.id !== 'string' ||
+		!issue.repository.id.trim() ||
+		!Array.isArray(current?.nodes) ||
+		current.nodes.length !== current.totalCount ||
+		current.nodes.some(
+			user =>
+				typeof user?.id !== 'string' || !user.id.trim() || typeof user.login !== 'string' || !user.login.trim(),
+		) ||
+		new Set(current.nodes.map(user => user.id)).size !== current.totalCount ||
+		new Set(current.nodes.map(user => user.login.toLowerCase())).size !== current.totalCount
+	) {
+		return { ok: false, reason: 'unknown' };
+	}
+
+	return {
+		ok: true,
+		issue: toIssueWriteResult(issue).issue,
+		repositoryNodeId: issue.repository.id,
+		assignees: current.nodes.map(user => ({ login: user.login, nodeId: user.id })),
+	};
+}
+
 export async function mutateGitHubIssue(
 	input: GitHubIssueMutation,
 	graphql: GraphqlRequest,
@@ -200,25 +314,7 @@ export async function mutateGitHubIssue(
 						`,
 						{ owner: owner, repo: repo },
 					)
-				: await graphql<WriteTarget>(
-						`query IssueWriteTarget($owner: String!, $repo: String!, $expectedNodeId: ID!) {
-							repository(owner: $owner, name: $repo, followRenames: false) {
-								id hasIssuesEnabled isArchived
-							}
-							node(id: $expectedNodeId) {
-								__typename
-								... on Issue {
-									${issueFields}
-									${checkDelete ? 'viewerCanDelete' : ''}
-								}
-							}
-						}`,
-						{
-							owner: owner,
-							repo: repo,
-							expectedNodeId: input.expectedNodeId,
-						},
-					);
+				: await readIssueTarget(graphql, input, checkDelete ? 'viewerCanDelete' : '');
 		const repository = target?.repository;
 		if (repository == null) return { ok: false, reason: 'not-found' };
 		if (repository.isArchived) return { ok: false, reason: 'forbidden' };
@@ -242,17 +338,8 @@ export async function mutateGitHubIssue(
 			);
 		}
 
-		const issue = target?.node;
-		if (
-			issue?.__typename !== 'Issue' ||
-			!isGitHubWriteUrlOnInstallation(issue.url, origin) ||
-			issue.number !== input.number ||
-			issue.repository.id !== repository.id ||
-			issue.repository.owner.login.toLowerCase() !== owner.toLowerCase() ||
-			issue.repository.name.toLowerCase() !== repo.toLowerCase()
-		) {
-			return { ok: false, reason: 'not-found' };
-		}
+		const issue = matchIssue(target, input, origin);
+		if (issue == null) return { ok: false, reason: 'not-found' };
 
 		if (checkDelete && issue.viewerCanDelete !== true) return { ok: false, reason: 'forbidden' };
 
@@ -368,7 +455,10 @@ export function isGitHubWriteUrlOnInstallation(value: unknown, origin: string | 
 	);
 }
 
-function toIssueWriteResult(issue: IssueNode, deletedFromDifferentRepository = false): IssueWriteResult {
+function toIssueWriteResult(
+	issue: IssueNode,
+	deletedFromDifferentRepository = false,
+): Extract<IssueWriteResult, { ok: true }> {
 	return {
 		ok: true,
 		...(deletedFromDifferentRepository && { deletedFromDifferentRepository: true }),

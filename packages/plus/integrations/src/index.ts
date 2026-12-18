@@ -65,6 +65,15 @@ export type {
 	PullRequestWriteTargetOptions,
 } from './manager.js';
 export type {
+	GitHubIssueAssignableUsersOptions,
+	GitHubIssueAssignableUsersResult,
+	GitHubIssueAssignee,
+	GitHubIssueAssigneeFailure,
+	GitHubIssueAssigneesResolveOptions,
+	GitHubIssueAssigneesResult,
+	GitHubIssueAssigneesWriteOptions,
+} from './models/githubIssueAssignees.js';
+export type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
 	GitLabIssueDeleteOptions,

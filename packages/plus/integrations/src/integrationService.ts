@@ -144,6 +144,13 @@ import type {
 } from './models/bitbucketServerPullRequestWrites.js';
 import type { GitHostIntegration } from './models/gitHostIntegration.js';
 import type {
+	GitHubIssueAssignableUsersOptions,
+	GitHubIssueAssignableUsersResult,
+	GitHubIssueAssigneesResolveOptions,
+	GitHubIssueAssigneesResult,
+	GitHubIssueAssigneesWriteOptions,
+} from './models/githubIssueAssignees.js';
+import type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
 	GitLabIssueDeleteOptions,
@@ -2561,7 +2568,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		if (options == null) return { ok: false, reason: 'invalid-input' };
 
 		const input = structuredClone(options);
-		const target = await this.getIssueRelationshipConnection(input, isHostSessionCurrent);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		return target.ok ? target.integration.getIssueRelationships(input, target.isCurrent, captureCurrency) : target;
 	}
 
@@ -2579,13 +2586,13 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			return { ok: false, reason: 'invalid-input', mutationDispatched: false, outcome: 'not-sent' };
 		}
 
-		const target = await this.getIssueRelationshipConnection(input, isHostSessionCurrent);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		return target.ok
 			? target.integration.writeIssueRelationship(input, target.isCurrent, captureCurrency)
 			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
 	}
 
-	private async getIssueRelationshipConnection(
+	private async getGitHubIssueConnection(
 		options: Pick<IssueRelationshipsOptions, 'providerId' | 'connectionId' | 'expectedLogin'>,
 		isHostSessionCurrent?: () => boolean,
 	) {
@@ -2610,6 +2617,58 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			integration: target.integration,
 			isCurrent: () => selectionCurrent() && (isHostSessionCurrent == null || isHostSessionCurrent()),
 		} as const;
+	}
+
+	listGitHubIssueAssignableUsers(
+		options: GitHubIssueAssignableUsersOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueAssignableUsersResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withAssigneeSession(input, isCurrent, captureCurrency, api => api.list(input)),
+		);
+	}
+
+	resolveGitHubIssueAssignees(
+		options: GitHubIssueAssigneesResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueAssigneesResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withAssigneeSession(input, isCurrent, captureCurrency, api => api.resolve(input)),
+		);
+	}
+
+	writeGitHubIssueAssignees(
+		options: GitHubIssueAssigneesWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueAssigneesResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withAssigneeSession(input, isCurrent, captureCurrency, api => api.write(input)),
+		);
+	}
+
+	private async withGitHubIssueConnection<
+		T extends
+			| GitHubIssueAssignableUsersOptions
+			| GitHubIssueAssigneesResolveOptions
+			| GitHubIssueAssigneesWriteOptions,
+		R extends GitHubIssueAssignableUsersResult | GitHubIssueAssigneesResult,
+	>(
+		options: T,
+		isHostSessionCurrent: (() => boolean) | undefined,
+		run: (integration: GitHubIntegration, input: T, isCurrent: () => boolean) => Promise<R>,
+	): Promise<R | Extract<GitHubIssueAssigneesResult, { ok: false }>> {
+		if (options == null || typeof options.expectedLogin !== 'string') {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false };
+		}
+
+		const input = structuredClone(options);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		if (!target.ok) return { ...target, mutationDispatched: false };
+
+		return run(target.integration, input, target.isCurrent);
 	}
 
 	async writeIssue(options: IssueWriteOptions): Promise<IssueWriteResult> {

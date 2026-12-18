@@ -995,6 +995,34 @@ An `ok: false` result contains a typed reason. GitHub can report inaccessible pr
 before the response was lost. For an Enterprise failure with `mutationDispatched: false`, Core stopped
 before sending a mutation.
 
+### GitHub.com issue assignees
+
+Use the selected GitHub.com `providerId`, `connectionId`, `expectedLogin`, `owner`, and `repo` on all three
+calls. Core checks the viewer with the selected credential. Each success includes a `connectionProof` and
+`repositoryNodeId`. Return these as `expectedConnectionProof` and `expectedRepositoryNodeId` when continuing
+a list or submitting an approved change. A manager restart or credential change invalidates the proof.
+As with issue relationships, the optional second argument checks whether the host selection is current,
+and the third captures a function the host can use to check it again before showing results.
+
+1. Call `listGitHubIssueAssignableUsers` with an optional `query` and `limit` (1 to 100). Each entry in
+   `users` has a GitHub `login` and a GraphQL `nodeId`. Pass `nextCursor` as `cursor` with the same query,
+   connection proof, and repository ID for the next page.
+2. Call `resolveGitHubIssueAssignees` with the issue `number` and, when available, `expectedNodeId` from
+   the issue read or creation receipt. This returns the canonical `issue` snapshot and its current
+   `assignees`. Include `action` (`add` or `remove`) and one to ten unique `logins` to resolve `selected`
+   for approval. Additions require an exact login match among assignable users. Removals use the current
+   assignees, including people who no longer appear in the candidate list.
+3. Call `writeGitHubIssueAssignees` with the same scope, both pins, `number`, `expectedNodeId` set to
+   `issue.nodeId`, the approved `action`, and the approved `selected` accounts as `assignees`. Core
+   rechecks the selection and sends at most one additive or subtractive mutation. An already satisfied
+   addition succeeds without a mutation. GitHub allows [ten assignees per issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/assigning-issues-and-pull-requests-to-other-github-users).
+   A successful write returns the issue and all assignees confirmed by a fresh read.
+
+The operation returns `no-connection` if the account differs, `not-assignable` for an unavailable addition,
+and `not-assigned` for a removal that no longer matches. Other failures use the issue write reasons.
+`mutationDispatched: false` means Core stopped before dispatch. For `unknown` without that flag, read the
+issue again before deciding what to do. Never replay an unconfirmed mutation automatically.
+
 ### GitLab issue writes
 
 For GitLab.com, use `providerId: GitCloudHostIntegrationId.GitLab` and
