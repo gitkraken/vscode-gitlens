@@ -2153,7 +2153,8 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 				const api = new GitHubIssueAssignees(
 					credential.proof,
 					isSessionCurrent,
-					input => github.getIssueAssignees(this, token, input, onUnauthorized),
+					(input, checkPermission) =>
+						github.getIssueAssignees(this, token, input, checkPermission, onUnauthorized),
 					input => providers.getGitHubIssueAssignableUsers(token.accessToken, input),
 					(action, issueId, ids) =>
 						providers.writeGitHubIssueAssignees(token.accessToken, action, issueId, ids, () => {
@@ -2168,7 +2169,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 				return disconnected;
 			}
 		} catch (ex) {
-			result = toAssigneeFailure(ex, dispatched);
+			result = toAssigneeFailure(ex, dispatched, onUnauthorized);
 		}
 
 		if (!(await isSessionCurrent().catch(() => false)) || !isCurrent()) {
@@ -2176,6 +2177,8 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		}
 		if (unauthorized) {
 			this.handleConnectionAuthenticationRejection(options.connectionId, true, credential.session.accessToken);
+			if (!result.ok && result.reason === 'no-connection') return result;
+
 			return dispatched ? uncertain : disconnected;
 		}
 

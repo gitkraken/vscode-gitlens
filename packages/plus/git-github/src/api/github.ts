@@ -3882,11 +3882,13 @@ export class GitHubApi {
 		provider: Provider,
 		token: GitHubTokenInfo,
 		input: GitHubIssueAddress,
+		checkPermission: boolean,
 		onUnauthorized: () => void,
 	): Promise<GitHubIssueAssigneeTarget> {
 		return readGitHubIssueAssignees(
 			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
 			input,
+			checkPermission,
 		);
 	}
 

@@ -1010,18 +1010,23 @@ and the third captures a function the host can use to check it again before show
 2. Call `resolveGitHubIssueAssignees` with the issue `number` and, when available, `expectedNodeId` from
    the issue read or creation receipt. This returns the canonical `issue` snapshot and its current
    `assignees`. Include `action` (`add` or `remove`) and one to ten unique `logins` to resolve `selected`
-   for approval. Additions require an exact login match among assignable users. Removals use the current
+   for approval. Core checks assignment permission when an action is requested. Additions require an
+   exact login match among assignable users. If a login search still has more results after ten pages
+   of up to 100 candidates, Core returns `unknown` without dispatching. Removals use the current
    assignees, including people who no longer appear in the candidate list.
 3. Call `writeGitHubIssueAssignees` with the same scope, both pins, `number`, `expectedNodeId` set to
    `issue.nodeId`, the approved `action`, and the approved `selected` accounts as `assignees`. Core
    rechecks the selection and sends at most one additive or subtractive mutation. An already satisfied
-   addition succeeds without a mutation. GitHub allows [ten assignees per issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/assigning-issues-and-pull-requests-to-other-github-users).
+   addition succeeds without a mutation only if all selected users are still assignable. GitHub allows [ten assignees per issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/assigning-issues-and-pull-requests-to-other-github-users).
    A successful write returns the issue and all assignees confirmed by a fresh read.
 
 The operation returns `no-connection` if the account differs, `not-assignable` for an unavailable addition,
 and `not-assigned` for a removal that no longer matches. Other failures use the issue write reasons.
 `mutationDispatched: false` means Core stopped before dispatch. For `unknown` without that flag, read the
-issue again before deciding what to do. Never replay an unconfirmed mutation automatically.
+issue again before deciding what to do. This includes a read that cannot confirm preservation of other
+assignees, even if a concurrent edit could explain the change. Never replay an unconfirmed mutation
+automatically. A rejected credential can be refreshed on a later operation. Resolve the selection again
+with the same account before submitting another change.
 
 ### GitLab issue writes
 

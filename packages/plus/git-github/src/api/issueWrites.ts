@@ -79,6 +79,7 @@ type WriteTarget = {
 		| (IssueNode & {
 				__typename: string;
 				viewerCanDelete?: boolean;
+				viewerCanAssign?: boolean;
 				assignees?: { nodes: { id: string; login: string }[]; totalCount: number };
 		  })
 		| null;
@@ -246,8 +247,13 @@ export type GitHubIssueAssigneeTarget =
 export async function readGitHubIssueAssignees(
 	graphql: GraphqlRequest,
 	input: GitHubIssueAddress,
+	checkPermission: boolean,
 ): Promise<GitHubIssueAssigneeTarget> {
-	const target = await readIssueTarget(graphql, input, 'assignees(first: 10) { totalCount nodes { id login } }');
+	const target = await readIssueTarget(
+		graphql,
+		input,
+		`${checkPermission ? 'viewerCanAssign' : ''} assignees(first: 10) { totalCount nodes { id login } }`,
+	);
 	const issue = matchIssue(target, input, 'https://github.com');
 	if (
 		issue == null ||
@@ -260,6 +266,10 @@ export async function readGitHubIssueAssignees(
 
 	if (target.repository.isArchived) return { ok: false, reason: 'forbidden' };
 	if (!target.repository.hasIssuesEnabled) return { ok: false, reason: 'unsupported' };
+
+	if (checkPermission && issue.viewerCanAssign !== true) {
+		return { ok: false, reason: issue.viewerCanAssign === false ? 'forbidden' : 'unknown' };
+	}
 
 	const current = issue.assignees;
 	if (

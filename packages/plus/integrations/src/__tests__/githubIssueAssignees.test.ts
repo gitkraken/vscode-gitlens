@@ -1,7 +1,9 @@
 import * as assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { readGitHubIssueAssignees } from '@gitlens/git-github/api/issueWrites.js';
+import { Emitter } from '@gitlens/utils/event.js';
 import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
+import type { IntegrationAuthenticationProvider } from '../authentication/integrationAuthenticationProvider.js';
 import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
 import type { GitHubIssueAssignee, GitHubIssueAssigneesWriteOptions } from '../index.js';
 import { createIntegrationManager } from '../index.js';
@@ -32,6 +34,7 @@ function fixture(current: GitHubIssueAssignee[] = [bob]) {
 		url: 'https://github.com/Org/Repo/issues/42',
 		count: undefined as number | undefined,
 		candidates: [alice],
+		endless: false,
 		dispatches: [] as { action: string; id: string; ids: string[] }[],
 		queries: [] as { query?: string; cursor?: string }[],
 		after: [alice, bob],
@@ -39,35 +42,41 @@ function fixture(current: GitHubIssueAssignee[] = [bob]) {
 	const api = new GitHubIssueAssignees(
 		'proof',
 		async () => state.session,
-		async input =>
-			readGitHubIssueAssignees(async <T>(query: string) => {
-				assert.match(query, /followRenames: false/);
-				assert.match(query, /assignees\(first: 10\)/);
-				const response = {
-					repository: { id: state.repositoryNodeId, isArchived: false, hasIssuesEnabled: true },
-					node: {
-						__typename: state.typename,
-						id: 'I_42',
-						number: 42,
-						url: state.url,
-						title: 'Task',
-						body: 'Body',
-						state: 'OPEN',
-						repository: { id: 'R_12', name: 'Repo', owner: { login: 'Org' } },
-						assignees: {
-							totalCount: state.count ?? state.current.length,
-							nodes: state.current.map(user => ({ id: user.nodeId, login: user.login })),
+		async (input, checkPermission) =>
+			readGitHubIssueAssignees(
+				async <T>(query: string) => {
+					assert.equal(query.includes('viewerCanAssign'), checkPermission);
+					assert.match(query, /followRenames: false/);
+					assert.match(query, /assignees\(first: 10\)/);
+					const response = {
+						repository: { id: state.repositoryNodeId, isArchived: false, hasIssuesEnabled: true },
+						node: {
+							__typename: state.typename,
+							viewerCanAssign: true,
+							id: 'I_42',
+							number: 42,
+							url: state.url,
+							title: 'Task',
+							body: 'Body',
+							state: 'OPEN',
+							repository: { id: 'R_12', name: 'Repo', owner: { login: 'Org' } },
+							assignees: {
+								totalCount: state.count ?? state.current.length,
+								nodes: state.current.map(user => ({ id: user.nodeId, login: user.login })),
+							},
 						},
-					},
-				};
-				return response as T;
-			}, input),
+					};
+					return response as T;
+				},
+				input,
+				checkPermission,
+			),
 		async options => {
 			state.queries.push({ query: options.query, cursor: options.cursor });
 			return {
 				repositoryNodeId: state.pageRepository,
 				users: options.cursor == null ? [{ login: 'AliceOther', nodeId: 'U_3' }] : state.candidates,
-				nextCursor: options.cursor == null ? 'more' : undefined,
+				nextCursor: state.endless ? String(state.queries.length) : options.cursor == null ? 'more' : undefined,
 			};
 		},
 		async (action, id, ids) => {
@@ -168,6 +177,35 @@ suite('GitHub issue assignee selection', () => {
 		assert.deepEqual(state.dispatches, []);
 	});
 
+	test('stops an unbounded candidate search without ruling out the requested login', async () => {
+		const { api, state } = fixture();
+		state.candidates = [bob];
+		state.endless = true;
+		assert.deepEqual(await api.write(add), { ok: false, reason: 'unknown', mutationDispatched: false });
+		assert.equal(state.queries.length, 10);
+		assert.deepEqual(state.dispatches, []);
+	});
+
+	test('rejects holes in logins and selected accounts before lookup', async () => {
+		const { api, state } = fixture();
+		const logins: string[] = [];
+		logins[1] = 'Alice';
+		const assignees: GitHubIssueAssignee[] = [];
+		assignees[1] = alice;
+		const invalid = { ok: false, reason: 'invalid-input', mutationDispatched: false };
+		assert.deepEqual(await api.resolve({ ...issue, action: 'add', logins: logins }), invalid);
+		assert.deepEqual(await api.write({ ...add, assignees: assignees }), invalid);
+		assert.deepEqual(state.queries, []);
+		assert.deepEqual(state.dispatches, []);
+	});
+
+	test('requires assignability even for an already satisfied addition', async () => {
+		const { api, state } = fixture([alice]);
+		state.candidates = [];
+		assert.deepEqual(await api.write(add), { ok: false, reason: 'not-assignable', mutationDispatched: false });
+		assert.deepEqual(state.dispatches, []);
+	});
+
 	test('counts distinct resulting assignees and skips an already satisfied add', async () => {
 		const { api, state } = fixture(
 			Array.from({ length: 10 }, (_, i) => ({ login: `user${i}`, nodeId: `U_a${i}` })),
@@ -188,7 +226,7 @@ suite('GitHub issue assignee selection', () => {
 	}
 });
 
-async function setup() {
+async function setup(host?: IntegrationAuthenticationProvider) {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
 	const store = async (id: string, token: string) =>
@@ -205,6 +243,7 @@ async function setup() {
 	await store(scope.connectionId, 'selected-token');
 	const node = {
 		__typename: 'Issue',
+		viewerCanAssign: true,
 		id: issue.expectedNodeId,
 		number: issue.number,
 		url: 'https://github.com/Org/Repo/issues/42',
@@ -237,7 +276,10 @@ async function setup() {
 		return state.respond(query, variables);
 	};
 	const requests = recordHttpRequests(runtime.http);
-	const manager = createIntegrationManager(runtime);
+	const manager = createIntegrationManager({
+		...runtime,
+		hooks: { ...runtime.hooks, createAuthenticationProvider: async () => host },
+	});
 	return {
 		manager: manager,
 		state: state,
@@ -276,6 +318,103 @@ function candidates(next = false) {
 }
 
 suite('IntegrationManager GitHub issue assignees', () => {
+	test('reads current assignees but refuses selection and dispatch when the viewer cannot assign', async () => {
+		const ctx = await setup();
+		try {
+			ctx.state.node.viewerCanAssign = false;
+			const current = await ctx.manager.resolveGitHubIssueAssignees(issue);
+			assert.ok(current.ok);
+			assert.deepEqual(current.assignees, [bob]);
+			const denied = { ok: false, reason: 'forbidden', mutationDispatched: false };
+			const selection = await ctx.manager.resolveGitHubIssueAssignees({
+				...issue,
+				action: 'add',
+				logins: ['alice'],
+			});
+			assert.deepEqual(selection, denied);
+			const write = await ctx.manager.writeGitHubIssueAssignees({
+				...issue,
+				action: 'remove',
+				assignees: [bob],
+				expectedRepositoryNodeId: current.repositoryNodeId,
+				expectedConnectionProof: current.connectionProof,
+			});
+			assert.deepEqual(write, denied);
+			assert.ok(ctx.requests.every(request => request.intent == null));
+			assert.equal(
+				ctx.requests.filter(request => graphqlOperation(request).includes('viewerCanAssign')).length,
+				2,
+			);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	for (const source of ['list', 'write']) {
+		test(`recovers an SDK ${source} 401 only on the next operation and rejects the previous approval`, async () => {
+			const changes = new Emitter<void>();
+			let refreshes = 0;
+			const ctx = await setup({
+				onDidChange: changes.event,
+				getSession: async (_descriptor, options) => {
+					if (options?.refreshRejectedToken) {
+						refreshes++;
+						changes.fire();
+					}
+					return {
+						id: scope.connectionId,
+						accessToken: refreshes ? 'renewed' : 'selected-token',
+						domain: 'github.com',
+						account: { id: 'viewer', label: 'viewer' },
+						scopes: ['repo'],
+						cloud: true,
+						type: 'oauth',
+					};
+				},
+				deleteSession: async () => {},
+				deleteAllSessions: async () => {},
+				dispose: () => changes.dispose(),
+			});
+			try {
+				const selected = await ctx.manager.resolveGitHubIssueAssignees(issue);
+				assert.ok(selected.ok);
+				const removal: GitHubIssueAssigneesWriteOptions = {
+					...issue,
+					action: 'remove',
+					assignees: [bob],
+					expectedRepositoryNodeId: selected.repositoryNodeId,
+					expectedConnectionProof: selected.connectionProof,
+				};
+				ctx.state.respond = () => Response.json({}, { status: 401 });
+				const result =
+					source === 'write'
+						? await ctx.manager.writeGitHubIssueAssignees(removal)
+						: await ctx.manager.listGitHubIssueAssignableUsers(scope);
+				assert.deepEqual(result, {
+					ok: false,
+					reason: 'no-connection',
+					...(source === 'list' && { mutationDispatched: false }),
+				});
+				assert.equal(refreshes, 0);
+				assert.deepEqual(await ctx.manager.writeGitHubIssueAssignees(removal), {
+					ok: false,
+					reason: 'no-connection',
+					mutationDispatched: false,
+				});
+				assert.equal(refreshes, 1);
+				const next = await ctx.manager.resolveGitHubIssueAssignees(issue);
+				assert.ok(next.ok && next.connectionProof !== selected.connectionProof);
+				assert.equal(new Headers(ctx.requests.at(-1)?.init?.headers).get('authorization'), 'token renewed');
+				assert.equal(
+					ctx.requests.filter(request => request.intent === 'mutation').length,
+					source === 'write' ? 1 : 0,
+				);
+			} finally {
+				ctx.dispose();
+			}
+		});
+	}
+
 	test('lists and edits through the selected SDK transport with one read-confirmed dispatch per change', async () => {
 		const ctx = await setup();
 		const variables: unknown[] = [];

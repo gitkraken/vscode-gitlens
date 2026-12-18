@@ -20,6 +20,8 @@ import { AnonymousResponseError, getProviderResponseBodyMessage } from '../provi
 type Page = { repositoryNodeId: string; users: GitHubIssueAssignee[]; nextCursor?: string };
 type Target = GitHubIssueAssigneesResolveOptions | GitHubIssueAssigneesWriteOptions;
 
+const maxCandidatePages = 10;
+
 function validId(value: unknown): value is string {
 	return typeof value === 'string' && value.length > 0 && value.trim() === value;
 }
@@ -29,7 +31,7 @@ function validLogins(logins: string[]): boolean {
 		Array.isArray(logins) &&
 		logins.length > 0 &&
 		logins.length <= 10 &&
-		logins.every(login => validId(login) && !/\s/.test(login)) &&
+		[...logins].every(login => validId(login) && !/\s/.test(login)) &&
 		new Set(logins.map(login => login.toLowerCase())).size === logins.length
 	);
 }
@@ -42,7 +44,11 @@ function failure(reason: GitHubIssueAssigneeFailure['reason']): GitHubIssueAssig
 	return { ok: false, reason: reason, mutationDispatched: false };
 }
 
-export function toAssigneeFailure(ex: unknown, dispatched: boolean): GitHubIssueAssigneeFailure {
+export function toAssigneeFailure(
+	ex: unknown,
+	dispatched: boolean,
+	onUnauthorized: () => void,
+): GitHubIssueAssigneeFailure {
 	const error = ex as
 		| {
 				response?: { status?: number; headers?: ResponseHeaders; body?: unknown };
@@ -55,6 +61,10 @@ export function toAssigneeFailure(ex: unknown, dispatched: boolean): GitHubIssue
 	let reason = issueWriteFailure(ex).reason;
 	if (dispatched && errors.some(item => item?.path != null && item.path.length > 1)) {
 		return { ok: false, reason: 'unknown' };
+	}
+
+	if (status === 401) {
+		onUnauthorized();
 	}
 
 	if (status === 401 || AnonymousResponseError.is(ex)) {
@@ -92,7 +102,10 @@ export class GitHubIssueAssignees {
 	constructor(
 		private readonly connectionProof: string,
 		private readonly isCurrent: () => Promise<boolean>,
-		private readonly readIssue: (input: GitHubIssueAddress) => Promise<GitHubIssueAssigneeTarget>,
+		private readonly readIssue: (
+			input: GitHubIssueAddress,
+			checkPermission: boolean,
+		) => Promise<GitHubIssueAssigneeTarget>,
 		private readonly readPage: (
 			options: Pick<GitHubIssueAssignableUsersOptions, 'owner' | 'repo' | 'query' | 'cursor' | 'limit'>,
 		) => Promise<Page>,
@@ -131,7 +144,7 @@ export class GitHubIssueAssignees {
 			return failure('invalid-input');
 		}
 
-		const target = await this.readIssue(options);
+		const target = await this.readIssue(options, options.action !== undefined);
 		if (!target.ok) return failure(target.reason);
 		if (
 			options.expectedRepositoryNodeId !== undefined &&
@@ -192,7 +205,9 @@ export class GitHubIssueAssignees {
 			if (seen.has(cursor)) return failure('unknown');
 
 			seen.add(cursor);
-		} while (true);
+		} while (seen.size < maxCandidatePages);
+
+		return failure('unknown');
 	}
 
 	async write(options: GitHubIssueAssigneesWriteOptions): Promise<GitHubIssueAssigneesResult> {
@@ -200,7 +215,8 @@ export class GitHubIssueAssignees {
 			!pinned(options) ||
 			!validId(options.expectedNodeId) ||
 			!Array.isArray(options.assignees) ||
-			options.assignees.some(user => !validId(user?.nodeId)) ||
+			options.assignees.length > 10 ||
+			[...options.assignees].some(user => !validId(user?.nodeId)) ||
 			(options.action !== 'add' && options.action !== 'remove')
 		) {
 			return failure('invalid-input');
@@ -224,7 +240,7 @@ export class GitHubIssueAssignees {
 		const uncertain = { ok: false, reason: 'unknown' } as const;
 		if (!(await this.isCurrent())) return uncertain;
 
-		const after = await this.readIssue(options).catch(() => undefined);
+		const after = await this.readIssue(options, false).catch(() => undefined);
 		if (
 			!after?.ok ||
 			after.issue.nodeId !== before.issue.nodeId ||
