@@ -741,3 +741,13 @@ export const test = base.extend<BaseFixtures, WorkerFixtures>({
 export async function createTmpDir(): Promise<string> {
 	return realpath(await mkdtemp(path.join(os.tmpdir(), 'gltest-e2e-')));
 }
+
+export function requirePrecondition(met: boolean, reason: string): void {
+	if (met) return;
+
+	if (process.env.E2E_REQUIRE_PRECONDITIONS) {
+		throw new Error(`Precondition not met (E2E_REQUIRE_PRECONDITIONS): ${reason}`);
+	}
+
+	base.skip(true, `${reason} (fails under E2E_REQUIRE_PRECONDITIONS)`);
+}

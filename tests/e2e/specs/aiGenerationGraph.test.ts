@@ -1,7 +1,7 @@
 import * as process from 'node:process';
 import type { FrameLocator, Locator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, expect, MaxTimeout } from '../baseTest.js';
+import { test as base, expect, MaxTimeout, requirePrecondition } from '../baseTest.js';
 import {
 	ensureGraphDetailsPanelOpenAndAdopted,
 	selectGraphWip,
@@ -65,7 +65,7 @@ test.describe('Graph details AI results under the simulator', () => {
 	}
 
 	test.beforeAll(async ({ vscode }) => {
-		test.skip(!(await vscode.gitlens.hasActivityBar()), 'Editor has no standard activity bar (e.g. Cursor)');
+		requirePrecondition(await vscode.gitlens.hasActivityBar(), 'Editor has no standard activity bar (e.g. Cursor)');
 		vscodeInstance = vscode;
 
 		simulation = await startAISimulation(vscode);
