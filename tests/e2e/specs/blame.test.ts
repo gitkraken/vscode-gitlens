@@ -7,9 +7,11 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import os from 'node:os';
 import * as path from 'node:path';
 import * as process from 'node:process';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture, requirePrecondition } from '../baseTest.js';
+import { MaxTimeout } from '../timeouts.js';
 
 // ---------------------------------------------------------------------------
 // Small-file blame tests
@@ -132,6 +134,8 @@ test.describe('Blame Annotations', () => {
 /** Pinned tag for reproducibility */
 const ecma262Tag = 'es2024';
 
+let cloneFailure: string | undefined;
+
 const largeFileTest = base.extend({
 	vscodeOptions: [
 		{
@@ -156,8 +160,11 @@ const largeFileTest = base.extend({
 						],
 						{ stdio: 'pipe', timeout: 120_000 },
 					);
-				} catch {
-					// Network failure — need a valid git repo for VS Code to open
+				} catch (ex) {
+					const { code, stderr } = ex as { code?: string; stderr?: Buffer };
+					cloneFailure = (stderr?.toString().trim().split('\n').at(-1) || code || 'unknown error')
+						.replaceAll(repoDir, '<clone dir>')
+						.replaceAll(os.homedir(), '~');
 					const git = new GitFixture(repoDir);
 					await git.init();
 					await git.commit('placeholder', 'README.md', '# clone failed');
@@ -183,12 +190,12 @@ largeFileTest.describe('Blame Annotations — Large File', () => {
 		// stress test. VS Code / Windsurf / Kiro still exercise it.
 		largeFileTest.skip(editorId === 'positron', 'Positron does not render decorations on a 50K+ line file');
 
-		// Skip if clone failed (spec.html won't exist)
-		const specPath = path.join(vscode.electron.workspacePath, 'spec.html');
-		if (!existsSync(specPath)) {
-			largeFileTest.skip(true, 'tc39/ecma262 clone failed (network issue) — skipping large-file test');
-			return;
-		}
+		requirePrecondition(
+			existsSync(path.join(vscode.electron.workspacePath, 'spec.html')),
+			cloneFailure != null
+				? `tc39/ecma262 clone failed: ${cloneFailure}`
+				: 'spec.html is missing from the tc39/ecma262 clone',
+		);
 
 		// Open spec.html — a ~50K-70K line file
 		await vscode.gitlens.openFile('spec.html');

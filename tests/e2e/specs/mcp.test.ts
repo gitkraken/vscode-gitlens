@@ -12,6 +12,7 @@
 import { execSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import * as process from 'node:process';
+import { requirePrecondition } from '../baseTest.js';
 import { withoutSignInSecrets } from '../fixtures/gkSignIn.js';
 import { expect, readIpcDiscoveryFile, mcpTest as test } from '../fixtures/mcp.js';
 import { McpClient } from '../helpers/mcpHelper.js';
@@ -135,7 +136,7 @@ test.describe('MCP — IPC Discovery', () => {
 
 	test('should find IPC discovery file for current workspace', ({ mcpClient, vscode }) => {
 		const ipcPath = mcpClient.ipcFilePath;
-		test.skip(ipcPath == null, mcpClient.ipcDiagnosis ?? 'No IPC discovery file available');
+		requirePrecondition(ipcPath != null, mcpClient.ipcDiagnosis ?? 'No IPC discovery file available');
 
 		const workspacePath = vscode.electron.workspacePath;
 		expect(existsSync(ipcPath!)).toBe(true);
@@ -152,7 +153,7 @@ test.describe('MCP — IPC Discovery', () => {
 
 	test('should contain valid IPC discovery data', ({ mcpClient }) => {
 		const ipcPath = mcpClient.ipcFilePath;
-		test.skip(ipcPath == null, mcpClient.ipcDiagnosis ?? 'No IPC discovery file available');
+		requirePrecondition(ipcPath != null, mcpClient.ipcDiagnosis ?? 'No IPC discovery file available');
 
 		const data = readIpcDiscoveryFile(ipcPath!);
 		expect(data).toBeDefined();
@@ -167,7 +168,7 @@ test.describe('MCP — IPC Discovery', () => {
 
 	test('should include workspace paths in discovery data', ({ mcpClient }) => {
 		const ipcPath = mcpClient.ipcFilePath;
-		test.skip(ipcPath == null, mcpClient.ipcDiagnosis ?? 'No IPC discovery file available');
+		requirePrecondition(ipcPath != null, mcpClient.ipcDiagnosis ?? 'No IPC discovery file available');
 
 		const data = readIpcDiscoveryFile(ipcPath!);
 		expect(data).toBeDefined();
@@ -179,7 +180,7 @@ test.describe('MCP — IPC Discovery', () => {
 
 	test('should include IDE metadata in discovery data', async ({ mcpClient, vscode }) => {
 		const ipcPath = mcpClient.ipcFilePath;
-		test.skip(ipcPath == null, mcpClient.ipcDiagnosis ?? 'No IPC discovery file available');
+		requirePrecondition(ipcPath != null, mcpClient.ipcDiagnosis ?? 'No IPC discovery file available');
 
 		const data = readIpcDiscoveryFile(ipcPath!);
 		expect(data).toBeDefined();

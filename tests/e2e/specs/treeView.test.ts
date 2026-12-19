@@ -9,7 +9,7 @@
 import * as process from 'node:process';
 import type { FrameLocator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, DefaultTimeout, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture, requirePrecondition } from '../baseTest.js';
 import {
 	dismissCommitHover,
 	ensureGraphDetailsPanelOpen,
@@ -18,6 +18,7 @@ import {
 	waitForGraphRowsRendered,
 	widenSideBarForGraph,
 } from '../graphHelpers.js';
+import { DefaultTimeout, MaxTimeout } from '../timeouts.js';
 
 // Build a repo with enough commits and files to exercise the tree thoroughly
 const test = base.extend({
@@ -270,10 +271,11 @@ test.describe('Tree View - Model Updates', () => {
 
 	test('should render tree items after switching from WIP to commit', async () => {
 		const wipButton = graphWebview.locator('gl-location-capsule button.changes').first();
-		if (!(await wipButton.isVisible().catch(() => false))) {
-			test.skip();
-			return;
-		}
+		const hasWip = await wipButton.waitFor({ state: 'visible', timeout: MaxTimeout }).then(
+			() => true,
+			() => false,
+		);
+		requirePrecondition(hasWip, 'The graph details show no working changes button');
 
 		await wipButton.click();
 

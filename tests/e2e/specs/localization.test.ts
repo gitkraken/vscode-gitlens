@@ -38,9 +38,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import * as process from 'node:process';
 import type { FrameLocator, Locator } from '@playwright/test';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture, requirePrecondition } from '../baseTest.js';
 import { widenSideBarForGraph } from '../graphHelpers.js';
 import { quickInputSelector } from '../pageObjects/components/quickPick.js';
+import { MaxTimeout } from '../timeouts.js';
 
 /** Repo root — this file lives at `tests/e2e/specs/`, three levels below it. */
 const repoRoot = path.resolve(__dirname, '../../..');
@@ -186,11 +187,11 @@ for (const locale of locales) {
 		test.describe.configure({ mode: 'serial' });
 
 		test.beforeEach(async ({ vscode }) => {
-			test.skip(!(await vscode.gitlens.hasActivityBar()), 'Editor has no standard activity bar (e.g. Cursor)');
+			requirePrecondition(
+				await vscode.gitlens.hasActivityBar(),
+				'Editor has no standard activity bar (e.g. Cursor)',
+			);
 
-			// Establish the precondition separately from the assertions it underpins: without this, a
-			// language pack the editor declined shows up as a wall of "expected <translated>, got <English>"
-			// text mismatches instead of naming the one thing that actually went wrong.
 			expect(await vscode.gitlens.getLanguage(), 'Editor did not resolve the requested display language').toBe(
 				locale,
 			);

@@ -32,9 +32,10 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as process from 'node:process';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, ShortTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import type { QuickPick, Step } from '../pageObjects/components/quickPick.js';
 import type { GitLensPage } from '../pageObjects/gitLensPage.js';
+import { ShortTimeout } from '../timeouts.js';
 
 /** Git fixture for test repository */
 let git: GitFixture;

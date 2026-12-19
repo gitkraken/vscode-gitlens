@@ -329,6 +329,7 @@ export class ViewCommands implements Disposable {
 	@command('gitlens.views.applyChanges')
 	@debug()
 	private applyChanges(node: ViewRefFileNode) {
+		if (warnIfWorkingFilesUnavailable(node)) return Promise.resolve();
 		if (node.is('results-file')) {
 			return CommitActions.applyChanges(
 				node.file,
@@ -660,6 +661,7 @@ export class ViewCommands implements Disposable {
 	@debug()
 	private async highlightChanges(node: CommitFileNode | StashFileNode | FileRevisionAsCommitNode | ResultsFileNode) {
 		if (!node.isAny('commit-file', 'stash-file', 'file-commit', 'results-file')) return;
+		if (warnIfWorkingFilesUnavailable(node)) return;
 
 		await this.openFile(node, { preserveFocus: true, preview: true });
 		void (await this.container.fileAnnotations.toggle(
@@ -676,6 +678,7 @@ export class ViewCommands implements Disposable {
 		node: CommitFileNode | StashFileNode | FileRevisionAsCommitNode | ResultsFileNode,
 	) {
 		if (!node.isAny('commit-file', 'stash-file', 'file-commit', 'results-file')) return;
+		if (warnIfWorkingFilesUnavailable(node)) return;
 
 		await this.openFile(node, { preserveFocus: true, preview: true });
 		void (await this.container.fileAnnotations.toggle(
@@ -1184,6 +1187,7 @@ export class ViewCommands implements Disposable {
 	@debug()
 	private restoreFile(node: ViewRefFileNode) {
 		if (!(node instanceof ViewRefFileNode)) return Promise.resolve();
+		if (warnIfWorkingFilesUnavailable(node)) return Promise.resolve();
 
 		return CommitActions.restoreFile(node.file, node.ref);
 	}
@@ -1192,6 +1196,7 @@ export class ViewCommands implements Disposable {
 	@debug()
 	private restorePreviousFile(node: ViewRefFileNode) {
 		if (!(node instanceof ViewRefFileNode)) return Promise.resolve();
+		if (warnIfWorkingFilesUnavailable(node)) return Promise.resolve();
 
 		return CommitActions.restoreFile(node.file, node.ref, true);
 	}
@@ -1711,6 +1716,8 @@ export class ViewCommands implements Disposable {
 		options?: TextDocumentShowOptions & { title?: string },
 		individually?: boolean,
 	) {
+		if (warnIfWorkingFilesUnavailable(node)) return undefined;
+
 		if (node.isAny('compare-results', 'results-files', 'tracking-status', 'tracking-status-files')) {
 			const comparison = await node.getFilesComparison();
 			if (!comparison?.files.length) return undefined;
@@ -1733,11 +1740,11 @@ export class ViewCommands implements Disposable {
 	@debug()
 	private async mergeChangesWithWorking(node: ViewRefFileNode) {
 		if (!(node instanceof ViewRefFileNode)) return Promise.resolve();
+		if (warnIfWorkingFilesUnavailable(node)) return Promise.resolve();
 
-		const repo = this.container.git.getRepository(node.repoPath);
-		if (repo == null) return Promise.resolve();
+		const svc = this.container.git.getRepositoryService(node.repoPath);
 
-		const nodeUri = await repo.git.getBestRevisionUri(node.file.path, node.ref.ref);
+		const nodeUri = await svc.getBestRevisionUri(node.file.path, node.ref.ref);
 		if (nodeUri == null) return Promise.resolve();
 
 		const input1: MergeEditorInputs['input1'] = {
@@ -1747,8 +1754,8 @@ export class ViewCommands implements Disposable {
 		};
 
 		const [mergeBaseResult, workingUriResult] = await Promise.allSettled([
-			repo.git.refs.getMergeBase(node.ref.ref, 'HEAD'),
-			repo.git.getWorkingUri(node.uri),
+			svc.refs.getMergeBase(node.ref.ref, 'HEAD'),
+			svc.getWorkingUri(node.uri),
 		]);
 
 		const workingUri = getSettledValue(workingUriResult);
@@ -1763,16 +1770,16 @@ export class ViewCommands implements Disposable {
 			detail: ` ${l10n.t('Working Tree')}`,
 		};
 
-		const headUri = await repo.git.getBestRevisionUri(node.file.path, 'HEAD');
+		const headUri = await svc.getBestRevisionUri(node.file.path, 'HEAD');
 		if (headUri != null) {
-			const branch = await repo.git.branches.getBranch?.();
+			const branch = await svc.branches.getBranch?.();
 
 			input2.uri = headUri;
 			input2.detail = ` ${branch?.name || 'HEAD'}`;
 		}
 
 		const mergeBase = getSettledValue(mergeBaseResult);
-		const baseUri = mergeBase != null ? await repo.git.getBestRevisionUri(node.file.path, mergeBase) : undefined;
+		const baseUri = mergeBase != null ? await svc.getBestRevisionUri(node.file.path, mergeBase) : undefined;
 
 		const inputs: MergeEditorInputs = {
 			base: baseUri ?? nodeUri,
@@ -1804,6 +1811,8 @@ export class ViewCommands implements Disposable {
 	@command('gitlens.views.openChangesWithWorking')
 	@debug()
 	private async openChangesWithWorking(node: ViewRefFileNode | MergeConflictFileNode | MergeConflictChangesNode) {
+		if (warnIfWorkingFilesUnavailable(node)) return undefined;
+
 		if (node.isAny('conflict-current-changes', 'conflict-incoming-changes')) {
 			if (node.workingFilePath != null) {
 				return void executeCommand<DiffWithCommandArgs>('gitlens.diffWith', {
@@ -1877,6 +1886,7 @@ export class ViewCommands implements Disposable {
 	@debug()
 	private async openPreviousChangesWithWorking(node: ViewRefFileNode) {
 		if (!(node instanceof ViewRefFileNode)) return Promise.resolve();
+		if (warnIfWorkingFilesUnavailable(node)) return Promise.resolve();
 
 		return CommitActions.openChangesWithWorking(node.file, {
 			repoPath: node.repoPath,
@@ -1893,6 +1903,7 @@ export class ViewCommands implements Disposable {
 		if (!(node instanceof ViewRefFileNode) && !node.isAny('conflict-file', 'file-history', 'line-history')) {
 			return Promise.resolve();
 		}
+		if (warnIfWorkingFilesUnavailable(node)) return Promise.resolve();
 
 		return CommitActions.openFile(node.uri, { preserveFocus: true, preview: false, ...options });
 	}
@@ -2022,6 +2033,8 @@ export class ViewCommands implements Disposable {
 	private async openFiles(
 		node: BranchTrackingStatusFilesNode | CompareResultsNode | CommitNode | StashNode | ResultsFilesNode,
 	) {
+		if (warnIfWorkingFilesUnavailable(node)) return undefined;
+
 		if (node.isAny('compare-results', 'results-files', 'tracking-status', 'tracking-status-files')) {
 			const comparison = await node.getFilesComparison();
 			if (!comparison?.files.length) return undefined;
@@ -2041,6 +2054,8 @@ export class ViewCommands implements Disposable {
 	private async openOnlyChangedFiles(
 		node: BranchTrackingStatusFilesNode | CompareResultsNode | CommitNode | StashNode | ResultsFilesNode,
 	) {
+		if (warnIfWorkingFilesUnavailable(node)) return undefined;
+
 		if (
 			node.is('compare-results') ||
 			node.is('results-files') ||
@@ -2085,6 +2100,15 @@ export class ViewCommands implements Disposable {
 		}
 
 		options = { showOptions: { preserveFocus: true, preview: false }, ...options };
+
+		if (
+			node.is('results-file') &&
+			node.file.status === '?' &&
+			(!node.ref1 || !node.ref2) &&
+			options.revisionUri == null
+		) {
+			return CommitActions.openFile(node.uri, options.showOptions);
+		}
 
 		let uri = options.revisionUri;
 		if (uri == null) {
@@ -2282,4 +2306,11 @@ export function registerViewCommand(
 		},
 		thisArg,
 	);
+}
+
+function warnIfWorkingFilesUnavailable(node: ViewNode): boolean {
+	if (!node.isAny('results-file', 'results-files') || !node.workingFilesUnavailable) return false;
+
+	void window.showWarningMessage(l10n.t('Unable to open working file. File could not be found in the working tree'));
+	return true;
 }

@@ -9,6 +9,7 @@ export interface Config {
 	readonly ai: AIConfig;
 	readonly autolinks: AutolinkConfig[] | null;
 	readonly blame: BlameConfig;
+	readonly branchCleanup: BranchCleanupConfig;
 	readonly changes: ChangesConfig;
 	readonly cloudPatches: CloudPatchesConfig;
 	readonly codeLens: CodeLensConfig;
@@ -429,6 +430,11 @@ interface GitKrakenMcpConfig {
 	readonly experimental: {
 		readonly enabled: boolean;
 	};
+}
+
+export interface BranchCleanupConfig {
+	readonly protectedBranches: string[];
+	readonly staleThresholdDays: number;
 }
 
 export interface GitOptimizationsConfig {
@@ -1107,7 +1113,7 @@ export interface WorktreesViewConfig {
 		readonly showForCommits: boolean;
 	};
 	readonly reveal: boolean;
-	readonly showBranchComparison: false | Extract<ViewShowBranchComparison, 'branch'>;
+	readonly showBranchComparison: false | ViewShowBranchComparison;
 	readonly showStashes: boolean;
 	readonly worktrees: {
 		readonly viewAs: ViewWorktreesViewAs;

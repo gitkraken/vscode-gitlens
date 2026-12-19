@@ -49,7 +49,7 @@ export class ResultsCommitsNodeBase<Type extends TreeViewNodeTypes, View extends
 			comparison?: { ref1: string; ref2: string; range: GitRevisionRange };
 			deferred?: boolean;
 			direction?: 'ahead' | 'behind';
-			files?: { ref1: string; ref2: string; query: () => Promise<FilesQueryResults> };
+			files?: { repoPath?: string; ref1: string; ref2: string; query: () => Promise<FilesQueryResults> };
 		},
 		options?: Partial<Options>,
 	) {
@@ -119,13 +119,12 @@ export class ResultsCommitsNodeBase<Type extends TreeViewNodeTypes, View extends
 		}
 
 		const { files } = this._results;
-		// Can't support showing files when commits are filtered
 		if (files != null && !this.isComparisonFiltered) {
 			children.push(
 				new ResultsFilesNode(
 					this.view,
 					this,
-					this.uri.repoPath!,
+					files.repoPath ?? this.uri.repoPath!,
 					files.ref1,
 					files.ref2,
 					files.query,
@@ -292,7 +291,7 @@ export class ResultsCommitsNode<View extends ViewsWithCommits = ViewsWithCommits
 			comparison?: { ref1: string; ref2: string; range: GitRevisionRange };
 			deferred?: boolean;
 			direction?: 'ahead' | 'behind';
-			files?: { ref1: string; ref2: string; query: () => Promise<FilesQueryResults> };
+			files?: { repoPath?: string; ref1: string; ref2: string; query: () => Promise<FilesQueryResults> };
 		},
 		options?: Partial<Options>,
 	) {

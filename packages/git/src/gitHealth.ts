@@ -518,7 +518,6 @@ export function isBannerEligible(report: GitHealthReport, slowness: GitHealthSlo
 export interface GitHealthBannerState {
 	/** Show the in-graph banner strip (eligible and not explicitly dismissed). */
 	readonly banner: boolean;
-	/** Show the evidence dot on the Visualizations & Health toggle (eligible, view not visited recently). */
 	readonly indicator: boolean;
 	/** Which evidence family armed it — measured worktree slowness, or repo scale alone. */
 	readonly reason: 'slowness' | 'large';

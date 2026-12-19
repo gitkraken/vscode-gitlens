@@ -16,11 +16,13 @@ import {
 	cloneTestRepo,
 	createBranch,
 	createBranchAt,
+	createTag,
 	createTestRepo,
 	fetch,
 	getHeadSha,
 	makeTempDir,
 	mergeBranch,
+	revParse,
 } from './helpers.js';
 
 suite('BranchesSubProvider', () => {
@@ -167,8 +169,12 @@ suite('BranchesSubProvider.getBranchMergedStatus caching — remote target and i
 			assert.strictEqual(first.merged, true);
 			assert.strictEqual(first.localBranchOnly?.name, 'main');
 			assert.strictEqual(first.localBranchOnly.repoPath, clone.path);
-			assert.strictEqual(countIsAncestorCalls(runSpy, 'origin/main'), 1, 'first call should check origin/main');
-			assert.strictEqual(countIsAncestorCalls(runSpy, 'main'), 1, 'first call should check main');
+			assert.strictEqual(
+				countIsAncestorCalls(runSpy, 'refs/remotes/origin/main'),
+				1,
+				'first call should check origin/main',
+			);
+			assert.strictEqual(countIsAncestorCalls(runSpy, 'refs/heads/main'), 1, 'first call should check main');
 
 			// Move only `origin/main`, as a fetch would. The harness bypasses GitLens's change hooks, so
 			// refresh the branches cache by hand to pick up the move.
@@ -181,11 +187,58 @@ suite('BranchesSubProvider.getBranchMergedStatus caching — remote target and i
 			const second = await clone.provider.branches.getBranchMergedStatus(clone.path, feature, originMainAdvanced);
 			assert.strictEqual(second.merged, true);
 			assert.strictEqual(second.localBranchOnly?.name, 'main');
-			assert.strictEqual(countIsAncestorCalls(runSpy, 'origin/main'), 2, 'the moved target should be rechecked');
-			assert.strictEqual(countIsAncestorCalls(runSpy, 'main'), 1, 'the unmoved local branch should be cached');
+			assert.strictEqual(
+				countIsAncestorCalls(runSpy, 'refs/remotes/origin/main'),
+				2,
+				'the moved target should be rechecked',
+			);
+			assert.strictEqual(
+				countIsAncestorCalls(runSpy, 'refs/heads/main'),
+				1,
+				'the unmoved local branch should be cached',
+			);
 		} finally {
 			runSpy.restore();
 		}
+	});
+});
+
+suite('BranchesSubProvider.getBranchMergedStatus — branch named like a tag', () => {
+	let repo: TestRepo;
+
+	suiteSetup(() => {
+		repo = createTestRepo();
+		createTag(repo.path, 'v2.0');
+		createBranch(repo.path, 'v2.0', { checkout: true });
+		addCommit(repo.path, 'v2-a.txt', 'a', 'v2.0 commit A');
+		addCommit(repo.path, 'v2-b.txt', 'b', 'v2.0 commit B');
+		checkout(repo.path, 'main');
+		createBranchAt(repo.path, 'topic', 'refs/heads/v2.0');
+		createBranch(repo.path, 'release');
+		execFileSync('git', ['tag', 'release', 'refs/heads/v2.0'], { cwd: repo.path, stdio: 'pipe' });
+	});
+
+	suiteTeardown(() => {
+		repo.cleanup();
+	});
+
+	test('checks the branch, not the same-named tag already in main', async () => {
+		const branch = await repo.provider.branches.getBranch(repo.path, 'v2.0');
+		const main = await repo.provider.branches.getBranch(repo.path, 'main');
+		assert.ok(branch && main);
+		assert.notStrictEqual(branch.sha, revParse(repo.path, 'refs/tags/v2.0'));
+
+		const status = await repo.provider.branches.getBranchMergedStatus(repo.path, branch, main);
+		assert.deepStrictEqual(status, { merged: false });
+	});
+
+	test('checks the target branch, not a same-named tag that contains the branch', async () => {
+		const topic = await repo.provider.branches.getBranch(repo.path, 'topic');
+		const release = await repo.provider.branches.getBranch(repo.path, 'release');
+		assert.ok(topic && release);
+
+		const status = await repo.provider.branches.getBranchMergedStatus(repo.path, topic, release);
+		assert.deepStrictEqual(status, { merged: false });
 	});
 });
 
@@ -687,6 +740,65 @@ suite('BranchesSubProvider — branch identity bookkeeping (end to end)', () => 
 		} finally {
 			stub.restore();
 		}
+	});
+});
+
+suite('BranchesSubProvider.deleteRemoteBranch — lease', () => {
+	let origin: TestRepo;
+	let clone: TestRepo;
+
+	function remoteSha(name: string): string {
+		return execFileSync('git', ['for-each-ref', '--format=%(objectname)', `refs/heads/${name}`], {
+			cwd: origin.path,
+			encoding: 'utf-8',
+		}).trim();
+	}
+
+	setup(() => {
+		origin = createTestRepo();
+		addCommit(origin.path, 'seed.txt', 'seed', 'Seed commit');
+		createBranch(origin.path, 'feature', { checkout: true });
+		addCommit(origin.path, 'feature.txt', 'one', 'Feature commit');
+		checkout(origin.path, 'main');
+		clone = cloneTestRepo(origin.path);
+	});
+
+	teardown(() => {
+		clone.cleanup();
+		origin.cleanup();
+	});
+
+	test('refuses when the remote branch moved since the expected sha, and leaves it in place', async () => {
+		const fetchedSha = revParse(clone.path, 'origin/feature');
+		checkout(origin.path, 'feature');
+		addCommit(origin.path, 'feature.txt', 'two', 'Pushed by someone else');
+		checkout(origin.path, 'main');
+		const movedSha = remoteSha('feature');
+		assert.notStrictEqual(movedSha, fetchedSha);
+
+		await assert.rejects(
+			clone.provider.branches.deleteRemoteBranch(clone.path, 'feature', 'origin', { expected: fetchedSha }),
+			(err: unknown) => BranchError.is(err, 'remoteChanged'),
+		);
+		assert.strictEqual(remoteSha('feature'), movedSha, 'a lost lease must not delete the remote branch');
+	});
+
+	test('deletes when the remote branch is still at the expected sha', async () => {
+		const fetchedSha = revParse(clone.path, 'origin/feature');
+
+		await clone.provider.branches.deleteRemoteBranch(clone.path, 'feature', 'origin', { expected: fetchedSha });
+
+		assert.strictEqual(remoteSha('feature'), '', 'the remote branch must be gone');
+	});
+
+	test('refuses when the remote branch is already gone', async () => {
+		const fetchedSha = revParse(clone.path, 'origin/feature');
+		execFileSync('git', ['branch', '-D', 'feature'], { cwd: origin.path, stdio: 'pipe' });
+
+		await assert.rejects(
+			clone.provider.branches.deleteRemoteBranch(clone.path, 'feature', 'origin', { expected: fetchedSha }),
+			(err: unknown) => BranchError.is(err, 'remoteChanged'),
+		);
 	});
 });
 

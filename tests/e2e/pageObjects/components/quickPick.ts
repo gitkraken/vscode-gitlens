@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
-import { MaxTimeout, ShortTimeout } from '../../baseTest.js';
+import { MaxTimeout, ShortTimeout } from '../../timeouts.js';
 import type { VSCodePage } from '../vscodePage.js';
 
 // SEE: Windsurf 3.14.30819 ("Devin", Code 1.141.2) adds a second, never-shown `.quick-input-widget.webapp-quick-input-widget`

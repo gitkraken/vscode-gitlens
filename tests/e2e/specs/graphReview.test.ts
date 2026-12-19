@@ -11,13 +11,14 @@
 import * as process from 'node:process';
 import type { FrameLocator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import {
 	ensureGraphDetailsPanelOpenAndAdopted,
 	graphDetailsRegion,
 	waitForGraphRowsRendered,
 	widenSideBarForGraph,
 } from '../graphHelpers.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const test = base.extend({
 	vscodeOptions: [

@@ -14,6 +14,12 @@ import type { GitGraphRowKind } from '@gitlens/git/models/graph.js';
 import type { GitGraphSessionMoreResult } from '@gitlens/git/models/graphSession.js';
 import type { GitCommitSearchContext, SearchQuery } from '@gitlens/git/models/search.js';
 import type { GitHealthDetails, GitMaintenanceTask, GitOptimizationId } from '@gitlens/git/providers/maintenance.js';
+import type {
+	BranchCleanupDeleteRequest,
+	BranchCleanupDeleteResult,
+	BranchCleanupScan,
+	BranchCleanupSummary,
+} from '@gitlens/git/utils/branchCleanup.utils.js';
 import type { ConflictKind } from '@gitlens/git/utils/conflictResolution.utils.js';
 import type { GraphBranchesVisibility } from '../../../config.js';
 import type { GlCommands } from '../../../constants.commands.js';
@@ -55,11 +61,11 @@ import type {
 	DidLoadRowParams,
 	DidRebindGraphParams,
 	DidRequestActiveSidebarPanelParams,
+	DidRequestDisplayModeParams,
 	DidRequestGraphActionParams,
 	DidRequestOpenCompareModeParams,
 	DidRequestOpenTimelineScopeParams,
 	DidRequestSearchParams,
-	DidRequestVisualizationParams,
 	DidResolveGraphScopeParams,
 	DidSearchHistoryGetParams,
 	DidSearchRepairParams,
@@ -1686,6 +1692,20 @@ export interface GraphHealthService {
 	readonly onHealthChanged: RpcEventSubscription<{ repoPath: string }>;
 }
 
+export interface GraphBranchCleanupService {
+	getSummary(repoPath: string, signal?: AbortSignal): Promise<BranchCleanupSummary | undefined>;
+	scan(repoPath: string, signal?: AbortSignal): Promise<BranchCleanupScan | undefined>;
+	delete(
+		repoPath: string,
+		request: BranchCleanupDeleteRequest,
+		signal?: AbortSignal,
+	): Promise<BranchCleanupDeleteResult | undefined>;
+	getLastDeleteResult(repoPath: string): Promise<BranchCleanupDeleteResult | undefined>;
+
+	readonly onChanged: RpcEventSubscription<{ repoPath: string }>;
+	readonly onDeleteProgress: RpcEventSubscription<BranchCleanupDeleteResult>;
+}
+
 /**
  * Host→app navigation plane: the WARM pushes that steer an already-open graph — enter a mode, focus a
  * branch, open compare/timeline, switch visualization or sidebar panel.
@@ -1697,7 +1717,7 @@ export interface GraphHealthService {
  *
  * The COLD paths do not live here: a request arriving before the app is ready (or one that switches
  * repositories) rides the state bootstrap instead — `State.pendingAction`, `State.pendingCompare`,
- * `State.displayMode`/`visualizationMode`, `State.sidebar.activePanel` — so it lands together with the
+ * `State.displayMode`/`healthTab`, `State.sidebar.activePanel` — so it lands together with the
  * repo's state rather than racing it.
  */
 export interface GraphNavigationService {
@@ -1707,7 +1727,7 @@ export interface GraphNavigationService {
 	/** Switch the graph into its embedded Visual History mode, scoped to a file/folder. No cold
 	 *  counterpart — the only callers are graph-details items, reachable solely from a visible graph. */
 	readonly onRequestOpenTimelineScope: RpcEventSubscription<DidRequestOpenTimelineScopeParams>;
-	readonly onRequestVisualization: RpcEventSubscription<DidRequestVisualizationParams>;
+	readonly onRequestDisplayMode: RpcEventSubscription<DidRequestDisplayModeParams>;
 	readonly onRequestActiveSidebarPanel: RpcEventSubscription<DidRequestActiveSidebarPanelParams>;
 }
 
@@ -1816,6 +1836,7 @@ export interface GraphServices extends SharedWebviewServices {
 	readonly filters: GraphFiltersService;
 	readonly graphInspect: GraphInspectService;
 	readonly graphHealth: GraphHealthService;
+	readonly branchCleanup: GraphBranchCleanupService;
 	readonly feedback: GraphFeedbackService;
 	readonly launchpad: GraphLaunchpadService;
 	readonly navigation: GraphNavigationService;

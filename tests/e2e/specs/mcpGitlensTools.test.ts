@@ -30,9 +30,9 @@
  * These tools act on the live instance, so the calls target the VS Code workspace
  * directory (the worker's temp repo), not a throwaway repo.
  */
-import { MaxTimeout } from '../baseTest.js';
 import type { McpMessage } from '../fixtures/mcp.js';
 import { expect, mcpTest as test } from '../fixtures/mcp.js';
+import { MaxTimeout } from '../timeouts.js';
 
 type GitlensToolResult = { content?: { text?: string }[]; isError?: boolean };
 

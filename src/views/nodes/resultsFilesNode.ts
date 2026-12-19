@@ -72,6 +72,10 @@ export class ResultsFilesNode extends ViewNode<'results-files', ViewsWithCommits
 		return this.filter != null || (this.ref1 !== this.ref2 && this.direction === undefined);
 	}
 
+	get workingFilesUnavailable(): boolean {
+		return this.context.workingFilesUnavailable ?? false;
+	}
+
 	async getFilesComparison(): Promise<FilesComparison> {
 		const { files } = await this.getFilesQueryResults();
 		return {

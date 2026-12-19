@@ -5,9 +5,10 @@ import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 import * as process from 'node:process';
 import type { FrameLocator, Locator } from '@playwright/test';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import { dismissCommitHover, ensureGraphDetailsPanelOpenAndAdopted, ensureGraphRowsRendered } from '../graphHelpers.js';
 import { doubleClickWipRow, graphCommitRow, openGraph, reloadGraphWebview } from '../graphScopeHelpers.js';
+import { MaxTimeout } from '../timeouts.js';
 
 let worktreePath: string;
 

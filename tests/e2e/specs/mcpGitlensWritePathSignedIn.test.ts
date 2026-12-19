@@ -38,8 +38,15 @@
  * non-expiring account token).
  */
 import * as process from 'node:process';
-import { canSignIn, createTmpDir, MaxTimeout } from '../baseTest.js';
-import { decodeStartResult, expect, mcpTest } from '../fixtures/mcp.js';
+import { canSignIn, createTmpDir } from '../baseTest.js';
+import {
+	decodeStartResult,
+	expect,
+	expectInWorktreesView,
+	mcpTest,
+	openWorktreesView,
+	worktreesViewSettings,
+} from '../fixtures/mcp.js';
 import {
 	git,
 	gitlensLogDiagnosis,
@@ -50,6 +57,7 @@ import {
 	worktreePaths,
 } from '../fixtures/testRepository.js';
 import { quickInputSelector } from '../pageObjects/components/quickPick.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const repoUrl = testRepositoryUrl;
 const issueUrl = process.env.E2E_GITHUB_ISSUE_URL;
@@ -72,7 +80,8 @@ const test = mcpTest.extend<object, { cloneCleanup: void }>({
 		{
 			vscodeVersion: process.env.VSCODE_VERSION ?? 'stable',
 			signIn: { requiredIntegrations: ['GitHub'] },
-			setup: async () => clone.create(await createTmpDir()),
+			userSettings: worktreesViewSettings,
+			setup: async () => clone.createWithLinkedWorktree(await createTmpDir()),
 		},
 		{ scope: 'worker' },
 	],
@@ -120,13 +129,14 @@ test.describe('MCP — GitLens write path (signed in, integration-backed)', { ta
 
 	// Review first: it looks the PR up by URL, while Start Work depends on the issue belonging to the bound
 	// GitHub account — so a misconfigured issue does not hide the review result (serial skips the rest).
-	test('gitlens_start_review checks out the PR head in a worktree with its upstream', async ({
+	test('gitlens_start_review checks out the PR head in a worktree with its upstream, shown in the Worktrees view', async ({
 		mcpClient,
 		vscode,
 	}) => {
 		const sim = await vscode.gitlens.startSubscriptionSimulation();
 		expect(sim.success, 'Pro simulation started').toBe(true);
 
+		await openWorktreesView(vscode, clone.path!);
 		const response = await mcpClient.callTool('gitlens_start_review', { directory: clone.path, pr_url: prUrl });
 		const started = decodeStartResult(response);
 
@@ -160,14 +170,19 @@ test.describe('MCP — GitLens write path (signed in, integration-backed)', { ta
 			'the review branch tracks the PR branch on origin',
 		).toBe(prBranches[0]);
 
+		await expectInWorktreesView(vscode, clone.path!, started.branchName!);
 		await expect(vscode.page.locator(quickInputSelector)).toBeHidden({ timeout: MaxTimeout });
 	});
 
-	test('gitlens_start_work creates the issue branch and its worktree', async ({ mcpClient, vscode }) => {
+	test('gitlens_start_work creates the issue branch and its worktree, shown in the Worktrees view', async ({
+		mcpClient,
+		vscode,
+	}) => {
 		const sim = await vscode.gitlens.startSubscriptionSimulation();
 		expect(sim.success, 'Pro simulation started').toBe(true);
 
 		const before = localBranches(clone.path!);
+		await openWorktreesView(vscode, clone.path!);
 		const response = await mcpClient.callTool('gitlens_start_work', { directory: clone.path, issue_url: issueUrl });
 		const started = decodeStartResult(response);
 
@@ -190,6 +205,7 @@ test.describe('MCP — GitLens write path (signed in, integration-backed)', { ta
 			git(clone.path!, 'rev-parse', 'HEAD'),
 		);
 
+		await expectInWorktreesView(vscode, clone.path!, started.branchName!);
 		await expect(vscode.page.locator(quickInputSelector)).toBeHidden({ timeout: MaxTimeout });
 	});
 });

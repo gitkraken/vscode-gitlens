@@ -1,7 +1,8 @@
 import { rm } from 'node:fs/promises';
 import * as process from 'node:process';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, DefaultTimeout, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
+import { DefaultTimeout, MaxTimeout } from '../timeouts.js';
 
 const file = 'file.txt';
 const otherFile = 'other.txt';

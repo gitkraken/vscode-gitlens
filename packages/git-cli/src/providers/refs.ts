@@ -524,6 +524,26 @@ export class RefsGitSubProvider implements GitRefsSubProvider {
 	}
 
 	@debug({ quiet: true })
+	async isReachableFromRefs(repoPath: string, sha: string, cancellation?: AbortSignal): Promise<boolean | undefined> {
+		if (!repoPath || !sha) return undefined;
+
+		const result = await this.git.run(
+			{ cwd: repoPath, cancellation: cancellation, errors: 'ignore' },
+			'for-each-ref',
+			'--count=1',
+			'--format=%(refname)',
+			`--contains=${sha}`,
+			'refs/heads/',
+			'refs/remotes/',
+			'refs/tags/',
+		);
+		if (cancellation?.aborted) throw new CancellationError();
+		if (result.completion.status !== 'exited' || result.exitCode !== 0) return undefined;
+
+		return result.stdout.trim().length > 0;
+	}
+
+	@debug({ quiet: true })
 	async isValidReference(
 		repoPath: string,
 		ref: string,

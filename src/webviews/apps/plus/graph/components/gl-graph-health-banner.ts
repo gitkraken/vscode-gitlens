@@ -8,6 +8,7 @@ import { formatPlural } from '@gitlens/utils/plural.js';
 import type { Unsubscribe } from '../../../../rpc/services/types.js';
 import { emitTelemetrySentEvent } from '../../../shared/telemetry.js';
 import { graphServicesContext, graphStateContext } from '../context.js';
+import { getEffectiveHealthTab } from '../utils/displayMode.utils.js';
 import { getSelectedRepoPath } from '../utils/repository.utils.js';
 import '../../../shared/components/button.js';
 import '@gitlens/components/components/codeIcon.js';
@@ -207,8 +208,8 @@ export class GlGraphHealthBanner extends SignalWatcher(LitElement) {
 			repoPath != null &&
 			this._loadedRepoPath === repoPath &&
 			this._state?.indicator === true &&
-			this.graphState.displayMode === 'visualizations' &&
-			this.graphState.visualizationMode === 'health' &&
+			this.graphState.displayMode === 'health' &&
+			this.isIndicatorTabActive() &&
 			this._visitMarkedFor !== repoPath
 		) {
 			this._visitMarkedFor = repoPath;
@@ -216,9 +217,17 @@ export class GlGraphHealthBanner extends SignalWatcher(LitElement) {
 		}
 	}
 
+	private isIndicatorTabActive(): boolean {
+		const tab = getEffectiveHealthTab(this.graphState.healthTab, this.graphState.config);
+		return tab === 'overview' || tab === 'optimizations';
+	}
+
 	private async markVisited(repoPath: string): Promise<void> {
 		try {
 			await (await this.services?.graphHealth)?.markHealthViewVisited(repoPath);
+			if (repoPath === this.repoPath) {
+				await this.refresh();
+			}
 		} catch {
 			// Best-effort — a failed visit mark just means the indicator/banner may reappear sooner
 			// than intended, not a user-visible failure worth surfacing.

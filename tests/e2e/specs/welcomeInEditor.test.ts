@@ -10,7 +10,8 @@
  */
 import * as process from 'node:process';
 import type { Locator, Page } from '@playwright/test';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture, requirePrecondition } from '../baseTest.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const test = base.extend({
 	vscodeOptions: [
@@ -33,7 +34,7 @@ test.describe.configure({ mode: 'serial' });
 
 test.describe('Welcome-in-editor A/B experiment', () => {
 	test.beforeEach(async ({ vscode }) => {
-		test.skip(!(await vscode.gitlens.hasActivityBar()), 'Editor has no standard activity bar (e.g. Cursor)');
+		requirePrecondition(await vscode.gitlens.hasActivityBar(), 'Editor has no standard activity bar (e.g. Cursor)');
 	});
 
 	function welcomePane(page: Page): Locator {

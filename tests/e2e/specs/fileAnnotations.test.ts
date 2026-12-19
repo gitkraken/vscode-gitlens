@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import * as process from 'node:process';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import { withoutSignInSecrets } from '../fixtures/gkSignIn.js';
 import type { FileAnnotationGlyph } from '../pageObjects/gitLensPage.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const changesFile = 'changes.txt';
 const editedFile = 'edited.txt';

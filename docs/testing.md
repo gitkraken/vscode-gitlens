@@ -134,6 +134,18 @@ Pick the mode by what the tests need from each other:
   one worker, which Playwright rejects with "inconsistent test.use() options", so retries never run (#6248).
   Configure each describe instead, as `graphPin.test.ts` does.
 
+### Page objects and webview frames
+
+Shared timeouts (`MaxTimeout`, `DefaultTimeout`, `ShortTimeout`) live in `tests/e2e/timeouts.ts`, and every file
+imports them from there. Page objects, and any other module `baseTest.ts` imports, never import `baseTest.ts` and take
+`expect` from `@playwright/test`: `baseTest.ts` constructs `GitLensPage`, so importing it back makes an import cycle.
+
+A GitLens webview area (the Commit Graph first) gets a page object under `tests/e2e/pageObjects/gitlens/` that
+extends `GitLensWebviewArea` and is held by `GitLensPage` (`vscode.gitlens.graph`). The area resolves its own frame
+through `getGitLensWebview` on every call and never caches it: the returned frame is bound to its iframe's position
+among the GitLens webviews, which shifts as GitLens webviews open and close. Area methods call `frame()`, which
+throws when the webview is not found; `findFrame()` returns `null` instead, for checks that the webview is absent.
+
 ### Extension bundle load check
 
 `pnpm run check:bundles` loads the built desktop and web bundles with a stand-in `vscode`, and fails if either throws
@@ -161,6 +173,10 @@ place. It does not touch `budgetRationale`: rewrite that by hand to say what gre
 is feature code rather than a new dependency or a chunk move. Local and CI byte counts differ by a few
 bytes of platform noise, well inside the allowances. Commit the resulting baseline file alongside the
 change that grew the bundle.
+
+### Skips for a missing precondition (`requirePrecondition`)
+
+A skip is for a test that cannot apply here: another platform (`process.platform`), a fork that lacks the UI (`editorId`), or an opt-in that is off. When a test needs something the editor or the environment should provide (an activity bar on VS Code, a network clone, a Git state that setup created, data GitLens should report), gate it with `requirePrecondition(met, reason)` from `baseTest.ts` rather than `test.skip`. Locally it skips with the reason; under `E2E_REQUIRE_PRECONDITIONS` it fails, naming the reason. CI sets the variable on the VS Code leg only, so a regression that removes the precondition turns that leg red instead of retiring the test silently, while the fork legs keep skipping. Set it locally with `--project=vscode` to check a run the way CI will (on a fork project it fails where CI skips). In a `test.fail` pin, call `requirePrecondition` before `test.fail`, or the failure counts as the known bug.
 
 ### Opt-in specs: the GK CLI insiders channel (`@cli-insiders`)
 
@@ -250,6 +266,11 @@ repository (Contents: read-only). The spec clones with it through an `http.<repo
 fetches; teardown removes it from that config and deletes the clone, also when the worker failed to sign in. Issue and
 PR titles and branch names from that repository can appear in the job log (the spec prints what the tools returned
 and, on failure, GitLens log lines), so keep nothing sensitive in its test data.
+
+Every MCP case that creates a worktree also checks that GitLens itself picks it up: the Worktrees view is open before
+the call and has to add the new branch's row without a manual refresh. A view with a single worktree stays empty, so
+the spec's clone starts with a second one on a local `linked-worktree` branch, and the view must list exactly git's
+worktrees before the call. The same holds for the GitLab, Bitbucket and Azure DevOps specs below.
 
 The GitLab counterpart (`mcpGitlensWritePathGitLabSignedIn.test.ts`) runs the same two cases on GitLab.com and needs
 only `E2E_GITLAB_REPO_URL`, the canonical URL of the test project without a trailing slash or `.git`. The project
@@ -426,6 +447,8 @@ too. On a login-walled fork nothing runs — UI or `mcp*` — until the fork is 
 ### E2E results in CI
 
 With `CI` set, a functional run writes an HTML report, `results.json` and `junit.xml` to `out/e2e-report/` and rejects a committed `test.only` (`forbidOnly`); `CI` also turns on 2 retries and 4 workers. `GL_E2E_REPORT_DIR` moves the reports (a relative path resolves against `tests/e2e/`). The `@performance` benchmark reports to the console and writes to `out/test-results-performance/`, so it can't overwrite the functional run's report or traces; both folders are uploaded as `playwright-results-vscode`.
+
+A CI run keeps the trace of every failed attempt (`trace: 'retain-on-failure'`), a flaky test's first failure included, and none for passing ones. Locally there are no retries, so `on-first-retry` keeps none — pass `--trace on` instead. Any failed test also gets a `gitlens-log` attachment: the GitLens log lines its worker wrote during the test — for a worker's first test, the log since launch — at most the last 512 KB per log file. A failure while the editor launches, or in a `beforeAll`, gets none: the worker's profile is gone or no test is running yet. Signed-in workers get none, since their log can carry account data.
 
 `scripts/e2eSummary.mjs` then writes a summary to the run page and `summary.json` next to the report: totals, the failed tests, the **flaky** ones (failed, then passed on a retry — still green, so they show up only here), known bugs (a `test.fail`, with the issue number from its reason; one that passed on some attempts only is listed here too, not as flaky), a `test.fail` that passed (the bug no longer reproduces — remove the pin), tests that did not run (a serial group stopped, interrupted or max failures), and skips grouped by reason (paths and quoted values are masked so the same reason groups). Tests are keyed as `file > describe > title` — keep titles stable, with no line numbers or editor names in them (the JUnit report names the same test `describe › title` in its file's `classname`). The summary never includes error text.
 

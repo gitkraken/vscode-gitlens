@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { MaxTimeout } from '../../baseTest.js';
+import { MaxTimeout } from '../../timeouts.js';
 import type { VSCodePage } from '../vscodePage.js';
 
 /** Component for VS Code Bottom Panel interactions */

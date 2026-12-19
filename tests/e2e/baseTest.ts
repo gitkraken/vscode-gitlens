@@ -1,7 +1,17 @@
 /* oxlint-disable no-empty-pattern */
 import type { ChildProcess } from 'node:child_process';
 import { execSync, spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+	closeSync,
+	existsSync,
+	openSync,
+	readdirSync,
+	readFileSync,
+	readSync,
+	realpathSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
 import { chmod, cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +28,7 @@ import {
 	signInToGitKraken,
 	withoutSignInSecrets,
 } from './fixtures/gkSignIn.js';
+import { gitlensLogFiles } from './fixtures/testRepository.js';
 import { VSCodeEvaluator } from './fixtures/vscodeEvaluator.js';
 import { GitLensPage } from './pageObjects/gitLensPage.js';
 
@@ -25,10 +36,6 @@ export { expect } from '@playwright/test';
 export { GitFixture } from './fixtures/git.js';
 export { canSignIn, requiredIntegrations } from './fixtures/gkSignIn.js';
 export type { VSCode } from './fixtures/vscodeEvaluator.js';
-
-export const MaxTimeout = 10000;
-export const DefaultTimeout = 2000;
-export const ShortTimeout = 500;
 
 /** GitLens extension identifier (publisher.name) */
 const gitlensExtensionId = 'eamodio.gitlens';
@@ -389,6 +396,7 @@ export interface VSCodeInstance {
 
 /** Base fixtures for all E2E tests */
 interface BaseFixtures {
+	gitlensLogOnFailure: void;
 	createTempFolder: () => Promise<string>;
 	/**
 	 * Creates and initializes a new Git repository in a temporary directory.
@@ -405,6 +413,47 @@ interface WorkerFixtures {
 	editorId: string;
 	/** Absolute path to the editor binary; empty means download VS Code. Set by Playwright projects. */
 	editorExecutablePath: string;
+}
+
+// KEEP: a signed-in worker never sets it; its log can carry account data, and the report keeps attachments
+let workerUserDataDir: string | undefined;
+let workerHadTest = false;
+const gitlensLogAttachmentMaxBytes = 512 * 1024;
+
+function gitlensLogSizes(): Map<string, number> {
+	const files = workerUserDataDir != null ? gitlensLogFiles([`--user-data-dir=${workerUserDataDir}`]) : undefined;
+	const sizes = new Map<string, number>();
+	for (const file of files ?? []) {
+		try {
+			sizes.set(file, statSync(file).size);
+		} catch {
+			// KEEP: a log rotated away between the walk and the stat must not fail the test
+		}
+	}
+	return sizes;
+}
+
+function gitlensLogSince(before: Map<string, number>): string | undefined {
+	const parts: string[] = [];
+	for (const [file, size] of gitlensLogSizes()) {
+		const previous = before.get(file) ?? 0;
+		const start = Math.max(previous <= size ? previous : 0, size - gitlensLogAttachmentMaxBytes);
+		if (size <= start) continue;
+
+		const buffer = Buffer.alloc(size - start);
+		try {
+			const fd = openSync(file, 'r');
+			try {
+				readSync(fd, buffer, 0, buffer.length, start);
+			} finally {
+				closeSync(fd);
+			}
+		} catch {
+			continue;
+		}
+		parts.push(`=== ${path.basename(file)} (bytes ${start}-${size}) ===\n${buffer.toString('utf8')}`);
+	}
+	return parts.length ? parts.join('\n') : undefined;
 }
 
 export const test = base.extend<BaseFixtures, WorkerFixtures>({
@@ -446,6 +495,9 @@ export const test = base.extend<BaseFixtures, WorkerFixtures>({
 			const extensionPath = path.join(__dirname, '..', '..');
 			const runnerPath = path.join(__dirname, 'runner', 'dist');
 			const userDataDir = path.join(tempDir, 'user-data');
+			if (!vscodeOptions.signIn) {
+				workerUserDataDir = userDataDir;
+			}
 
 			// Write user settings before launching VS Code
 			const settingsDir = path.join(userDataDir, 'User');
@@ -709,6 +761,22 @@ export const test = base.extend<BaseFixtures, WorkerFixtures>({
 		{ scope: 'worker', timeout: 180_000 },
 	],
 
+	gitlensLogOnFailure: [
+		async ({}, use, testInfo) => {
+			// KEEP: a spec can launch the editor in `beforeAll`; the worker's first test still gets the log since launch
+			const before = workerHadTest ? gitlensLogSizes() : new Map<string, number>();
+			workerHadTest = true;
+			await use();
+			if (testInfo.status === testInfo.expectedStatus || testInfo.status === 'skipped') return;
+
+			const log = gitlensLogSince(before);
+			if (log) {
+				await testInfo.attach('gitlens-log', { body: log, contentType: 'text/plain' });
+			}
+		},
+		{ auto: true },
+	],
+
 	createGitRepo: async ({}, use) => {
 		const repos: GitFixture[] = [];
 		await use(async () => {
@@ -740,4 +808,14 @@ export const test = base.extend<BaseFixtures, WorkerFixtures>({
 
 export async function createTmpDir(): Promise<string> {
 	return realpath(await mkdtemp(path.join(os.tmpdir(), 'gltest-e2e-')));
+}
+
+export function requirePrecondition(met: boolean, reason: string): void {
+	if (met) return;
+
+	if (process.env.E2E_REQUIRE_PRECONDITIONS) {
+		throw new Error(`Precondition not met (E2E_REQUIRE_PRECONDITIONS): ${reason}`);
+	}
+
+	base.skip(true, `${reason} (fails under E2E_REQUIRE_PRECONDITIONS)`);
 }

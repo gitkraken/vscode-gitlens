@@ -3,7 +3,7 @@ import * as process from 'node:process';
 import type { FrameLocator, Locator } from '@playwright/test';
 import type { AccountStatus, SimulationState } from '../../../src/plus/gk/__debug__accountDebug.js';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture, requirePrecondition } from '../baseTest.js';
 import { gitlensLogFiles } from '../fixtures/testRepository.js';
 import {
 	ensureGraphDetailsPanelOpen,
@@ -11,6 +11,7 @@ import {
 	waitForGraphRowsRendered,
 	widenSideBarForGraph,
 } from '../graphHelpers.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const partiallyStagedFile = 'notes.txt';
 const committedFile = 'feature.ts';
@@ -44,7 +45,7 @@ const test = base.extend({
 test.describe.configure({ mode: 'default' });
 
 test.beforeEach(async ({ vscode }) => {
-	test.skip(!(await vscode.gitlens.hasActivityBar()), 'Editor has no standard activity bar (e.g. Cursor)');
+	requirePrecondition(await vscode.gitlens.hasActivityBar(), 'Editor has no standard activity bar (e.g. Cursor)');
 });
 
 test.afterEach(async ({ vscode }) => {

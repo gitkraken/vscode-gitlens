@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
-import { MaxTimeout } from '../../baseTest.js';
+import { MaxTimeout } from '../../timeouts.js';
 import type { VSCodePage } from '../vscodePage.js';
 
 /**

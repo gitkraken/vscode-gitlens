@@ -2,9 +2,10 @@ import { execFileSync } from 'node:child_process';
 import * as process from 'node:process';
 import type { Locator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture, requirePrecondition } from '../baseTest.js';
 import { withoutSignInSecrets } from '../fixtures/gkSignIn.js';
 import type { EditorCodeLens, FakeDocumentSymbol } from '../pageObjects/vscodePage.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const alice = { name: 'Alice Lens', email: 'alice@example.com' };
 const bob = { name: 'Bob Lens', email: 'bob@example.com' };
@@ -243,9 +244,7 @@ test.describe('Editor CodeLens', () => {
 	});
 
 	test('updates the status bar blame after a commit made outside the editor', async ({ vscode }) => {
-		test.fail(true, 'The status bar blame keeps the uncommitted state until the cursor moves — #6256');
-
-		// KEEP: skip unless setup and GitLens' own data are right — `test.fail` would count any failure as #6256
+		// KEEP: check setup and GitLens' own data before `test.fail` — under it any failure would count as #6256
 		const committed = await commitSavedChangeOutside(vscode, 'status', true)
 			.then(async file => {
 				await expect
@@ -254,7 +253,11 @@ test.describe('Editor CodeLens', () => {
 				return true;
 			})
 			.catch(() => false);
-		test.skip(!committed, 'Setup failed or GitLens did not report the commit; the API test above shows why');
+		requirePrecondition(
+			committed,
+			'Setup failed or GitLens did not report the commit; the API test above shows why',
+		);
+		test.fail(true, 'The status bar blame keeps the uncommitted state until the cursor moves — #6256');
 
 		await expect(statusBarBlame(vscode)).toContainText(/You,\s2024-03-15/, { timeout: MaxTimeout });
 	});
@@ -300,10 +303,8 @@ test.describe('Editor CodeLens', () => {
 	});
 
 	test('gives lenses to Markdown headers with the default scopes', async ({ vscode }) => {
-		test.fail(true, 'Markdown headers get no lenses with default settings — #6253');
-
 		await open(vscode, markdownFile);
-		// KEEP: skip without header symbols — `test.fail` would count any failure as #6253
+		// KEEP: check header symbols before `test.fail` — under it any failure would count as #6253
 		const headersReported = await expect
 			.poll(async () => vscode.gitlens.getDocumentSymbolLines(markdownFile), { timeout: MaxTimeout * 3 })
 			.toEqual([0, 4, 8])
@@ -311,7 +312,8 @@ test.describe('Editor CodeLens', () => {
 				() => true,
 				() => false,
 			);
-		test.skip(!headersReported, 'The editor reported no Markdown header symbols');
+		requirePrecondition(headersReported, 'The editor reported no Markdown header symbols');
+		test.fail(true, 'Markdown headers get no lenses with default settings — #6253');
 
 		await expect
 			.poll(async () => lines(await vscode.gitlens.getCodeLenses(markdownFile)), { timeout: MaxTimeout })

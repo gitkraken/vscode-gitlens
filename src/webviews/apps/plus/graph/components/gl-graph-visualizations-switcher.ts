@@ -1,18 +1,17 @@
 import { SignalWatcher } from '@lit-labs/signals';
 import { consume } from '@lit/context';
 import * as l10n from '@vscode/l10n';
-import { css, html, LitElement, nothing } from 'lit';
+import { css, html, LitElement } from 'lit';
 import { customElement } from 'lit/decorators.js';
 import type { VisualizationMode } from '../../../../plus/graph/protocol.js';
 import type { TreemapMode } from '../../../../plus/treemap/protocol.js';
 import { emitTelemetrySentEvent } from '../../../shared/telemetry.js';
 import { graphStateContext } from '../context.js';
 import { getSelectedRepo } from '../utils/repository.utils.js';
+import type { GraphModeSwitcherChangeDetail, GraphModeSwitcherItem } from './gl-graph-mode-switcher.js';
 import type { GraphVisualizationKey } from './visualizations.utils.js';
 import { getEffectiveVisualizationKey } from './visualizations.utils.js';
-import '@gitlens/components/components/codeIcon.js';
-import '../../../shared/components/indicators/new-indicator.js';
-import '@gitlens/components/components/overlays/tooltip.js';
+import './gl-graph-mode-switcher.js';
 
 /** Flat enumeration of the visualizations the switcher offers. Each entry collapses the two-axis
  *  (mode × treemapMode) state into a single key, so the UI is one button group instead of two nested
@@ -43,20 +42,13 @@ const visualizationConfigs: Record<VisualizationKey, VisualizationConfig> = {
 		icon: 'robot',
 		label: l10n.t('Agent Activity Treemap'),
 	},
-	health: { mode: 'health', icon: 'heart', label: l10n.t('Repository Health') },
 };
 
-/**
- * Health sits last, after a separator. The four entries before it all render repository data as a
- * picture; Health is status and actions, so grouping it with them would misread it — and placing it
- * ahead of `timeline` would move the default out of first position for every existing user.
- */
 const visualizationOrder: readonly VisualizationKey[] = [
 	'timeline',
 	'treemap-files',
 	'treemap-commits',
 	'treemap-activity',
-	'health',
 ];
 
 export interface GraphVisualizationModeChangeDetail {
@@ -67,85 +59,11 @@ export interface GraphTreemapModeChangeDetail {
 	mode: TreemapMode;
 }
 
-/**
- * Compact icon-button group for switching between Visual History (timeline), the three treemap modes,
- * and Repository Health. Embedded directly into each visualization's header — the wrapping
- * `gl-graph-visualizations` routes the active mode; this component is the user-visible control.
- *
- * Clicking an entry dispatches `gl-graph-visualization-mode-change` and (when applicable)
- * `gl-graph-treemap-mode-change` so graph-app's existing per-axis handlers continue to own
- * persistence — the switcher is purely presentational.
- */
 @customElement('gl-graph-visualizations-switcher')
 export class GlGraphVisualizationsSwitcher extends SignalWatcher(LitElement) {
 	static override styles = css`
 		:host {
 			display: inline-flex;
-			gap: var(--gl-space-2);
-			align-items: center;
-			padding: var(--gl-space-2);
-			background: var(--vscode-editorWidget-background, transparent);
-			border-radius: var(--gl-radius-sm);
-		}
-
-		.visualization-tablist {
-			display: contents;
-		}
-
-		/* Separates the visualization lenses from Repository Health, which is a control surface rather
-   than another way of drawing the repo. */
-		.visualization-separator {
-			align-self: center;
-			width: var(--gl-border-width);
-			height: 1.4rem;
-			margin-inline: var(--gl-space-4);
-			background-color: var(--gl-color-divider-base);
-		}
-
-		.visualization-button {
-			display: inline-flex;
-			align-items: center;
-			justify-content: center;
-			padding: var(--gl-space-4) var(--gl-space-6);
-			font: inherit;
-			color: var(--vscode-descriptionForeground);
-			appearance: none;
-			cursor: pointer;
-			background: none;
-			border: var(--gl-border-width) solid transparent;
-			border-radius: var(--gl-radius-sm);
-			--code-icon-size: 1.6rem;
-		}
-
-		.visualization-button:hover:not(:disabled) {
-			color: var(--vscode-foreground);
-			background: var(--gl-color-action-quiet-bg-hover);
-		}
-
-		/* High-contrast hover cue; toolbar.hoverOutline is unset outside HC. Not while focused, so the focus ring wins */
-		.visualization-button:not(:disabled, :focus-visible):hover {
-			outline: var(--gl-border-width) dashed var(--gl-color-action-quiet-outline-hover);
-			outline-offset: -1px;
-		}
-
-		.visualization-button[aria-pressed='true'] {
-			color: var(--vscode-button-foreground, var(--vscode-foreground));
-			background: var(--vscode-button-background);
-			border-color: var(--vscode-button-background);
-		}
-
-		.visualization-button[aria-pressed='true']:hover {
-			background: var(--vscode-button-hoverBackground, var(--vscode-button-background));
-		}
-
-		.visualization-button:focus-visible {
-			outline: var(--gl-border-width) solid var(--gl-color-border-focus);
-			outline-offset: 1px;
-		}
-
-		.visualization-button:disabled {
-			cursor: not-allowed;
-			opacity: 0.45;
 		}
 	`;
 
@@ -167,12 +85,7 @@ export class GlGraphVisualizationsSwitcher extends SignalWatcher(LitElement) {
 	/** Map current `(mode, treemapMode)` state to the active switcher key via the shared resolver, so
 	 *  the pressed button, the wrapper's routing, and the `closed` telemetry can't drift. */
 	private get activeKey(): VisualizationKey {
-		const key = getEffectiveVisualizationKey(this.mode, this.treemapMode);
-		// `health` is omitted where the capability is absent, so fall back to the button the router lands
-		// on instead. This also keeps exactly one rendered button pressed.
-		if (key === 'health' && this.graphState.config?.gitHealthAvailable !== true) return 'timeline';
-
-		return key;
+		return getEffectiveVisualizationKey(this.mode, this.treemapMode);
 	}
 
 	private select(key: VisualizationKey): void {
@@ -210,52 +123,33 @@ export class GlGraphVisualizationsSwitcher extends SignalWatcher(LitElement) {
 		});
 	}
 
-	private renderButton(
-		key: VisualizationKey,
-		active: VisualizationKey,
-		disabled: boolean,
-		disabledMessage: string | undefined,
-	) {
-		const config = visualizationConfigs[key];
-		const selected = key === active;
-		const tooltipContent = disabled ? (disabledMessage ?? config.label) : config.label;
-		return html`<gl-tooltip placement="bottom" content=${tooltipContent} .distance=${6}>
-			<button
-				class="visualization-button"
-				aria-pressed=${selected ? 'true' : 'false'}
-				aria-label=${config.label}
-				?disabled=${disabled}
-				@click=${() => this.select(key)}
-			>
-				<code-icon icon=${config.icon}></code-icon>
-			</button>
-		</gl-tooltip>`;
-	}
+	private readonly onChange = (e: CustomEvent<GraphModeSwitcherChangeDetail>): void => {
+		const key = visualizationOrder.find(k => k === e.detail.key);
+		if (key == null) return;
+
+		this.select(key);
+	};
 
 	override render(): unknown {
-		const active = this.activeKey;
 		const commitsUnavailable = this.commitsUnavailable;
+		const items = visualizationOrder.map((key): GraphModeSwitcherItem => {
+			const config = visualizationConfigs[key];
+			const disabled = key === 'treemap-commits' && commitsUnavailable;
+			return {
+				key: key,
+				icon: config.icon,
+				label: config.label,
+				disabled: disabled,
+				disabledLabel: disabled ? l10n.t('Commit history is unavailable for virtual repositories') : undefined,
+			};
+		});
 
-		// Health is omitted entirely where the repo has no maintenance sub-provider (web, virtual repos,
-		// Live Share) — the button would render permanently empty with every lever unavailable.
-		const healthAvailable = this.graphState.config?.gitHealthAvailable === true;
-
-		return html`<div role="group" aria-label=${l10n.t('Visualization')} class="visualization-tablist">
-			${visualizationOrder.map(key => {
-				if (key === 'health') {
-					if (!healthAvailable) return nothing;
-
-					return html`<span class="visualization-separator" role="separator"></span>
-						<gl-new-indicator key="graph:visualizations:health:callout"
-							>${this.renderButton(key, active, false, undefined)}</gl-new-indicator
-						>`;
-				}
-
-				const disabled = key === 'treemap-commits' && commitsUnavailable;
-				const disabledMessage = disabled ? 'Commit history is unavailable for virtual repositories' : undefined;
-				return this.renderButton(key, active, disabled, disabledMessage);
-			})}
-		</div>`;
+		return html`<gl-graph-mode-switcher
+			label=${l10n.t('Visualization')}
+			active=${this.activeKey}
+			.items=${items}
+			@gl-graph-mode-switcher-change=${this.onChange}
+		></gl-graph-mode-switcher>`;
 	}
 }
 

@@ -1052,6 +1052,51 @@
 				]
 			}
 		},
+		"gitlens.cleanupBranches": {
+			"label": "Clean Up Branches & Worktrees...",
+			"icon": "$(clear-all)",
+			"commandPalette": "!gitlens:disabled && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+			"menus": {
+				"gitlens/views/grouped/branches": [
+					{
+						"when": "gitlens:views:scm:grouped:view == branches && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+						"group": "3_gitlens",
+						"order": 3
+					}
+				],
+				"gitlens/views/grouped/worktrees": [
+					{
+						"when": "gitlens:views:scm:grouped:view == worktrees && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+						"group": "2_gitlens_actions",
+						"order": 2
+					}
+				],
+				"view/item/context": [
+					{
+						"when": "viewItem == gitlens:views:branches && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+						"group": "inline",
+						"order": 12
+					},
+					{
+						"when": "viewItem == gitlens:views:worktrees && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+						"group": "inline",
+						"order": 11
+					}
+				],
+				"view/title": [
+					{
+						"when": "view == gitlens.views.branches && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+						"group": "navigation",
+						"order": 12
+					},
+					{
+						"when": "view == gitlens.views.worktrees && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+						"group": "navigation",
+						"order": 11
+					}
+				]
+			}
+		},
 		"gitlens.clearFileAnnotations": {
 			"label": "Clear File Annotations",
 			"icon": "$(gitlens-gitlens-filled)",

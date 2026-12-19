@@ -68,7 +68,7 @@ export class Checkbox extends GlElement {
 	}
 
 	private renderCheck() {
-		return html`<code-icon icon=${this.indeterminate ? 'dash' : 'check'}></code-icon>`;
+		return html`<code-icon icon=${this.indeterminate ? 'dash' : 'check'} aria-hidden="true"></code-icon>`;
 	}
 
 	override render(): unknown {

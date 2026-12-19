@@ -5,7 +5,8 @@
  * Uses a purpose-built test repository for consistent, self-contained tests.
  */
 import * as process from 'node:process';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture, requirePrecondition } from '../baseTest.js';
+import { MaxTimeout } from '../timeouts.js';
 
 // Configure vscodeOptions with setup callback to create a purpose-built test repository
 const test = base.extend({
@@ -57,10 +58,8 @@ const test = base.extend({
 // and ensures consistent teardown/setup across the describe groups.
 test.describe.configure({ mode: 'serial' });
 
-// These smoke tests drive GitLens through the activity bar. Some VS Code forks (e.g. Cursor)
-// replace it with a bespoke UI that has no activity bar to target, so skip there.
 test.beforeEach(async ({ vscode }) => {
-	test.skip(!(await vscode.gitlens.hasActivityBar()), 'Editor has no standard activity bar (e.g. Cursor)');
+	requirePrecondition(await vscode.gitlens.hasActivityBar(), 'Editor has no standard activity bar (e.g. Cursor)');
 });
 
 test.describe('Smoke Tests — Core', () => {

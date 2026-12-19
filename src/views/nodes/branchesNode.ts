@@ -87,7 +87,7 @@ export class BranchesNode extends CacheableChildrenViewNode<'branches', ViewsWit
 						false,
 						{
 							showComparison:
-								this.view.type === 'repositories'
+								this.view.type === 'repositories' || this.view.type === 'workspaces'
 									? this.view.config.branches.showBranchComparison
 									: this.view.config.showBranchComparison,
 							showStashes: this.view.config.showStashes,

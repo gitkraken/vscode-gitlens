@@ -34,7 +34,7 @@ import type {
 } from './plus/kepler/keplerRelease.js';
 import type { KeplerChannel } from './plus/kepler/keplerService.js';
 import type { KeplerTaskAction, KeplerTaskIntent } from './plus/kepler/keplerTask.js';
-import type { GraphColumnConfig, GraphScopeSource } from './webviews/plus/graph/protocol.js';
+import type { GraphColumnConfig, GraphHealthTab, GraphScopeSource } from './webviews/plus/graph/protocol.js';
 import type { TimelinePeriod, TimelineScopeType, TimelineSliceBy } from './webviews/plus/timeline/protocol.js';
 
 export declare type AttributeValue =
@@ -506,6 +506,14 @@ export interface TelemetryEvents extends WebviewShowAbortedEvents, WebviewShownE
 	'graph/gitHealth/banner/dismissed': GraphGitHealthBannerEvent;
 	/** Sent when the user opens Repository Health from the banner strip */
 	'graph/gitHealth/banner/opened': GraphGitHealthBannerEvent;
+	/** Sent when the Repository Health display mode becomes visible */
+	'graph/gitHealth/shown': GraphGitHealthShownEvent;
+	/** Sent when the user switches tabs in Repository Health */
+	'graph/gitHealth/tabChanged': GraphGitHealthTabChangedEvent;
+	/** Sent when the Graph leaves Repository Health display mode (close button, sidebar rail, external search request, etc.) */
+	'graph/gitHealth/closed': GraphGitHealthClosedEvent;
+	/** Sent when a branch and worktree cleanup run in Repository Health finishes (completed or cancelled) */
+	'graph/gitHealth/branchCleanup/completed': GraphGitHealthBranchCleanupCompletedEvent;
 
 	/** Sent when the embedded Visual History (timeline) visualization becomes visible */
 	'graph/timeline/shown': GraphTimelineShownEvent;
@@ -2684,7 +2692,7 @@ interface GraphSidebarTagsFilteredEvent extends GraphContextEventData {
 /** Flat key identifying a Graph visualization — collapses the two-axis
  *  (visualizationMode × treemapMode) state so one field names the active visualization,
  *  matching the switcher's tab model. */
-export type GraphVisualizationKey = 'timeline' | 'treemap-files' | 'treemap-commits' | 'treemap-activity' | 'health';
+export type GraphVisualizationKey = 'timeline' | 'treemap-files' | 'treemap-commits' | 'treemap-activity';
 
 interface GraphIntroShownEvent extends GraphContextEventData {
 	/** True when the layout sub-section (Side Bar vs. Bottom Panel) was shown alongside the welcome */
@@ -2715,6 +2723,29 @@ interface GraphGitHealthBannerEvent extends GraphContextEventData {
 	reason: 'slowness' | 'large';
 	/** Count of suggested optimizations advertised */
 	'findings.suggested': number;
+}
+
+interface GraphGitHealthShownEvent extends GraphContextEventData {
+	tab: GraphHealthTab;
+}
+
+interface GraphGitHealthTabChangedEvent extends GraphContextEventData {
+	'tab.old': GraphHealthTab;
+	'tab.new': GraphHealthTab;
+}
+
+interface GraphGitHealthClosedEvent extends GraphContextEventData {
+	tab: GraphHealthTab;
+}
+
+interface GraphGitHealthBranchCleanupCompletedEvent extends GraphContextEventData {
+	'items.deleted': number;
+	'items.failed': number;
+	'items.skipped': number;
+	'remotes.deleted': number;
+	'remotes.failed': number;
+	'remotes.skipped': number;
+	cancelled: boolean;
 }
 
 interface GraphPreviewBannerEvent extends GraphContextEventData {

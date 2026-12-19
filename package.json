@@ -3435,11 +3435,13 @@
 						],
 						"enum": [
 							false,
-							"branch"
+							"branch",
+							"working"
 						],
 						"enumDescriptions": [
 							"%config.views.worktrees.showBranchComparison.enumDescriptions.0%",
-							"%config.views.worktrees.showBranchComparison.enumDescriptions.1%"
+							"%config.views.worktrees.showBranchComparison.enumDescriptions.1%",
+							"%config.views.worktrees.showBranchComparison.enumDescriptions.2%"
 						],
 						"default": "working",
 						"markdownDescription": "%config.views.worktrees.showBranchComparison.markdownDescription%",
@@ -6174,6 +6176,29 @@
 						"scope": "window",
 						"order": 91
 					},
+					"gitlens.branchCleanup.staleThresholdDays": {
+						"type": "number",
+						"default": 30,
+						"minimum": 1,
+						"markdownDescription": "%config.branchCleanup.staleThresholdDays.markdownDescription%",
+						"scope": "window",
+						"order": 92
+					},
+					"gitlens.branchCleanup.protectedBranches": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"default": [
+							"main",
+							"master",
+							"develop",
+							"trunk"
+						],
+						"markdownDescription": "%config.branchCleanup.protectedBranches.markdownDescription%",
+						"scope": "window",
+						"order": 93
+					},
 					"gitlens.debug": {
 						"type": "boolean",
 						"default": false,
@@ -7582,6 +7607,12 @@
 				"title": "%command.gitlens.changeUpstream:views.title%",
 				"icon": "$(link)",
 				"enablement": "!operationInProgress"
+			},
+			{
+				"command": "gitlens.cleanupBranches",
+				"title": "%command.gitlens.cleanupBranches.title%",
+				"category": "%command.category%",
+				"icon": "$(clear-all)"
 			},
 			{
 				"command": "gitlens.clearFileAnnotations",
@@ -14221,6 +14252,10 @@
 					"when": "false"
 				},
 				{
+					"command": "gitlens.cleanupBranches",
+					"when": "!gitlens:disabled && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb"
+				},
+				{
 					"command": "gitlens.clearFileAnnotations",
 					"when": "resource in gitlens:tabs:blameable && (gitlens:window:annotated || resource in gitlens:tabs:annotated)"
 				},
@@ -20578,6 +20613,11 @@
 					"group": "3_gitlens@2"
 				},
 				{
+					"command": "gitlens.cleanupBranches",
+					"when": "gitlens:views:scm:grouped:view == branches && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+					"group": "3_gitlens@3"
+				},
+				{
 					"command": "gitlens.views.branches.filterRepositories",
 					"when": "gitlens:views:scm:grouped:view == branches",
 					"group": "8_gitlens_@1"
@@ -21705,6 +21745,11 @@
 					"command": "gitlens.views.title.createWorktree",
 					"when": "gitlens:views:scm:grouped:view == worktrees",
 					"group": "2_gitlens_actions@1"
+				},
+				{
+					"command": "gitlens.cleanupBranches",
+					"when": "gitlens:views:scm:grouped:view == worktrees && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+					"group": "2_gitlens_actions@2"
 				},
 				{
 					"command": "gitlens.views.worktrees.filterRepositories",
@@ -24064,6 +24109,11 @@
 					"group": "inline@11"
 				},
 				{
+					"command": "gitlens.cleanupBranches",
+					"when": "viewItem == gitlens:views:branches && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+					"group": "inline@12"
+				},
+				{
 					"command": "gitlens.views.branches.setLayoutToList",
 					"when": "viewItem == gitlens:views:branches && config.gitlens.views.branches.branches.layout == tree",
 					"group": "inline@50"
@@ -26045,6 +26095,11 @@
 					"group": "inline@10"
 				},
 				{
+					"command": "gitlens.cleanupBranches",
+					"when": "viewItem == gitlens:views:worktrees && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+					"group": "inline@11"
+				},
+				{
 					"command": "gitlens.views.worktrees.setLayoutToList",
 					"when": "viewItem == gitlens:views:worktrees && config.gitlens.views.worktrees.branches.layout == tree",
 					"group": "inline@50"
@@ -26551,6 +26606,11 @@
 					"command": "gitlens.views.title.createBranch",
 					"when": "view == gitlens.views.branches && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders",
 					"group": "navigation@11"
+				},
+				{
+					"command": "gitlens.cleanupBranches",
+					"when": "view == gitlens.views.branches && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+					"group": "navigation@12"
 				},
 				{
 					"command": "gitlens.views.branches.setLayoutToList",
@@ -28627,6 +28687,11 @@
 					"command": "gitlens.views.title.createWorktree",
 					"when": "view == gitlens.views.worktrees",
 					"group": "navigation@10"
+				},
+				{
+					"command": "gitlens.cleanupBranches",
+					"when": "view == gitlens.views.worktrees && !gitlens:readonly && !gitlens:untrusted && !gitlens:hasVirtualFolders && !isWeb",
+					"group": "navigation@11"
 				},
 				{
 					"command": "gitlens.views.worktrees.setLayoutToList",

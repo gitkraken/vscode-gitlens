@@ -78,6 +78,7 @@ export interface GitRefsSubProvider {
 		},
 		cancellation?: AbortSignal,
 	): Promise<boolean>;
+	isReachableFromRefs?(repoPath: string, sha: string, cancellation?: AbortSignal): Promise<boolean | undefined>;
 	isValidReference(
 		repoPath: string,
 		ref: string,

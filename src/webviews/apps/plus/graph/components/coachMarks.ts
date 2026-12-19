@@ -434,12 +434,12 @@ export const graphCoachMarks: Record<GraphCoachMarkType, GraphCoachMarkContent> 
 				</div>`,
 	},
 	visualizations: {
-		title: l10n.t('Visualizations & Health'),
+		title: l10n.t('Visualizations'),
 		icon: 'pulse',
 		priority: 2,
 		body: () =>
 			html`<p class="lede">
-					${l10n.t("Your repo, visualized — history over time, hot spots in the tree, live agent activity, and the repo's own health.")}
+					${l10n.t('Your repo, visualized — history over time, hot spots in the tree, and live agent activity.')}
 				</p>
 				<div class="rows">
 					<div class="row">
@@ -464,12 +464,6 @@ export const graphCoachMarks: Record<GraphCoachMarkType, GraphCoachMarkContent> 
 						<code-icon class="row__icon" icon="robot"></code-icon>
 						<div class="row__body">
 							${localizedContent(l10n.t({ message: '{agentActivityTreemap} — files light up as agents read and edit them', comment: ['{agentActivityTreemap} is the styled label “Agent Activity Treemap”.'] }), { agentActivityTreemap: html`<strong>${l10n.t('Agent Activity Treemap')}</strong>` })}
-						</div>
-					</div>
-					<div class="row">
-						<code-icon class="row__icon" icon="heart"></code-icon>
-						<div class="row__body">
-							${localizedContent(l10n.t({ message: '{repositoryHealth} — one-click tune-ups that keep git fast', comment: ['{repositoryHealth} is the styled label “Repository Health”.'] }), { repositoryHealth: html`<strong>${l10n.t('Repository Health')}</strong>` })}
 						</div>
 					</div>
 				</div>

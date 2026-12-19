@@ -1,8 +1,15 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import * as process from 'node:process';
-import { canSignIn, createTmpDir, MaxTimeout } from '../baseTest.js';
-import { decodeStartResult, expect, mcpTest } from '../fixtures/mcp.js';
+import { canSignIn, createTmpDir } from '../baseTest.js';
+import {
+	decodeStartResult,
+	expect,
+	expectInWorktreesView,
+	mcpTest,
+	openWorktreesView,
+	worktreesViewSettings,
+} from '../fixtures/mcp.js';
 import {
 	git,
 	gitlabTestRepository,
@@ -13,6 +20,7 @@ import {
 	worktreePaths,
 } from '../fixtures/testRepository.js';
 import { quickInputSelector } from '../pageObjects/components/quickPick.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const repoUrl = /^https:\/\/gitlab\.com(\/(?!(-|\.{1,2})(\/|$))[\w.-]+){2,}(?<!\.git)$/.test(
 	gitlabTestRepository.url ?? '',
@@ -42,7 +50,8 @@ const test = mcpTest.extend<object, { cloneCleanup: void }>({
 		{
 			vscodeVersion: process.env.VSCODE_VERSION ?? 'stable',
 			signIn: { requiredIntegrations: ['GitLab'] },
-			setup: async () => clone.create(await createTmpDir()),
+			userSettings: worktreesViewSettings,
+			setup: async () => clone.createWithLinkedWorktree(await createTmpDir()),
 		},
 		{ scope: 'worker' },
 	],
@@ -94,13 +103,14 @@ test.describe('MCP — GitLens write path on GitLab (signed in, integration-back
 		clone.removeCredential();
 	});
 
-	test('gitlens_start_review checks out the merge request head in a worktree with its upstream', async ({
+	test('gitlens_start_review checks out the merge request head in a worktree with its upstream, shown in the Worktrees view', async ({
 		mcpClient,
 		vscode,
 	}) => {
 		const sim = await vscode.gitlens.startSubscriptionSimulation();
 		expect(sim.success, 'Pro simulation started').toBe(true);
 
+		await openWorktreesView(vscode, clone.path!);
 		const response = await mcpClient.callTool('gitlens_start_review', { directory: clone.path, pr_url: mrUrl });
 		const started = decodeStartResult(response);
 
@@ -137,10 +147,14 @@ test.describe('MCP — GitLens write path on GitLab (signed in, integration-back
 			started.branchName,
 		);
 
+		await expectInWorktreesView(vscode, clone.path!, started.branchName!);
 		await expect(vscode.page.locator(quickInputSelector)).toBeHidden({ timeout: MaxTimeout });
 	});
 
-	test('gitlens_start_work creates the issue branch and its worktree', async ({ mcpClient, vscode }) => {
+	test('gitlens_start_work creates the issue branch and its worktree, shown in the Worktrees view', async ({
+		mcpClient,
+		vscode,
+	}) => {
 		const sim = await vscode.gitlens.startSubscriptionSimulation();
 		expect(sim.success, 'Pro simulation started').toBe(true);
 
@@ -153,6 +167,7 @@ test.describe('MCP — GitLens write path on GitLab (signed in, integration-back
 			.toContain(`gitlab/${new URL(repoUrl!).pathname.slice(1)}`);
 
 		const before = localBranches(clone.path!);
+		await openWorktreesView(vscode, clone.path!);
 		const response = await mcpClient.callTool('gitlens_start_work', { directory: clone.path, issue_url: issueUrl });
 		const started = decodeStartResult(response);
 
@@ -174,6 +189,7 @@ test.describe('MCP — GitLens write path on GitLab (signed in, integration-back
 			git(clone.path!, 'rev-parse', 'refs/remotes/origin/HEAD'),
 		);
 
+		await expectInWorktreesView(vscode, clone.path!, started.branchName!);
 		await expect(vscode.page.locator(quickInputSelector)).toBeHidden({ timeout: MaxTimeout });
 	});
 });

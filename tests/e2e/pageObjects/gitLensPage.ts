@@ -1,15 +1,20 @@
 import type { FrameLocator, Locator } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { AccountStatus, SimulationState } from '../../../src/plus/gk/__debug__accountDebug.js';
-import { MaxTimeout, ShortTimeout } from '../baseTest.js';
+import { MaxTimeout, ShortTimeout } from '../timeouts.js';
+import { CommitGraph } from './gitlens/graph.js';
 import { VSCodePage } from './vscodePage.js';
 
 export type FileAnnotationGlyph = { lineNumber: number; line: string; decoration: string; fill: string };
+export type GitLensWebviewPurpose = 'webviewView' | 'webviewPanel' | 'customEditor';
 
 /**
  * Page object for GitLens-specific UI interactions.
  * Extends VSCodePage with GitLens views, commands, and components.
  */
 export class GitLensPage extends VSCodePage {
+	readonly graph = new CommitGraph(this);
+
 	async isActivated(): Promise<boolean> {
 		return this.gitlensTab.isVisible();
 	}
@@ -204,7 +209,7 @@ export class GitLensPage extends VSCodePage {
 
 	/** Commit Graph webview */
 	get commitGraphViewWebview(): Promise<FrameLocator | null> {
-		return this.getGitLensWebview('Graph', 'webviewView');
+		return this.graph.findFrame();
 	}
 
 	async showCommitGraphView(): Promise<void> {
@@ -267,6 +272,52 @@ export class GitLensPage extends VSCodePage {
 
 	async showWorktreesView(): Promise<void> {
 		await this.executeCommand('gitlens.showWorktreesView');
+	}
+
+	async collapseOtherSideBarPanes(): Promise<void> {
+		const panes = this.sidebar.locator.locator('.pane-header');
+		const gitlens = panes.and(this.page.locator('[aria-label="GitLens Section"]'));
+		// KEEP: with the container not shown yet no pane is visible, and the check below would pass at once
+		await expect(gitlens).toBeVisible({ timeout: MaxTimeout * 3 });
+
+		const expanded = panes
+			.and(this.page.locator('[aria-expanded="true"]:not([aria-label="GitLens Section"])'))
+			.filter({ visible: true });
+		// KEEP: panes can still be rendering when the container opens, so collapse until none is left
+		let failure: Error | undefined;
+		await expect(async () => {
+			for (let i = await expanded.count(); i > 0; i--) {
+				await expanded
+					.first()
+					.locator('.title')
+					.click({ timeout: ShortTimeout * 2 });
+			}
+			await expect(expanded).toHaveCount(0, { timeout: ShortTimeout });
+			// KEEP: a sibling pane can render after the GitLens pane shows, so none may expand for a while after
+			const late = await expanded
+				.first()
+				.waitFor({ timeout: ShortTimeout * 2 })
+				.then(
+					() => true,
+					() => false,
+				);
+			if (late) throw new Error('a side bar pane expanded after the others were collapsed');
+		})
+			.toPass({ timeout: MaxTimeout })
+			.catch((ex: unknown) => {
+				failure = ex instanceof Error ? ex : undefined;
+			});
+		expect(
+			await expanded.evaluateAll(els => els.map(e => e.getAttribute('aria-label') ?? '')),
+			`side bar panes left expanded besides GitLens${failure != null ? `; last attempt: ${failure.message.split('\n')[0]}` : ''}`,
+		).toEqual([]);
+	}
+
+	async getWorktreeNames(): Promise<string[]> {
+		const names = await this.gitlensViewTreeView
+			.locator('[role="treeitem"][aria-level="1"] .label-name')
+			.allInnerTexts();
+		return names.filter(n => n !== 'WORKTREES');
 	}
 
 	async startWorktreeCreateWizard(): Promise<void> {
@@ -427,7 +478,7 @@ export class GitLensPage extends VSCodePage {
 	 */
 	async getGitLensWebview(
 		title: string,
-		purpose: 'webviewView' | 'webviewPanel' | 'customEditor',
+		purpose: GitLensWebviewPurpose,
 		timeout = MaxTimeout / 2,
 	): Promise<FrameLocator | null> {
 		let iterations = 0;

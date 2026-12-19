@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import * as process from 'node:process';
 import type { Locator } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
-import { test as base, createTmpDir, expect, GitFixture, MaxTimeout } from '../baseTest.js';
+import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
 import { withoutSignInSecrets } from '../fixtures/gkSignIn.js';
+import { MaxTimeout } from '../timeouts.js';
 
 const alice = { name: 'Alice History', email: 'alice@example.com' };
 const bob = { name: 'Bob History', email: 'bob@example.com' };

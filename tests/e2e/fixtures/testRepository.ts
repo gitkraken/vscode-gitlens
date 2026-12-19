@@ -46,6 +46,8 @@ export const testRepositoryUrl = githubTestRepository.url;
 const cloneTimeout = 120_000;
 const gitTimeout = 60_000;
 
+const linkedWorktreeBranch = 'linked-worktree';
+
 /**
  * One worker's clone of the test repository. A spec creates it from its `vscodeOptions.setup` (the workspace the
  * editor opens), removes its credential in an `afterAll` that takes no fixtures, and deletes it in a worker fixture
@@ -65,6 +67,21 @@ export class TestRepositoryClone {
 		this.path = path.join(parentDir, path.basename(this.repository.url!));
 		cloneTestRepository(this.repository, this.path);
 		return this.path;
+	}
+
+	// KEEP: with a single worktree the Worktrees view stays empty, so nothing would show that it loaded
+	createWithLinkedWorktree(parentDir: string): string {
+		const clone = this.create(parentDir);
+		git(
+			clone,
+			'worktree',
+			'add',
+			'--quiet',
+			'-b',
+			linkedWorktreeBranch,
+			path.join(parentDir, linkedWorktreeBranch),
+		);
+		return clone;
 	}
 
 	/**
@@ -248,6 +265,14 @@ export function worktreePaths(repo: string): string[] {
 		.split('\n')
 		.filter(l => l.startsWith('worktree '))
 		.map(l => normalizePath(l.slice('worktree '.length)));
+}
+
+export function worktreeBranches(repo: string): string[] {
+	const lines = git(repo, 'worktree', 'list', '--porcelain').split('\n');
+	// KEEP: the Worktrees view names a detached worktree by folder and abbreviated sha, which git doesn't give here
+	if (lines.includes('detached')) throw new Error('worktreeBranches: a detached worktree has no branch name');
+
+	return lines.filter(l => l.startsWith('branch refs/heads/')).map(l => l.slice('branch refs/heads/'.length));
 }
 
 export function normalizePath(p: string): string {

@@ -1,22 +1,22 @@
 {
 	"schemaVersion": 2,
 	"producer": "webpack --mode production --config-name webviews:common --config-name webviews --env analyzeBundle --env quick",
-	"sourceCommit": "e4d2f276782642cf8a9d22db33aeef988bea04f4",
+	"sourceCommit": "714b2e90a9cc4198fa5bea44cd02fdbba468dbc7",
 	"entrypoint": "graph",
 	"enforcedMetrics": ["entrypoint", "graph.css", "shared.css", "shared.js"],
-	"budgetRationale": "Re-pinned graph.css after removing shared/base.scss, which only the Graph imported: graph.css shrinks by 5,442 bytes, from 147,069 to 141,627. Most of it was document-wide styling for form controls, headings and links that the Graph never renders outside a shadow root; the page, button and code rules it does use moved into graph.scss. graph.css keeps its 6,881-byte allowance. The entrypoint total falls by the same 5,442 bytes, but at 3,219,104 it is still 2,433 above its pin, so that pin is not lowered. The entrypoint, graph.js and shared.js pins still date from the right-to-left webview re-pin, measured on e4d2f2767, and shared.css is unchanged. Previous pin: Re-pinned graph.css and added shared.css for the shared design-token stylesheet: tokens.scss, theme.scss and colors.scss used to be compiled into every webview's CSS, and now ship once in shared.css, which the Graph links ahead of graph.css. graph.css shrinks by 18,449 bytes, from 165,518 to 147,069, and shared.css is those same 18,449 bytes, so the entrypoint total is unchanged (+39 bytes of chunk wiring in graph.js and shared.js). The graph.css pin moves from 162,211 to 147,069, so it also takes in 3,307 bytes of growth that was already on main, measured on 904bc63b9 with `benchmark:graph:bundle`. graph.css keeps its 6,881-byte allowance. shared.css gets its own ceiling, 1 KiB above baseline, because growth there would tax every webview, as with shared.js. The entrypoint, graph.js and shared.js pins are left as they were, since this change did not move them.",
+	"budgetRationale": "Re-pinned for Repository Health as its own Commit Graph display mode and its branch and worktree cleanup wizard, measured as a whole against the pin left by the shared/base.scss removal: the entrypoint grows by 56,679 bytes (+1.8%), from 3,216,671 to 3,273,350; graph.js grows by 54,769, shared.js by 4,045, and graph.css and shared.css are unchanged, which crossed the entrypoint ceiling by 44,391 bytes. Of that, 2,433 bytes were already on main above its entrypoint pin, as the previous rationale records; this change adds about 54,246. The growth is new feature code: the gl-graph-health shell with its Overview, Branches & Worktrees and Optimizations sections, its rail toggle, count badge, tooltip and keyboard chord; gl-graph-mode-switcher, the icon switcher extracted from the visualizations switcher so both use one component; the Branches & Worktrees overview card and the rule for which card's button is primary; the controller that keeps the rail's counts current and retries a failed summary once; the section availability helpers; and the gl-graph-branch-cleanup wizard with all four steps: Review, a selectable table with a Safe / Needs review / All filter, name search, select-all, the remote-branch option, and a notice that marks items deselected because they became riskier after a rescan; Confirm, which groups the plan by consequence, counts only the items it will attempt, and holds back automatic rescans behind a refresh notice; Progress, with per-item status and cancel; and Result, grouping deleted, skipped and failed items and remote-branch outcomes, with one live region that announces the notice and the delete progress to screen readers. Its pure selection, reconciliation, risk-comparison and plan helpers drive those steps. The shared.js part is the existing gl-segmented-control, which the wizard's filter reuses: it was only in settings.js and now sits in the shared chunk because two entrypoints import it. No new dependency: package.json's dependencies and the lockfile are unchanged. Ceilings keep their prior headroom: 12 KiB above baseline on the entrypoint, 4 KiB on shared.js, 1 KiB on shared.css, and graph.css's 6,881-byte allowance. Previous pin: Re-pinned graph.css after removing shared/base.scss, which only the Graph imported: graph.css shrinks by 5,442 bytes, from 147,069 to 141,627. Most of it was document-wide styling for form controls, headings and links that the Graph never renders outside a shadow root; the page, button and code rules it does use moved into graph.scss. graph.css keeps its 6,881-byte allowance. The entrypoint total falls by the same 5,442 bytes, but at 3,219,104 it is still 2,433 above its pin, so that pin is not lowered. The entrypoint, graph.js and shared.js pins still date from the right-to-left webview re-pin, measured on e4d2f2767, and shared.css is unchanged. Previous pin: Re-pinned graph.css and added shared.css for the shared design-token stylesheet: tokens.scss, theme.scss and colors.scss used to be compiled into every webview's CSS, and now ship once in shared.css, which the Graph links ahead of graph.css. graph.css shrinks by 18,449 bytes, from 165,518 to 147,069, and shared.css is those same 18,449 bytes, so the entrypoint total is unchanged (+39 bytes of chunk wiring in graph.js and shared.js). The graph.css pin moves from 162,211 to 147,069, so it also takes in 3,307 bytes of growth that was already on main, measured on 904bc63b9 with `benchmark:graph:bundle`. graph.css keeps its 6,881-byte allowance. shared.css gets its own ceiling, 1 KiB above baseline, because growth there would tax every webview, as with shared.js. The entrypoint, graph.js and shared.js pins are left as they were, since this change did not move them.",
 	"baselineBytes": {
-		"entrypoint": 3216671,
-		"graph.js": 2245252,
+		"entrypoint": 3273350,
+		"graph.js": 2300021,
 		"graph.css": 141627,
 		"shared.css": 18449,
-		"shared.js": 809208
+		"shared.js": 813253
 	},
 	"maximumBytes": {
-		"entrypoint": 3228959,
-		"graph.js": 2245252,
+		"entrypoint": 3285638,
+		"graph.js": 2300021,
 		"graph.css": 148508,
 		"shared.css": 19473,
-		"shared.js": 813304
+		"shared.js": 817349
 	}
 }

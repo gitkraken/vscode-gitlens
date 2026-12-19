@@ -60,6 +60,10 @@ export class ResultsFileNode extends ViewRefFileNode<'results-file', View, State
 		return createReference(this.ref1 || this.ref2, this.uri.repoPath!);
 	}
 
+	get workingFilesUnavailable(): boolean {
+		return this.context.workingFilesUnavailable ?? false;
+	}
+
 	getChildren(): ViewNode[] {
 		return [];
 	}
