@@ -12,6 +12,7 @@ import type {
 	TrelloList,
 } from '@gitkraken/provider-apis';
 import { copyReadProvenance } from '@gitkraken/provider-apis/read-provenance';
+import type { GitHubIssueDelete, GitHubIssueMilestone } from '@gitlens/git-github/api/issueWrites.js';
 import type { IssueProviderState } from '@gitlens/git/models/issue.js';
 import type { PullRequest, PullRequestMergeMethod } from '@gitlens/git/models/pullRequest.js';
 import { base64 } from '@gitlens/utils/base64.js';
@@ -664,7 +665,8 @@ export class ProvidersApi implements Disposable {
 		};
 	}
 
-	async getGitHubIssueLabels(
+	async getGitHubIssueChoices(
+		kind: 'labels' | 'milestones',
 		token: string,
 		options: { owner: string; repo: string; cursor?: string },
 	): Promise<{ ids: string[]; nextCursor?: string }> {
@@ -673,28 +675,29 @@ export class ProvidersApi implements Disposable {
 				const response = await this.request<T>(init);
 				const errors = getProviderGraphQLErrors(response.body);
 				if (errors.length) {
-					throw Object.assign(new Error('Cannot read GitHub labels'), { graphQLErrors: errors });
+					throw Object.assign(new Error('Cannot read GitHub issue choices'), { graphQLErrors: errors });
 				}
 
 				const body = response.body as {
-					data?: { repository?: { labels?: { nodes?: unknown; pageInfo?: unknown } } };
+					data?: { repository?: { [key: string]: { nodes?: unknown; pageInfo?: unknown } } };
 				};
-				const labels = body?.data?.repository?.labels;
-				if (!Array.isArray(labels?.nodes) || labels.pageInfo == null) {
-					throw new Error('Incomplete GitHub labels page');
+				const choices = body?.data?.repository?.[kind];
+				if (!Array.isArray(choices?.nodes) || choices.pageInfo == null) {
+					throw new Error('Incomplete GitHub issue choices page');
 				}
 
 				return response;
 			},
 		});
-		const page = await github.getLabelsForRepo(
-			{ repo: { namespace: options.owner, name: options.repo }, cursor: options.cursor },
-			{ token: token },
-		);
-		const ids = page.data.map(label => {
-			if (!label.graphQLId) throw new Error('Missing GitHub label identity');
+		const input = { repo: { namespace: options.owner, name: options.repo }, cursor: options.cursor };
+		const page =
+			kind === 'labels'
+				? await github.getLabelsForRepo(input, { token: token })
+				: await github.getMilestonesForRepo(input, { token: token });
+		const ids = page.data.map(choice => {
+			if (!choice.graphQLId) throw new Error('Missing GitHub choice identity');
 
-			return label.graphQLId;
+			return choice.graphQLId;
 		});
 		const { hasNextPage, endCursor } = page.pageInfo;
 		if (
@@ -702,10 +705,39 @@ export class ProvidersApi implements Disposable {
 			(hasNextPage &&
 				(typeof endCursor !== 'string' || !endCursor.trim() || endCursor === options.cursor || !ids.length))
 		) {
-			throw new Error('Invalid GitHub labels page');
+			throw new Error('Invalid GitHub issue choices page');
 		}
 
 		return { ids: ids, ...(hasNextPage && endCursor && { nextCursor: endCursor }) };
+	}
+
+	writeGitHubIssueMilestone(
+		token: string,
+		issue: GitHubIssueDelete,
+		milestone: GitHubIssueMilestone | null,
+		beforeDispatch: () => boolean,
+	): Promise<void> {
+		return this.github.setIssueMilestone(
+			{
+				issue: {
+					id: issue.expectedNodeId,
+					graphQLId: issue.expectedNodeId,
+					number: String(issue.number),
+					repository: { name: issue.repo, owner: { login: issue.owner } },
+				},
+				milestone: milestone === null ? null : { id: String(milestone.number), graphQLId: milestone.nodeId },
+			},
+			this.issueMutationOptions(token, beforeDispatch),
+		);
+	}
+
+	private issueMutationOptions(token: string, beforeDispatch: () => boolean) {
+		const requestMutation: ProviderRequestFunction = init => {
+			if (!beforeDispatch()) throw new Error('GitHub issue selection expired');
+
+			return this.request(init, 'mutation');
+		};
+		return { token: token, requestMutation: requestMutation };
 	}
 
 	writeGitHubIssueSelection(
@@ -716,12 +748,7 @@ export class ProvidersApi implements Disposable {
 		ids: string[],
 		beforeDispatch: () => boolean,
 	): Promise<void> {
-		const requestMutation: ProviderRequestFunction = init => {
-			if (!beforeDispatch()) throw new Error('GitHub issue selection expired');
-
-			return this.request(init, 'mutation');
-		};
-		const options = { token: token, requestMutation: requestMutation };
+		const options = this.issueMutationOptions(token, beforeDispatch);
 		if (selection === 'labels') {
 			const labels = { issueGraphQLId: issueId, labelGraphQLIds: ids };
 			return action === 'add'

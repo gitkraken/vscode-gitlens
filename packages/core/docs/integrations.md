@@ -1052,6 +1052,27 @@ dispatch. `mutationDispatched: false` means no write was sent. If the result is 
 flag, read the issue again before deciding how to proceed. This includes a failed confirmation or the
 loss of an unrelated label. Never replay an unconfirmed write automatically.
 
+### GitHub.com issue milestones
+
+Use the selected GitHub.com `providerId`, `connectionId`, `expectedLogin`, `owner`, `repo` and issue
+`number` throughout. Pass the same session callbacks as for labels.
+
+1. `listGitHubIssueMilestones` returns the canonical `issue`, a page of `milestones` and the
+   independent `current` value, which is null when the issue has no milestone. For subsequent pages,
+   pass `nextCursor` as `cursor` and pin `expectedConnectionProof`, `expectedRepositoryNodeId` and
+   `expectedNodeId` to the returned `connectionProof`, `repositoryNodeId` and `issue.nodeId`.
+2. `resolveGitHubIssueMilestone` reads the current value. Pass a milestone node ID as `milestoneNodeId`
+   to assign or explicit `null` to clear. Either intent checks `viewerCanSetMilestone` and returns
+   `selected` for approval. Display the account, issue, current value and requested change.
+3. `writeGitHubIssueMilestone` requires all three pins, `selected` as `milestone` and
+   `current?.nodeId ?? null` as `expectedCurrentNodeId`. Core rechecks permission, repository and
+   milestone identity. A matching state succeeds without dispatch. A different concurrent selection
+   invalidates the approval. Core sends at most one [updateIssue](https://docs.github.com/en/graphql/reference/issues#updateissue)
+   with only the issue ID and milestone ID or null, then confirms by reading the issue.
+
+A failure with `mutationDispatched: false` means no mutation was sent. Otherwise read the issue
+again before deciding what to do. Never retry an uncertain write automatically.
+
 ### GitLab issue writes
 
 For GitLab.com, use `providerId: GitCloudHostIntegrationId.GitLab` and

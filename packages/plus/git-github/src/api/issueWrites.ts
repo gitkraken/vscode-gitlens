@@ -628,3 +628,89 @@ export async function readGitHubIssueLabels(
 		input = { ...input, expectedNodeId: issue.id };
 	}
 }
+
+type MilestoneNode = { id: string; number: number; title: string; repository: { id: string } };
+export type GitHubIssueMilestone = { nodeId: string; number: number; title: string };
+export type GitHubIssueMilestoneTarget =
+	| {
+			ok: true;
+			issue: Extract<IssueWriteResult, { ok: true }>['issue'];
+			repositoryNodeId: string;
+			current: GitHubIssueMilestone | null;
+			milestones: GitHubIssueMilestone[];
+	  }
+	| Failure;
+
+function validMilestone(node: MilestoneNode, repositoryId: string): boolean {
+	return (
+		node?.repository?.id === repositoryId &&
+		typeof node.id === 'string' &&
+		Boolean(node.id.trim()) &&
+		typeof node.title === 'string' &&
+		Boolean(node.title.trim()) &&
+		Number.isSafeInteger(node.number) &&
+		node.number > 0
+	);
+}
+
+function toMilestone(node: MilestoneNode): GitHubIssueMilestone {
+	return { nodeId: node.id, number: node.number, title: node.title };
+}
+
+export async function readGitHubIssueMilestone(
+	graphql: GraphqlRequest,
+	input: GitHubIssueAddress,
+	ids: string[],
+	checkPermission: boolean,
+): Promise<GitHubIssueMilestoneTarget> {
+	const fields = 'id number title repository { id }';
+	const result = await graphql<{
+		repository:
+			| (RepositoryNode & {
+					issue:
+						| (NonNullable<WriteTarget['node']> & {
+								milestone: MilestoneNode | null;
+								viewerCanSetMilestone?: boolean;
+						  })
+						| null;
+			  })
+			| null;
+		nodes: MilestoneNode[];
+	}>(
+		`query IssueMilestone($owner: String!, $repo: String!, $number: Int!, $ids: [ID!]!) {
+			repository(owner: $owner, name: $repo, followRenames: false) {
+				id hasIssuesEnabled isArchived
+				issue(number: $number) {
+					__typename ${issueFields}
+					${checkPermission ? 'viewerCanSetMilestone' : ''}
+					milestone { ${fields} }
+				}
+			}
+			nodes(ids: $ids) { ... on Milestone { ${fields} } }
+		}`,
+		{ owner: input.owner, repo: input.repo, number: input.number, ids: ids },
+	);
+	const repository = result?.repository;
+	const issue = repository?.issue;
+	const checked = checkIssueTarget({ repository: repository ?? null, node: issue }, input);
+	if (!checked.ok) return checked;
+	if (!repository?.id || !issue?.id || !Array.isArray(result?.nodes) || result.nodes.length !== ids.length) {
+		return { ok: false, reason: 'unknown' };
+	}
+	if (checkPermission && issue.viewerCanSetMilestone !== true) {
+		return { ok: false, reason: issue.viewerCanSetMilestone === false ? 'forbidden' : 'unknown' };
+	}
+	if (issue.milestone !== null && !validMilestone(issue.milestone, repository.id)) {
+		return { ok: false, reason: 'unknown' };
+	}
+	if (result.nodes.some((node, i) => !validMilestone(node, repository.id) || node.id !== ids[i])) {
+		return { ok: false, reason: 'not-found' };
+	}
+	return {
+		ok: true,
+		issue: toIssueWriteResult(issue).issue,
+		repositoryNodeId: repository.id,
+		current: issue.milestone === null ? null : toMilestone(issue.milestone),
+		milestones: result.nodes.map(toMilestone),
+	};
+}
