@@ -123,10 +123,17 @@ import {
 import type {
 	GitHubIssueAddress,
 	GitHubIssueAssigneeTarget,
+	GitHubIssueLabelTarget,
 	GitHubIssueMutation,
+	GitHubRepositoryLabels,
 	IssueWriteResult,
 } from './issueWrites.js';
-import { mutateGitHubIssue, readGitHubIssueAssignees } from './issueWrites.js';
+import {
+	mutateGitHubIssue,
+	readGitHubIssueAssignees,
+	readGitHubIssueLabels,
+	readGitHubRepositoryLabels,
+} from './issueWrites.js';
 import type { GitHubPullRequestActivityTarget } from './pullRequestActivity.js';
 import { readGitHubPullRequestActivity } from './pullRequestActivity.js';
 import type {
@@ -3889,6 +3896,34 @@ export class GitHubApi {
 			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
 			input,
 			checkPermission,
+		);
+	}
+
+	getIssueLabels(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		input: GitHubIssueAddress,
+		checkPermission: boolean,
+		onUnauthorized: () => void,
+	): Promise<GitHubIssueLabelTarget> {
+		return readGitHubIssueLabels(
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			input,
+			checkPermission,
+		);
+	}
+
+	getRepositoryLabels(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		input: Pick<GitHubIssueAddress, 'owner' | 'repo'>,
+		ids: string[],
+		onUnauthorized: () => void,
+	): Promise<GitHubRepositoryLabels> {
+		return readGitHubRepositoryLabels(
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			input,
+			ids,
 		);
 	}
 

@@ -1028,6 +1028,30 @@ assignees, even if a concurrent edit could explain the change. Never replay an u
 automatically. A rejected credential can be refreshed on a later operation. Resolve the selection again
 with the same account before submitting another change.
 
+### GitHub.com issue labels
+
+Use the same GitHub.com connection, viewer, repository and optional session callbacks as for issue
+assignees. Each successful call returns a `connectionProof` and `repositoryNodeId`. Pass them back as
+`expectedConnectionProof` and `expectedRepositoryNodeId` to keep the selection tied to that credential
+and repository. A label has a display `name` and a GraphQL `nodeId`.
+
+1. Call `listGitHubIssueLabels` with `providerId`, `connectionId`, `expectedLogin`, `owner` and `repo`.
+   Use `labels` as repository choices. To continue, pass `nextCursor` as `cursor` with both pins.
+2. Call `resolveGitHubIssueLabels` with the same scope, issue `number` and, when available, `expectedNodeId`.
+   The result contains the canonical `issue` and its current `labels`. Include `action` (`add` or `remove`)
+   and one to 100 distinct `labelNodeIds` to check `viewerCanLabel` and resolve `selected` for approval.
+3. Call `writeGitHubIssueLabels` with both pins, the same scope, `number`, `expectedNodeId` set to
+   `issue.nodeId`, the approved `action` and the approved `selected` array as `labels`. Core verifies
+   each ID, name and repository again. It sends at most one [incremental GitHub mutation](https://docs.github.com/en/graphql/reference/issues#addlabelstolabelable)
+   for the labels that still need to change. Adding a present label or removing an absent one succeeds
+   without a mutation if the selection is still valid. A fresh read confirms the result and includes
+   any labels added concurrently.
+
+Failures use the issue write reasons. A missing, renamed or foreign label returns `not-found` before
+dispatch. `mutationDispatched: false` means no write was sent. If the result is `unknown` without this
+flag, read the issue again before deciding how to proceed. This includes a failed confirmation or the
+loss of an unrelated label. Never replay an unconfirmed write automatically.
+
 ### GitLab issue writes
 
 For GitLab.com, use `providerId: GitCloudHostIntegrationId.GitLab` and

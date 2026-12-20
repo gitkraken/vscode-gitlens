@@ -73,6 +73,8 @@ type RepositoryNode = {
 	isArchived: boolean;
 };
 
+type LabelNode = { id: string; name: string; repository: { id: string } };
+
 type WriteTarget = {
 	repository: RepositoryNode | null;
 	node?:
@@ -80,6 +82,12 @@ type WriteTarget = {
 				__typename: string;
 				viewerCanDelete?: boolean;
 				viewerCanAssign?: boolean;
+				viewerCanLabel?: boolean;
+				labels?: {
+					totalCount: number;
+					nodes: LabelNode[];
+					pageInfo: { hasNextPage: boolean; endCursor: string | null };
+				};
 				assignees?: { nodes: { id: string; login: string }[]; totalCount: number };
 		  })
 		| null;
@@ -189,7 +197,12 @@ export function issueWriteFailure(ex: unknown): Extract<IssueWriteResult, { ok: 
 	return { ok: false, reason: 'unknown' };
 }
 
-async function readIssueTarget(graphql: GraphqlRequest, input: GitHubIssueAddress, extraFields: string) {
+async function readIssueTarget(
+	graphql: GraphqlRequest,
+	input: GitHubIssueAddress,
+	extraFields: string,
+	labelCursor?: string,
+) {
 	const { owner, repo, expectedNodeId } = input;
 	const fields = `__typename ... on Issue { ${issueFields} ${extraFields} }`;
 	if (expectedNodeId === undefined) {
@@ -206,13 +219,18 @@ async function readIssueTarget(graphql: GraphqlRequest, input: GitHubIssueAddres
 	}
 
 	return graphql<WriteTarget>(
-		`query IssueWriteTarget($owner: String!, $repo: String!, $expectedNodeId: ID!) {
+		`query IssueWriteTarget($owner: String!, $repo: String!, $expectedNodeId: ID!${labelCursor == null ? '' : ', $labelCursor: String!'}) {
 			repository(owner: $owner, name: $repo, followRenames: false) {
 				id hasIssuesEnabled isArchived
 			}
 			node(id: $expectedNodeId) { ${fields} }
 		}`,
-		{ owner: owner, repo: repo, expectedNodeId: expectedNodeId },
+		{
+			owner: owner,
+			repo: repo,
+			expectedNodeId: expectedNodeId,
+			...(labelCursor != null && { labelCursor: labelCursor }),
+		},
 	);
 }
 
@@ -235,6 +253,24 @@ function matchIssue(target: WriteTarget | undefined, input: GitHubIssueAddress, 
 	return issue;
 }
 
+function checkIssueTarget(target: WriteTarget | undefined, input: GitHubIssueAddress) {
+	const issue = matchIssue(target, input, 'https://github.com');
+	if (
+		issue == null ||
+		(input.expectedNodeId != null && input.expectedNodeId !== issue.id) ||
+		target?.repository == null ||
+		issue.url.toLowerCase() !==
+			`https://github.com/${input.owner}/${input.repo}/issues/${input.number}`.toLowerCase()
+	) {
+		return { ok: false, reason: 'not-found' } as const;
+	}
+
+	if (target.repository.isArchived) return { ok: false, reason: 'forbidden' } as const;
+	if (!target.repository.hasIssuesEnabled) return { ok: false, reason: 'unsupported' } as const;
+
+	return { ok: true, issue: issue } as const;
+}
+
 export type GitHubIssueAssigneeTarget =
 	| {
 			ok: true;
@@ -254,19 +290,10 @@ export async function readGitHubIssueAssignees(
 		input,
 		`${checkPermission ? 'viewerCanAssign' : ''} assignees(first: 10) { totalCount nodes { id login } }`,
 	);
-	const issue = matchIssue(target, input, 'https://github.com');
-	if (
-		issue == null ||
-		target?.repository == null ||
-		issue.url.toLowerCase() !==
-			`https://github.com/${input.owner}/${input.repo}/issues/${input.number}`.toLowerCase()
-	) {
-		return { ok: false, reason: 'not-found' };
-	}
+	const checked = checkIssueTarget(target, input);
+	if (!checked.ok) return checked;
 
-	if (target.repository.isArchived) return { ok: false, reason: 'forbidden' };
-	if (!target.repository.hasIssuesEnabled) return { ok: false, reason: 'unsupported' };
-
+	const { issue } = checked;
 	if (checkPermission && issue.viewerCanAssign !== true) {
 		return { ok: false, reason: issue.viewerCanAssign === false ? 'forbidden' : 'unknown' };
 	}
@@ -483,4 +510,121 @@ function toIssueWriteResult(
 			state: issue.state === 'CLOSED' ? 'closed' : 'open',
 		},
 	};
+}
+
+type IssueLabel = { name: string; nodeId: string };
+type Failure = Extract<IssueWriteResult, { ok: false }>;
+
+export type GitHubRepositoryLabels = { ok: true; repositoryNodeId: string; labels: IssueLabel[] } | Failure;
+
+export type GitHubIssueLabelTarget =
+	| (Extract<GitHubRepositoryLabels, { ok: true }> & { issue: Extract<IssueWriteResult, { ok: true }>['issue'] })
+	| Failure;
+
+function validLabel(label: LabelNode, repositoryId: string): boolean {
+	return Boolean(
+		label?.repository?.id === repositoryId &&
+		typeof label.id === 'string' &&
+		label.id.trim() &&
+		typeof label.name === 'string' &&
+		label.name.trim(),
+	);
+}
+
+export async function readGitHubRepositoryLabels(
+	graphql: GraphqlRequest,
+	{ owner, repo }: GitHubIssueWriteTarget,
+	ids: string[],
+): Promise<GitHubRepositoryLabels> {
+	const result = await graphql<{ repository: { id: string } | null; nodes: LabelNode[] }>(
+		`
+			query RepositoryLabelsById($owner: String!, $repo: String!, $ids: [ID!]!) {
+				repository(owner: $owner, name: $repo, followRenames: false) {
+					id
+				}
+				nodes(ids: $ids) {
+					... on Label {
+						id
+						name
+						repository {
+							id
+						}
+					}
+				}
+			}
+		`,
+		{ owner: owner, repo: repo, ids: ids },
+	);
+	const id = result?.repository?.id;
+	if (!id) return { ok: false, reason: 'not-found' };
+	if (!Array.isArray(result.nodes) || result.nodes.length !== ids.length) return { ok: false, reason: 'unknown' };
+	if (result.nodes.some((label, i) => !validLabel(label, id) || label.id !== ids[i])) {
+		return { ok: false, reason: 'not-found' };
+	}
+
+	return {
+		ok: true,
+		repositoryNodeId: id,
+		labels: result.nodes.map(label => ({ name: label.name, nodeId: label.id })),
+	};
+}
+
+export async function readGitHubIssueLabels(
+	graphql: GraphqlRequest,
+	input: GitHubIssueAddress,
+	checkPermission: boolean,
+): Promise<GitHubIssueLabelTarget> {
+	const labels: IssueLabel[] = [];
+	const cursors = new Set<string>();
+	const unknown = { ok: false, reason: 'unknown' } as const;
+	let cursor: string | undefined;
+	let total: number | undefined;
+	let repositoryId: string | undefined;
+	for (;;) {
+		const target = await readIssueTarget(
+			graphql,
+			input,
+			`${checkPermission ? 'viewerCanLabel' : ''} labels(first: 100${cursor == null ? '' : ', after: $labelCursor'}) {
+				totalCount nodes { id name repository { id } } pageInfo { hasNextPage endCursor }
+			}`,
+			cursor,
+		);
+		const checked = checkIssueTarget(target, input);
+		if (!checked.ok) return checked;
+
+		const { issue } = checked;
+		if (checkPermission && issue.viewerCanLabel !== true) {
+			return { ok: false, reason: issue.viewerCanLabel === false ? 'forbidden' : 'unknown' };
+		}
+
+		const page = issue.labels;
+		if (!issue.id?.trim() || !issue.repository.id?.trim() || !Array.isArray(page?.nodes)) return unknown;
+
+		repositoryId ??= issue.repository.id;
+		total ??= page.totalCount;
+		if (repositoryId !== issue.repository.id || total !== page.totalCount || !Number.isSafeInteger(total)) {
+			return unknown;
+		}
+
+		for (const label of page.nodes) {
+			if (!validLabel(label, repositoryId)) return unknown;
+
+			labels.push({ name: label.name, nodeId: label.id });
+		}
+
+		if (page.pageInfo?.hasNextPage === false) {
+			if (labels.length !== total || new Set(labels.map(label => label.nodeId)).size !== total) return unknown;
+
+			return { ok: true, issue: toIssueWriteResult(issue).issue, repositoryNodeId: repositoryId, labels: labels };
+		}
+
+		const next = page.pageInfo?.endCursor;
+		if (!page.pageInfo?.hasNextPage || !page.nodes.length || labels.length >= total || !next || cursors.has(next)) {
+			return unknown;
+		}
+
+		cursors.add(next);
+		cursor = next;
+		input = { ...input, expectedNodeId: issue.id };
+	}
 }

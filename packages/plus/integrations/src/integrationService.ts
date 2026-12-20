@@ -151,6 +151,13 @@ import type {
 	GitHubIssueAssigneesWriteOptions,
 } from './models/githubIssueAssignees.js';
 import type {
+	GitHubIssueLabelsListOptions,
+	GitHubIssueLabelsListResult,
+	GitHubIssueLabelsResolveOptions,
+	GitHubIssueLabelsResult,
+	GitHubIssueLabelsWriteOptions,
+} from './models/githubIssueLabels.js';
+import type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
 	GitLabIssueDeleteOptions,
@@ -179,6 +186,7 @@ import type {
 import type { Integration, IntegrationBase, IntegrationById } from './models/integration.js';
 import type {
 	CaptureRelationshipCurrency,
+	IssueRelationshipConnection,
 	IssueRelationshipsOptions,
 	IssueRelationshipsResult,
 	IssueRelationshipWriteOptions,
@@ -2625,7 +2633,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueAssignableUsersResult> {
 		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withAssigneeSession(input, isCurrent, captureCurrency, api => api.list(input)),
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.assignees.list(input)),
 		);
 	}
 
@@ -2635,7 +2643,9 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueAssigneesResult> {
 		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withAssigneeSession(input, isCurrent, captureCurrency, api => api.resolve(input)),
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				api.assignees.resolve(input),
+			),
 		);
 	}
 
@@ -2645,21 +2655,48 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueAssigneesResult> {
 		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withAssigneeSession(input, isCurrent, captureCurrency, api => api.write(input)),
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.assignees.write(input)),
+		);
+	}
+
+	listGitHubIssueLabels(
+		options: GitHubIssueLabelsListOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueLabelsListResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.labels.list(input)),
+		);
+	}
+
+	resolveGitHubIssueLabels(
+		options: GitHubIssueLabelsResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueLabelsResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.labels.resolve(input)),
+		);
+	}
+
+	writeGitHubIssueLabels(
+		options: GitHubIssueLabelsWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueLabelsResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.labels.write(input)),
 		);
 	}
 
 	private async withGitHubIssueConnection<
-		T extends
-			| GitHubIssueAssignableUsersOptions
-			| GitHubIssueAssigneesResolveOptions
-			| GitHubIssueAssigneesWriteOptions,
-		R extends GitHubIssueAssignableUsersResult | GitHubIssueAssigneesResult,
+		T extends IssueRelationshipConnection & { expectedLogin: string },
+		R extends { ok: boolean },
 	>(
 		options: T,
 		isHostSessionCurrent: (() => boolean) | undefined,
 		run: (integration: GitHubIntegration, input: T, isCurrent: () => boolean) => Promise<R>,
-	): Promise<R | Extract<GitHubIssueAssigneesResult, { ok: false }>> {
+	): Promise<R | Extract<IssueWriteResult, { ok: false }>> {
 		if (options == null || typeof options.expectedLogin !== 'string') {
 			return { ok: false, reason: 'invalid-input', mutationDispatched: false };
 		}

@@ -74,6 +74,14 @@ export type {
 	GitHubIssueAssigneesWriteOptions,
 } from './models/githubIssueAssignees.js';
 export type {
+	GitHubIssueLabel,
+	GitHubIssueLabelsListOptions,
+	GitHubIssueLabelsListResult,
+	GitHubIssueLabelsResolveOptions,
+	GitHubIssueLabelsResult,
+	GitHubIssueLabelsWriteOptions,
+} from './models/githubIssueLabels.js';
+export type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
 	GitLabIssueDeleteOptions,
