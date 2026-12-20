@@ -258,6 +258,25 @@ suite('IntegrationManager GitHub issue labels', () => {
 		assert.deepEqual(ctx.mutations(), []);
 	});
 
+	test('distinguishes an empty repository from incomplete label pages without GraphQL errors', async () => {
+		const pageInfo = { hasNextPage: false, endCursor: null };
+		for (const labels of [
+			null,
+			{ nodes: null, pageInfo: pageInfo },
+			{ nodes: [labelNode(bug)] },
+			{ nodes: [labelNode(bug)], pageInfo: { hasNextPage: true, endCursor: ' ' } },
+		]) {
+			ctx.state.page = Response.json({ data: { repository: { labels: labels } } });
+			assert.deepEqual(await ctx.manager.listGitHubIssueLabels(scope), rejected('unknown'));
+		}
+
+		ctx.state.page = Response.json({ data: { repository: { labels: { nodes: [], pageInfo: pageInfo } } } });
+		const empty = await ctx.manager.listGitHubIssueLabels(scope);
+		assert.ok(empty.ok);
+		assert.deepEqual(empty.labels, []);
+		assert.equal(empty.nextCursor, undefined);
+	});
+
 	test('rejects partial SDK pages instead of treating a forbidden label connection as empty', async () => {
 		ctx.state.page = Response.json({
 			data: { repository: { labels: null } },

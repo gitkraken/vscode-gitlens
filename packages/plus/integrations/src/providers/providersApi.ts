@@ -676,6 +676,14 @@ export class ProvidersApi implements Disposable {
 					throw Object.assign(new Error('Cannot read GitHub labels'), { graphQLErrors: errors });
 				}
 
+				const body = response.body as {
+					data?: { repository?: { labels?: { nodes?: unknown; pageInfo?: unknown } } };
+				};
+				const labels = body?.data?.repository?.labels;
+				if (!Array.isArray(labels?.nodes) || labels.pageInfo == null) {
+					throw new Error('Incomplete GitHub labels page');
+				}
+
 				return response;
 			},
 		});
@@ -691,7 +699,8 @@ export class ProvidersApi implements Disposable {
 		const { hasNextPage, endCursor } = page.pageInfo;
 		if (
 			typeof hasNextPage !== 'boolean' ||
-			(hasNextPage && (!endCursor || endCursor === options.cursor || !ids.length))
+			(hasNextPage &&
+				(typeof endCursor !== 'string' || !endCursor.trim() || endCursor === options.cursor || !ids.length))
 		) {
 			throw new Error('Invalid GitHub labels page');
 		}
