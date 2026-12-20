@@ -93,6 +93,13 @@ import type {
 	GitHubIssueAssigneesWriteOptions,
 } from './models/githubIssueAssignees.js';
 import type {
+	GitHubIssueLabelsListOptions,
+	GitHubIssueLabelsListResult,
+	GitHubIssueLabelsResolveOptions,
+	GitHubIssueLabelsResult,
+	GitHubIssueLabelsWriteOptions,
+} from './models/githubIssueLabels.js';
+import type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
 	GitLabIssueDeleteOptions,
@@ -1519,6 +1526,21 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueAssigneesResult>;
+	listGitHubIssueLabels(
+		options: GitHubIssueLabelsListOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueLabelsListResult>;
+	resolveGitHubIssueLabels(
+		options: GitHubIssueLabelsResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueLabelsResult>;
+	writeGitHubIssueLabels(
+		options: GitHubIssueLabelsWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueLabelsResult>;
 	writeIssue(options: IssueWriteOptions): Promise<IssueWriteResult>;
 	deleteIssue(options: IssueDeleteOptions): Promise<IssueWriteResult>;
 	resolveIssueWriteTarget(options: IssueWriteTargetOptions): Promise<IssueWriteTargetResult>;

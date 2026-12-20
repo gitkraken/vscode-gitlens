@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue label management to `IntegrationManager` (plus/integrations, plus/git-github) ([#6285](https://github.com/gitkraken/vscode-gitlens/issues/6285))
+  - `listGitHubIssueLabels` pages through repository labels. `resolveGitHubIssueLabels` returns the issue's current labels and checks selected label IDs for approval.
+  - `writeGitHubIssueLabels` verifies the account, issue and approved labels, adds or removes only the requested labels and confirms the result.
+
 ## [0.88.0] - 2026-12-18
 
 ### Added

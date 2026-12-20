@@ -1,11 +1,10 @@
-import { AzureDevOps, BitbucketServer, GitIssueState, makeProviderAPIs } from '@gitkraken/provider-apis';
+import { AzureDevOps, BitbucketServer, GitHub, GitIssueState, makeProviderAPIs } from '@gitkraken/provider-apis';
 import type {
 	AzureDevOpsRestResource,
 	AzureDevOpsRestResourceInfo,
 	AzureWorkItemHtmlField,
 	AzureWorkItemTypeStates,
 	CollectionMetadata,
-	GitHub,
 	GitPullRequestState,
 	GraphQLError,
 	GraphQLErrors,
@@ -131,7 +130,12 @@ import type {
 } from './models.js';
 import { isRepoIdsInput } from './models.js';
 import { createProviderApiRequest } from './providerApiClient.js';
-import { isAzureProviderId, isProviderIssueNotFoundError, throwProviderError } from './providerErrors.js';
+import {
+	getProviderGraphQLErrors,
+	isAzureProviderId,
+	isProviderIssueNotFoundError,
+	throwProviderError,
+} from './providerErrors.js';
 import { getTrelloAuthHeaders, trelloBaseUrl } from './trelloApi.js';
 import {
 	collectProviderPagedResult,
@@ -660,20 +664,63 @@ export class ProvidersApi implements Disposable {
 		};
 	}
 
-	writeGitHubIssueAssignees(
+	async getGitHubIssueLabels(
+		token: string,
+		options: { owner: string; repo: string; cursor?: string },
+	): Promise<{ ids: string[]; nextCursor?: string }> {
+		const github = new GitHub({
+			request: async <T>(init: ProviderRequestOptions) => {
+				const response = await this.request<T>(init);
+				const errors = getProviderGraphQLErrors(response.body);
+				if (errors.length) {
+					throw Object.assign(new Error('Cannot read GitHub labels'), { graphQLErrors: errors });
+				}
+
+				return response;
+			},
+		});
+		const page = await github.getLabelsForRepo(
+			{ repo: { namespace: options.owner, name: options.repo }, cursor: options.cursor },
+			{ token: token },
+		);
+		const ids = page.data.map(label => {
+			if (!label.graphQLId) throw new Error('Missing GitHub label identity');
+
+			return label.graphQLId;
+		});
+		const { hasNextPage, endCursor } = page.pageInfo;
+		if (
+			typeof hasNextPage !== 'boolean' ||
+			(hasNextPage && (!endCursor || endCursor === options.cursor || !ids.length))
+		) {
+			throw new Error('Invalid GitHub labels page');
+		}
+
+		return { ids: ids, ...(hasNextPage && endCursor && { nextCursor: endCursor }) };
+	}
+
+	writeGitHubIssueSelection(
+		selection: 'assignees' | 'labels',
 		token: string,
 		action: 'add' | 'remove',
 		issueId: string,
 		ids: string[],
 		beforeDispatch: () => boolean,
 	): Promise<void> {
-		const input = { issueGraphQLId: issueId, assigneeGraphQLIds: ids };
 		const requestMutation: ProviderRequestFunction = init => {
 			if (!beforeDispatch()) throw new Error('GitHub issue selection expired');
 
 			return this.request(init, 'mutation');
 		};
 		const options = { token: token, requestMutation: requestMutation };
+		if (selection === 'labels') {
+			const labels = { issueGraphQLId: issueId, labelGraphQLIds: ids };
+			return action === 'add'
+				? this.github.addIssueLabels(labels, options)
+				: this.github.removeIssueLabels(labels, options);
+		}
+
+		const input = { issueGraphQLId: issueId, assigneeGraphQLIds: ids };
 		return action === 'add'
 			? this.github.addIssueAssignees(input, options)
 			: this.github.removeIssueAssignees(input, options);
