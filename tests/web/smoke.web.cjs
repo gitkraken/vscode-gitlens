@@ -146,6 +146,19 @@ async function run() {
 		log(`${command}: tab "${tab.label}" open after ${Date.now() - t}ms`);
 	}
 
+	const [first, last] = webviewCommands.map(w => findWebviewTab(w.viewType));
+	if (first != null && last != null && first.group.viewColumn === last.group.viewColumn) {
+		log(`${last.label} opened in the same editor group as ${first.label}; moving it to the next group`);
+		await vscode.commands.executeCommand('workbench.action.moveEditorToNextGroup');
+		const separated = await waitFor(() => {
+			const [a, b] = webviewCommands.map(w => findWebviewTab(w.viewType));
+			return a != null && b != null && a.group.viewColumn !== b.group.viewColumn;
+		}, 5_000);
+		if (!separated) {
+			failures.push('could not show the webviews in separate editor groups');
+		}
+	}
+
 	if (failures.length) throw new Error(`web smoke failed:\n  ${failures.join('\n  ')}`);
 
 	log('extension host checks passed');

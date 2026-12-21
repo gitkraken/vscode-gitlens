@@ -78,19 +78,43 @@ const webviews = [
 	{ name: 'welcome', selector: 'gl-welcome-app' },
 ];
 
-async function checkWebviews(page) {
+// KEEP: a frame that stops answering must not use up the whole render budget, so each probe gets its own cap
+const probeTimeoutMs = 2_000;
+
+function isRendered(selector) {
+	const el = document.querySelector(selector);
+	return el != null && customElements.get(selector) != null && (el.shadowRoot?.childElementCount ?? 0) > 0;
+}
+
+async function probeFrame(frame, selector, deadline) {
+	let timer;
+	try {
+		const rendered = await Promise.race([
+			frame.evaluate(isRendered, selector),
+			new Promise((_, reject) => {
+				timer = setTimeout(
+					reject,
+					Math.min(probeTimeoutMs, Math.max(0, deadline - Date.now())),
+					new Error('render probe timed out'),
+				);
+			}),
+		]);
+		return rendered === true;
+	} catch {
+		return false;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+async function checkWebviews(page, deadline) {
 	const results = [];
 	for (const { name, selector } of webviews) {
 		let rendered = false;
 		for (const frame of page.frames()) {
-			try {
-				rendered = await frame.evaluate(s => {
-					const el = document.querySelector(s);
-					return el != null && customElements.get(s) != null && (el.shadowRoot?.childElementCount ?? 0) > 0;
-				}, selector);
-			} catch {
-				rendered = false;
-			}
+			if (Date.now() >= deadline) break;
+
+			rendered = await probeFrame(frame, selector, deadline);
 			if (rendered) break;
 		}
 		results.push({ name: name, selector: selector, rendered: rendered });
@@ -168,7 +192,7 @@ try {
 
 	const deadline = Date.now() + 15_000;
 	for (;;) {
-		webviewResults = await checkWebviews(page);
+		webviewResults = await checkWebviews(page, deadline);
 		if (webviewResults.every(r => r.rendered) || Date.now() >= deadline) break;
 
 		await page.waitForTimeout(500);

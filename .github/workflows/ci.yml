@@ -567,7 +567,9 @@ jobs:
                   set -euo pipefail
                   commit="$WEB_COMMIT"
                   if [ -z "$commit" ]; then
-                    commit=$(find .vscode-test-web -maxdepth 1 -name 'vscode-web-stable-*' -printf '%T@ %f\n' 2>/dev/null | sort -rn | head -n1 | sed 's/^[^ ]* vscode-web-stable-//')
+                    if [ -d .vscode-test-web ]; then
+                      commit=$(find .vscode-test-web -maxdepth 1 -name 'vscode-web-stable-*' -printf '%T@ %f\n' | sort -rn | head -n1 | sed 's/^[^ ]* vscode-web-stable-//')
+                    fi
                     if [ -z "$commit" ]; then
                       echo "::error title=E2E web build unavailable::The update server did not return the latest VS Code for the Web build, and the CI cache holds no earlier build"
                       exit 1
