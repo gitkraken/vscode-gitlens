@@ -1,4 +1,9 @@
-import type { GitHubProjectItem, GitHubProjectV2 } from '@gitkraken/provider-apis/providers';
+import type {
+	GitHubProjectItem,
+	GitHubProjectItemStatus,
+	GitHubProjectStatusOption,
+	GitHubProjectV2,
+} from '@gitkraken/provider-apis/providers';
 import type {
 	GitHubIssueAddress,
 	GitHubIssueDelete,
@@ -19,12 +24,14 @@ export type GitHubIssueProjectResolveOptions = GitHubIssueProjectsListOptions & 
 	projectId: string;
 	action: 'add' | 'remove' | 'archive' | 'restore';
 };
+type ProjectApproval = GitHubIssueDelete & {
+	expectedRepositoryNodeId: string;
+	expectedConnectionProof: string;
+	expectedViewerId: string;
+	expectedProjectOwnerId: string;
+};
 export type GitHubIssueProjectWriteOptions = GitHubIssueProjectResolveOptions &
-	GitHubIssueDelete & {
-		expectedRepositoryNodeId: string;
-		expectedConnectionProof: string;
-		expectedViewerId: string;
-		expectedProjectOwnerId: string;
+	ProjectApproval & {
 		expectedItem: { id: string; isArchived: boolean } | null;
 	};
 type Failure =
@@ -40,3 +47,26 @@ export type GitHubIssueProjectsListResult = (Target & { projects: GitHubProjectV
 export type GitHubIssueProjectResult =
 	| (Target & { project: GitHubProjectV2; item: GitHubProjectItem | null; changed: boolean })
 	| Failure;
+
+export type GitHubIssueProjectStatusResolveOptions = GitHubIssueProjectsListOptions & {
+	projectOwner: string;
+	projectId: string;
+	itemId: string;
+	forWrite?: boolean;
+};
+export type GitHubIssueProjectStatusWriteOptions = GitHubIssueProjectStatusResolveOptions &
+	ProjectApproval & {
+		expectedFieldId: string;
+		expectedCurrent: GitHubProjectStatusOption | null;
+		option: GitHubProjectStatusOption | null;
+	};
+export type GitHubIssueProjectStatusResult =
+	| (Target & {
+			project: GitHubProjectV2;
+			item: GitHubProjectItem;
+			field: NonNullable<GitHubProjectItemStatus['field']>;
+			current: GitHubProjectStatusOption | null;
+			changed: boolean;
+	  })
+	| Failure
+	| { ok: false; reason: 'project-scope'; mutationDispatched?: false };
