@@ -120,6 +120,7 @@ import type { GitHubIntegrationIds } from './github/github.utils.js';
 import { getGitHubPullRequestIdentityFromMaybeUrl } from './github/github.utils.js';
 import { GitHubIssueAssignees } from './github/issueAssignees.js';
 import { GitHubIssueLabels } from './github/issueLabels.js';
+import { GitHubIssueMilestones } from './github/issueMilestones.js';
 import { toIssueSelectionFailure } from './github/issueSelection.js';
 import { providersMetadata } from './metadata.js';
 import type {
@@ -2115,7 +2116,11 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		options: IssueRelationshipConnection & { expectedLogin: string },
 		isHostSessionCurrent: () => boolean,
 		captureCurrency: CaptureRelationshipCurrency | undefined,
-		run: (api: { assignees: GitHubIssueAssignees; labels: GitHubIssueLabels }) => Promise<T>,
+		run: (api: {
+			assignees: GitHubIssueAssignees;
+			labels: GitHubIssueLabels;
+			milestones: GitHubIssueMilestones;
+		}) => Promise<T>,
 	): Promise<T | Extract<IssueWriteResult, { ok: false }>> {
 		const selected = await this.getIssueSession(options, isHostSessionCurrent);
 		if (!selected.ok) return { ...selected, mutationDispatched: false };
@@ -2170,12 +2175,26 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 								beforeDispatch,
 							),
 					),
+					milestones: new GitHubIssueMilestones(
+						credential.proof,
+						isSessionCurrent,
+						(input, ids, checkPermission) =>
+							github.getIssueMilestone(this, token, input, ids, checkPermission, onUnauthorized),
+						input => providers.getGitHubIssueChoices('milestones', token.accessToken, input),
+						input =>
+							providers.writeGitHubIssueMilestone(
+								token.accessToken,
+								input,
+								input.milestone,
+								beforeDispatch,
+							),
+					),
 					labels: new GitHubIssueLabels(
 						credential.proof,
 						isSessionCurrent,
 						(input, checkPermission) =>
 							github.getIssueLabels(this, token, input, checkPermission, onUnauthorized),
-						input => providers.getGitHubIssueLabels(token.accessToken, input),
+						input => providers.getGitHubIssueChoices('labels', token.accessToken, input),
 						(input, ids) => github.getRepositoryLabels(this, token, input, ids, onUnauthorized),
 						(action, issueId, ids) =>
 							providers.writeGitHubIssueSelection(

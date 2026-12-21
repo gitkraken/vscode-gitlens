@@ -158,6 +158,13 @@ import type {
 	GitHubIssueLabelsWriteOptions,
 } from './models/githubIssueLabels.js';
 import type {
+	GitHubIssueMilestoneResolveOptions,
+	GitHubIssueMilestoneResult,
+	GitHubIssueMilestonesListOptions,
+	GitHubIssueMilestonesListResult,
+	GitHubIssueMilestoneWriteOptions,
+} from './models/githubIssueMilestone.js';
+import type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
 	GitLabIssueDeleteOptions,
@@ -2686,6 +2693,40 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	): Promise<GitHubIssueLabelsResult> {
 		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
 			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.labels.write(input)),
+		);
+	}
+
+	listGitHubIssueMilestones(
+		options: GitHubIssueMilestonesListOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueMilestonesListResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.milestones.list(input)),
+		);
+	}
+
+	resolveGitHubIssueMilestone(
+		options: GitHubIssueMilestoneResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueMilestoneResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				api.milestones.resolve(input),
+			),
+		);
+	}
+
+	writeGitHubIssueMilestone(
+		options: GitHubIssueMilestoneWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueMilestoneResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				api.milestones.write(input),
+			),
 		);
 	}
 

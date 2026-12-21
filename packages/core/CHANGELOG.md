@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue milestone management to `IntegrationManager` ([#6286](https://github.com/gitkraken/vscode-gitlens/issues/6286))
+  - Lists repository milestones and returns the issue's current milestone on every page.
+  - Assigns or clears a milestone with the selected account and confirms the result by reading the issue again.
+
 ## [0.89.0] - 2026-12-20
 
 ### Added
