@@ -121,6 +121,7 @@ import { getGitHubPullRequestIdentityFromMaybeUrl } from './github/github.utils.
 import { GitHubIssueAssignees } from './github/issueAssignees.js';
 import { GitHubIssueLabels } from './github/issueLabels.js';
 import { GitHubIssueMilestones } from './github/issueMilestones.js';
+import { GitHubIssueProjects } from './github/issueProjects.js';
 import { toIssueSelectionFailure } from './github/issueSelection.js';
 import { GitHubIssueTypes } from './github/issueTypes.js';
 import { providersMetadata } from './metadata.js';
@@ -2121,6 +2122,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			assignees: GitHubIssueAssignees;
 			labels: GitHubIssueLabels;
 			milestones: GitHubIssueMilestones;
+			projects: GitHubIssueProjects;
 			types: GitHubIssueTypes;
 		}) => Promise<T>,
 	): Promise<T | Extract<IssueWriteResult, { ok: false }>> {
@@ -2176,6 +2178,12 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 								ids,
 								beforeDispatch,
 							),
+					),
+					projects: new GitHubIssueProjects(
+						credential.proof,
+						isSessionCurrent,
+						input => github.getIssueProjectTarget(this, token, input, onUnauthorized),
+						providers.getGitHubProjectApi(token.accessToken, beforeDispatch),
 					),
 					types: new GitHubIssueTypes(
 						credential.proof,

@@ -764,3 +764,20 @@ export async function readGitHubIssueType(
 		current: current === null ? null : { nodeId: current.id, name: current.name },
 	};
 }
+
+export type GitHubIssueProjectTarget =
+	| { ok: true; issue: Extract<IssueWriteResult, { ok: true }>['issue']; repositoryNodeId: string }
+	| Failure;
+
+export async function readGitHubIssueProjectTarget(
+	graphql: GraphqlRequest,
+	input: GitHubIssueAddress,
+): Promise<GitHubIssueProjectTarget> {
+	const checked = checkIssueTarget(await readIssueTarget(graphql, input, ''), input);
+	if (!checked.ok) return checked;
+
+	const { issue } = checked;
+	if (!issue.id?.trim() || !issue.repository.id?.trim()) return { ok: false, reason: 'unknown' };
+
+	return { ok: true, issue: toIssueWriteResult(issue).issue, repositoryNodeId: issue.repository.id };
+}

@@ -1073,6 +1073,23 @@ Use the selected GitHub.com `providerId`, `connectionId`, `expectedLogin`, `owne
 A failure with `mutationDispatched: false` means no mutation was sent. Otherwise read the issue
 again before deciding what to do. Never retry an uncertain write automatically.
 
+### GitHub.com issue membership in Projects v2
+
+1. Call `listGitHubIssueProjects` with the selected GitHub.com connection, expected login,
+   repository and issue number. The result includes active and archived memberships. Supply
+   `projectOwner` to include accessible projects owned by a user or organization.
+2. Call `resolveGitHubIssueProject` with the issue node ID, owner, project ID and action.
+   Keep the returned repository, viewer and project owner IDs, connection proof and item
+   state for the approval. A null item means the issue is absent. Adding an archived item
+   leaves it archived. Use `restore` to reactivate it.
+3. Pass those values to `writeGitHubIssueProject`. Add uses the issue ID. Remove, archive
+   and restore use the project item ID. Removing an item keeps the repository issue.
+   A confirmed result includes the observed memberships and whether a mutation was sent.
+   After an uncertain outcome, read again before requesting another approval.
+
+GitHub OAuth requires `read:project` or `project` to read and `project` to write.
+For `project-scope`, prompt the user to reconnect GitHub with Projects permission.
+
 ### GitHub.com issue types
 
 Use the GitHub.com connection and session callbacks described above. Keep the same account,
