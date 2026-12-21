@@ -29,10 +29,7 @@ await esbuild.build({
 	platform: 'node',
 	format: 'cjs',
 	target: 'node22',
-	sourcemap: 'inline',
-	// mocha + node built-ins stay external; everything else (incl.
-	// @gitkraken/provider-apis and the @gitlens/* workspace deps) is inlined so
-	// imports resolve exactly as they do under webpack.
+	sourcemap: 'linked',
 	external: ['mocha'],
 	logLevel: 'warning',
 });
