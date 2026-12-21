@@ -1144,6 +1144,27 @@ For `project-scope`, prompt the user to reconnect GitHub with Projects permissio
 Live verification through Kepler's native MCP awaits the GitHub OAuth `project`
 scope. Track the remaining checks in [Kepler #6911](https://github.com/gitkraken/kepler/issues/6911).
 
+### GitHub.com native issue statuses and duplicates
+
+Use the selected GitHub.com connection and the same session callbacks as for issue types.
+GitHub's [issue statuses](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issue-statuses)
+are in public preview. An issue can have a null status even when the viewer has access.
+The Projects v2 Status field has its own options and permissions.
+
+1. Call `listGitHubIssueStatuses` for the issue. Use the returned IDs and categories.
+   Keep the existing `writeIssue` close and reopen actions available without a catalog.
+2. Call `resolveGitHubIssueStatus` with the selected `statusNodeId`. For the duplicate
+   category, supply a separate `duplicateTarget` by owner, repository and issue number.
+   A null `statusNodeId` requests a duplicate closure through `closeIssue` and also requires
+   a target. GitHub can accept a closed target or a target in another accessible repository.
+3. Bind approval to the login, connection, proof, repository and issue node IDs, selected
+   option and resolved target. Pass the original `state`, `stateReason`, `current` and
+   `duplicateOf` together as `expected` to `writeGitHubIssueStatus`. Core rechecks the
+   selection before sending at most one mutation.
+4. Read the resulting state and reason from the response. Only `duplicateOf` confirms
+   the link. Setting the duplicate closing reason alone can leave it null.
+   Refresh both issues on success or possible dispatch. Never replay an uncertain write.
+
 ### GitHub.com issue types
 
 Use the GitHub.com connection and session callbacks described above. Keep the same account,

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds native GitHub.com issue status selection and verified duplicate links to `IntegrationManager` ([#6292](https://github.com/gitkraken/vscode-gitlens/issues/6292))
+
 ## [0.94.0] - 2026-12-21
 
 ### Added
