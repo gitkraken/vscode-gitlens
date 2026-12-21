@@ -89,6 +89,14 @@ export type {
 	GitHubIssueMilestoneResult,
 	GitHubIssueMilestoneWriteOptions,
 } from './models/githubIssueMilestone.js';
+export type { GitHubIssueType } from '@gitlens/git-github/api/issueWrites.js';
+export type {
+	GitHubIssueTypesListOptions,
+	GitHubIssueTypesListResult,
+	GitHubIssueTypeResolveOptions,
+	GitHubIssueTypeResult,
+	GitHubIssueTypeWriteOptions,
+} from './models/githubIssueType.js';
 export type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,

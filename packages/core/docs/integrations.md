@@ -1073,6 +1073,26 @@ Use the selected GitHub.com `providerId`, `connectionId`, `expectedLogin`, `owne
 A failure with `mutationDispatched: false` means no mutation was sent. Otherwise read the issue
 again before deciding what to do. Never retry an uncertain write automatically.
 
+### GitHub.com issue types
+
+Use the GitHub.com connection and session callbacks described above. Keep the same account,
+repository and issue throughout the operation.
+
+1. Call `listGitHubIssueTypes` to read the current type and the repository owner's enabled
+   `types`. A personal repository or missing catalog returns `catalog-unavailable`. A catalog
+   with no enabled types returns `catalog-disabled`.
+2. Call `resolveGitHubIssueType` with the issue's `expectedNodeId` and an `issueTypeNodeId`
+   from the catalog, or explicit `null` to clear. Core checks `viewerCanType`. An ID outside
+   the enabled catalog returns `type-unavailable`. Show the account, issue, `current` and
+   `selected` values before approval.
+3. Pass `selected` as `issueType`, `current?.nodeId ?? null` as `expectedCurrentNodeId`,
+   and the returned connection proof, repository, organization and issue IDs as
+   `expectedConnectionProof`, `expectedRepositoryNodeId`, `expectedOrganizationNodeId` and
+   `expectedNodeId` to `writeGitHubIssueType`. Omitting `issueType` is invalid. Core rechecks
+   these values and skips an already satisfied request. Otherwise it sends one update and
+   reads the issue again. If confirmation fails, read the current type before requesting
+   another approval.
+
 ### GitLab issue writes
 
 For GitLab.com, use `providerId: GitCloudHostIntegrationId.GitLab` and

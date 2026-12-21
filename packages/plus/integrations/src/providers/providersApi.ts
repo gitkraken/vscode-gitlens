@@ -5,6 +5,7 @@ import type {
 	AzureWorkItemHtmlField,
 	AzureWorkItemTypeStates,
 	CollectionMetadata,
+	GitHubIssueTypeCatalog,
 	GitPullRequestState,
 	GraphQLError,
 	GraphQLErrors,
@@ -709,6 +710,22 @@ export class ProvidersApi implements Disposable {
 		}
 
 		return { ids: ids, ...(hasNextPage && endCursor && { nextCursor: endCursor }) };
+	}
+
+	getGitHubIssueTypes(token: string, repositoryGraphQLId: string): Promise<GitHubIssueTypeCatalog> {
+		return this.github.getIssueTypesForRepo({ repositoryGraphQLId: repositoryGraphQLId }, { token: token });
+	}
+
+	async writeGitHubIssueType(
+		token: string,
+		issueGraphQLId: string,
+		issueTypeGraphQLId: string | null,
+		beforeDispatch: () => boolean,
+	): Promise<void> {
+		await this.github.setIssueType(
+			{ issueGraphQLId: issueGraphQLId, issueTypeGraphQLId: issueTypeGraphQLId },
+			this.issueMutationOptions(token, beforeDispatch),
+		);
 	}
 
 	writeGitHubIssueMilestone(
