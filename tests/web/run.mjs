@@ -80,6 +80,7 @@ const webviews = [
 
 // KEEP: a frame that stops answering must not use up the whole render budget, so each probe gets its own cap
 const probeTimeoutMs = 2_000;
+const screenshotTimeoutMs = 10_000;
 
 function isRendered(selector) {
 	const el = document.querySelector(selector);
@@ -129,6 +130,36 @@ let code = 1;
 let webviewResults = [];
 let timeout;
 let shuttingDown = false;
+
+function writeOutputs() {
+	writeFileSync(join(outDir, 'console.log'), `${lines.join('\n')}\n`);
+	const errorLines = hostErrors.size
+		? ['', 'First distinct errors logged by the workbench and extension host:', ...hostErrors]
+		: [];
+	writeFileSync(join(outDir, 'summary.txt'), `${[...smokeLines, `exit=${code}`, ...errorLines].join('\n')}\n`);
+	writeFileSync(
+		join(outDir, 'summary.json'),
+		JSON.stringify({ exitCode: code, webviews: webviewResults }, undefined, '\t'),
+	);
+}
+
+async function takeScreenshot(target) {
+	let timer;
+	try {
+		await Promise.race([
+			target.screenshot({ path: join(outDir, 'failure.png'), fullPage: true, timeout: screenshotTimeoutMs }),
+			new Promise((_, reject) => {
+				timer = setTimeout(reject, screenshotTimeoutMs, new Error(`timed out after ${screenshotTimeoutMs}ms`));
+			}),
+		]);
+	} catch (ex) {
+		record('runner', `[web-smoke] screenshot failed: ${String(ex?.message ?? ex)}`);
+		writeOutputs();
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 try {
 	server = await open({
 		browserType: 'none',
@@ -212,18 +243,10 @@ try {
 	code = 1;
 } finally {
 	clearTimeout(timeout);
-	if (code !== 0) {
-		await page?.screenshot({ path: join(outDir, 'failure.png'), fullPage: true }).catch(() => undefined);
+	writeOutputs();
+	if (code !== 0 && page != null) {
+		await takeScreenshot(page);
 	}
-	writeFileSync(join(outDir, 'console.log'), `${lines.join('\n')}\n`);
-	const errorLines = hostErrors.size
-		? ['', 'First distinct errors logged by the workbench and extension host:', ...hostErrors]
-		: [];
-	writeFileSync(join(outDir, 'summary.txt'), `${[...smokeLines, `exit=${code}`, ...errorLines].join('\n')}\n`);
-	writeFileSync(
-		join(outDir, 'summary.json'),
-		JSON.stringify({ exitCode: code, webviews: webviewResults }, undefined, '\t'),
-	);
 	shuttingDown = true;
 	await browser?.close().catch(() => undefined);
 	server?.dispose();
