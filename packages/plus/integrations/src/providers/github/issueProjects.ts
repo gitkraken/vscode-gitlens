@@ -1,4 +1,11 @@
-import type { GitHub, GitHubProjectItem, GitHubProjectMutation, GitHubProjectV2 } from '@gitkraken/provider-apis';
+import type {
+	GitHub,
+	GitHubProjectItem,
+	GitHubProjectItemStatusMutation,
+	GitHubProjectMutation,
+	GitHubProjectStatusOption,
+	GitHubProjectV2,
+} from '@gitkraken/provider-apis';
 import type { GitHubIssueAddress, GitHubIssueProjectTarget } from '@gitlens/git-github/api/issueWrites.js';
 import { isValidGitHubIssueAddress } from '@gitlens/git-github/api/issueWrites.js';
 import type {
@@ -6,6 +13,9 @@ import type {
 	GitHubIssueProjectResult,
 	GitHubIssueProjectsListOptions,
 	GitHubIssueProjectsListResult,
+	GitHubIssueProjectStatusResolveOptions,
+	GitHubIssueProjectStatusResult,
+	GitHubIssueProjectStatusWriteOptions,
 	GitHubIssueProjectWriteOptions,
 } from '../../models/githubIssueProject.js';
 import { pinned, validId } from './issueSelection.js';
@@ -16,6 +26,8 @@ export type GitHubProjectApi = {
 		contentId: string;
 		after?: string;
 	}) => ReturnType<GitHub['listGitHubIssueProjectItems']>;
+	readGitHubProjectItemStatus: (input: { itemId: string }) => ReturnType<GitHub['readGitHubProjectItemStatus']>;
+	mutateGitHubProjectItemStatus: (input: GitHubProjectItemStatusMutation) => Promise<{ itemId: string }>;
 	mutateGitHubProjectItem: (input: GitHubProjectMutation) => Promise<{ itemId: string }>;
 };
 type Failure = Extract<GitHubIssueProjectResult, { ok: false }>;
@@ -29,6 +41,28 @@ type Page<T> = {
 function failure(reason: Failure['reason']): Failure {
 	return { ok: false, reason: reason, mutationDispatched: false };
 }
+
+function missingProjectScope(ex: unknown, dispatched = false): boolean {
+	const errors = (ex as { graphQLErrors?: { type?: string; path?: unknown[] }[] } | null)?.graphQLErrors;
+	if (!Array.isArray(errors) || (dispatched && errors.some(e => (e?.path?.length ?? 0) > 1))) return false;
+
+	return errors.some(e => e?.type === 'INSUFFICIENT_SCOPES');
+}
+
+function projectReadFailure(ex: unknown): Failure {
+	if (missingProjectScope(ex)) return failure('project-scope');
+
+	throw ex;
+}
+
+function validOption(option: GitHubProjectStatusOption | null): boolean {
+	return option === null || (validId(option?.id) && typeof option.name === 'string' && option.name.trim().length > 0);
+}
+
+function sameOption(a: GitHubProjectStatusOption | null, b: GitHubProjectStatusOption | null): boolean {
+	return a?.id === b?.id && a?.name === b?.name;
+}
+
 function satisfied(action: GitHubIssueProjectResolveOptions['action'], item: GitHubProjectItem | null): boolean {
 	switch (action) {
 		case 'add':
@@ -130,12 +164,7 @@ export class GitHubIssueProjects {
 				projects: projects,
 			};
 		} catch (ex) {
-			const errors = (ex as { graphQLErrors?: { type?: string }[] } | null)?.graphQLErrors;
-			if (Array.isArray(errors) && errors.some(e => e?.type === 'INSUFFICIENT_SCOPES')) {
-				return failure('project-scope');
-			}
-
-			throw ex;
+			return projectReadFailure(ex);
 		}
 	}
 
@@ -204,6 +233,122 @@ export class GitHubIssueProjects {
 			after.project.owner.id !== before.project.owner.id ||
 			!satisfied(action, after.item) ||
 			(after.item && after.item.id !== receipt.itemId)
+		) {
+			return uncertain;
+		}
+
+		return { ...after, changed: true };
+	}
+
+	async resolveStatus(input: GitHubIssueProjectStatusResolveOptions): Promise<GitHubIssueProjectStatusResult> {
+		if (!validId(input.projectOwner) || !validId(input.projectId) || !validId(input.itemId)) {
+			return failure('invalid-input');
+		}
+
+		const result = await this.list(input);
+		if (!result.ok) return result;
+
+		const { projects, ...target } = result;
+		const project = projects.find(p => p.id === input.projectId);
+		const member = target.memberships.find(m => m.project.id === input.projectId);
+		if (!project || !member) return failure('project-unavailable');
+		if (member.id !== input.itemId || member.project.owner.id !== project.owner.id) {
+			return failure('project-changed');
+		}
+		if (input.forWrite && target.hasProjectScope === false) return failure('project-scope');
+		if (
+			input.forWrite &&
+			(member.isArchived ||
+				project.closed ||
+				!project.viewerCanUpdate ||
+				member.project.closed ||
+				!member.project.viewerCanUpdate)
+		) {
+			return failure('forbidden');
+		}
+
+		if (!(await this.isCurrent())) return failure('no-connection');
+
+		const status = await this.api.readGitHubProjectItemStatus({ itemId: member.id }).catch(projectReadFailure);
+		if ('ok' in status) return status;
+
+		const { item, field, current } = status;
+		if (
+			status.viewer.id !== target.viewerId ||
+			status.viewer.login.toLowerCase() !== input.expectedLogin.toLowerCase() ||
+			status.hasProjectScope !== target.hasProjectScope
+		) {
+			return failure('no-connection');
+		}
+		if (
+			item.id !== member.id ||
+			item.project.id !== project.id ||
+			item.project.owner.id !== project.owner.id ||
+			status.contentId !== target.issue.nodeId ||
+			status.repositoryId !== target.repositoryNodeId ||
+			item.isArchived !== member.isArchived
+		) {
+			return failure('project-changed');
+		}
+		if (input.forWrite && (item.project.closed || !item.project.viewerCanUpdate)) return failure('forbidden');
+		if (field === null) return failure('unsupported');
+
+		return { ...target, project: item.project, item: item, field: field, current: current, changed: false };
+	}
+
+	async writeStatus(input: GitHubIssueProjectStatusWriteOptions): Promise<GitHubIssueProjectStatusResult> {
+		const { option, expectedCurrent } = input;
+		if (
+			!pinned(input) ||
+			!validId(input.expectedNodeId) ||
+			!validId(input.expectedViewerId) ||
+			!validId(input.expectedProjectOwnerId) ||
+			!validId(input.expectedFieldId) ||
+			!validOption(option) ||
+			!validOption(expectedCurrent)
+		) {
+			return failure('invalid-input');
+		}
+		if (this.proof !== input.expectedConnectionProof) return failure('no-connection');
+
+		const request = { ...input, forWrite: true };
+		const before = await this.resolveStatus(request);
+		if (!before.ok) return before;
+		if (
+			before.viewerId !== input.expectedViewerId ||
+			before.project.owner.id !== input.expectedProjectOwnerId ||
+			before.field.id !== input.expectedFieldId ||
+			!sameOption(before.current, expectedCurrent) ||
+			(option !== null && !before.field.options.some(o => sameOption(o, option)))
+		) {
+			return failure('project-changed');
+		}
+		if (sameOption(before.current, option)) return before;
+		if (!(await this.isCurrent())) return failure('no-connection');
+
+		const uncertain = { ok: false, reason: 'unknown' } as const;
+		try {
+			const receipt = await this.api.mutateGitHubProjectItemStatus({
+				projectId: before.project.id,
+				itemId: before.item.id,
+				fieldId: before.field.id,
+				optionId: option?.id ?? null,
+			});
+			if (receipt.itemId !== before.item.id) return uncertain;
+		} catch (ex) {
+			if (missingProjectScope(ex, true)) return { ok: false, reason: 'project-scope' };
+
+			throw ex;
+		}
+		if (!(await this.isCurrent())) return uncertain;
+
+		const after = await this.resolveStatus(request).catch(() => undefined);
+		if (
+			!after?.ok ||
+			after.viewerId !== before.viewerId ||
+			after.project.owner.id !== before.project.owner.id ||
+			after.field.id !== before.field.id ||
+			!sameOption(after.current, option)
 		) {
 			return uncertain;
 		}

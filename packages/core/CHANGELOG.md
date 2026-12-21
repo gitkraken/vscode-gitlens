@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com Projects v2 Status discovery, selection and clearing for a repository issue's project item to `IntegrationManager` ([#6290](https://github.com/gitkraken/vscode-gitlens/issues/6290))
+
 ## [0.92.0] - 2026-12-21
 
 ### Added

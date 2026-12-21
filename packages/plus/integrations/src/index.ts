@@ -95,6 +95,9 @@ export type {
 	GitHubIssueProjectsListResult,
 	GitHubIssueProjectResolveOptions,
 	GitHubIssueProjectResult,
+	GitHubIssueProjectStatusResolveOptions,
+	GitHubIssueProjectStatusResult,
+	GitHubIssueProjectStatusWriteOptions,
 	GitHubIssueProjectWriteOptions,
 } from './models/githubIssueProject.js';
 export type {

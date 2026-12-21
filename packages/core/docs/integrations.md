@@ -1090,6 +1090,26 @@ again before deciding what to do. Never retry an uncertain write automatically.
 GitHub OAuth requires `read:project` or `project` to read and `project` to write.
 For `project-scope`, prompt the user to reconnect GitHub with Projects permission.
 
+### GitHub.com project item Status
+
+1. Pick a membership from `listGitHubIssueProjects`. Pass its `projectOwner` (login),
+   `projectId` and `itemId` with the selected connection, expected login and issue
+   address to `resolveGitHubIssueProjectStatus`. Display `field.options` and `current`
+   using the original GitHub names. A null current value means the field is empty.
+2. Resolve with `forWrite: true` before requesting approval. Read-only access can
+   display the picker. Writing requires an active item, an open project and update
+   permission. An unavailable membership returns `project-unavailable`. A missing,
+   issue-linked or non-single-select Status field returns `unsupported`.
+3. Keep the connection proof and the viewer, repository, issue, project owner,
+   project, item and field IDs from that read. Pass the approved `expectedCurrent`
+   and `option` as ID/name pairs to `writeGitHubIssueProjectStatus`. Use explicit
+   null for an empty prior value or to [clear the field](https://docs.github.com/en/graphql/reference/projects#clearprojectv2itemfieldvalue).
+   A changed selection or stale value returns `project-changed` before dispatch.
+4. Core skips a matching value or sends one [field update](https://docs.github.com/en/graphql/reference/projects#updateprojectv2itemfieldvalue)
+   or clear. Check the returned issue state and memberships for effects of project
+   automation. If confirmation fails after dispatch, refresh the issue and projects
+   before seeking a new approval. Never replay a mutation automatically.
+
 ### GitHub.com issue types
 
 Use the GitHub.com connection and session callbacks described above. Keep the same account,
