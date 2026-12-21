@@ -502,6 +502,122 @@ jobs:
                   retention-days: 14
                   if-no-files-found: ignore
 
+    e2e-web:
+        name: E2E Tests (VS Code for the Web)
+        runs-on: ubuntu-latest
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        timeout-minutes: 15
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Calc tools versions
+              id: tools-versions
+              run: |
+                  NODE_VERSION=$(jq -r '.engines.node | gsub("[^0-9.]"; "")' package.json)
+                  echo "node-version=$NODE_VERSION" >> $GITHUB_OUTPUT
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: ${{ steps.tools-versions.outputs.node-version }}
+
+            - name: Setup pnpm
+              uses: pnpm/setup@v2
+              with:
+                  install: false
+                  cache: true
+
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile
+
+            - name: Build the web extension and the webviews it opens (production)
+              run: pnpm exec node ./scripts/build.mjs --mode production --quick --build=extension --target=webworker --webview=settings --webview=welcome
+
+            # KEEP: the server's answer reaches the shell as an environment variable only, never as ${{ }} in a script
+            - name: Resolve the latest VS Code for the Web build
+              id: web-build
+              run: |
+                  set -uo pipefail
+                  commit=$(curl -fsSL --retry 2 --max-time 30 "https://update.code.visualstudio.com/api/update/web-standalone/stable/latest" | jq -r '.version // empty') || commit=""
+                  echo "Latest VS Code for the Web build: ${commit:-unknown}"
+                  {
+                    echo "commit=$commit"
+                    echo "key=e2e-web-vscode-$RUNNER_OS-$RUNNER_ARCH-${commit:-unresolved}"
+                  } >> "$GITHUB_OUTPUT"
+
+            - name: Restore the cached VS Code for the Web build
+              id: web-cache
+              uses: actions/cache/restore@v6
+              with:
+                  path: .vscode-test-web
+                  key: ${{ steps.web-build.outputs.key }}
+                  restore-keys: e2e-web-vscode-${{ runner.os }}-${{ runner.arch }}-
+
+            - name: Install Chromium
+              run: pnpm exec playwright install --with-deps chromium-headless-shell
+
+            - name: Run the web smoke test
+              id: web-smoke
+              env:
+                  WEB_COMMIT: ${{ steps.web-build.outputs.commit }}
+              run: |
+                  set -euo pipefail
+                  commit="$WEB_COMMIT"
+                  if [ -z "$commit" ]; then
+                    commit=$(find .vscode-test-web -maxdepth 1 -name 'vscode-web-stable-*' -printf '%T@ %f\n' 2>/dev/null | sort -rn | head -n1 | sed 's/^[^ ]* vscode-web-stable-//')
+                    if [ -z "$commit" ]; then
+                      echo "::error title=E2E web build unavailable::The update server did not return the latest VS Code for the Web build, and the CI cache holds no earlier build"
+                      exit 1
+                    fi
+                    note="VS Code for the Web from the CI cache ($commit): the update server did not return the latest build"
+                    echo "::warning title=E2E web build from cache::$note"
+                    printf '> [!WARNING]\n> %s\n\n' "$note" >> "$GITHUB_STEP_SUMMARY"
+                  fi
+                  pnpm run test:web --commit="$commit"
+
+            - name: Summarize the web smoke test
+              if: ${{ failure() && hashFiles('out/web-smoke/summary.txt') != '' }}
+              run: |
+                  {
+                    echo '### E2E (VS Code for the Web) failed'
+                    echo '```'
+                    cat out/web-smoke/summary.txt
+                    echo '```'
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload web smoke test results
+              if: ${{ failure() }}
+              uses: actions/upload-artifact@v7
+              with:
+                  name: web-smoke-results-${{ github.run_attempt }}
+                  path: |
+                      out/web-smoke/
+                      !out/web-smoke/summary.txt
+                      !out/web-smoke/summary.json
+                  retention-days: 7
+                  if-no-files-found: ignore
+
+            - name: Upload web smoke test summary
+              if: ${{ failure() }}
+              uses: actions/upload-artifact@v7
+              with:
+                  name: web-smoke-summary-${{ github.run_attempt }}
+                  path: |
+                      out/web-smoke/summary.txt
+                      out/web-smoke/summary.json
+                  retention-days: 14
+                  if-no-files-found: ignore
+
+            - name: Cache the VS Code for the Web build
+              if: ${{ !cancelled() && steps.web-build.outputs.commit != '' && steps.web-cache.outputs.cache-hit != 'true' && hashFiles('.vscode-test-web/*/version') != '' }}
+              uses: actions/cache/save@v6
+              with:
+                  path: .vscode-test-web
+                  key: ${{ steps.web-build.outputs.key }}
+
     # `@signed-in` specs: a worker signs in to the GitKraken test account (tests/e2e/fixtures/gkSignIn.ts) so the
     # account's cloud integrations come with it — see docs/testing.md § signed-in workers. A separate job, not a step
     # of e2e-tests, so the regular legs never hold the credentials (secrets of the `e2e-staging` Environment, which

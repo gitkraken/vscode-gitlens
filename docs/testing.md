@@ -149,10 +149,25 @@ throws when the webview is not found; `findFrame()` returns `null` instead, for 
 ### Extension bundle load check
 
 `pnpm run check:bundles` loads the built desktop and web bundles with a stand-in `vscode`, and fails if either throws
-before `activate` is reached. The unit and E2E tests only run on desktop, so this is the only CI check that evaluates
-the web bundle. CI runs it after `bundle:stats`; run it yourself after `pnpm run bundle` when you change
-`src/extension.ts`, `src/container.ts`, `src/env/` or what they import. It doesn't activate the extension, so web
-behavior still needs a check in VS Code for the Web (`pnpm run web`).
+before `activate` is reached. The Playwright E2E tests only run on desktop, so this is the only check on every PR that
+evaluates the web bundle. CI runs it after `bundle:stats`; run it yourself after `pnpm run bundle` when you change
+`src/extension.ts`, `src/container.ts`, `src/env/` or what they import. It doesn't activate the extension — the web
+smoke test below does.
+
+### Web smoke test (VS Code for the Web)
+
+`pnpm run test:web` (`tests/web/run.mjs`) serves VS Code for the Web (stable) through `@vscode/test-web` with the
+built web bundle and opens it in headless Chromium. Inside the webworker extension host, `tests/web/smoke.web.cjs`
+activates GitLens, checks that enough `gitlens.*` commands and a list of key ones are registered, and opens the
+Settings and Welcome webviews. GitLens commands resolve before their handlers finish, so the test waits for each
+webview tab. Then the runner checks from the page that both webview apps rendered. The workspace is the local
+`tests/web/fixture` folder, which has no git provider, so repository features are out of reach; use `pnpm run web`
+for those. Build first (`pnpm run bundle`, or at least the webworker extension plus the `settings` and `welcome`
+webviews). The first run downloads VS Code for the Web into `.vscode-test-web`. Chromium comes from
+`pnpm exec playwright install chromium-headless-shell`. Each run writes `out/web-smoke/`: `summary.txt`,
+`summary.json`, `console.log` (extension host and browser console), plus `failure.png` when it fails. CI runs it only
+with the manually dispatched E2E run (`e2e-web` job), not on PRs, and uploads that folder when the job fails. When a
+change removes web commands, lower `minRegisteredCommands` in the test.
 
 ### Graph bundle budget
 

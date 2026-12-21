@@ -1,0 +1,1 @@
+# GitLens web smoke fixture
