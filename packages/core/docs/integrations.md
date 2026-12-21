@@ -1110,6 +1110,40 @@ For `project-scope`, prompt the user to reconnect GitHub with Projects permissio
    automation. If confirmation fails after dispatch, refresh the issue and projects
    before seeking a new approval. Never replay a mutation automatically.
 
+### GitHub.com project item fields
+
+1. Use the same connection, issue address, project owner, project ID and item ID as
+   for Status. Call `resolveGitHubIssueProjectFields` to read `fields` for that item.
+   Each field includes an ID, name, type, editability and current value. An editable
+   field with `current: null` is empty. Treat mirrored issue fields, computed fields
+   and unsupported types as read-only. Use the dedicated Status methods above for Status.
+2. Resolve with `forWrite: true` and check `editable` before requesting approval.
+   Show the selected account, issue, project, field, prior value and proposed change.
+   Look up choices by ID in that field's `options`. Send the complete approved field
+   as `expectedField` to `writeGitHubIssueProjectField` along with the same connection
+   proof and identity pins as Status. Use one of these [field values](https://docs.github.com/en/graphql/reference/projects#projectv2fieldvalue)
+   for `value`, or explicit `null` to clear.
+
+   | Type          | Example value                                              |
+   | ------------- | ---------------------------------------------------------- |
+   | Text          | `{ type: 'text', text: 'Ready for review' }`               |
+   | Number        | `{ type: 'number', number: 0 }`                            |
+   | Date          | `{ type: 'date', date: '2027-01-15' }`                     |
+   | Iteration     | `{ type: 'iteration', iterationId: 'sprint-id' }`          |
+   | Single select | `{ type: 'singleSelect', optionId: 'priority-id' }`        |
+   | Multi-select  | `{ type: 'multiSelect', optionIds: ['one-id', 'two-id'] }` |
+
+3. Multi-select replaces the full selection. Supply unique option IDs in any order.
+   Empty lists and blank text are invalid. Core rechecks access, membership, field
+   definition, options and prior value before skipping a matching value or sending
+   one mutation. If the approval is stale, resolve again and seek fresh approval.
+4. On success, use the returned fields, issue and memberships to refresh the view.
+   If the mutation may have been dispatched and confirmation fails, re-read the item
+   and issue before requesting another change. Never retry automatically.
+
+Live verification through Kepler's native MCP awaits the GitHub OAuth `project`
+scope. Track the remaining checks in [Kepler #6911](https://github.com/gitkraken/kepler/issues/6911).
+
 ### GitHub.com issue types
 
 Use the GitHub.com connection and session callbacks described above. Keep the same account,
