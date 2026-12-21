@@ -31698,6 +31698,7 @@
 		"test": "pnpm -r test && vscode-test",
 		"test:packages": "pnpm -r --filter \"./packages/**\" run test",
 		"test:e2e": "playwright test -c tests/e2e/playwright.config.ts",
+		"test:web": "node ./tests/web/run.mjs",
 		"test:e2e:insiders": "set VSCODE_VERSION=insiders && playwright test -c tests/e2e/playwright.config.ts",
 		"verify:graph-packages": "pnpm --filter @gitkraken/commit-graph run verify:package && pnpm --filter @gitkraken/commit-graph-ui run verify:package",
 		"update-dts": "pushd \"src/@types\" && pnpx  @vscode/dts dev && popd",
