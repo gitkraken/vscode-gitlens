@@ -42,6 +42,14 @@ const reasons = {
 	REOPENED: 'reopened',
 } as const;
 
+function canTransition(issue: GitHubIssueStatusSnapshot, option: GitHubPlanningStatus): boolean {
+	const { state, stateReason } = option.category;
+	if (issue.state !== state) return state === 'CLOSED' ? issue.viewerCanClose : issue.viewerCanReopen;
+	if (state === 'CLOSED' && issue.stateReason !== stateReason) return issue.viewerCanClose && issue.viewerCanReopen;
+
+	return true;
+}
+
 function canMarkDuplicate(issue: GitHubIssueStatusSnapshot): boolean {
 	return issue.stateReason !== 'DUPLICATE' && issue.duplicateOf === null;
 }
@@ -113,7 +121,13 @@ export class GitHubIssueStatuses {
 			...snapshot(issue),
 			connectionProof: this.connectionProof,
 			statuses: available
-				? statuses.filter(item => item.category.key !== 'duplicate' || canMarkDuplicate(issue)).map(status)
+				? statuses
+						.filter(
+							item =>
+								canTransition(issue, item) &&
+								(item.category.key !== 'duplicate' || canMarkDuplicate(issue)),
+						)
+						.map(status)
 				: [],
 			viewerCanSetStatus: available,
 		};
@@ -136,6 +150,7 @@ export class GitHubIssueStatuses {
 
 		const selected = statuses.find(item => item.id === statusNodeId);
 		if (statusNodeId !== null && !selected) return failure('status-unavailable');
+		if (selected && !canTransition(issue, selected)) return failure('forbidden');
 
 		const duplicate = statusNodeId === null || selected?.category.key === 'duplicate';
 		if (duplicate !== (duplicateTarget != null)) return failure('invalid-input');

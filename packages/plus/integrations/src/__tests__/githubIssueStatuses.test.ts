@@ -175,6 +175,30 @@ suite('GitHub native issue status', () => {
 		}
 		assert.equal(writes.length, 0);
 	});
+	for (const [closed, statusNodeId, permission, remaining] of [
+		[false, 'D', 'viewerCanClose', ['T']],
+		[true, 'T', 'viewerCanReopen', []],
+		[true, 'D', 'viewerCanClose', ['T']],
+		[true, 'D', 'viewerCanReopen', []],
+	] as const) {
+		test(`filters and rechecks ${closed ? 'closed' : 'open'} to ${statusNodeId} after losing ${permission}`, async () => {
+			const { issue, api, writes, prepare } = fixture();
+			if (closed) {
+				issue.state = 'CLOSED';
+				issue.stateReason = 'COMPLETED';
+			}
+			const input = await prepare(statusNodeId);
+			issue[permission] = false;
+			const list = await api.list(source);
+			assert.ok(list.ok);
+			assert.deepEqual(
+				list.statuses.map(item => item.nodeId),
+				remaining,
+			);
+			assert.deepEqual(await api.write(input), { ok: false, reason: 'forbidden', mutationDispatched: false });
+			assert.equal(writes.length, 0);
+		});
+	}
 	test('rejects missing, self, unrelated and unknown selections', async () => {
 		const { api, writes } = fixture();
 		for (const request of [
