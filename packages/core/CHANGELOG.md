@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.91.0] - 2026-12-21
+
 ### Added
 
 - Adds GitHub.com issue type discovery, assignment and clearing to `IntegrationManager` ([#6288](https://github.com/gitkraken/vscode-gitlens/issues/6288))
@@ -1940,7 +1942,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.90.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.91.0...core
+[0.91.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.90.0..releases/core/v0.91.0
 [0.90.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.89.0..releases/core/v0.90.0
 [0.89.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.88.0..releases/core/v0.89.0
 [0.88.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.87.0..releases/core/v0.88.0
