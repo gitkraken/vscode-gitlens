@@ -717,6 +717,9 @@ export class ProvidersApi implements Disposable {
 		return {
 			listGitHubProjects: input => this.github.listGitHubProjects(input, { token: token }),
 			listGitHubIssueProjectItems: input => this.github.listGitHubIssueProjectItems(input, { token: token }),
+			readGitHubProjectItemFields: input => this.github.readGitHubProjectItemFields(input, { token: token }),
+			mutateGitHubProjectItemField: input =>
+				this.github.mutateGitHubProjectItemField(input, this.issueMutationOptions(token, beforeDispatch)),
 			readGitHubProjectItemStatus: input => this.github.readGitHubProjectItemStatus(input, { token: token }),
 			mutateGitHubProjectItemStatus: input =>
 				this.github.mutateGitHubProjectItemStatus(input, this.issueMutationOptions(token, beforeDispatch)),

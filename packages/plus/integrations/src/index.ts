@@ -93,6 +93,9 @@ export type { GitHubIssueType } from '@gitlens/git-github/api/issueWrites.js';
 export type {
 	GitHubIssueProjectsListOptions,
 	GitHubIssueProjectsListResult,
+	GitHubIssueProjectFieldsResolveOptions,
+	GitHubIssueProjectFieldsResult,
+	GitHubIssueProjectFieldWriteOptions,
 	GitHubIssueProjectResolveOptions,
 	GitHubIssueProjectResult,
 	GitHubIssueProjectStatusResolveOptions,

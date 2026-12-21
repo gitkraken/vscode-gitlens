@@ -1,6 +1,11 @@
 import type {
 	GitHub,
+	GitHubProjectFieldValue,
 	GitHubProjectItem,
+	GitHubProjectItemField,
+	GitHubProjectItemFieldMutation,
+	GitHubProjectItemFields,
+	GitHubProjectItemStatus,
 	GitHubProjectItemStatusMutation,
 	GitHubProjectMutation,
 	GitHubProjectStatusOption,
@@ -9,6 +14,11 @@ import type {
 import type { GitHubIssueAddress, GitHubIssueProjectTarget } from '@gitlens/git-github/api/issueWrites.js';
 import { isValidGitHubIssueAddress } from '@gitlens/git-github/api/issueWrites.js';
 import type {
+	GitHubIssueProjectFieldsResolveOptions,
+	GitHubIssueProjectFieldsResult,
+	GitHubIssueProjectFieldWriteOptions,
+	GitHubIssueProjectItemFailure,
+	GitHubIssueProjectItemTarget,
 	GitHubIssueProjectResolveOptions,
 	GitHubIssueProjectResult,
 	GitHubIssueProjectsListOptions,
@@ -26,6 +36,8 @@ export type GitHubProjectApi = {
 		contentId: string;
 		after?: string;
 	}) => ReturnType<GitHub['listGitHubIssueProjectItems']>;
+	readGitHubProjectItemFields: (input: { itemId: string }) => Promise<GitHubProjectItemFields>;
+	mutateGitHubProjectItemField: (input: GitHubProjectItemFieldMutation) => Promise<{ itemId: string }>;
 	readGitHubProjectItemStatus: (input: { itemId: string }) => ReturnType<GitHub['readGitHubProjectItemStatus']>;
 	mutateGitHubProjectItemStatus: (input: GitHubProjectItemStatusMutation) => Promise<{ itemId: string }>;
 	mutateGitHubProjectItem: (input: GitHubProjectMutation) => Promise<{ itemId: string }>;
@@ -61,6 +73,89 @@ function validOption(option: GitHubProjectStatusOption | null): boolean {
 
 function sameOption(a: GitHubProjectStatusOption | null, b: GitHubProjectStatusOption | null): boolean {
 	return a?.id === b?.id && a?.name === b?.name;
+}
+
+function validFieldValue(value: GitHubProjectFieldValue | null): boolean {
+	if (value === null) return true;
+	if (typeof value !== 'object' || Object.keys(value).length !== 2) return false;
+
+	switch (value.type) {
+		case 'text':
+			return typeof value.text === 'string';
+		case 'number':
+			return Number.isFinite(value.number);
+		case 'date':
+			return (
+				typeof value.date === 'string' &&
+				/^\d{4}-\d{2}-\d{2}$/.test(value.date) &&
+				Number.isFinite(Date.parse(value.date)) &&
+				new Date(value.date).toISOString().slice(0, 10) === value.date
+			);
+		case 'iteration':
+			return validId(value.iterationId);
+		case 'singleSelect':
+			return validId(value.optionId);
+		case 'multiSelect':
+			return (
+				Array.isArray(value.optionIds) &&
+				value.optionIds.length > 0 &&
+				[...value.optionIds].every(validId) &&
+				new Set(value.optionIds).size === value.optionIds.length
+			);
+		default:
+			return false;
+	}
+}
+
+function hasFieldOptions(field: GitHubProjectItemField, value: GitHubProjectFieldValue | null): boolean {
+	switch (value?.type) {
+		case 'iteration':
+			return field.options?.some(o => o.id === value.iterationId) === true;
+		case 'singleSelect':
+			return field.options?.some(o => o.id === value.optionId) === true;
+		case 'multiSelect': {
+			const ids = new Set(field.options?.map(o => o.id));
+			return value.optionIds.every(id => ids.has(id));
+		}
+		default:
+			return true;
+	}
+}
+
+function sameFieldValue(a: GitHubProjectFieldValue | null, b: GitHubProjectFieldValue | null): boolean {
+	if (a === null || b === null) return a === b;
+
+	switch (a.type) {
+		case 'text':
+			return b.type === a.type && a.text === b.text;
+		case 'number':
+			return b.type === a.type && a.number === b.number;
+		case 'date':
+			return b.type === a.type && a.date === b.date;
+		case 'iteration':
+			return b.type === a.type && a.iterationId === b.iterationId;
+		case 'singleSelect':
+			return b.type === a.type && a.optionId === b.optionId;
+		case 'multiSelect': {
+			if (b.type !== a.type || a.optionIds.length !== b.optionIds.length) return false;
+
+			const ids = new Set(a.optionIds);
+			return b.optionIds.every(id => ids.has(id));
+		}
+	}
+}
+
+function sameField(field: GitHubProjectItemField, expected: GitHubProjectItemField): boolean {
+	const options = expected.options;
+	return (
+		field.name === expected.name &&
+		field.type === expected.type &&
+		field.editable === expected.editable &&
+		sameFieldValue(field.current, expected.current) &&
+		field.options?.length === options?.length &&
+		(field.options === undefined ||
+			(Array.isArray(options) && field.options.every((o, i) => sameOption(o, options[i]))))
+	);
 }
 
 function satisfied(action: GitHubIssueProjectResolveOptions['action'], item: GitHubProjectItem | null): boolean {
@@ -240,7 +335,10 @@ export class GitHubIssueProjects {
 		return { ...after, changed: true };
 	}
 
-	async resolveStatus(input: GitHubIssueProjectStatusResolveOptions): Promise<GitHubIssueProjectStatusResult> {
+	private async resolveItem<T extends GitHubProjectItemStatus | GitHubProjectItemFields>(
+		input: GitHubIssueProjectFieldsResolveOptions,
+		read: (itemId: string) => Promise<T>,
+	) {
 		if (!validId(input.projectOwner) || !validId(input.projectId) || !validId(input.itemId)) {
 			return failure('invalid-input');
 		}
@@ -269,14 +367,14 @@ export class GitHubIssueProjects {
 
 		if (!(await this.isCurrent())) return failure('no-connection');
 
-		const status = await this.api.readGitHubProjectItemStatus({ itemId: member.id }).catch(projectReadFailure);
-		if ('ok' in status) return status;
+		const data = await read(member.id).catch(projectReadFailure);
+		if ('ok' in data) return data;
 
-		const { item, field, current } = status;
+		const { item } = data;
 		if (
-			status.viewer.id !== target.viewerId ||
-			status.viewer.login.toLowerCase() !== input.expectedLogin.toLowerCase() ||
-			status.hasProjectScope !== target.hasProjectScope
+			data.viewer.id !== target.viewerId ||
+			data.viewer.login.toLowerCase() !== input.expectedLogin.toLowerCase() ||
+			data.hasProjectScope !== target.hasProjectScope
 		) {
 			return failure('no-connection');
 		}
@@ -284,16 +382,39 @@ export class GitHubIssueProjects {
 			item.id !== member.id ||
 			item.project.id !== project.id ||
 			item.project.owner.id !== project.owner.id ||
-			status.contentId !== target.issue.nodeId ||
-			status.repositoryId !== target.repositoryNodeId ||
+			data.contentId !== target.issue.nodeId ||
+			data.repositoryId !== target.repositoryNodeId ||
 			item.isArchived !== member.isArchived
 		) {
 			return failure('project-changed');
 		}
 		if (input.forWrite && (item.project.closed || !item.project.viewerCanUpdate)) return failure('forbidden');
-		if (field === null) return failure('unsupported');
 
-		return { ...target, project: item.project, item: item, field: field, current: current, changed: false };
+		return { ...target, project: item.project, item: item, data: data, changed: false };
+	}
+
+	async resolveStatus(input: GitHubIssueProjectStatusResolveOptions): Promise<GitHubIssueProjectStatusResult> {
+		const result = await this.resolveItem(input, itemId =>
+			this.api.readGitHubProjectItemStatus({ itemId: itemId }),
+		);
+		if (!result.ok) return result;
+
+		const { data, ...target } = result;
+		if (data.field === null) return failure('unsupported');
+
+		return { ...target, field: data.field, current: data.current };
+	}
+
+	async resolveFields(input: GitHubIssueProjectFieldsResolveOptions): Promise<GitHubIssueProjectFieldsResult> {
+		const result = await this.resolveItem(input, itemId =>
+			this.api.readGitHubProjectItemFields({ itemId: itemId }),
+		);
+		if (!result.ok) return result;
+
+		const { data, ...target } = result;
+		if (data.contentType !== 'Issue') return failure('project-changed');
+
+		return { ...target, fields: data.fields };
 	}
 
 	async writeStatus(input: GitHubIssueProjectStatusWriteOptions): Promise<GitHubIssueProjectStatusResult> {
@@ -324,16 +445,80 @@ export class GitHubIssueProjects {
 			return failure('project-changed');
 		}
 		if (sameOption(before.current, option)) return before;
+
+		return this.updateField(
+			before,
+			() =>
+				this.api.mutateGitHubProjectItemStatus({
+					projectId: before.project.id,
+					itemId: before.item.id,
+					fieldId: before.field.id,
+					optionId: option?.id ?? null,
+				}),
+			() => this.resolveStatus(request),
+			after => after.field.id === before.field.id && sameOption(after.current, option),
+		);
+	}
+
+	async writeField(input: GitHubIssueProjectFieldWriteOptions): Promise<GitHubIssueProjectFieldsResult> {
+		const { expectedField, value } = input;
+		if (
+			!pinned(input) ||
+			!validId(input.expectedNodeId) ||
+			!validId(input.expectedViewerId) ||
+			!validId(input.expectedProjectOwnerId) ||
+			!validId(expectedField?.id) ||
+			!validFieldValue(value) ||
+			(value?.type === 'text' && !value.text.trim()) ||
+			!validFieldValue(expectedField.current)
+		) {
+			return failure('invalid-input');
+		}
+		if (this.proof !== input.expectedConnectionProof) return failure('no-connection');
+
+		const request = { ...input, forWrite: true };
+		const before = await this.resolveFields(request);
+		if (!before.ok) return before;
+
+		const field = before.fields.find(f => f.id === expectedField.id);
+		if (
+			!field ||
+			before.viewerId !== input.expectedViewerId ||
+			before.project.owner.id !== input.expectedProjectOwnerId
+		) {
+			return failure('project-changed');
+		}
+		if (!field.editable || field.type === 'unsupported') return failure('unsupported');
+		if (!sameField(field, expectedField)) return failure('project-changed');
+		if (value !== null && value.type !== field.type) return failure('invalid-input');
+		if (!hasFieldOptions(field, value)) return failure('project-changed');
+		if (sameFieldValue(field.current, value)) return before;
+
+		return this.updateField(
+			before,
+			() =>
+				this.api.mutateGitHubProjectItemField({
+					projectId: before.project.id,
+					itemId: before.item.id,
+					fieldId: field.id,
+					value: value,
+				}),
+			() => this.resolveFields(request),
+			after => after.fields.some(f => f.id === field.id && sameField(f, { ...field, current: value })),
+		);
+	}
+
+	private async updateField<T extends GitHubIssueProjectItemTarget>(
+		before: T,
+		mutate: () => Promise<{ itemId: string }>,
+		resolve: () => Promise<T | GitHubIssueProjectItemFailure>,
+		confirmed: (after: T) => boolean,
+	): Promise<T | GitHubIssueProjectItemFailure> {
 		if (!(await this.isCurrent())) return failure('no-connection');
 
 		const uncertain = { ok: false, reason: 'unknown' } as const;
 		try {
-			const receipt = await this.api.mutateGitHubProjectItemStatus({
-				projectId: before.project.id,
-				itemId: before.item.id,
-				fieldId: before.field.id,
-				optionId: option?.id ?? null,
-			});
+			const receipt = await mutate();
 			if (receipt.itemId !== before.item.id) return uncertain;
 		} catch (ex) {
 			if (missingProjectScope(ex, true)) return { ok: false, reason: 'project-scope' };
@@ -342,13 +527,12 @@ export class GitHubIssueProjects {
 		}
 		if (!(await this.isCurrent())) return uncertain;
 
-		const after = await this.resolveStatus(request).catch(() => undefined);
+		const after = await resolve().catch(() => undefined);
 		if (
 			!after?.ok ||
 			after.viewerId !== before.viewerId ||
 			after.project.owner.id !== before.project.owner.id ||
-			after.field.id !== before.field.id ||
-			!sameOption(after.current, option)
+			!confirmed(after)
 		) {
 			return uncertain;
 		}

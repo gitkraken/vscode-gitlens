@@ -2,7 +2,11 @@ import * as assert from 'node:assert/strict';
 import { setup, suite, teardown, test } from 'mocha';
 import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
 import { GitCloudHostIntegrationId } from '../constants.js';
-import type { GitHubIssueProjectStatusWriteOptions, GitHubIssueProjectWriteOptions } from '../index.js';
+import type {
+	GitHubIssueProjectFieldWriteOptions,
+	GitHubIssueProjectStatusWriteOptions,
+	GitHubIssueProjectWriteOptions,
+} from '../index.js';
 import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
 import { recordHttpRequests } from './recordingHttp.js';
@@ -17,7 +21,7 @@ const scope = {
 const issue = { ...scope, expectedNodeId: 'I_42', number: 42 };
 const todo = { id: 'todo-id', name: 'Todo' };
 const progress = { id: 'next-id', name: 'In Progress' };
-const statusTarget = { ...issue, projectOwner: 'org', projectId: 'P1', itemId: 'T1' };
+const itemTarget = { ...issue, projectOwner: 'org', projectId: 'P1', itemId: 'T1' };
 async function fixture() {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
@@ -86,6 +90,45 @@ async function fixture() {
 		scopeErrorPath: [] as string[],
 		afterWrite: () => {},
 	};
+	const common = { __typename: 'ProjectV2Field', project: { id: project.id }, isIssueField: false };
+	const choices = [todo, progress];
+	const fields = {
+		contentType: 'Issue',
+		nodes: [
+			{ ...common, id: 'points', name: 'Points', dataType: 'NUMBER' },
+			{ ...common, id: 'notes', name: 'Notes', dataType: 'TEXT' },
+			{ ...common, id: 'due', name: 'Due', dataType: 'DATE' },
+			{
+				...common,
+				id: 'priority',
+				name: 'Priority',
+				dataType: 'SINGLE_SELECT',
+				__typename: 'ProjectV2SingleSelectField',
+				options: choices,
+			},
+			{
+				...common,
+				id: 'tags',
+				name: 'Tags',
+				dataType: 'MULTI_SELECT',
+				__typename: 'ProjectV2MultiSelectField',
+				multiSelectOptions: choices,
+			},
+			{
+				...common,
+				id: 'sprint',
+				name: 'Sprint',
+				dataType: 'ITERATION',
+				__typename: 'ProjectV2IterationField',
+				configuration: { iterations: [progress], completedIterations: [todo] },
+			},
+			{ ...status.field, dataType: 'SINGLE_SELECT' },
+			{ ...common, id: 'mirror', name: 'Mirrored', dataType: 'TEXT', isIssueField: true },
+			{ ...common, id: 'title', name: 'Title', dataType: 'TITLE' },
+		],
+		values: [] as Record<string, unknown>[],
+		onRead: () => {},
+	};
 	const page = <T>(nodes: T[]) => ({
 		totalCount: nodes.length,
 		nodes: nodes,
@@ -101,6 +144,7 @@ async function fixture() {
 				input: {
 					projectId: string;
 					itemId?: string;
+					fieldId?: string;
 					contentId?: string;
 					value?: { singleSelectOptionId: string };
 				};
@@ -138,6 +182,26 @@ async function fixture() {
 			});
 		}
 
+		if (query.includes('query ProjectItemFields')) {
+			assert.equal(variables.itemId, 'T1');
+			fields.onRead();
+			if (status.error) return Response.json({ errors: [{ type: status.error, message: 'Cannot read fields' }] });
+
+			return respond({
+				viewer: { ...viewer, id: status.viewerId },
+				node: {
+					...items[1],
+					content: {
+						__typename: fields.contentType,
+						id: status.contentId,
+						repository: { id: status.repositoryId },
+					},
+					project: { ...status.project, fields: page(fields.nodes) },
+					fieldValues: page(fields.values),
+				},
+			});
+		}
+
 		if (query.includes('query ProjectItemStatus')) {
 			assert.equal(variables.itemId, 'T1');
 			if (status.error) return Response.json({ errors: [{ type: status.error, message: 'Cannot read Status' }] });
@@ -163,7 +227,7 @@ async function fixture() {
 				});
 			}
 
-			if (!state.ignore) {
+			if (!state.ignore && variables.input.fieldId === 'F1') {
 				status.current = variables.input.value?.singleSelectOptionId ?? null;
 			}
 			status.afterWrite();
@@ -195,6 +259,7 @@ async function fixture() {
 	return {
 		manager: manager,
 		status: status,
+		fields: fields,
 		requests: requests,
 		state: state,
 		project: project,
@@ -312,12 +377,12 @@ suite('GitHub issue project Status', () => {
 	setup(async () => {
 		ctx = await fixture();
 		ctx.items.push({ id: 'T1', project: ctx.project, isArchived: false });
-		const read = await ctx.manager.resolveGitHubIssueProjectStatus({ ...statusTarget, forWrite: true });
+		const read = await ctx.manager.resolveGitHubIssueProjectStatus({ ...itemTarget, forWrite: true });
 		assert.ok(read.ok);
 		assert.deepEqual(structuredClone(read.current), todo);
 		assert.deepEqual(structuredClone(read.field.options), ctx.status.field.options);
 		write = {
-			...statusTarget,
+			...itemTarget,
 			expectedRepositoryNodeId: read.repositoryNodeId,
 			expectedConnectionProof: read.connectionProof,
 			expectedViewerId: read.viewerId,
@@ -384,9 +449,9 @@ suite('GitHub issue project Status', () => {
 	});
 	test('allows read-only access but blocks approval and dispatch without project scope or permission', async () => {
 		ctx.state.scope = 'read:project';
-		const read = await ctx.manager.resolveGitHubIssueProjectStatus(statusTarget);
+		const read = await ctx.manager.resolveGitHubIssueProjectStatus(itemTarget);
 		assert.ok(read.ok && read.hasProjectScope === false);
-		assert.deepEqual(await ctx.manager.resolveGitHubIssueProjectStatus({ ...statusTarget, forWrite: true }), {
+		assert.deepEqual(await ctx.manager.resolveGitHubIssueProjectStatus({ ...itemTarget, forWrite: true }), {
 			ok: false,
 			reason: 'project-scope',
 			mutationDispatched: false,
@@ -464,6 +529,243 @@ suite('GitHub issue project Status', () => {
 				ctx.state[key] = true;
 			}
 			assert.deepEqual(await ctx.manager.writeGitHubIssueProjectStatus(write), { ok: false, reason: 'unknown' });
+			assert.equal(ctx.mutations().length, 1);
+		});
+	});
+});
+
+suite('GitHub issue project fields', () => {
+	let ctx: Awaited<ReturnType<typeof fixture>>;
+	let write: GitHubIssueProjectFieldWriteOptions;
+	let fields: GitHubIssueProjectFieldWriteOptions['expectedField'][];
+	setup(async () => {
+		ctx = await fixture();
+		ctx.items.push({ id: 'T1', project: ctx.project, isArchived: false });
+		const read = await ctx.manager.resolveGitHubIssueProjectFields({ ...itemTarget, forWrite: true });
+		assert.ok(read.ok);
+		fields = read.fields;
+		write = {
+			...itemTarget,
+			expectedRepositoryNodeId: read.repositoryNodeId,
+			expectedConnectionProof: read.connectionProof,
+			expectedViewerId: read.viewerId,
+			expectedProjectOwnerId: read.project.owner.id,
+			expectedField: fields[0],
+			value: { type: 'number', number: 0 },
+		};
+	});
+	teardown(() => ctx.dispose());
+
+	async function refused(reason: string, changes: Partial<GitHubIssueProjectFieldWriteOptions> = {}) {
+		assert.deepEqual(await ctx.manager.writeGitHubIssueProjectField({ ...write, ...changes }), {
+			ok: false,
+			reason: reason,
+			mutationDispatched: false,
+		});
+		assert.equal(ctx.mutations().length, 0);
+	}
+
+	const cases = [
+		['points', 'Number', { type: 'number', number: 0 }, { number: 0 }, { number: 0 }],
+		['notes', 'Text', { type: 'text', text: ' 🧪 ' }, { text: ' 🧪 ' }, { text: ' 🧪 ' }],
+		['due', 'Date', { type: 'date', date: '2028-02-29' }, { date: '2028-02-29' }, { date: '2028-02-29' }],
+		[
+			'sprint',
+			'Iteration',
+			{ type: 'iteration', iterationId: todo.id },
+			{ iterationId: todo.id },
+			{ iterationId: todo.id },
+		],
+		[
+			'priority',
+			'SingleSelect',
+			{ type: 'singleSelect', optionId: todo.id },
+			{ singleSelectOptionId: todo.id },
+			{ optionId: todo.id },
+		],
+		[
+			'tags',
+			'MultiSelect',
+			{ type: 'multiSelect', optionIds: [todo.id, progress.id] },
+			{ multiSelectOptionIds: [todo.id, progress.id] },
+			{ options: [{ id: progress.id }, { id: todo.id }] },
+		],
+	] satisfies [string, string, GitHubIssueProjectFieldWriteOptions['value'], object, object][];
+	cases.forEach(([id, kind, value, input, result]) => {
+		test(`sets, skips a matching value and clears only the approved ${kind} field`, async () => {
+			const field = fields.find(f => f.id === id);
+			assert.ok(field?.editable && field.current === null);
+			const request = { ...write, expectedField: field, value: value };
+			ctx.status.afterWrite = () => {
+				ctx.fields.values = [
+					{ __typename: `ProjectV2ItemField${kind}Value`, field: { id: id }, item: { id: 'T1' }, ...result },
+				];
+			};
+			const set = await ctx.manager.writeGitHubIssueProjectField(request);
+			assert.ok(set.ok && set.changed);
+			assert.deepEqual(structuredClone(set.memberships), ctx.items);
+			const updated = set.fields.find(f => f.id === id);
+			assert.ok(updated && updated.current !== null);
+			const repeat = await ctx.manager.writeGitHubIssueProjectField({ ...request, expectedField: updated });
+			assert.ok(repeat.ok && !repeat.changed);
+			ctx.status.afterWrite = () => {
+				ctx.fields.values = [];
+			};
+			const clear = await ctx.manager.writeGitHubIssueProjectField({
+				...request,
+				expectedField: updated,
+				value: null,
+			});
+			assert.ok(clear.ok && clear.changed);
+			assert.equal(clear.fields.find(f => f.id === id)?.current, null);
+			assert.equal(ctx.mutations().length, 2);
+			for (const [i, mutation] of ctx.mutations().entries()) {
+				assert.ok(typeof mutation.init?.body === 'string');
+				const body = JSON.parse(mutation.init.body) as { query: string; variables: unknown };
+				assert.match(
+					body.query,
+					i === 0 ? /updateProjectV2ItemFieldValue\(/ : /clearProjectV2ItemFieldValue\(/,
+				);
+				const target = { itemId: 'T1', projectId: 'P1', fieldId: id };
+				assert.deepEqual(body.variables, { input: i === 0 ? { ...target, value: input } : target });
+			}
+			for (const req of ctx.requests) {
+				assert.match(new Headers(req.init?.headers).get('authorization') ?? '', /selected-token$/);
+			}
+		});
+	});
+
+	test('blocks generic Status, mirrored issue and read-only writes even with forged editability', async () => {
+		assert.deepEqual(
+			fields.filter(f => !f.editable).map(f => f.id),
+			['F1', 'mirror', 'title'],
+		);
+		for (const field of fields.filter(f => !f.editable)) {
+			await refused('unsupported', { expectedField: { ...field, editable: true }, value: null });
+		}
+	});
+
+	test('requires an explicit clear and rejects malformed values', async () => {
+		await refused('invalid-input', { value: undefined });
+		await refused('invalid-input', { expectedField: undefined });
+		await refused('invalid-input', { value: { type: 'number', number: Infinity } });
+		await refused('invalid-input', { value: { type: 'text', text: 'wrong type' } });
+		await refused('invalid-input', { expectedField: fields[1], value: { type: 'text', text: '  ' } });
+		await refused('invalid-input', { expectedField: fields[2], value: { type: 'date', date: '2027-02-29' } });
+		for (const ids of [[], [todo.id, todo.id]]) {
+			await refused('invalid-input', {
+				expectedField: fields[4],
+				value: { type: 'multiSelect', optionIds: ids },
+			});
+		}
+	});
+
+	test('rejects foreign options, renamed choices and changes to the field or approved value', async () => {
+		await refused('project-changed', {
+			expectedField: fields[3],
+			value: { type: 'singleSelect', optionId: 'other' },
+		});
+		await refused('project-changed', {
+			expectedField: fields[4],
+			value: { type: 'multiSelect', optionIds: [todo.id, 'other'] },
+		});
+		await refused('project-changed', {
+			expectedField: fields[5],
+			value: { type: 'iteration', iterationId: 'other' },
+		});
+		await refused('project-changed', {
+			expectedField: { ...fields[4], options: [todo, { ...progress, name: 'Old' }] },
+			value: null,
+		});
+		await refused('project-changed', { expectedField: { ...fields[0], name: 'Old' } });
+		await refused('project-changed', { expectedField: { ...fields[0], id: 'removed' } });
+		ctx.fields.values = [
+			{
+				__typename: 'ProjectV2ItemFieldNumberValue',
+				field: { id: 'points' },
+				item: { id: 'T1' },
+				number: 0,
+			},
+		];
+		await refused('project-changed');
+	});
+
+	test('can clear existing blank text without treating it as an empty field', async () => {
+		ctx.fields.values = [
+			{ __typename: 'ProjectV2ItemFieldTextValue', field: { id: 'notes' }, item: { id: 'T1' }, text: ' ' },
+		];
+		const read = await ctx.manager.resolveGitHubIssueProjectFields({ ...itemTarget, forWrite: true });
+		assert.ok(read.ok);
+		ctx.status.afterWrite = () => {
+			ctx.fields.values = [];
+		};
+		const result = await ctx.manager.writeGitHubIssueProjectField({
+			...write,
+			expectedField: read.fields[1],
+			value: null,
+		});
+		assert.ok(result.ok && result.changed);
+		assert.equal(ctx.mutations().length, 1);
+	});
+
+	test('rechecks the connection, viewer, repository, issue, project, item and content type', async () => {
+		await refused('no-connection', { expectedConnectionProof: 'expired' });
+		await refused('project-changed', { expectedViewerId: 'another' });
+		await refused('project-changed', { expectedProjectOwnerId: 'another' });
+		await refused('not-found', { expectedRepositoryNodeId: 'another' });
+		await refused('not-found', { expectedNodeId: 'another' });
+		await refused('project-unavailable', { projectId: 'missing' });
+		await refused('project-changed', { itemId: 'S' });
+		ctx.fields.contentType = 'PullRequest';
+		await refused('project-changed');
+		ctx.status.viewerId = 'another';
+		await refused('no-connection');
+	});
+
+	test('reads with read-only scope and blocks revoked access before dispatch', async () => {
+		ctx.state.scope = 'read:project';
+		const read = await ctx.manager.resolveGitHubIssueProjectFields(itemTarget);
+		assert.ok(read.ok && read.hasProjectScope === false);
+		await refused('project-scope', { forWrite: false });
+		ctx.state.scope = 'project';
+		ctx.items[1].isArchived = true;
+		await refused('forbidden');
+		ctx.items[1].isArchived = false;
+		ctx.status.project = { ...ctx.project, viewerCanUpdate: false };
+		await refused('forbidden');
+		ctx.status.error = 'INSUFFICIENT_SCOPES';
+		await refused('project-scope');
+		ctx.status.error = 'RATE_LIMITED';
+		await refused('rate-limit');
+	});
+
+	test('does not dispatch if the host retires the session during field discovery', async () => {
+		let current = true;
+		ctx.fields.onRead = () => {
+			current = false;
+		};
+		assert.deepEqual(await ctx.manager.writeGitHubIssueProjectField(write, () => current), {
+			ok: false,
+			reason: 'no-connection',
+			mutationDispatched: false,
+		});
+		assert.equal(ctx.mutations().length, 0);
+	});
+
+	['lost response', 'unconfirmed value', 'read error', 'retired session'].forEach(scenario => {
+		test(`never replays a mutation after dispatch with ${scenario}`, async () => {
+			let current = true;
+			ctx.state.lose = scenario === 'lost response';
+			ctx.status.afterWrite = () => {
+				if (scenario === 'read error') {
+					ctx.status.error = 'FORBIDDEN';
+				}
+				current = scenario !== 'retired session';
+			};
+			assert.deepEqual(await ctx.manager.writeGitHubIssueProjectField(write, () => current), {
+				ok: false,
+				reason: 'unknown',
+			});
 			assert.equal(ctx.mutations().length, 1);
 		});
 	});

@@ -1,5 +1,7 @@
 import type {
+	GitHubProjectFieldValue,
 	GitHubProjectItem,
+	GitHubProjectItemField,
 	GitHubProjectItemStatus,
 	GitHubProjectStatusOption,
 	GitHubProjectV2,
@@ -60,13 +62,27 @@ export type GitHubIssueProjectStatusWriteOptions = GitHubIssueProjectStatusResol
 		expectedCurrent: GitHubProjectStatusOption | null;
 		option: GitHubProjectStatusOption | null;
 	};
-export type GitHubIssueProjectStatusResult =
-	| (Target & {
-			project: GitHubProjectV2;
-			item: GitHubProjectItem;
-			field: NonNullable<GitHubProjectItemStatus['field']>;
-			current: GitHubProjectStatusOption | null;
-			changed: boolean;
-	  })
+export type GitHubIssueProjectItemTarget = Target & {
+	project: GitHubProjectV2;
+	item: GitHubProjectItem;
+	changed: boolean;
+};
+export type GitHubIssueProjectItemFailure =
 	| Failure
 	| { ok: false; reason: 'project-scope'; mutationDispatched?: false };
+export type GitHubIssueProjectStatusResult =
+	| (GitHubIssueProjectItemTarget & {
+			field: NonNullable<GitHubProjectItemStatus['field']>;
+			current: GitHubProjectStatusOption | null;
+	  })
+	| GitHubIssueProjectItemFailure;
+
+export type GitHubIssueProjectFieldsResolveOptions = GitHubIssueProjectStatusResolveOptions;
+export type GitHubIssueProjectFieldWriteOptions = GitHubIssueProjectFieldsResolveOptions &
+	ProjectApproval & {
+		expectedField: GitHubProjectItemField;
+		value: GitHubProjectFieldValue | null;
+	};
+export type GitHubIssueProjectFieldsResult =
+	| (GitHubIssueProjectItemTarget & { fields: GitHubProjectItemField[] })
+	| GitHubIssueProjectItemFailure;
