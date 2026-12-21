@@ -83,6 +83,7 @@ type WriteTarget = {
 				viewerCanDelete?: boolean;
 				viewerCanAssign?: boolean;
 				viewerCanType?: boolean;
+				fieldRepository?: { viewerPermission: string | null; owner: { __typename: string; id: string } };
 				issueType?: { id: string; name: string } | null;
 				viewerCanLabel?: boolean;
 				labels?: {
@@ -780,4 +781,46 @@ export async function readGitHubIssueProjectTarget(
 	if (!issue.id?.trim() || !issue.repository.id?.trim()) return { ok: false, reason: 'unknown' };
 
 	return { ok: true, issue: toIssueWriteResult(issue).issue, repositoryNodeId: issue.repository.id };
+}
+
+export type GitHubIssueFieldTarget =
+	| {
+			ok: true;
+			issue: Extract<IssueWriteResult, { ok: true }>['issue'];
+			repositoryNodeId: string;
+			organizationNodeId: string;
+			canWrite: boolean;
+	  }
+	| Failure;
+
+export async function readGitHubIssueFieldTarget(
+	graphql: GraphqlRequest,
+	input: GitHubIssueAddress,
+): Promise<GitHubIssueFieldTarget> {
+	const checked = checkIssueTarget(
+		await readIssueTarget(
+			graphql,
+			input,
+			'fieldRepository: repository { viewerPermission owner { __typename id } }',
+		),
+		input,
+	);
+	if (!checked.ok) return checked;
+
+	const { issue } = checked;
+	const repo = issue.fieldRepository;
+	if (!repo?.owner?.id?.trim() || !issue.repository.id?.trim() || !issue.id?.trim()) {
+		return { ok: false, reason: 'unknown' };
+	}
+	if (repo.owner.__typename !== 'Organization') return { ok: false, reason: 'unsupported' };
+	return {
+		ok: true,
+		issue: toIssueWriteResult(issue).issue,
+		repositoryNodeId: issue.repository.id,
+		organizationNodeId: repo.owner.id,
+		canWrite:
+			repo.viewerPermission === 'ADMIN' ||
+			repo.viewerPermission === 'MAINTAIN' ||
+			repo.viewerPermission === 'WRITE',
+	};
 }

@@ -151,6 +151,13 @@ import type {
 	GitHubIssueAssigneesWriteOptions,
 } from './models/githubIssueAssignees.js';
 import type {
+	GitHubIssueFieldResolveOptions,
+	GitHubIssueFieldResult,
+	GitHubIssueFieldsListOptions,
+	GitHubIssueFieldsListResult,
+	GitHubIssueFieldWriteOptions,
+} from './models/githubIssueField.js';
+import type {
 	GitHubIssueLabelsListOptions,
 	GitHubIssueLabelsListResult,
 	GitHubIssueLabelsResolveOptions,
@@ -2866,6 +2873,36 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	): Promise<GitHubIssueStatusResult> {
 		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
 			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.statuses.write(input)),
+		);
+	}
+
+	listGitHubIssueFields(
+		options: GitHubIssueFieldsListOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueFieldsListResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.fields.list(input)),
+		);
+	}
+
+	resolveGitHubIssueField(
+		options: GitHubIssueFieldResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueFieldResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.fields.resolve(input)),
+		);
+	}
+
+	writeGitHubIssueField(
+		options: GitHubIssueFieldWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueFieldResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.fields.write(input)),
 		);
 	}
 

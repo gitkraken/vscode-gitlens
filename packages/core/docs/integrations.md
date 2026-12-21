@@ -1165,6 +1165,25 @@ The Projects v2 Status field has its own options and permissions.
    the link. Setting the duplicate closing reason alone can leave it null.
    Refresh both issues on success or possible dispatch. Never replay an uncertain write.
 
+### GitHub.com organization issue fields
+
+Use the selected GitHub.com connection and the session callbacks above.
+
+1. Call `listGitHubIssueFields` for the owning organization's visible definitions,
+   options and populated values. A visible field with no entry has `current: null`.
+   An inaccessible or incomplete catalog or value response fails the read. Never infer
+   that a hidden field is empty. Text, number and multi-select are read-only pending
+   live verification. Use the separate project APIs for project item fields.
+2. Call `resolveGitHubIssueField` with the field ID and an explicit `change`. Set a date
+   with a YYYY-MM-DD value or a single-select with an option ID. To clear, pass
+   `{ action: 'clear' }`. Show the field, old value, selection, issue and account.
+3. For `writeGitHubIssueField`, retain the resolved field and current value as
+   `expectedField` and `expectedCurrent`, plus the connection proof and the organization,
+   repository and issue node IDs. Core checks permission and revalidates the target,
+   catalog and previous value. A satisfied request skips dispatch. Otherwise one POST
+   or DELETE targets the field. Read back after an uncertain result before requesting
+   another approval.
+
 ### GitHub.com issue types
 
 Use the GitHub.com connection and session callbacks described above. Keep the same account,

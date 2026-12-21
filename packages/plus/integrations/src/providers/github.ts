@@ -119,6 +119,7 @@ import { getGitHubEnterprisePullRequestWriteOrigin } from '../utils/integration.
 import type { GitHubIntegrationIds } from './github/github.utils.js';
 import { getGitHubPullRequestIdentityFromMaybeUrl } from './github/github.utils.js';
 import { GitHubIssueAssignees } from './github/issueAssignees.js';
+import { GitHubIssueFields } from './github/issueFields.js';
 import { GitHubIssueLabels } from './github/issueLabels.js';
 import { GitHubIssueMilestones } from './github/issueMilestones.js';
 import { GitHubIssueProjects } from './github/issueProjects.js';
@@ -2125,6 +2126,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			milestones: GitHubIssueMilestones;
 			projects: GitHubIssueProjects;
 			statuses: GitHubIssueStatuses;
+			fields: GitHubIssueFields;
 			types: GitHubIssueTypes;
 		}) => Promise<T>,
 	): Promise<T | Extract<IssueWriteResult, { ok: false }>> {
@@ -2192,6 +2194,12 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 						isSessionCurrent,
 						input => providers.readGitHubIssueStatus(token.accessToken, input),
 						input => providers.mutateGitHubIssueStatus(token.accessToken, input, beforeDispatch),
+					),
+					fields: new GitHubIssueFields(
+						credential.proof,
+						isSessionCurrent,
+						input => github.getIssueFieldTarget(this, token, input, onUnauthorized),
+						providers.getGitHubIssueFieldApi(token.accessToken, beforeDispatch),
 					),
 					types: new GitHubIssueTypes(
 						credential.proof,

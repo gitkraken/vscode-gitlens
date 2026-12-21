@@ -80,6 +80,7 @@ import type { BitbucketPullRequestWriteLedger } from './bitbucketPullRequestWrit
 import { BitbucketPullRequestWriter } from './bitbucketPullRequestWrites.js';
 import { BitbucketServerPullRequestWriteError } from './bitbucketServerPullRequestWriteErrors.js';
 import { BitbucketServerPullRequestWriter } from './bitbucketServerPullRequestWrites.js';
+import type { GitHubIssueFieldApi } from './github/issueFields.js';
 import type { GitHubProjectApi } from './github/issueProjects.js';
 import type { JiraIssueEtagResponse } from './jiraIssueByKey.js';
 import { requestJiraIssueByKey, requestJiraIssuesEtagFields } from './jiraIssueByKey.js';
@@ -716,6 +717,22 @@ export class ProvidersApi implements Disposable {
 		return { ids: ids, ...(hasNextPage && endCursor && { nextCursor: endCursor }) };
 	}
 
+	getGitHubIssueFieldApi(token: string, beforeDispatch: () => boolean): GitHubIssueFieldApi {
+		return {
+			definitions: owner => this.github.getOrganizationIssueFields({ owner: owner }, { token: token }),
+			values: target => this.github.getIssueFieldValues(target, { token: token }),
+			write: (target, field, value) =>
+				value === null
+					? this.github.clearIssueFieldValue(
+							{ ...target, fieldId: field.id },
+							this.issueMutationOptions(token, beforeDispatch),
+						)
+					: this.github.setIssueFieldValue(
+							{ ...target, field: field, value: value },
+							this.issueMutationOptions(token, beforeDispatch),
+						),
+		};
+	}
 	getGitHubProjectApi(token: string, beforeDispatch: () => boolean): GitHubProjectApi {
 		return {
 			listGitHubProjects: input => this.github.listGitHubProjects(input, { token: token }),
