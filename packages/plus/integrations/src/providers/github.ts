@@ -122,6 +122,7 @@ import { GitHubIssueAssignees } from './github/issueAssignees.js';
 import { GitHubIssueLabels } from './github/issueLabels.js';
 import { GitHubIssueMilestones } from './github/issueMilestones.js';
 import { toIssueSelectionFailure } from './github/issueSelection.js';
+import { GitHubIssueTypes } from './github/issueTypes.js';
 import { providersMetadata } from './metadata.js';
 import type {
 	ProviderApiPagedResult,
@@ -2120,6 +2121,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			assignees: GitHubIssueAssignees;
 			labels: GitHubIssueLabels;
 			milestones: GitHubIssueMilestones;
+			types: GitHubIssueTypes;
 		}) => Promise<T>,
 	): Promise<T | Extract<IssueWriteResult, { ok: false }>> {
 		const selected = await this.getIssueSession(options, isHostSessionCurrent);
@@ -2174,6 +2176,15 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 								ids,
 								beforeDispatch,
 							),
+					),
+					types: new GitHubIssueTypes(
+						credential.proof,
+						isSessionCurrent,
+						(input, checkPermission) =>
+							github.getIssueType(this, token, input, checkPermission, onUnauthorized),
+						id => providers.getGitHubIssueTypes(token.accessToken, id),
+						(issueId, typeId) =>
+							providers.writeGitHubIssueType(token.accessToken, issueId, typeId, beforeDispatch),
 					),
 					milestones: new GitHubIssueMilestones(
 						credential.proof,

@@ -107,6 +107,13 @@ import type {
 	GitHubIssueMilestoneWriteOptions,
 } from './models/githubIssueMilestone.js';
 import type {
+	GitHubIssueTypeResolveOptions,
+	GitHubIssueTypeResult,
+	GitHubIssueTypesListOptions,
+	GitHubIssueTypesListResult,
+	GitHubIssueTypeWriteOptions,
+} from './models/githubIssueType.js';
+import type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
 	GitLabIssueDeleteOptions,
@@ -1563,6 +1570,21 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueMilestoneResult>;
+	listGitHubIssueTypes(
+		options: GitHubIssueTypesListOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueTypesListResult>;
+	resolveGitHubIssueType(
+		options: GitHubIssueTypeResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueTypeResult>;
+	writeGitHubIssueType(
+		options: GitHubIssueTypeWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueTypeResult>;
 	writeIssue(options: IssueWriteOptions): Promise<IssueWriteResult>;
 	deleteIssue(options: IssueDeleteOptions): Promise<IssueWriteResult>;
 	resolveIssueWriteTarget(options: IssueWriteTargetOptions): Promise<IssueWriteTargetResult>;

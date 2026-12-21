@@ -82,6 +82,8 @@ type WriteTarget = {
 				__typename: string;
 				viewerCanDelete?: boolean;
 				viewerCanAssign?: boolean;
+				viewerCanType?: boolean;
+				issueType?: { id: string; name: string } | null;
 				viewerCanLabel?: boolean;
 				labels?: {
 					totalCount: number;
@@ -712,5 +714,53 @@ export async function readGitHubIssueMilestone(
 		repositoryNodeId: repository.id,
 		current: issue.milestone === null ? null : toMilestone(issue.milestone),
 		milestones: result.nodes.map(toMilestone),
+	};
+}
+
+export type GitHubIssueType = { nodeId: string; name: string };
+export type GitHubIssueTypeTarget =
+	| {
+			ok: true;
+			issue: Extract<IssueWriteResult, { ok: true }>['issue'];
+			repositoryNodeId: string;
+			current: GitHubIssueType | null;
+	  }
+	| Failure;
+
+export async function readGitHubIssueType(
+	graphql: GraphqlRequest,
+	input: GitHubIssueAddress,
+	checkPermission: boolean,
+): Promise<GitHubIssueTypeTarget> {
+	const checked = checkIssueTarget(
+		await readIssueTarget(graphql, input, `${checkPermission ? 'viewerCanType' : ''} issueType { id name }`),
+		input,
+	);
+	if (!checked.ok) return checked;
+
+	const { issue } = checked;
+	if (checkPermission && issue.viewerCanType !== true) {
+		return { ok: false, reason: issue.viewerCanType === false ? 'forbidden' : 'unknown' };
+	}
+
+	const current = issue.issueType;
+	if (
+		typeof issue.id !== 'string' ||
+		!issue.id.trim() ||
+		typeof issue.repository.id !== 'string' ||
+		!issue.repository.id.trim() ||
+		(current !== null &&
+			(typeof current?.id !== 'string' ||
+				!current.id.trim() ||
+				typeof current.name !== 'string' ||
+				!current.name.trim()))
+	) {
+		return { ok: false, reason: 'unknown' };
+	}
+	return {
+		ok: true,
+		issue: toIssueWriteResult(issue).issue,
+		repositoryNodeId: issue.repository.id,
+		current: current === null ? null : { nodeId: current.id, name: current.name },
 	};
 }

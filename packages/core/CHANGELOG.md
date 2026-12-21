@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue type discovery, assignment and clearing to `IntegrationManager` ([#6288](https://github.com/gitkraken/vscode-gitlens/issues/6288))
+
 ## [0.90.0] - 2026-12-21
 
 ### Added
