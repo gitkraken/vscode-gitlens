@@ -107,6 +107,13 @@ import type {
 	GitHubIssueMilestoneWriteOptions,
 } from './models/githubIssueMilestone.js';
 import type {
+	GitHubIssueProjectResolveOptions,
+	GitHubIssueProjectResult,
+	GitHubIssueProjectsListOptions,
+	GitHubIssueProjectsListResult,
+	GitHubIssueProjectWriteOptions,
+} from './models/githubIssueProject.js';
+import type {
 	GitHubIssueTypeResolveOptions,
 	GitHubIssueTypeResult,
 	GitHubIssueTypesListOptions,
@@ -1570,6 +1577,21 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueMilestoneResult>;
+	listGitHubIssueProjects(
+		options: GitHubIssueProjectsListOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueProjectsListResult>;
+	resolveGitHubIssueProject(
+		options: GitHubIssueProjectResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueProjectResult>;
+	writeGitHubIssueProject(
+		options: GitHubIssueProjectWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueProjectResult>;
 	listGitHubIssueTypes(
 		options: GitHubIssueTypesListOptions,
 		isHostSessionCurrent?: () => boolean,

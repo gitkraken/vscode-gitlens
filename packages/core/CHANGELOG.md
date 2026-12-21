@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com Projects v2 membership management for repository issues to `IntegrationManager` ([#6289](https://github.com/gitkraken/vscode-gitlens/issues/6289))
+  - Lists accessible projects by owner and distinguishes archived items from missing memberships.
+  - Adds, removes, archives or restores one item and verifies the result with the selected account.
+
 ## [0.91.0] - 2026-12-21
 
 ### Added

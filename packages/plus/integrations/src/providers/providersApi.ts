@@ -77,6 +77,7 @@ import type { BitbucketPullRequestWriteLedger } from './bitbucketPullRequestWrit
 import { BitbucketPullRequestWriter } from './bitbucketPullRequestWrites.js';
 import { BitbucketServerPullRequestWriteError } from './bitbucketServerPullRequestWriteErrors.js';
 import { BitbucketServerPullRequestWriter } from './bitbucketServerPullRequestWrites.js';
+import type { GitHubProjectApi } from './github/issueProjects.js';
 import type { JiraIssueEtagResponse } from './jiraIssueByKey.js';
 import { requestJiraIssueByKey, requestJiraIssuesEtagFields } from './jiraIssueByKey.js';
 import { JiraIssueWriteError } from './jiraIssueWriteErrors.js';
@@ -710,6 +711,15 @@ export class ProvidersApi implements Disposable {
 		}
 
 		return { ids: ids, ...(hasNextPage && endCursor && { nextCursor: endCursor }) };
+	}
+
+	getGitHubProjectApi(token: string, beforeDispatch: () => boolean): GitHubProjectApi {
+		return {
+			listGitHubProjects: input => this.github.listGitHubProjects(input, { token: token }),
+			listGitHubIssueProjectItems: input => this.github.listGitHubIssueProjectItems(input, { token: token }),
+			mutateGitHubProjectItem: input =>
+				this.github.mutateGitHubProjectItem(input, this.issueMutationOptions(token, beforeDispatch)),
+		};
 	}
 
 	getGitHubIssueTypes(token: string, repositoryGraphQLId: string): Promise<GitHubIssueTypeCatalog> {
