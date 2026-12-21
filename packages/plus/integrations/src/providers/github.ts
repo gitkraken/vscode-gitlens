@@ -123,6 +123,7 @@ import { GitHubIssueLabels } from './github/issueLabels.js';
 import { GitHubIssueMilestones } from './github/issueMilestones.js';
 import { GitHubIssueProjects } from './github/issueProjects.js';
 import { toIssueSelectionFailure } from './github/issueSelection.js';
+import { GitHubIssueStatuses } from './github/issueStatuses.js';
 import { GitHubIssueTypes } from './github/issueTypes.js';
 import { providersMetadata } from './metadata.js';
 import type {
@@ -2123,6 +2124,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			labels: GitHubIssueLabels;
 			milestones: GitHubIssueMilestones;
 			projects: GitHubIssueProjects;
+			statuses: GitHubIssueStatuses;
 			types: GitHubIssueTypes;
 		}) => Promise<T>,
 	): Promise<T | Extract<IssueWriteResult, { ok: false }>> {
@@ -2184,6 +2186,12 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 						isSessionCurrent,
 						input => github.getIssueProjectTarget(this, token, input, onUnauthorized),
 						providers.getGitHubProjectApi(token.accessToken, beforeDispatch),
+					),
+					statuses: new GitHubIssueStatuses(
+						credential.proof,
+						isSessionCurrent,
+						input => providers.readGitHubIssueStatus(token.accessToken, input),
+						input => providers.mutateGitHubIssueStatus(token.accessToken, input, beforeDispatch),
 					),
 					types: new GitHubIssueTypes(
 						credential.proof,

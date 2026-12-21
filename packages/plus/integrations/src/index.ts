@@ -104,6 +104,15 @@ export type {
 	GitHubIssueProjectWriteOptions,
 } from './models/githubIssueProject.js';
 export type {
+	GitHubIssueStatus,
+	GitHubIssueStatusTarget,
+	GitHubIssueStatusesListOptions,
+	GitHubIssueStatusesListResult,
+	GitHubIssueStatusResolveOptions,
+	GitHubIssueStatusResult,
+	GitHubIssueStatusWriteOptions,
+} from './models/githubIssueStatus.js';
+export type {
 	GitHubIssueTypesListOptions,
 	GitHubIssueTypesListResult,
 	GitHubIssueTypeResolveOptions,
