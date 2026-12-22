@@ -81,12 +81,14 @@ function createMockScmResource(
 		uri?: Uri;
 		type?: ScmStatus;
 		resourceGroupType?: ScmResourceGroupType;
+		original?: Uri;
 	} = {},
 ): ScmResource {
 	return {
 		resourceUri: opts.uri ?? createMockUri(),
 		type: opts.type,
 		resourceGroupType: opts.resourceGroupType,
+		original: opts.original,
 	};
 }
 
@@ -400,7 +402,69 @@ suite('StashSave Helpers', () => {
 			assert.strictEqual(result.uris?.length, 2);
 		});
 
-		test('selected mixed staged and working files sets keepStaged when unselected staged files exist', async () => {
+		test('selected one of several staged files with working changes stashes it without keepStaged (#6700)', async () => {
+			const repo = createMockRepo({
+				files: [createStagedFile(), createStagedFile(), createWorkingFile()],
+				supportsStaged: true,
+				supportsPathspecs: true,
+			});
+			const container = createMockContainer(repo);
+			const stagedResource = createMockScmResource({
+				resourceGroupType: ScmResourceGroupType.Index,
+			});
+			const context = createMockScmStatesContext('gitlens.stashSave.files:scm', [stagedResource]);
+
+			const result = await getStashSaveArgsForScmStates(container, context, {});
+
+			assert.ok(result != null);
+			assert.strictEqual(result.onlyStaged, true);
+			assert.strictEqual(result.keepStaged, undefined);
+			assert.strictEqual(result.uris?.length, 1);
+		});
+
+		test('selected one of several staged files without working changes stashes only staged without keepStaged (#6700)', async () => {
+			const repo = createMockRepo({
+				files: [createStagedFile(), createStagedFile()],
+				supportsPathspecs: true,
+			});
+			const container = createMockContainer(repo);
+			const stagedResource = createMockScmResource({
+				resourceGroupType: ScmResourceGroupType.Index,
+			});
+			const context = createMockScmStatesContext('gitlens.stashSave.files:scm', [stagedResource]);
+
+			const result = await getStashSaveArgsForScmStates(container, context, {});
+
+			assert.ok(result != null);
+			assert.strictEqual(result.onlyStaged, true);
+			assert.strictEqual(result.keepStaged, undefined);
+			assert.strictEqual(result.uris?.length, 1);
+		});
+
+		test('selected staged rename passes both its new and original paths (#6700)', async () => {
+			const repo = createMockRepo({
+				files: [createStagedFile(), createStagedFile(), createWorkingFile()],
+				supportsStaged: true,
+				supportsPathspecs: true,
+			});
+			const container = createMockContainer(repo);
+			const newUri = createMockUri('/mock/repo/new.txt');
+			const originalUri = createMockUri('/mock/repo/old.txt');
+			const renamedResource = createMockScmResource({
+				uri: newUri,
+				original: originalUri,
+				type: ScmStatus.INDEX_RENAMED,
+				resourceGroupType: ScmResourceGroupType.Index,
+			});
+			const context = createMockScmStatesContext('gitlens.stashSave.files:scm', [renamedResource]);
+
+			const result = await getStashSaveArgsForScmStates(container, context, {});
+
+			assert.ok(result != null);
+			assert.deepStrictEqual(result.uris, [newUri, originalUri]);
+		});
+
+		test('selected mixed staged and working files does not set keepStaged when unselected staged files exist (#6700)', async () => {
 			const repo = createMockRepo({
 				files: [createStagedFile(), createStagedFile(), createWorkingFile()],
 				supportsPathspecs: true,
@@ -421,7 +485,7 @@ suite('StashSave Helpers', () => {
 
 			assert.ok(result != null);
 			assert.strictEqual(result.onlyStaged, undefined);
-			assert.strictEqual(result.keepStaged, true);
+			assert.strictEqual(result.keepStaged, undefined);
 			assert.strictEqual(result.includeUntracked, false);
 			assert.strictEqual(result.uris?.length, 2);
 		});

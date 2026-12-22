@@ -422,7 +422,7 @@ export class StashPushGitCommand extends QuickCommand<State> {
 					),
 				}),
 			);
-			if (!state.flags.includes('--include-untracked')) {
+			if (!state.flags.includes('--include-untracked') && !stagedOnly) {
 				confirmations.push(
 					createFlagsQuickPickItem<Flags>(state.flags, [...baseFlags, '--keep-index'], {
 						label: l10n.t('Push Stash & Keep Staged'),
