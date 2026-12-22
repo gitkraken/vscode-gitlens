@@ -395,7 +395,7 @@ export class StashGitSubProvider implements GitStashSubProvider {
 			),
 		);
 
-		const pathspecs = paths.map(p => `./${splitPath(p, repoPath)[0]}`);
+		const pathspecs = paths.map(p => `:(literal)${splitPath(p, repoPath)[0]}`);
 
 		if (options?.onlyStaged) {
 			await this.stashStagedPaths(repoPath, message, pathspecs, runOptions);
