@@ -94,6 +94,10 @@ import type {
 } from '../models/integration.js';
 import type {
 	CaptureRelationshipCurrency,
+	IssueLinksOptions,
+	IssueLinksResult,
+	IssueLinkWriteOptions,
+	IssueLinkWriteResult,
 	IssueRelationshipConnection,
 	IssueRelationshipFailure,
 	IssueRelationshipsOptions,
@@ -2100,6 +2104,33 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
+	getIssueLinks(
+		options: IssueLinksOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueLinksResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getIssueLinks(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	writeIssueLink(
+		options: IssueLinkWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueLinkWriteResult> {
+		return this.withRelationshipSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writeIssueLink(options, credentials),
+		);
+	}
+
 	private async getIssueSession(options: IssueRelationshipConnection, isHostSessionCurrent?: () => boolean) {
 		const credential = await this.getIssueCredential(options).catch((ex: unknown) =>
 			isCancellationError(ex) ? undefined : issueWriteFailure(ex),
@@ -2262,7 +2293,9 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		return result;
 	}
 
-	private async withRelationshipSession<T extends IssueRelationshipsResult | IssueRelationshipWriteResult>(
+	private async withRelationshipSession<
+		T extends IssueRelationshipsResult | IssueRelationshipWriteResult | IssueLinksResult | IssueLinkWriteResult,
+	>(
 		options: IssueRelationshipConnection,
 		write: boolean,
 		isHostSessionCurrent: (() => boolean) | undefined,
@@ -2330,7 +2363,10 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			if (lookupFailure != null && !result.ok) {
 				return unauthorized && !write ? { ...result, reason: 'no-connection' } : result;
 			}
-			if (!write || !sdkStarted) return lookupFailure != null ? { ...lookupFailure, ...notSent } : disconnected;
+			if (!write || !sdkStarted || (result.ok && 'unchanged' in result && result.unchanged)) {
+				return lookupFailure != null ? { ...lookupFailure, ...notSent } : disconnected;
+			}
+
 			if (!result.ok) {
 				return result.mutationDispatched === false ? { ...result, reason: 'no-connection' } : result;
 			}

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue dependency and related-issue reads and single-link writes to `IntegrationManager` ([#6295](https://github.com/gitkraken/vscode-gitlens/issues/6295))
+
 ## [0.96.0] - 2026-12-22
 
 ### Added

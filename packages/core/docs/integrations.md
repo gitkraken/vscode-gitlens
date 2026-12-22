@@ -957,6 +957,31 @@ followed by a failed attach can leave the child parentless. Refresh the child an
 deciding whether to retry. GitHub can hide private resources behind a not-found response.
 [GitHub GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)
 
+### GitHub.com issue links
+
+Call `getIssueLinks` with the same connection fields as `getIssueRelationships`, an `issue` pin and a
+`relation`: `blocked-by` and `blocking` are the two views of one directed dependency, and `related` is a
+symmetric link that appears on both issues. A successful read returns the canonical issue, a page of linked
+issues in GitHub's order (any repository the credential can read), `totalCount`, `pageInfo` and a
+`connectionProof`; pass `pageInfo.endCursor` as `cursor` for the next page.
+
+Call `writeIssueLink` with the same connection and `action: 'add'` or `'remove'`. Pass
+`relation: 'dependency'` with `blocked` and `blocking` pins, or `relation: 'related'` with `issue` and
+`related` pins; every pin carries `owner`, `repo`, `number` and `expectedNodeId`. Blocked-by and blocking
+writes both take the normalized `blocked`/`blocking` pair, so one mutation serves either view. The SDK pins
+both issues, requires write access on the blocked issue (GitHub lets a read-only issue block it) or on both
+related issues, and reads the first 100 current links of the source issue: a link that page proves to be in
+the requested state already returns `unchanged: true` without a mutation. Beyond that page the SDK dispatches
+anyway, so GitHub can refuse an existing add as `conflict` while a missing remove succeeds with
+`unchanged: false`. Only read-only and archived repositories are refused before dispatch; a repository that
+reports no viewer permission is dispatched. Two pins with the same node ID return `invalid-input` with
+`outcome: 'not-sent'`. GitHub refuses a dependency whose target is already blocked by the source and an
+already linked target; those come back as `conflict` with `outcome: 'rejected'`. GitHub accepts longer cycles.
+A host selection that retires while the SDK proves `unchanged: true` returns `no-connection` with
+`outcome: 'not-sent'`, since nothing was dispatched. The optional second and third arguments behave as for
+issue relationships, and GitHub Enterprise Server is unsupported.
+[GitHub GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)
+
 ### GitHub issue writes
 
 Use the selected GitHub connection ID from `getConfigured()` together with `providerId`, `owner`, and `repo`.
