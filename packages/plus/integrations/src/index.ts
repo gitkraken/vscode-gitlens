@@ -113,6 +113,14 @@ export type {
 	GitHubIssueStatusWriteOptions,
 } from './models/githubIssueStatus.js';
 export type {
+	GitHubIssueFieldsListOptions,
+	GitHubIssueFieldsListResult,
+	GitHubIssueFieldChange,
+	GitHubIssueFieldResolveOptions,
+	GitHubIssueFieldResult,
+	GitHubIssueFieldWriteOptions,
+} from './models/githubIssueField.js';
+export type {
 	GitHubIssueTypesListOptions,
 	GitHubIssueTypesListResult,
 	GitHubIssueTypeResolveOptions,

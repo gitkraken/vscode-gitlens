@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com organization issue field discovery and targeted date and single-select updates to `IntegrationManager` ([#6293](https://github.com/gitkraken/vscode-gitlens/issues/6293))
+
 ## [0.95.0] - 2026-12-21
 
 ### Added

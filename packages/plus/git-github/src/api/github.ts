@@ -123,6 +123,7 @@ import {
 import type {
 	GitHubIssueAddress,
 	GitHubIssueAssigneeTarget,
+	GitHubIssueFieldTarget,
 	GitHubIssueLabelTarget,
 	GitHubIssueMilestoneTarget,
 	GitHubIssueMutation,
@@ -134,6 +135,7 @@ import type {
 import {
 	mutateGitHubIssue,
 	readGitHubIssueAssignees,
+	readGitHubIssueFieldTarget,
 	readGitHubIssueLabels,
 	readGitHubIssueMilestone,
 	readGitHubIssueProjectTarget,
@@ -3902,6 +3904,18 @@ export class GitHubApi {
 			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
 			input,
 			checkPermission,
+		);
+	}
+
+	getIssueFieldTarget(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		input: GitHubIssueAddress,
+		onUnauthorized: () => void,
+	): Promise<GitHubIssueFieldTarget> {
+		return readGitHubIssueFieldTarget(
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			input,
 		);
 	}
 
