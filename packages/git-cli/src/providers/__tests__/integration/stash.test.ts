@@ -291,6 +291,112 @@ suite('StashSubProvider.saveStash', () => {
 			r.cleanup();
 		}
 	});
+
+	test('stashes only the selected staged file, leaving other staged and unstaged changes intact (#6700)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'a.txt', 'A1\nA2\nA3\n', 'add a.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+			addCommit(r.path, 'c.txt', 'C1\n', 'add c.txt');
+
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2\nA3\n');
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			writeFileSync(join(r.path, 'n.txt'), 'new\n');
+			execFileSync('git', ['add', 'a.txt', 'b.txt', 'n.txt'], { cwd: r.path, stdio: 'pipe' });
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2\nA3-unstaged\n');
+			writeFileSync(join(r.path, 'c.txt'), 'C1-unstaged\n');
+
+			await r.provider.stash?.saveStash(r.path, 'a and n', [join(r.path, 'a.txt'), join(r.path, 'n.txt')], {
+				onlyStaged: true,
+			});
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				' M a.txt\nM  b.txt\n M c.txt\n',
+				'Only the selected staged changes should leave the index and working tree',
+			);
+			assert.strictEqual(readFileSync(join(r.path, 'a.txt'), 'utf-8'), 'A1\nA2\nA3-unstaged\n');
+			assert.strictEqual(readFileSync(join(r.path, 'b.txt'), 'utf-8'), 'B1-staged\n');
+			assert.strictEqual(readFileSync(join(r.path, 'c.txt'), 'utf-8'), 'C1-unstaged\n');
+
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--name-only', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\nn.txt\n',
+				'The stash should hold only the selected files',
+			);
+			assert.strictEqual(
+				execFileSync('git', ['show', 'stash@{0}:a.txt'], { cwd: r.path, encoding: 'utf-8' }),
+				'A1-staged\nA2\nA3\n',
+				'The stash should hold only the staged version of a.txt',
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('stashes only the selected staged file from a clean working tree (#6700)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'a.txt', 'A1\n', 'add a.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\n');
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			execFileSync('git', ['add', 'a.txt', 'b.txt'], { cwd: r.path, stdio: 'pipe' });
+
+			await r.provider.stash?.saveStash(r.path, 'a', [join(r.path, 'a.txt')], { onlyStaged: true });
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				'M  b.txt\n',
+			);
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--name-only', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\n',
+				'The stash should not hold the unselected staged file',
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('stashes a staged rename by both of its paths, leaving other staged changes intact (#6700)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'old.txt', 'O1\n', 'add old.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+
+			execFileSync('git', ['mv', 'old.txt', 'new.txt'], { cwd: r.path, stdio: 'pipe' });
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			execFileSync('git', ['add', 'b.txt'], { cwd: r.path, stdio: 'pipe' });
+
+			await r.provider.stash?.saveStash(r.path, 'rename', [join(r.path, 'new.txt'), join(r.path, 'old.txt')], {
+				onlyStaged: true,
+			});
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				'M  b.txt\n',
+				'The rename should leave the index and working tree; b.txt should stay staged',
+			);
+			assert.strictEqual(readFileSync(join(r.path, 'old.txt'), 'utf-8'), 'O1\n');
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--name-status', '-M', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'R100\told.txt\tnew.txt\n',
+				'The stash should hold the rename',
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
 });
 
 suite('StashSubProvider untracked files', () => {

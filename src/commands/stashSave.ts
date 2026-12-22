@@ -122,6 +122,13 @@ export async function getStashSaveArgsForScmStates(
 
 	for (const resource of context.scmResourceStates as ScmResource[]) {
 		uris.push(resource.resourceUri);
+		if (
+			resource.original != null &&
+			(resource.type === ScmStatus.INDEX_RENAMED || resource.type === ScmStatus.INTENT_TO_RENAME)
+		) {
+			uris.push(resource.original);
+		}
+
 		if (resource.type === ScmStatus.UNTRACKED) {
 			selectedUntracked++;
 		}
@@ -167,8 +174,10 @@ export async function getStashSaveArgsForScmStates(
 		}
 	}
 
-	if (!selectedWorking && !selectedUntracked && (hasWorking || hasUntracked)) {
-		if (!(await repo?.git?.supports('git:stash:push:staged'))) {
+	if (!selectedWorking && !selectedUntracked) {
+		if (await repo?.git?.supports('git:stash:push:staged')) {
+			args.onlyStaged = true;
+		} else if (hasWorking || hasUntracked) {
 			const confirm = { title: l10n.t('Stash All') };
 			const cancel = { title: l10n.t('Cancel'), isCloseAffordance: true };
 			const result = await window.showWarningMessage(
@@ -178,12 +187,10 @@ export async function getStashSaveArgsForScmStates(
 				cancel,
 			);
 			if (result !== confirm) return args;
-		} else {
-			args.onlyStaged = true;
 		}
 	}
 
-	if (args.keepStaged == null && hasStaged !== selectedStaged) {
+	if (args.keepStaged == null && hasStaged && !selectedStaged) {
 		args.keepStaged = true;
 	}
 	args.includeUntracked = Boolean(selectedUntracked);
