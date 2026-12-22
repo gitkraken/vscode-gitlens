@@ -247,6 +247,8 @@ class RemoteSetupAgentChannel {
 
 	private async handleCore(request: unknown): Promise<RemoteSetupAgentResponse> {
 		if (this._closed) return closedResponse;
+
+		this.restartExpiry();
 		if (request == null || typeof request !== 'object' || Array.isArray(request)) {
 			return {
 				ok: false,
