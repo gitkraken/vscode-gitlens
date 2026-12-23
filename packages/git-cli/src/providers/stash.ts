@@ -414,6 +414,17 @@ export class StashGitSubProvider implements GitStashSubProvider {
 			);
 		}
 
+		if (stdin && !options?.onlyStaged) {
+			await this.storeSelectedPathsStash(
+				repoPath,
+				message,
+				paths.map(p => splitPath(p, repoPath)[0]),
+				options,
+				runOptions,
+			);
+			return;
+		}
+
 		const deletedPaths = options?.onlyStaged ? [] : await this.getStagedDeletions(repoPath, paths);
 
 		await this.stashSelectedPaths(
@@ -476,6 +487,228 @@ export class StashGitSubProvider implements GitStashSubProvider {
 		} else {
 			await this.git.run({ cwd: repoPath, env: env }, ...args, '--', ...pathspecs);
 		}
+	}
+
+	// SEE: after storing, a pathspec `git stash push` puts every pathspec on the command line of its own `clean`, `add`
+	// and `diff-index` (`do_push_stash` in git's builtin/stash.c), past Windows' limit for a large selection
+	private async storeSelectedPathsStash(
+		repoPath: string,
+		message: string | undefined,
+		selectedPaths: string[],
+		options: { includeUntracked?: boolean; keepIndex?: boolean } | undefined,
+		runOptions?: GitOperationRunOptions,
+	): Promise<void> {
+		const selected = new Set(selectedPaths);
+		const isSelected = (path: string): boolean => {
+			for (let i = path.indexOf('/'); i !== -1; i = path.indexOf('/', i + 1)) {
+				if (selected.has(path.substring(0, i))) return true;
+			}
+			return selected.has(path);
+		};
+
+		const gitCommand = { repoPath: repoPath, args: ['stash', 'push'] };
+		const keepIndex = options?.keepIndex && !options.includeUntracked;
+
+		let stash;
+		try {
+			stash = await this.createSelectedPathsStash(repoPath, message, selectedPaths, isSelected);
+		} catch (ex) {
+			if (ex instanceof StashPushError || isCancellationError(ex)) throw ex;
+
+			throw getGitCommandError(
+				'stash-push',
+				ex,
+				reason => new StashPushError({ reason: reason ?? 'other', gitCommand: gitCommand }, ex),
+			);
+		}
+
+		if (stash == null) {
+			throw new StashPushError({ reason: 'nothingToSave', gitCommand: gitCommand });
+		}
+
+		try {
+			await this.git.run(
+				{ cwd: repoPath, ...runOptions },
+				'stash',
+				'store',
+				'-q',
+				'-m',
+				stash.message,
+				stash.sha,
+			);
+		} catch (ex) {
+			if (isCancellationError(ex)) throw ex;
+
+			throw new StashPushError({ reason: 'other', gitCommand: gitCommand }, ex);
+		}
+
+		try {
+			await refreshIndexAfter(this.indexRefresher, repoPath, async () => {
+				if (keepIndex) {
+					if (stash.worktreeChanged.length) {
+						await this.runWithLiteralPathsFromStdin(
+							repoPath,
+							['checkout', '--no-overlay', '--no-recurse-submodules'],
+							stash.worktreeChanged,
+							runOptions,
+						);
+					}
+				} else {
+					const tracked = [...new Set([...stash.indexChanged, ...stash.worktreeChanged])];
+					if (tracked.length) {
+						await this.runWithLiteralPathsFromStdin(
+							repoPath,
+							['checkout', '--no-overlay', '--no-recurse-submodules', 'HEAD'],
+							tracked,
+							runOptions,
+						);
+					}
+				}
+
+				if (stash.untracked.length) {
+					await Promise.all(stash.untracked.map(p => unlink(join(repoPath, p))));
+					await this.runWithLiteralPathsFromStdin(
+						repoPath,
+						['rm', '--cached', '-q', '--ignore-unmatch'],
+						stash.untracked,
+						runOptions,
+					);
+				}
+			});
+		} catch (ex) {
+			if (isCancellationError(ex)) throw ex;
+
+			throw new StashPushError({ reason: 'workingTreeNotUpdated', gitCommand: gitCommand }, ex);
+		} finally {
+			this.context.hooks?.cache?.onReset?.(repoPath, 'stashes', 'status', 'diff', 'tracking');
+			this.context.hooks?.repository?.onChanged?.(repoPath, ['stash', 'index'], stashRefs);
+		}
+	}
+
+	private async createSelectedPathsStash(
+		repoPath: string,
+		message: string | undefined,
+		selectedPaths: string[],
+		isSelected: (path: string) => boolean,
+	): Promise<
+		| { sha: string; message: string; indexChanged: string[]; worktreeChanged: string[]; untracked: string[] }
+		| undefined
+	> {
+		const [headResult, branchResult, indexTreeResult] = await Promise.allSettled([
+			this.git.run({ cwd: repoPath }, 'log', '-1', '--no-show-signature', '--format=%H%x00%h%x00%s', 'HEAD'),
+			this.git.run({ cwd: repoPath }, 'symbolic-ref', '--short', '-q', 'HEAD'),
+			this.git.run({ cwd: repoPath }, 'write-tree'),
+		]);
+		if (headResult.status === 'rejected') throw headResult.reason;
+		if (indexTreeResult.status === 'rejected') throw indexTreeResult.reason;
+
+		const [head, abbrev, subject] = headResult.value.stdout.trim().split('\0');
+		const branch = getSettledValue(branchResult)?.stdout.trim() || '(no branch)';
+		const headline = `${branch}: ${abbrev} ${subject}`;
+
+		await using index = await this.provider.staging.createTemporaryIndex(repoPath, 'current');
+		await this.git.run({ cwd: repoPath, env: index.env }, 'reset', '-q', 'HEAD', '--', ':/');
+		await this.runWithLiteralPathsFromStdin(
+			repoPath,
+			['reset', '-q', indexTreeResult.value.stdout.trim()],
+			selectedPaths,
+			{ env: index.env },
+		);
+
+		const indexTree = (await this.git.run({ cwd: repoPath, env: index.env }, 'write-tree')).stdout.trim();
+		const indexChanged = splitNul(
+			(
+				await this.git.run(
+					{ cwd: repoPath, env: index.env },
+					'diff-index',
+					'--cached',
+					'--name-only',
+					'-z',
+					'--no-renames',
+					'HEAD',
+				)
+			).stdout,
+		);
+		const untracked = splitNul(
+			(await this.git.run({ cwd: repoPath, env: index.env }, 'ls-files', '-z', '--others', '--exclude-standard'))
+				.stdout,
+		).filter(isSelected);
+
+		const worktreeChanged = splitNul(
+			(await this.git.run({ cwd: repoPath, env: index.env }, 'diff-files', '--name-only', '-z')).stdout,
+		).filter(isSelected);
+		if (worktreeChanged.length) {
+			await this.git.run(
+				{ cwd: repoPath, env: index.env, stdin: `${worktreeChanged.join('\0')}\0` },
+				'update-index',
+				'-z',
+				'--add',
+				'--remove',
+				'--stdin',
+			);
+		}
+		const worktreeTree = (await this.git.run({ cwd: repoPath, env: index.env }, 'write-tree')).stdout.trim();
+
+		let untrackedTree: string | undefined;
+		if (untracked.length) {
+			await using untrackedIndex = await this.provider.staging.createTemporaryIndex(repoPath, 'empty');
+			await this.git.run(
+				{ cwd: repoPath, env: untrackedIndex.env, stdin: `${untracked.join('\0')}\0` },
+				'update-index',
+				'-z',
+				'--add',
+				'--stdin',
+			);
+			untrackedTree = (
+				await this.git.run({ cwd: repoPath, env: untrackedIndex.env }, 'write-tree')
+			).stdout.trim();
+		}
+
+		if (!indexChanged.length && !untracked.length) {
+			const headTree = (await this.git.run({ cwd: repoPath }, 'rev-parse', `${head}^{tree}`)).stdout.trim();
+			if (worktreeTree === headTree) return undefined;
+		}
+
+		const indexCommit = await this.commitTree(repoPath, indexTree, [head], `index on ${headline}`);
+		const parents = [head, indexCommit];
+		if (untrackedTree != null) {
+			parents.push(await this.commitTree(repoPath, untrackedTree, [], `untracked files on ${headline}`));
+		}
+
+		const stashMessage = message ? `On ${branch}: ${message}` : `WIP on ${headline}`;
+		return {
+			sha: await this.commitTree(repoPath, worktreeTree, parents, stashMessage),
+			message: stashMessage,
+			indexChanged: indexChanged,
+			worktreeChanged: worktreeChanged,
+			untracked: untracked,
+		};
+	}
+
+	// KEEP: `git stash` never signs its commits; `commit-tree` would honor `commit.gpgSign` and prompt for each
+	private async commitTree(repoPath: string, tree: string, parents: string[], message: string): Promise<string> {
+		const result = await this.git.run(
+			{ cwd: repoPath, stdin: message },
+			'commit-tree',
+			'--no-gpg-sign',
+			...parents.flatMap(p => ['-p', p]),
+			tree,
+		);
+		return result.stdout.trim();
+	}
+
+	private async runWithLiteralPathsFromStdin(
+		repoPath: string,
+		args: string[],
+		paths: string[],
+		runOptions?: GitOperationRunOptions,
+	): Promise<void> {
+		await this.git.run(
+			{ cwd: repoPath, ...runOptions, stdin: paths.map(p => `:(literal)${p}`).join('\0') },
+			...args,
+			'--pathspec-from-file=-',
+			'--pathspec-file-nul',
+		);
 	}
 
 	// SEE: a pathspec `git stash push` records the whole index (`do_create_stash` in git's builtin/stash.c), and
@@ -771,6 +1004,10 @@ function createStash(
 
 // KEEP: match the case exactly, since a case-insensitive file system also finds the other side of a case-only rename,
 // but on macOS not the Unicode form, since it can store a name decomposed while git reports it composed
+function splitNul(value: string): string[] {
+	return value.split('\0').filter(Boolean);
+}
+
 async function pathExists(path: string): Promise<boolean> {
 	const normalize = isMac ? (name: string) => name.normalize('NFC') : (name: string) => name;
 	const name = normalize(basename(path));
