@@ -318,6 +318,7 @@ A big thanks to the people that have contributed to this project 🙏❤️:
 - Daniel Asher ([@danielasher115](https://github.com/danielasher115)) &mdash; [contributions](https://github.com/gitkraken/vscode-gitlens/commits?author=danielasher115)
 - Zain Qureshi ([@ZainnQureshii](https://github.com/ZainnQureshii)) &mdash; [contributions](https://github.com/gitkraken/vscode-gitlens/commits?author=ZainnQureshii)
 - Y-Ploni ([@Y-PLONI](https://github.com/Y-PLONI)) &mdash; [contributions](https://github.com/gitkraken/vscode-gitlens/commits?author=Y-PLONI)
+- tlmreact ([@quatrecentdouze](https://github.com/quatrecentdouze)) &mdash; [contributions](https://github.com/gitkraken/vscode-gitlens/commits?author=quatrecentdouze)
 
 Also special thanks to the people that have provided support, testing, brainstorming, etc:
 

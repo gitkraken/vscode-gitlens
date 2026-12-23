@@ -15,6 +15,7 @@ import type {
 	GkConfigKeys,
 } from '@gitlens/git/providers/config.js';
 import { parseBranchMetadataGkConfigKey } from '@gitlens/git/utils/branch.utils.js';
+import { getCommonRepositoryPath } from '@gitlens/git/utils/repository.utils.js';
 import { CancellationError, isCancellationError } from '@gitlens/utils/cancellation.js';
 import { gate } from '@gitlens/utils/decorators/gate.js';
 import { debug, trace } from '@gitlens/utils/decorators/log.js';
@@ -679,8 +680,8 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 		const gitDir = await this.getGitDir(repoPath).catch(() => undefined);
 		if (gitDir == null) return undefined;
 
-		const basePath = (gitDir.commonUri ?? gitDir.uri).fsPath;
-		return getBestPath(normalizePath(joinPaths(basePath, '..')));
+		// As `git worktree list` does, a common git dir not named `.git` stands for its own main worktree
+		return getBestPath(getCommonRepositoryPath(gitDir.commonUri ?? gitDir.uri));
 	}
 
 	@trace({
@@ -715,6 +716,18 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 		}
 
 		const repoInfo = await this.getRepositoryInfo(repoPath);
+		if ((Array.isArray(repoInfo) || repoInfo.repoPath !== normalizePath(repoPath)) && this.isTrusted(repoPath)) {
+			this.throwIfClosedSince(repoPath, closeGeneration);
+
+			const ownGitDir = await this.readOwnGitDir(repoPath);
+			if (ownGitDir != null) {
+				this.throwIfClosedSince(repoPath, closeGeneration);
+
+				this.cache.gitDir.set(repoPath, ownGitDir);
+				return ownGitDir;
+			}
+		}
+
 		if (!Array.isArray(repoInfo) && repoInfo != null) {
 			this.throwIfClosedSince(repoPath, closeGeneration);
 
@@ -744,6 +757,21 @@ export class ConfigGitSubProvider implements GitConfigSubProvider {
 		this.cache.gitDir.set(repoPath, gitDir);
 
 		return gitDir;
+	}
+
+	/**
+	 * The git dir of a `repoPath` that is one itself: a bare repository, or a common git dir not named `.git`, for which
+	 * {@link getRepositoryInfo} may answer with a repository around it. `undefined` when `repoPath` isn't a git dir
+	 */
+	private async readOwnGitDir(repoPath: string): Promise<GitDir | undefined> {
+		const result = await this.git.rev_parse__git_dir(repoPath).catch((ex: unknown) => {
+			if (isGitAnswer(ex)) return undefined;
+
+			throw ex;
+		});
+		if (result?.path !== normalizePath(repoPath)) return undefined;
+
+		return toGitDir({ gitDir: result.path, commonGitDir: result.commonPath ?? result.path });
 	}
 
 	private throwIfClosedSince(repoPath: string, closeGeneration: number): void {

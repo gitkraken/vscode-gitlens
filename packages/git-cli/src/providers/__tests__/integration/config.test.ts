@@ -1,6 +1,15 @@
 import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
-import { existsSync, promises as fs, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	promises as fs,
+	mkdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import * as sinon from 'sinon';
 import type { GitResult, GitRunOptions } from '@gitlens/git/run.types.js';
@@ -656,5 +665,90 @@ suite('ConfigSubProvider — config under extensions.worktreeConfig', () => {
 			assert.strictEqual(values?.at(-1), 'Test User');
 			assert.ok(!values.includes('Worktree User'));
 		}
+	});
+});
+
+suite('ConfigSubProvider — common git dir not named .git', () => {
+	const key = 'branch.main.gk-merge-base';
+
+	let root: string;
+	let commonGitDir: string;
+	let worktree: string;
+	let provider: ReturnType<typeof createProvider>;
+
+	function git(cwd: string, ...args: string[]): string {
+		return execFileSync('git', args, { cwd: cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
+	}
+
+	function initRepo(path: string): void {
+		git(root, 'init', '-q', '-b', 'main', path);
+		git(path, '-c', 'user.name=Test', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+	}
+
+	/** Renames the git dir of a new repository, then adds a worktree to it */
+	async function setupWorktree(options: { bare: boolean }): Promise<void> {
+		const project = join(root, 'project');
+		initRepo(project);
+
+		commonGitDir = normalizePath(join(project, '.repo'));
+		renameSync(join(project, '.git'), commonGitDir);
+		git(commonGitDir, 'config', 'core.bare', String(options.bare));
+
+		worktree = normalizePath(join(root, 'worktree'));
+		git(commonGitDir, 'worktree', 'add', '-q', '-b', 'feature', worktree);
+
+		provider.cache.registerRepoPath(fileUri(worktree), await provider.config.getGitDir(worktree));
+		assert.strictEqual(provider.cache.getCommonPath(worktree), commonGitDir);
+	}
+
+	setup(() => {
+		root = makeTempDir('gitlens-common-git-dir-');
+		provider = createProvider();
+	});
+
+	teardown(() => {
+		provider.dispose();
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	[true, false].forEach(bare => {
+		suite(bare ? 'bare' : 'not bare', () => {
+			test('migrates the legacy gk keys into it', async () => {
+				await setupWorktree({ bare: bare });
+				git(commonGitDir, 'config', key, 'origin/main');
+
+				assert.strictEqual(await provider.config.getGkConfig(worktree, key), 'origin/main');
+				assert.strictEqual(git(root, 'config', '-f', join(commonGitDir, 'gk', 'config'), key), 'origin/main');
+				assert.ok(!readFileSync(join(commonGitDir, 'config'), 'utf8').includes('gk-merge-base'));
+			});
+
+			test('shares gk config between a worktree and the common path', async () => {
+				await setupWorktree({ bare: bare });
+
+				await provider.config.setGkConfig(worktree, key, 'origin/one');
+				assert.strictEqual(await provider.config.getGkConfig(commonGitDir, key), 'origin/one');
+
+				await provider.config.setGkConfig(commonGitDir, key, 'origin/two');
+				assert.strictEqual(await provider.config.getGkConfig(worktree, key), 'origin/two');
+				assert.strictEqual(existsSync(join(commonGitDir, '.git')), false);
+			});
+
+			test('is the default worktree path, as in `git worktree list`', async () => {
+				await setupWorktree({ bare: bare });
+
+				assert.strictEqual(await provider.config.getDefaultWorktreePath(commonGitDir), commonGitDir);
+				assert.strictEqual(await provider.config.getDefaultWorktreePath(worktree), commonGitDir);
+			});
+		});
+	});
+
+	test('keeps gk config out of a repository around it', async () => {
+		initRepo(root);
+		await setupWorktree({ bare: false });
+		git(commonGitDir, 'config', key, 'origin/main');
+
+		assert.strictEqual(await provider.config.getGkConfig(worktree, key), 'origin/main');
+		assert.strictEqual(existsSync(join(commonGitDir, 'gk', 'config')), true);
+		assert.strictEqual(existsSync(join(root, '.git', 'gk')), false);
 	});
 });
