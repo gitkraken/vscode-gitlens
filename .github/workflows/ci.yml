@@ -20,7 +20,7 @@ on:
                 type: boolean
                 default: false
     schedule:
-        - cron: '37 4 * * *'
+        - cron: '37 1 * * *'
 
 jobs:
     build:
