@@ -1706,7 +1706,11 @@ export class StashApplyError extends GitCommandError<StashApplyErrorDetails> {
 	}
 }
 
-export type StashPushErrorReason = 'conflictingStagedAndUnstagedLines' | 'nothingToSave' | 'other';
+export type StashPushErrorReason =
+	| 'conflictingStagedAndUnstagedLines'
+	| 'nothingToSave'
+	| 'workingTreeNotUpdated'
+	| 'other';
 interface StashPushErrorDetails {
 	reason?: StashPushErrorReason;
 	gitCommand?: GitCommandContext;
@@ -1730,6 +1734,8 @@ export class StashPushError extends GitCommandError<StashPushErrorDetails> {
 				);
 			case 'nothingToSave':
 				return l10n.t('No files to stash');
+			case 'workingTreeNotUpdated':
+				return l10n.t('Changes were stashed, but the working tree cannot be updated');
 			default:
 				return l10n.t('Unable to stash');
 		}

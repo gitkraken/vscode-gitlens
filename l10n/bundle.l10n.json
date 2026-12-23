@@ -868,6 +868,7 @@
 	"Changes to Include": "Changes to Include",
 	"Changes to pull from {0}": "Changes to pull from {0}",
 	"Changes to push to {0}": "Changes to push to {0}",
+	"Changes were stashed, but the working tree cannot be updated": "Changes were stashed, but the working tree cannot be updated",
 	"Changes were stashed, but the working tree cannot be updated because at least one file has staged and unstaged changes on the same line(s)": "Changes were stashed, but the working tree cannot be updated because at least one file has staged and unstaged changes on the same line(s)",
 	"Changes were stashed, but the working tree cannot be updated because at least one file has staged and unstaged changes on the same line(s)\n\nDo you want to try again by stashing both your staged and unstaged changes?": "Changes were stashed, but the working tree cannot be updated because at least one file has staged and unstaged changes on the same line(s)\n\nDo you want to try again by stashing both your staged and unstaged changes?",
 	"Changes{0}{1}": "Changes{0}{1}",
