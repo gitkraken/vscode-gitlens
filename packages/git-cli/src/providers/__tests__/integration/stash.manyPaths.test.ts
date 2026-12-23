@@ -202,8 +202,9 @@ suite('StashSubProvider.saveStash by path', () => {
 	test('rejects a selection with nothing to save, leaving no stash entry', async () => {
 		writeFileSync(join(repo.path, 'b.txt'), 'changed\n');
 
-		await assert.rejects(repo.provider.stash.saveStash(repo.path, 'nothing', [join(repo.path, 'a.txt')]), ex =>
-			StashPushError.is(ex, 'nothingToSave'),
+		await assert.rejects(
+			repo.provider.stash.saveStash(repo.path, 'nothing', [join(repo.path, 'a.txt')]),
+			ex => StashPushError.is(ex, 'nothingToSave') && ex.details.gitCommand == null,
 		);
 		assert.strictEqual(git(repo, 'stash', 'list'), '');
 		assert.strictEqual(git(repo, 'status', '--porcelain'), ' M b.txt\n');

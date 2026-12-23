@@ -508,7 +508,6 @@ export class StashGitSubProvider implements GitStashSubProvider {
 			return selected.has(path);
 		};
 
-		const gitCommand = { repoPath: repoPath, args: ['stash', 'push'] };
 		const keepIndex = options?.keepIndex && !options.includeUntracked;
 
 		let stash;
@@ -517,15 +516,11 @@ export class StashGitSubProvider implements GitStashSubProvider {
 		} catch (ex) {
 			if (ex instanceof StashPushError || isCancellationError(ex)) throw ex;
 
-			throw getGitCommandError(
-				'stash-push',
-				ex,
-				reason => new StashPushError({ reason: reason ?? 'other', gitCommand: gitCommand }, ex),
-			);
+			throw getGitCommandError('stash-push', ex, reason => new StashPushError({ reason: reason ?? 'other' }, ex));
 		}
 
 		if (stash == null) {
-			throw new StashPushError({ reason: 'nothingToSave', gitCommand: gitCommand });
+			throw new StashPushError({ reason: 'nothingToSave' });
 		}
 
 		try {
@@ -541,7 +536,7 @@ export class StashGitSubProvider implements GitStashSubProvider {
 		} catch (ex) {
 			if (isCancellationError(ex)) throw ex;
 
-			throw new StashPushError({ reason: 'other', gitCommand: gitCommand }, ex);
+			throw new StashPushError({ reason: 'other' }, ex);
 		}
 
 		try {
@@ -580,7 +575,7 @@ export class StashGitSubProvider implements GitStashSubProvider {
 		} catch (ex) {
 			if (isCancellationError(ex)) throw ex;
 
-			throw new StashPushError({ reason: 'workingTreeNotUpdated', gitCommand: gitCommand }, ex);
+			throw new StashPushError({ reason: 'workingTreeNotUpdated' }, ex);
 		} finally {
 			this.context.hooks?.cache?.onReset?.(repoPath, 'stashes', 'status', 'diff', 'tracking');
 			this.context.hooks?.repository?.onChanged?.(repoPath, ['stash', 'index'], stashRefs);
@@ -1028,6 +1023,16 @@ function createStash(
 
 // KEEP: match the case exactly, since a case-insensitive file system also finds the other side of a case-only rename,
 // but on macOS not the Unicode form, since it can store a name decomposed while git reports it composed
+async function pathExists(path: string): Promise<boolean> {
+	const normalize = isMac ? (name: string) => name.normalize('NFC') : (name: string) => name;
+	const name = normalize(basename(path));
+	try {
+		return (await readdir(dirname(path))).some(n => normalize(n) === name);
+	} catch {
+		return false;
+	}
+}
+
 async function removeFiles(repoPath: string, paths: string[]): Promise<void> {
 	await Promise.all(paths.map(p => unlink(join(repoPath, p))));
 
@@ -1045,14 +1050,4 @@ async function removeFiles(repoPath: string, paths: string[]): Promise<void> {
 
 function splitNul(value: string): string[] {
 	return value.split('\0').filter(Boolean);
-}
-
-async function pathExists(path: string): Promise<boolean> {
-	const normalize = isMac ? (name: string) => name.normalize('NFC') : (name: string) => name;
-	const name = normalize(basename(path));
-	try {
-		return (await readdir(dirname(path))).some(n => normalize(n) === name);
-	} catch {
-		return false;
-	}
 }
