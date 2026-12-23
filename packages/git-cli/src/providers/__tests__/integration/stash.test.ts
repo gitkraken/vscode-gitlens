@@ -397,6 +397,130 @@ suite('StashSubProvider.saveStash', () => {
 			r.cleanup();
 		}
 	});
+
+	test('stashes only the selected file by pathspec, leaving other staged changes out of the stash (#6744)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'a.txt', 'A1\nA2\n', 'add a.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+			addCommit(r.path, 'c.txt', 'C1\n', 'add c.txt');
+
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2\n');
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			execFileSync('git', ['add', 'a.txt', 'b.txt'], { cwd: r.path, stdio: 'pipe' });
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2-unstaged\n');
+			writeFileSync(join(r.path, 'c.txt'), 'C1-unstaged\n');
+			writeFileSync(join(r.path, 'n.txt'), 'new\n');
+
+			await r.provider.stash?.saveStash(r.path, 'a and n', [join(r.path, 'a.txt'), join(r.path, 'n.txt')], {
+				includeUntracked: true,
+			});
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				'M  b.txt\n M c.txt\n',
+				'Only the selected files should leave the index and working tree',
+			);
+			assert.strictEqual(readFileSync(join(r.path, 'a.txt'), 'utf-8'), 'A1\nA2\n');
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--include-untracked', '--name-only', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\nn.txt\n',
+				'The stash should hold only the selected files',
+			);
+			assert.strictEqual(
+				execFileSync('git', ['diff', '--name-only', 'stash@{0}^1', 'stash@{0}^2'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\n',
+				"The stash's index should hold only the selected file's staged change",
+			);
+			assert.strictEqual(
+				execFileSync('git', ['show', 'stash@{0}:a.txt'], { cwd: r.path, encoding: 'utf-8' }),
+				'A1-staged\nA2-unstaged\n',
+			);
+
+			execFileSync('git', ['stash', 'pop'], { cwd: r.path, stdio: 'pipe' });
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				' M a.txt\nM  b.txt\n M c.txt\n?? n.txt\n',
+			);
+			assert.strictEqual(readFileSync(join(r.path, 'a.txt'), 'utf-8'), 'A1-staged\nA2-unstaged\n');
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('stashes an unstaged file by pathspec without the staged changes of other files (#6744)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'a.txt', 'A1\n', 'add a.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			execFileSync('git', ['add', 'b.txt'], { cwd: r.path, stdio: 'pipe' });
+			writeFileSync(join(r.path, 'a.txt'), 'A1-unstaged\n');
+
+			await r.provider.stash?.saveStash(r.path, 'a', [join(r.path, 'a.txt')]);
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				'M  b.txt\n',
+			);
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--name-only', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\n',
+				'The stash should not hold the unselected staged file',
+			);
+			assert.strictEqual(
+				execFileSync('git', ['diff', '--name-only', 'stash@{0}^1', 'stash@{0}^2'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'',
+				"The stash's index should hold no staged changes",
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('keeps the selected file staged by pathspec with keepIndex, leaving other staged changes out of the stash (#6744)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'a.txt', 'A1\nA2\n', 'add a.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2\n');
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			execFileSync('git', ['add', 'a.txt', 'b.txt'], { cwd: r.path, stdio: 'pipe' });
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2-unstaged\n');
+
+			await r.provider.stash?.saveStash(r.path, 'a', [join(r.path, 'a.txt')], { keepIndex: true });
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				'M  a.txt\nM  b.txt\n',
+			);
+			assert.strictEqual(readFileSync(join(r.path, 'a.txt'), 'utf-8'), 'A1-staged\nA2\n');
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--name-only', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\n',
+				'The stash should not hold the unselected staged file',
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
 });
 
 suite('StashSubProvider untracked files', () => {

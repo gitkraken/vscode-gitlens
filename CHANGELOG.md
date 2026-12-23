@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes the `gitlens.views.workspaces.branches.showBranchComparison` setting having no effect in the _Workspaces_ view ([#6635](https://github.com/gitkraken/vscode-gitlens/issues/6635))
 - Fixes stashing selected staged files from the _Source Control_ view also stashing every other staged file and reverting it in the working tree, or not stashing anything at all ([#6700](https://github.com/gitkraken/vscode-gitlens/issues/6700))
 - Fixes stashing a file whose path holds square brackets, such as `app/[id]/page.tsx`, also stashing and reverting other files the brackets match as a pattern ([#6744](https://github.com/gitkraken/vscode-gitlens/issues/6744))
+- Fixes stashing a file from the _Commit Graph_'s WIP details or a GitLens view also recording every other staged file in the stash ([#6744](https://github.com/gitkraken/vscode-gitlens/issues/6744))
 
 ## [19.8.0] - 2026-12-15
 
