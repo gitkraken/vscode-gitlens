@@ -1,3 +1,5 @@
+import { readdir, unlink } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import * as l10n from '@vscode/l10n';
 import type { Cache } from '@gitlens/git/cache.js';
 import type { GitServiceContext } from '@gitlens/git/context.js';
@@ -17,6 +19,7 @@ import { gate } from '@gitlens/utils/decorators/gate.js';
 import { debug } from '@gitlens/utils/decorators/log.js';
 import { skip } from '@gitlens/utils/iterable.js';
 import { normalizePath, splitPath } from '@gitlens/utils/path.js';
+import { isMac } from '@gitlens/utils/platform.js';
 import { getSettledValue } from '@gitlens/utils/promise.js';
 import type { Uri } from '@gitlens/utils/uri.js';
 import { fileUri, joinUriPath, toFsPath } from '@gitlens/utils/uri.js';
@@ -395,13 +398,9 @@ export class StashGitSubProvider implements GitStashSubProvider {
 			),
 		);
 
-		const pathspecs = paths.map(p => `./${splitPath(p, repoPath)[0]}`);
+		const pathspecs = paths.map(p => `:(literal)${splitPath(p, repoPath)[0]}`);
 
-		let stdin = await this.git.supports('git:stash:push:stdin');
-		if (stdin && options?.onlyStaged && paths.length) {
-			// Since Git doesn't support --staged with --pathspec-from-file try to pass them in directly
-			stdin = false;
-		}
+		const stdin = await this.git.supports('git:stash:push:stdin');
 
 		// If we don't support stdin, then error out if we are over the maximum allowed git cli length
 		if (!stdin && countStringLength(pathspecs) > maxGitCliLength) {
@@ -415,16 +414,136 @@ export class StashGitSubProvider implements GitStashSubProvider {
 			);
 		}
 
-		await this.stashPushCore(
+		const deletedPaths = options?.onlyStaged ? [] : await this.getStagedDeletions(repoPath, paths);
+
+		await this.stashSelectedPaths(
 			repoPath,
 			message,
-			{
-				...options,
-				pathspecs: pathspecs,
-				stdin: stdin,
-			},
+			pathspecs,
+			deletedPaths,
+			{ ...options, stdin: stdin },
 			runOptions,
 		);
+	}
+
+	// SEE: git's builtin/stash.c `do_push_stash` stores the stash, then its pathspec cleanup `git add` dies on a path
+	// in neither the index nor the working tree (a staged deletion or rename source), so such paths stay out of the push
+	private async getStagedDeletions(repoPath: string, paths: string[]): Promise<string[]> {
+		let result;
+		try {
+			result = await this.git.run(
+				{ cwd: repoPath },
+				'diff-index',
+				'--cached',
+				'--name-only',
+				'-z',
+				'--no-renames',
+				'--diff-filter=D',
+				'HEAD',
+			);
+		} catch {
+			return [];
+		}
+
+		const deleted = new Set(result.stdout.split('\0').filter(Boolean));
+		if (!deleted.size) return [];
+
+		const missing: string[] = [];
+		for (const p of paths) {
+			const [relativePath] = splitPath(p, repoPath);
+			if (deleted.has(relativePath) && !(await pathExists(p))) {
+				missing.push(relativePath);
+			}
+		}
+		return missing;
+	}
+
+	private async runWithPaths(
+		repoPath: string,
+		args: string[],
+		paths: string[],
+		env?: Record<string, string>,
+	): Promise<void> {
+		const pathspecs = paths.map(p => `:(literal)${p}`);
+		if (countStringLength(pathspecs) > maxGitCliLength) {
+			await this.git.run(
+				{ cwd: repoPath, env: env, stdin: pathspecs.join('\0') },
+				...args,
+				'--pathspec-from-file=-',
+				'--pathspec-file-nul',
+				'--',
+			);
+		} else {
+			await this.git.run({ cwd: repoPath, env: env }, ...args, '--', ...pathspecs);
+		}
+	}
+
+	// SEE: a pathspec `git stash push` records the whole index (`do_create_stash` in git's builtin/stash.c), and
+	// `--staged` ignores pathspecs (`stash_staged`), so stash from an index holding only the selected paths
+	private async stashSelectedPaths(
+		repoPath: string,
+		message: string | undefined,
+		pathspecs: string[],
+		deletedPaths: string[],
+		options: { includeUntracked?: boolean; keepIndex?: boolean; onlyStaged?: boolean; stdin: boolean },
+		runOptions?: GitOperationRunOptions,
+	): Promise<void> {
+		const deletedPathspecs = new Set(deletedPaths.map(p => `:(literal)${p}`));
+		const pushPathspecs = pathspecs.filter(p => !deletedPathspecs.has(p));
+		const onlyStaged = options.onlyStaged || !pushPathspecs.length;
+
+		const indexTree = (await this.git.run({ cwd: repoPath }, 'write-tree')).stdout.trim();
+
+		const stdin = options.stdin ? pathspecs.join('\0') : undefined;
+		const pathspecArgs =
+			stdin != null ? ['--pathspec-from-file=-', '--pathspec-file-nul', '--'] : ['--', ...pathspecs];
+
+		const keepIndex = !options.onlyStaged && options.keepIndex && !options.includeUntracked;
+
+		{
+			// KEEP: start from a copy of the real index, not `ls-tree HEAD`, so stash's index refresh reuses its stat data
+			await using index = await this.provider.staging.createTemporaryIndex(repoPath, 'current');
+			await this.git.run({ cwd: repoPath, env: index.env }, 'reset', '-q', 'HEAD', '--', ':/');
+			await this.git.run(
+				{ cwd: repoPath, env: index.env, stdin: stdin },
+				'reset',
+				'-q',
+				indexTree,
+				...pathspecArgs,
+			);
+			await this.stashPushCore(
+				repoPath,
+				message,
+				onlyStaged
+					? { onlyStaged: true }
+					: {
+							includeUntracked: options.includeUntracked,
+							keepIndex: keepIndex,
+							pathspecs: pushPathspecs,
+							stdin: options.stdin,
+						},
+				{ ...runOptions, env: { ...runOptions?.env, ...index.env } },
+			);
+		}
+
+		if (keepIndex) {
+			if (onlyStaged) {
+				await Promise.all(deletedPaths.map(p => unlink(join(repoPath, p)).catch(() => undefined)));
+			}
+			return;
+		}
+
+		try {
+			await refreshIndexAfter(this.indexRefresher, repoPath, async () => {
+				await this.git.run({ cwd: repoPath, ...runOptions, stdin: stdin }, 'reset', '-q', ...pathspecArgs);
+				if (deletedPaths.length) {
+					await this.runWithPaths(repoPath, ['checkout', 'HEAD'], deletedPaths);
+				}
+			});
+		} finally {
+			this.context.hooks?.cache?.onReset?.(repoPath, 'status', 'diff', 'tracking');
+			this.context.hooks?.repository?.onChanged?.(repoPath, ['index']);
+		}
 	}
 
 	private async stashPushCore(
@@ -648,4 +767,16 @@ function createStash(
 		s.stashName,
 		onRef,
 	) as GitStashCommit;
+}
+
+// KEEP: match the case exactly, since a case-insensitive file system also finds the other side of a case-only rename,
+// but on macOS not the Unicode form, since it can store a name decomposed while git reports it composed
+async function pathExists(path: string): Promise<boolean> {
+	const normalize = isMac ? (name: string) => name.normalize('NFC') : (name: string) => name;
+	const name = normalize(basename(path));
+	try {
+		return (await readdir(dirname(path))).some(n => normalize(n) === name);
+	} catch {
+		return false;
+	}
 }

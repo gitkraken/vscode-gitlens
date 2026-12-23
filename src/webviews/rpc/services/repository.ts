@@ -37,6 +37,7 @@ import { formatPlural } from '@gitlens/utils/plural.js';
 import { getSettledValue } from '@gitlens/utils/promise.js';
 import { getAvatarUri } from '../../../avatars.js';
 import type { DiffWithCommandArgs } from '../../../commands/diffWith.js';
+import { getStashPathsForFileChanges } from '../../../commands/stashSave.js';
 import type { Source } from '../../../constants.telemetry.js';
 import type { Container } from '../../../container.js';
 import { getPresentableErrorMessage, ProviderNotSupportedError } from '../../../errors.js';
@@ -425,17 +426,23 @@ export class RepositoryService {
 		);
 	}
 
-	// Stash the working-tree changes of a single file (or set). Routes through the shared stash-push
-	// action (its confirm/message wizard), `includeUntracked` so a new file can be stashed too.
 	async stashFile(file: GitFileChangeShape): Promise<void> {
-		await StashActions.push(file.repoPath, [Uri.joinPath(Uri.file(file.repoPath), file.path)], undefined, true);
+		await this.stashFiles([file]);
 	}
 
 	async stashFiles(files: GitFileChangeShape[]): Promise<void> {
 		if (!files.length) return;
 
-		const uris = files.map(f => Uri.joinPath(Uri.file(f.repoPath), f.path));
-		await StashActions.push(files[0].repoPath, uris, undefined, true);
+		const repoPath = files[0].repoPath;
+		const paths = await getStashPathsForFileChanges(files, () =>
+			this.container.git.getRepositoryService(repoPath).status.getStatus(),
+		);
+		await StashActions.push(
+			repoPath,
+			paths.map(p => Uri.joinPath(Uri.file(repoPath), p)),
+			undefined,
+			true,
+		);
 	}
 
 	/**

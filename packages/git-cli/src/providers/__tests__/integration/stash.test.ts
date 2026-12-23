@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RepositoryChange } from '@gitlens/git/models/repository.js';
 import type { TestRepo } from './helpers.js';
@@ -287,6 +287,411 @@ suite('StashSubProvider.saveStash', () => {
 			);
 			const stash = await r.provider.stash?.getStash(r.path);
 			assert.strictEqual(stash?.stashes.size, 1, 'Expected exactly one stash entry');
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('stashes only the selected staged file, leaving other staged and unstaged changes intact (#6700)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'a.txt', 'A1\nA2\nA3\n', 'add a.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+			addCommit(r.path, 'c.txt', 'C1\n', 'add c.txt');
+
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2\nA3\n');
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			writeFileSync(join(r.path, 'n.txt'), 'new\n');
+			execFileSync('git', ['add', 'a.txt', 'b.txt', 'n.txt'], { cwd: r.path, stdio: 'pipe' });
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2\nA3-unstaged\n');
+			writeFileSync(join(r.path, 'c.txt'), 'C1-unstaged\n');
+
+			await r.provider.stash?.saveStash(r.path, 'a and n', [join(r.path, 'a.txt'), join(r.path, 'n.txt')], {
+				onlyStaged: true,
+			});
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				' M a.txt\nM  b.txt\n M c.txt\n',
+				'Only the selected staged changes should leave the index and working tree',
+			);
+			assert.strictEqual(readFileSync(join(r.path, 'a.txt'), 'utf-8'), 'A1\nA2\nA3-unstaged\n');
+			assert.strictEqual(readFileSync(join(r.path, 'b.txt'), 'utf-8'), 'B1-staged\n');
+			assert.strictEqual(readFileSync(join(r.path, 'c.txt'), 'utf-8'), 'C1-unstaged\n');
+
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--name-only', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\nn.txt\n',
+				'The stash should hold only the selected files',
+			);
+			assert.strictEqual(
+				execFileSync('git', ['show', 'stash@{0}:a.txt'], { cwd: r.path, encoding: 'utf-8' }),
+				'A1-staged\nA2\nA3\n',
+				'The stash should hold only the staged version of a.txt',
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('stashes only the selected staged file from a clean working tree (#6700)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'a.txt', 'A1\n', 'add a.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\n');
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			execFileSync('git', ['add', 'a.txt', 'b.txt'], { cwd: r.path, stdio: 'pipe' });
+
+			await r.provider.stash?.saveStash(r.path, 'a', [join(r.path, 'a.txt')], { onlyStaged: true });
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				'M  b.txt\n',
+			);
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--name-only', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\n',
+				'The stash should not hold the unselected staged file',
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('stashes a staged rename by both of its paths, leaving other staged changes intact (#6700)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'old.txt', 'O1\n', 'add old.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+
+			execFileSync('git', ['mv', 'old.txt', 'new.txt'], { cwd: r.path, stdio: 'pipe' });
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			execFileSync('git', ['add', 'b.txt'], { cwd: r.path, stdio: 'pipe' });
+
+			await r.provider.stash?.saveStash(r.path, 'rename', [join(r.path, 'new.txt'), join(r.path, 'old.txt')], {
+				onlyStaged: true,
+			});
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				'M  b.txt\n',
+				'The rename should leave the index and working tree; b.txt should stay staged',
+			);
+			assert.strictEqual(readFileSync(join(r.path, 'old.txt'), 'utf-8'), 'O1\n');
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--name-status', '-M', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'R100\told.txt\tnew.txt\n',
+				'The stash should hold the rename',
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('stashes only the selected file by pathspec, leaving other staged changes out of the stash (#6744)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'a.txt', 'A1\nA2\n', 'add a.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+			addCommit(r.path, 'c.txt', 'C1\n', 'add c.txt');
+
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2\n');
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			execFileSync('git', ['add', 'a.txt', 'b.txt'], { cwd: r.path, stdio: 'pipe' });
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2-unstaged\n');
+			writeFileSync(join(r.path, 'c.txt'), 'C1-unstaged\n');
+			writeFileSync(join(r.path, 'n.txt'), 'new\n');
+
+			await r.provider.stash?.saveStash(r.path, 'a and n', [join(r.path, 'a.txt'), join(r.path, 'n.txt')], {
+				includeUntracked: true,
+			});
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				'M  b.txt\n M c.txt\n',
+				'Only the selected files should leave the index and working tree',
+			);
+			assert.strictEqual(readFileSync(join(r.path, 'a.txt'), 'utf-8'), 'A1\nA2\n');
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--include-untracked', '--name-only', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\nn.txt\n',
+				'The stash should hold only the selected files',
+			);
+			assert.strictEqual(
+				execFileSync('git', ['diff', '--name-only', 'stash@{0}^1', 'stash@{0}^2'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\n',
+				"The stash's index should hold only the selected file's staged change",
+			);
+			assert.strictEqual(
+				execFileSync('git', ['show', 'stash@{0}:a.txt'], { cwd: r.path, encoding: 'utf-8' }),
+				'A1-staged\nA2-unstaged\n',
+			);
+
+			execFileSync('git', ['stash', 'pop'], { cwd: r.path, stdio: 'pipe' });
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				' M a.txt\nM  b.txt\n M c.txt\n?? n.txt\n',
+			);
+			assert.strictEqual(readFileSync(join(r.path, 'a.txt'), 'utf-8'), 'A1-staged\nA2-unstaged\n');
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('stashes an unstaged file by pathspec without the staged changes of other files (#6744)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'a.txt', 'A1\n', 'add a.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			execFileSync('git', ['add', 'b.txt'], { cwd: r.path, stdio: 'pipe' });
+			writeFileSync(join(r.path, 'a.txt'), 'A1-unstaged\n');
+
+			await r.provider.stash?.saveStash(r.path, 'a', [join(r.path, 'a.txt')]);
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				'M  b.txt\n',
+			);
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--name-only', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\n',
+				'The stash should not hold the unselected staged file',
+			);
+			assert.strictEqual(
+				execFileSync('git', ['diff', '--name-only', 'stash@{0}^1', 'stash@{0}^2'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'',
+				"The stash's index should hold no staged changes",
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('keeps the selected file staged by pathspec with keepIndex, leaving other staged changes out of the stash (#6744)', async () => {
+		const r = createTestRepo();
+		try {
+			addCommit(r.path, 'a.txt', 'A1\nA2\n', 'add a.txt');
+			addCommit(r.path, 'b.txt', 'B1\n', 'add b.txt');
+
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2\n');
+			writeFileSync(join(r.path, 'b.txt'), 'B1-staged\n');
+			execFileSync('git', ['add', 'a.txt', 'b.txt'], { cwd: r.path, stdio: 'pipe' });
+			writeFileSync(join(r.path, 'a.txt'), 'A1-staged\nA2-unstaged\n');
+
+			await r.provider.stash?.saveStash(r.path, 'a', [join(r.path, 'a.txt')], { keepIndex: true });
+
+			assert.strictEqual(
+				execFileSync('git', ['status', '--porcelain'], { cwd: r.path, encoding: 'utf-8' }),
+				'M  a.txt\nM  b.txt\n',
+			);
+			assert.strictEqual(readFileSync(join(r.path, 'a.txt'), 'utf-8'), 'A1-staged\nA2\n');
+			assert.strictEqual(
+				execFileSync('git', ['stash', 'show', '--name-only', 'stash@{0}'], {
+					cwd: r.path,
+					encoding: 'utf-8',
+				}),
+				'a.txt\n',
+				'The stash should not hold the unselected staged file',
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('stashes a staged rename whole when given both of its paths', async () => {
+		const r = createTestRepo();
+		const git = (...args: string[]) => execFileSync('git', args, { cwd: r.path, encoding: 'utf-8' });
+		try {
+			addCommit(r.path, 'old.txt', 'a\nb\nc\nd\n', 'add old.txt');
+			addCommit(r.path, 'b.txt', 'b\n', 'add b.txt');
+			addCommit(r.path, 'c.txt', 'c\n', 'add c.txt');
+
+			git('mv', 'old.txt', 'new.txt');
+			writeFileSync(join(r.path, 'b.txt'), 'b\nstaged\n');
+			git('add', 'b.txt');
+			writeFileSync(join(r.path, 'c.txt'), 'c\nunstaged\n');
+
+			await r.provider.stash?.saveStash(r.path, 'rename', [join(r.path, 'new.txt'), join(r.path, 'old.txt')], {
+				includeUntracked: true,
+			});
+
+			assert.strictEqual(git('status', '--porcelain'), 'M  b.txt\n M c.txt\n');
+			assert.strictEqual(readFileSync(join(r.path, 'old.txt'), 'utf-8'), 'a\nb\nc\nd\n');
+			assert.ok(!existsSync(join(r.path, 'new.txt')), 'new.txt should have been stashed');
+
+			const stash = await r.provider.stash?.getStash(r.path);
+			assert.strictEqual(stash?.stashes.size, 1, 'Expected exactly one stash entry');
+			assert.strictEqual(
+				git('diff', '--name-status', '-M', 'stash@{0}^1', 'stash@{0}', '--', 'old.txt', 'new.txt'),
+				'R100\told.txt\tnew.txt\n',
+			);
+			assert.strictEqual(
+				git('diff', '--name-status', '-M', 'stash@{0}^1', 'stash@{0}^2', '--', 'old.txt', 'new.txt'),
+				'R100\told.txt\tnew.txt\n',
+				"The stash's index should hold the rename",
+			);
+
+			git('stash', 'pop', '-q');
+			assert.ok(!existsSync(join(r.path, 'old.txt')), 'old.txt should be gone after pop');
+			assert.strictEqual(readFileSync(join(r.path, 'new.txt'), 'utf-8'), 'a\nb\nc\nd\n');
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('keeps a staged rename staged when stashing it by both paths with keepIndex', async () => {
+		const r = createTestRepo();
+		const git = (...args: string[]) => execFileSync('git', args, { cwd: r.path, encoding: 'utf-8' });
+		try {
+			addCommit(r.path, 'old.txt', 'a\nb\nc\nd\n', 'add old.txt');
+			addCommit(r.path, 'c.txt', 'c\n', 'add c.txt');
+
+			git('mv', 'old.txt', 'new.txt');
+			writeFileSync(join(r.path, 'c.txt'), 'c\nunstaged\n');
+
+			await r.provider.stash?.saveStash(r.path, 'rename', [join(r.path, 'new.txt'), join(r.path, 'old.txt')], {
+				keepIndex: true,
+			});
+
+			assert.strictEqual(git('status', '--porcelain'), ' M c.txt\nR  old.txt -> new.txt\n');
+			assert.ok(!existsSync(join(r.path, 'old.txt')), 'old.txt should stay deleted');
+
+			const stash = await r.provider.stash?.getStash(r.path);
+			assert.strictEqual(stash?.stashes.size, 1, 'Expected exactly one stash entry');
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('stashes a file removed from the index but kept on disk as before', async () => {
+		const r = createTestRepo();
+		const git = (...args: string[]) => execFileSync('git', args, { cwd: r.path, encoding: 'utf-8' });
+		try {
+			addCommit(r.path, 'kept.txt', 'k\n', 'add kept.txt');
+			addCommit(r.path, 'b.txt', 'b\n', 'add b.txt');
+
+			git('rm', '-q', '--cached', 'kept.txt');
+			writeFileSync(join(r.path, 'b.txt'), 'b\nstaged\n');
+			git('add', 'b.txt');
+
+			await r.provider.stash?.saveStash(r.path, 'untrack', [join(r.path, 'kept.txt'), join(r.path, 'b.txt')], {
+				includeUntracked: true,
+			});
+
+			assert.strictEqual(
+				git('diff', '--name-status', 'stash@{0}^1', 'stash@{0}^2', '--', 'kept.txt', 'b.txt'),
+				'M\tb.txt\nD\tkept.txt\n',
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('stashes a staged deletion by pathspec', async () => {
+		const r = createTestRepo();
+		const git = (...args: string[]) => execFileSync('git', args, { cwd: r.path, encoding: 'utf-8' });
+		try {
+			addCommit(r.path, 'x.txt', 'x\n', 'add x.txt');
+			addCommit(r.path, 'c.txt', 'c\n', 'add c.txt');
+
+			git('rm', '-q', 'x.txt');
+			writeFileSync(join(r.path, 'c.txt'), 'c\nunstaged\n');
+
+			await r.provider.stash?.saveStash(r.path, 'deletion', [join(r.path, 'x.txt')], {
+				includeUntracked: true,
+			});
+
+			assert.strictEqual(git('status', '--porcelain'), ' M c.txt\n');
+			assert.strictEqual(readFileSync(join(r.path, 'x.txt'), 'utf-8'), 'x\n');
+
+			const stash = await r.provider.stash?.getStash(r.path);
+			assert.strictEqual(stash?.stashes.size, 1, 'Expected exactly one stash entry');
+
+			git('stash', 'pop', '-q', '--index');
+			assert.strictEqual(git('status', '--porcelain'), ' M c.txt\nD  x.txt\n');
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('keeps a staged deletion staged when stashing only it with keepIndex', async () => {
+		const r = createTestRepo();
+		const git = (...args: string[]) => execFileSync('git', args, { cwd: r.path, encoding: 'utf-8' });
+		try {
+			addCommit(r.path, 'x.txt', 'x\n', 'add x.txt');
+			addCommit(r.path, 'c.txt', 'c\n', 'add c.txt');
+
+			git('rm', '-q', 'x.txt');
+			writeFileSync(join(r.path, 'c.txt'), 'c\nunstaged\n');
+
+			await r.provider.stash?.saveStash(r.path, 'deletion', [join(r.path, 'x.txt')], { keepIndex: true });
+
+			assert.strictEqual(git('status', '--porcelain'), ' M c.txt\nD  x.txt\n');
+			assert.strictEqual(
+				git('diff', '--name-status', 'stash@{0}^1', 'stash@{0}^2'),
+				'D\tx.txt\n',
+				"The stash's index should hold the deletion",
+			);
+		} finally {
+			r.cleanup();
+		}
+	});
+
+	test('brings a staged rename and deletion stashed with other files back staged on pop --index', async () => {
+		const r = createTestRepo();
+		const git = (...args: string[]) => execFileSync('git', args, { cwd: r.path, encoding: 'utf-8' });
+		try {
+			addCommit(r.path, 'old.txt', 'l1\nl2\nl3\n', 'add old.txt');
+			addCommit(r.path, 'x.txt', 'x\n', 'add x.txt');
+			addCommit(r.path, 'c.txt', 'c\n', 'add c.txt');
+
+			git('mv', 'old.txt', 'new.txt');
+			writeFileSync(join(r.path, 'new.txt'), 'l1\nl2\nl3\nl4\n');
+			git('rm', '-q', 'x.txt');
+			writeFileSync(join(r.path, 'c.txt'), 'c\nunstaged\n');
+
+			await r.provider.stash?.saveStash(
+				r.path,
+				'rename and deletion',
+				[join(r.path, 'new.txt'), join(r.path, 'old.txt'), join(r.path, 'x.txt'), join(r.path, 'c.txt')],
+				{ includeUntracked: true },
+			);
+
+			assert.strictEqual(git('status', '--porcelain'), '');
+			assert.strictEqual(readFileSync(join(r.path, 'old.txt'), 'utf-8'), 'l1\nl2\nl3\n');
+			assert.strictEqual(readFileSync(join(r.path, 'x.txt'), 'utf-8'), 'x\n');
+			assert.ok(!existsSync(join(r.path, 'new.txt')), 'new.txt should have been stashed');
+
+			const stash = await r.provider.stash?.getStash(r.path);
+			assert.strictEqual(stash?.stashes.size, 1, 'Expected exactly one stash entry');
+
+			git('stash', 'pop', '-q', '--index');
+			assert.strictEqual(git('status', '--porcelain'), ' M c.txt\nRM old.txt -> new.txt\nD  x.txt\n');
+			assert.strictEqual(readFileSync(join(r.path, 'new.txt'), 'utf-8'), 'l1\nl2\nl3\nl4\n');
 		} finally {
 			r.cleanup();
 		}

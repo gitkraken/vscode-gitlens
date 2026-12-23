@@ -452,6 +452,22 @@ suite('getGitCommandError() Test Suite', () => {
 		assert.strictEqual(captureReason('stash-push', ex), 'nothingToSave');
 	});
 
+	test('maps a stash-push that fails to undo a stash it saved to "workingTreeNotUpdated" reason', () => {
+		const ex = makeGitError(
+			"fatal: pathspec ':(literal,prefix:0)old.txt' did not match any files",
+			'Saved working directory and index state WIP on main: abc1234 last commit',
+		);
+		assert.strictEqual(captureReason('stash-push', ex), 'workingTreeNotUpdated');
+	});
+
+	test('maps a stash-push --staged that cannot remove worktree changes to "conflictingStagedAndUnstagedLines" reason', () => {
+		const ex = makeGitError(
+			'error: patch failed: a.txt:1\nerror: a.txt: patch does not apply\nCannot remove worktree changes',
+			'Saved working directory and index state WIP on main: abc1234 last commit',
+		);
+		assert.strictEqual(captureReason('stash-push', ex), 'conflictingStagedAndUnstagedLines');
+	});
+
 	test('maps pull stderr to "conflict" reason', () => {
 		const ex = makeGitError('CONFLICT (content): Merge conflict in file.ts');
 		assert.strictEqual(captureReason('pull', ex), 'conflict');

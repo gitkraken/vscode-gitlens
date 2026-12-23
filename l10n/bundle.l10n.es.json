@@ -841,6 +841,7 @@
 	"Changes to Include": "Cambios que se van a incluir",
 	"Changes to pull from {0}": "Cambios para hacer pull de {0}",
 	"Changes to push to {0}": "Cambios para hacer push a {0}",
+	"Changes were stashed, but the working tree cannot be updated": "Se han guardado los cambios en el stash, pero no se puede actualizar el árbol de trabajo",
 	"Changes were stashed, but the working tree cannot be updated because at least one file has staged and unstaged changes on the same line(s)": "Se han guardado los cambios en el stash, pero no se puede actualizar el árbol de trabajo porque al menos un archivo tiene cambios preparados y sin preparar en la(s) misma(s) línea(s)",
 	"Changes were stashed, but the working tree cannot be updated because at least one file has staged and unstaged changes on the same line(s)\n\nDo you want to try again by stashing both your staged and unstaged changes?": "Los cambios se guardaron en el stash, pero no se puede actualizar el árbol de trabajo porque al menos un archivo tiene cambios preparados y sin preparar en la misma(s) línea(s)\n\n¿Desea intentarlo de nuevo haciendo stash de sus cambios preparados y sin preparar?",
 	"Changes{0}{1}": "Cambios{0}{1}",

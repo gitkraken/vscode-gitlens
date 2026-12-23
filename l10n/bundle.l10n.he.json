@@ -858,6 +858,7 @@
 	"Changes to Include": "שינויים להכללה",
 	"Changes to pull from {0}": "שינויים למשיכה מ-{0}",
 	"Changes to push to {0}": "שינויים לדחיפה אל {0}",
+	"Changes were stashed, but the working tree cannot be updated": "השינויים נשמרו בסטאש, אך לא ניתן לעדכן את עץ העבודה",
 	"Changes were stashed, but the working tree cannot be updated because at least one file has staged and unstaged changes on the same line(s)": "השינויים נשמרו בסטאש, אך לא ניתן לעדכן את עץ העבודה מכיוון שלפחות בקובץ אחד יש שינויים מוכנים ולא מוכנים באותן השורות",
 	"Changes were stashed, but the working tree cannot be updated because at least one file has staged and unstaged changes on the same line(s)\n\nDo you want to try again by stashing both your staged and unstaged changes?": "השינויים נשמרו בסטאש, אך לא ניתן לעדכן את עץ העבודה מכיוון שלפחות בקובץ אחד יש שינויים מוכנים ולא מוכנים באותן השורות\n\nהאם ברצונך לנסות שוב על ידי שמירת השינויים המוכנים והלא מוכנים שלך בסטאש?",
 	"Changes{0}{1}": "שינויים{0}{1}",

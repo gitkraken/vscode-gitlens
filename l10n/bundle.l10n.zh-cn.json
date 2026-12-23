@@ -841,6 +841,7 @@
 	"Changes to Include": "要包含的更改",
 	"Changes to pull from {0}": "要从 {0} 拉取的更改",
 	"Changes to push to {0}": "要推送到 {0} 的更改",
+	"Changes were stashed, but the working tree cannot be updated": "更改已贮藏，但工作树无法更新",
 	"Changes were stashed, but the working tree cannot be updated because at least one file has staged and unstaged changes on the same line(s)": "更改已贮藏，但工作树无法更新，因为至少有一个文件在同一行上同时存在已暂存和未暂存的更改",
 	"Changes were stashed, but the working tree cannot be updated because at least one file has staged and unstaged changes on the same line(s)\n\nDo you want to try again by stashing both your staged and unstaged changes?": "更改已贮藏，但工作树无法更新，因为至少有一个文件在同一行上同时存在已暂存和未暂存的更改\n\n是否要通过同时贮藏已暂存和未暂存的更改来重试？",
 	"Changes{0}{1}": "更改{0}{1}",
