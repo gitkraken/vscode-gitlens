@@ -670,6 +670,9 @@ suite('StashSubProvider.saveStash', () => {
 			addCommit(r.path, 'a.txt', 'a\n', 'add a.txt');
 			git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub.path, 'lib');
 			git('commit', '-q', '-m', 'add lib');
+			git('-C', 'lib', 'config', 'user.email', 'test@gitlens.test');
+			git('-C', 'lib', 'config', 'user.name', 'Test User');
+			git('-C', 'lib', 'config', 'commit.gpgsign', 'false');
 
 			addCommit(join(r.path, 'lib'), 'b.txt', 'b\n', 'add b.txt');
 			git('add', 'lib');
