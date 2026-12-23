@@ -2,7 +2,6 @@ import type { Terminal, TerminalShellExecution, TerminalShellIntegration } from 
 import { commands, Disposable, env, l10n, window, workspace } from 'vscode';
 import { Logger } from '@gitlens/utils/logger.js';
 import { getAgentTerminalIcon } from '../../agents/utils/-webview/agentIcon.js';
-import { executeCoreCommand } from '../../system/-webview/command.js';
 import { openTerminal } from '../../system/-webview/terminal.js';
 import type { ChatMode } from '../chat/utils/-webview/chat.utils.js';
 import { openChat } from '../chat/utils/-webview/chat.utils.js';
@@ -170,11 +169,10 @@ function waitForShellIntegration(terminal: Terminal, timeoutMs: number): Promise
 	});
 }
 
-async function pastePrompt(prompt: string): Promise<void> {
-	// Use `sendSequence` with BPM markers instead of `terminal.paste` to avoid VS Code's paste warning
-	// and clobbering the user's clipboard. Newlines are normalized to \r so the TUI sees one atomic paste.
-	const payload = `${bpmStart}${prompt.replace(/\r?\n/g, '\r')}${bpmEnd}\r`;
-	await executeCoreCommand('workbench.action.terminal.sendSequence', { text: payload });
+export function pastePrompt(terminal: Terminal, prompt: string): void {
+	// KEEP: not `sendSequence`, which resolves VS Code variables such as `${file}` in the prompt,
+	// and not `paste`, which warns and overwrites the clipboard
+	terminal.sendText(`${bpmStart}${prompt.replace(/\r?\n/g, '\r')}${bpmEnd}\r`, false);
 }
 
 async function dispatchCli(
@@ -201,7 +199,7 @@ async function dispatchCli(
 		if (!prompt) return;
 
 		await wait(defaultReuseDelayMs);
-		await pastePrompt(prompt);
+		pastePrompt(existing, prompt);
 		return;
 	}
 
@@ -232,7 +230,7 @@ async function dispatchCli(
 
 	await wait(defaultBootDelayMs);
 	terminal.show();
-	await pastePrompt(prompt);
+	pastePrompt(terminal, prompt);
 }
 
 async function copyPromptAsFallback(prompt: string): Promise<void> {
