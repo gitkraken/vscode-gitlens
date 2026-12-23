@@ -13,11 +13,14 @@ const defaultBootDelayMs = 1500;
 const defaultReuseDelayMs = 300;
 /** How long to wait for a new terminal's shell integration before launching the CLI without it */
 const shellIntegrationWaitMs = 3000;
+const exitAfterPasteWaitMs = 3000;
 
 // VT bracketed-paste markers (xterm convention). Wrapping a payload between these tells the TUI
 // "this is one paste block" so embedded CRs are content (soft newlines), not submissions.
 const bpmStart = '\u001b[200~';
 const bpmEnd = '\u001b[201~';
+
+class CliAgentExitedError extends Error {}
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
@@ -43,6 +46,8 @@ export interface RunAgentResult {
 	readonly success: boolean;
 	/** Set when `success === false` and the prompt has been copied to the clipboard as a fallback. */
 	readonly clipboardCopiedAsFallback?: boolean;
+	/** Set when `success === false` because the CLI agent exited before it took the prompt. */
+	readonly agentExited?: boolean;
 	readonly error?: Error;
 }
 
@@ -98,6 +103,7 @@ export async function runAgent(
 		return {
 			success: false,
 			clipboardCopiedAsFallback: true,
+			agentExited: ex instanceof CliAgentExitedError,
 			error: ex instanceof Error ? ex : new Error(String(ex)),
 		};
 	}
@@ -211,26 +217,59 @@ async function dispatchCli(
 	terminal.show();
 
 	// Launch the CLI bare. Multi-line argv is unreliable across shells; deliver the prompt
-	// via paste block once the TUI is ready. A session to keep is started through the shell
-	// integration, whose end event is how its exit is known; without that there is no telling a live
-	// CLI from the shell it leaves behind, so the terminal is not kept.
-	const integration =
-		sessionKey != null ? await waitForShellIntegration(terminal, shellIntegrationWaitMs) : undefined;
-	if (integration != null && sessionKey != null) {
-		watchCliSessions();
-		cliSessions.set(sessionKey, {
-			terminal: terminal,
-			execution: integration.executeCommand(executable),
-			agent: descriptor,
-		});
-	} else {
+	// via paste block once the TUI is ready. The CLI is started through the shell integration when there
+	// is one, whose end event is how its exit is known; without that there is no telling a live CLI from
+	// the shell it leaves behind, so the terminal is not kept and the prompt is pasted unchecked.
+	const integration = await waitForShellIntegration(terminal, shellIntegrationWaitMs);
+	if (integration == null) {
 		terminal.sendText(executable, true);
+		if (!prompt) return;
+
+		await wait(defaultBootDelayMs);
+		terminal.show();
+		pastePrompt(terminal, prompt);
+		return;
+	}
+
+	const execution = integration.executeCommand(executable);
+	if (sessionKey != null) {
+		watchCliSessions();
+		cliSessions.set(sessionKey, { terminal: terminal, execution: execution, agent: descriptor });
 	}
 	if (!prompt) return;
 
-	await wait(defaultBootDelayMs);
-	terminal.show();
-	pastePrompt(terminal, prompt);
+	let stopWatching: Disposable | undefined;
+	const exited = new Promise<true>(resolve => {
+		stopWatching = Disposable.from(
+			window.onDidEndTerminalShellExecution(e => {
+				if (e.execution === execution) {
+					resolve(true);
+				}
+			}),
+			window.onDidCloseTerminal(t => {
+				if (t === terminal) {
+					resolve(true);
+				}
+			}),
+		);
+	});
+	const exitedWithin = (ms: number) => Promise.race([exited, wait(ms).then(() => false as const)]);
+
+	try {
+		// KEEP: a prompt pasted after the CLI exits lands in the shell, which runs it as commands
+		if (await exitedWithin(defaultBootDelayMs)) {
+			throw new CliAgentExitedError(`CLI agent '${descriptor.label}' exited before it took the prompt`);
+		}
+
+		terminal.show();
+		pastePrompt(terminal, prompt);
+
+		if (await exitedWithin(exitAfterPasteWaitMs)) {
+			throw new CliAgentExitedError(`CLI agent '${descriptor.label}' exited before it took the prompt`);
+		}
+	} finally {
+		stopWatching?.dispose();
+	}
 }
 
 async function copyPromptAsFallback(prompt: string): Promise<void> {

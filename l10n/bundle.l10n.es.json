@@ -1565,6 +1565,7 @@
 	"Couldn't reach GitKraken. Check your connection and try again.": "No se pudo conectar con GitKraken. Compruebe su conexión e inténtelo de nuevo.",
 	"Couldn't reach {0}.": "No se pudo contactar con {0}.",
 	"Couldn't reach {0}. Prompt copied to clipboard.": "No se pudo contactar con {0}. El prompt se copió al portapapeles.",
+	"{0} closed before it took the prompt. If it asked whether to trust this folder, run it there once and answer, then retry. Prompt copied to clipboard.": "{0} se cerró antes de recibir el prompt. Si preguntó si confiar en esta carpeta, ejecútalo allí una vez y responde; después, vuelve a intentarlo. Prompt copiado al portapapeles.",
 	"Couldn't read Git's maintenance registration — try reopening the repository": "No se pudo leer el registro de mantenimiento de Git — intente volver a abrir el repositorio",
 	"Couldn't resolve {file} — skipping.": "No se pudo resolver {file} — se omite.",
 	"Couldn't restore {0} files after discard: {1}, and {2} more — they're missing from the working tree, but their content is recoverable from Git.": "No se pudieron restaurar {0} archivos tras el descarte: {1} y {2} más — faltan en el árbol de trabajo, pero su contenido se puede recuperar desde Git.",

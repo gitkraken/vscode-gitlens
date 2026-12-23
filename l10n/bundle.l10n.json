@@ -7030,6 +7030,7 @@
 	"{0} branches{1}": "{0} branches{1}",
 	"{0} change request": "{0} change request",
 	"{0} change requests": "{0} change requests",
+	"{0} closed before it took the prompt. If it asked whether to trust this folder, run it there once and answer, then retry. Prompt copied to clipboard.": "{0} closed before it took the prompt. If it asked whether to trust this folder, run it there once and answer, then retry. Prompt copied to clipboard.",
 	"{0} closed {1}": "{0} closed {1}",
 	"{0} column. Shift+Arrow Left/Right to reorder, or drag.": "{0} column. Shift+Arrow Left/Right to reorder, or drag.",
 	"{0} comment": "{0} comment",

@@ -1565,6 +1565,7 @@
 	"Couldn't reach GitKraken. Check your connection and try again.": "无法连接到 GitKraken。请检查你的网络连接后重试。",
 	"Couldn't reach {0}.": "无法访问 {0}。",
 	"Couldn't reach {0}. Prompt copied to clipboard.": "无法访问 {0}。提示词已复制到剪贴板。",
+	"{0} closed before it took the prompt. If it asked whether to trust this folder, run it there once and answer, then retry. Prompt copied to clipboard.": "{0} 在接收提示词之前就已关闭。如果它询问是否信任此文件夹，请在该文件夹中运行它一次并作答，然后重试。提示词已复制到剪贴板。",
 	"Couldn't read Git's maintenance registration — try reopening the repository": "无法读取 Git 的维护注册 — 请尝试重新打开仓库",
 	"Couldn't resolve {file} — skipping.": "无法解析 {file} — 已跳过。",
 	"Couldn't restore {0} files after discard: {1}, and {2} more — they're missing from the working tree, but their content is recoverable from Git.": "放弃后无法还原 {0} 个文件：{1}，以及另外 {2} 个 — 它们在工作树中已丢失，但其内容可以从 Git 中恢复。",
