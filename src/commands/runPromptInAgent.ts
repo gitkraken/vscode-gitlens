@@ -147,7 +147,7 @@ export class RunPromptInAgentCommand extends GlCommandBase {
 
 		const message = agentExited
 			? l10n.t(
-					'{0} closed before it took the prompt. If it asked whether to trust this folder, run it there once and answer, then retry. Prompt copied to clipboard.',
+					'{0} closed before it took the prompt. If it asked whether to trust this folder, run it in a terminal there and trust the folder, then retry. Prompt copied to clipboard.',
 					descriptor.label,
 				)
 			: copiedToClipboard

@@ -1594,7 +1594,7 @@
 	"Couldn't reach GitKraken. Check your connection and try again.": "לא ניתן היה להתחבר ל-GitKraken. בדוק את החיבור שלך ונסה שוב.",
 	"Couldn't reach {0}.": "לא ניתן היה להגיע אל {0}.",
 	"Couldn't reach {0}. Prompt copied to clipboard.": "לא ניתן היה להגיע אל {0}. הפרומפט הועתק ללוח.",
-	"{0} closed before it took the prompt. If it asked whether to trust this folder, run it there once and answer, then retry. Prompt copied to clipboard.": "{0} נסגר לפני שקיבל את ההנחיה. אם הוא שאל אם לתת אמון בתיקייה זו, הפעל אותו בה פעם אחת וענה, ואז נסה שוב. ההנחיה הועתקה ללוח.",
+	"{0} closed before it took the prompt. If it asked whether to trust this folder, run it in a terminal there and trust the folder, then retry. Prompt copied to clipboard.": "{0} נסגר לפני שקיבל את ההנחיה. אם הוא שאל אם לתת אמון בתיקייה זו, הפעל אותו במסוף בתיקייה ואשר שאתה סומך עליה, ואז נסה שוב. ההנחיה הועתקה ללוח.",
 	"Couldn't read Git's maintenance registration — try reopening the repository": "לא ניתן היה לקרוא את רישום התחזוקה של Git — נסה לפתוח מחדש את המאגר",
 	"Couldn't resolve {file} — skipping.": "לא ניתן היה לפתור את {file} — מדלג.",
 	"Couldn't restore {0} files after discard: {1}, and {2} more — they're missing from the working tree, but their content is recoverable from Git.": "לא ניתן היה לשחזר {0} קבצים לאחר ההשלכה: {1}, ועוד {2} — הם חסרים מעץ העבודה, אך ניתן לשחזר את תוכנם מ-Git.",

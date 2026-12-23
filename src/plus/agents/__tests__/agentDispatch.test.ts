@@ -1,12 +1,12 @@
 /* oxlint-disable no-template-curly-in-string */
 import * as assert from 'node:assert';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Disposable, Pseudoterminal, Terminal } from 'vscode';
 import { EventEmitter, window } from 'vscode';
 import type { AgentDescriptor } from '../agentDescriptor.js';
-import { pastePrompt, runAgent } from '../agentDispatch.js';
+import { getPromptFileCommandLine, pastePrompt, runAgent } from '../agentDispatch.js';
 
 suite('pastePrompt', () => {
 	let terminal: Terminal | undefined;
@@ -43,12 +43,12 @@ suite('pastePrompt', () => {
 });
 
 suite('runAgent — a CLI agent', () => {
-	const cli = (executable: string): AgentDescriptor => ({
+	const cli = (executable: string, name = 'test'): AgentDescriptor => ({
 		id: `cli:${executable}`,
 		kind: 'cli',
 		label: executable,
 		agent: {
-			name: 'test',
+			name: name,
 			displayName: executable,
 			detected: true,
 			executable: executable,
@@ -99,5 +99,47 @@ suite('runAgent — a CLI agent', () => {
 		const result = await runAgent(cli('/bin/cat'), 'the prompt');
 
 		assert.strictEqual(result.success, true);
+	});
+
+	test('starts Claude Code with the prompt as its first message, read from a file it then removes', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'gitlens-test-'));
+		const out = join(dir, 'argument');
+		const executable = join(dir, 'claude');
+		writeFileSync(executable, `#!/bin/sh\nprintf '%s' "$1" > '${out}'\nread line\n`);
+		chmodSync(executable, 0o755);
+		const prompt = 'Set up `origin`:\n- `file`: `${file}` and "${branch}" in $HOME\n- it\'s `$(id)` & more';
+		const before = new Set(readdirSync(tmpdir()).filter(n => n.startsWith('gitlens-agent-')));
+		try {
+			const result = await runAgent(cli(executable, 'claude-cli'), prompt);
+
+			assert.strictEqual(result.success, true);
+			assert.ok(existsSync(out), 'the CLI was started with the prompt file');
+			assert.strictEqual(readFileSync(out, 'utf8'), prompt);
+			assert.deepStrictEqual(
+				readdirSync(tmpdir()).filter(n => n.startsWith('gitlens-agent-') && !before.has(n)),
+				[],
+				'the prompt file is removed',
+			);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+suite('getPromptFileCommandLine', () => {
+	test('quotes the executable and the path for POSIX shells and fish', () => {
+		assert.strictEqual(
+			getPromptFileCommandLine("/opt/it's/claude", 'zsh', '/tmp/a b/prompt.md'),
+			`'/opt/it'\\''s/claude' "$(cat '/tmp/a b/prompt.md')"`,
+		);
+		assert.strictEqual(
+			getPromptFileCommandLine("/opt/it's/claude", 'fish', '/tmp/a b/prompt.md'),
+			`'/opt/it\\'s/claude' (cat '/tmp/a b/prompt.md' | string collect)`,
+		);
+	});
+
+	test('has no command line for a shell it does not know', () => {
+		assert.strictEqual(getPromptFileCommandLine('claude', 'pwsh', 'C:\\prompt.md'), undefined);
+		assert.strictEqual(getPromptFileCommandLine('claude', undefined, '/tmp/prompt.md'), undefined);
 	});
 });

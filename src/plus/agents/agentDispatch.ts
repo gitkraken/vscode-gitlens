@@ -1,5 +1,6 @@
 import type { Terminal, TerminalShellExecution, TerminalShellIntegration } from 'vscode';
 import { commands, Disposable, env, l10n, window, workspace } from 'vscode';
+import { writeAgentPromptFile } from '@env/agents/agentPromptFile.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { getAgentTerminalIcon } from '../../agents/utils/-webview/agentIcon.js';
 import { openTerminal } from '../../system/-webview/terminal.js';
@@ -231,12 +232,19 @@ async function dispatchCli(
 		return;
 	}
 
-	const execution = integration.executeCommand(executable);
+	const launch =
+		prompt && descriptor.agent.name === 'claude-cli'
+			? await getLaunchWithPrompt(executable, terminal.state.shell, prompt)
+			: undefined;
+	const execution = integration.executeCommand(launch?.commandLine ?? executable);
 	if (sessionKey != null) {
 		watchCliSessions();
 		cliSessions.set(sessionKey, { terminal: terminal, execution: execution, agent: descriptor });
 	}
-	if (!prompt) return;
+	if (!prompt) {
+		launch?.dispose();
+		return;
+	}
 
 	let stopWatching: Disposable | undefined;
 	const exited = new Promise<true>(resolve => {
@@ -261,14 +269,56 @@ async function dispatchCli(
 			throw new CliAgentExitedError(`CLI agent '${descriptor.label}' exited before it took the prompt`);
 		}
 
-		terminal.show();
-		pastePrompt(terminal, prompt);
+		if (launch == null) {
+			terminal.show();
+			pastePrompt(terminal, prompt);
+		}
 
 		if (await exitedWithin(exitAfterPasteWaitMs)) {
 			throw new CliAgentExitedError(`CLI agent '${descriptor.label}' exited before it took the prompt`);
 		}
 	} finally {
 		stopWatching?.dispose();
+		launch?.dispose();
+	}
+}
+
+// KEEP: pasted, the prompt's Enter answers the CLI's trust question; as a literal argument it needs per-shell escaping
+async function getLaunchWithPrompt(
+	executable: string,
+	shell: string | undefined,
+	prompt: string,
+): Promise<(Disposable & { commandLine: string }) | undefined> {
+	const file = await writeAgentPromptFile(prompt);
+	if (file == null) return undefined;
+
+	const commandLine = getPromptFileCommandLine(executable, shell, file.path);
+	if (commandLine == null) {
+		file.dispose();
+		return undefined;
+	}
+	return { commandLine: commandLine, dispose: () => void file.dispose() };
+}
+
+export function getPromptFileCommandLine(
+	executable: string,
+	shell: string | undefined,
+	path: string,
+): string | undefined {
+	switch (shell) {
+		case 'bash':
+		case 'zsh':
+		case 'sh':
+		case 'ksh': {
+			const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
+			return `${quote(executable)} "$(cat ${quote(path)})"`;
+		}
+		case 'fish': {
+			const quote = (value: string) => `'${value.replace(/[\\']/g, '\\$&')}'`;
+			return `${quote(executable)} (cat ${quote(path)} | string collect)`;
+		}
+		default:
+			return undefined;
 	}
 }
 
