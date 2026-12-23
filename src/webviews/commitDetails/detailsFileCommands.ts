@@ -34,7 +34,6 @@ import {
 	restoreFile,
 } from '../../git/actions/commit.js';
 import * as StagingActions from '../../git/actions/staging.js';
-import * as StashActions from '../../git/actions/stash.js';
 import { getReachableWorktrees } from '../../git/utils/-webview/worktree.utils.js';
 import { showGitErrorMessage } from '../../messages.js';
 import { showWorktreePicker } from '../../quickpicks/worktreePicker.js';
@@ -353,8 +352,7 @@ export class DetailsFileCommands {
 	@command('gitlens.stashChanges:')
 	@debug()
 	async stashChanges(_commit: GitCommit, file: GitFileChange): Promise<void> {
-		// `includeUntracked` so an untracked selected file is stashed too; the stash wizard confirms.
-		await StashActions.push(file.repoPath, [file.uri], undefined, true);
+		await this._repository.stashFile(file);
 	}
 
 	@command('gitlens.addToGitignore:')
@@ -888,17 +886,10 @@ export class DetailsFileCommands {
 	@multiCommand('gitlens.stashChanges.multi:')
 	@debug()
 	async stashChangesMulti(items: ResolvedDetailsFile[]): Promise<void> {
-		// Union-gated (shows if any file is stashable) — stash only the WIP files, excluding conflicts
-		// (stash is unreliable mid-merge) and committed rows.
 		const files = items.filter(i => i.webviewItem?.includes('+staged') || i.webviewItem?.includes('+unstaged'));
 		if (!files.length) return;
 
-		await StashActions.push(
-			files[0].file.repoPath,
-			files.map(i => i.file.uri),
-			undefined,
-			true,
-		);
+		await this._repository.stashFiles(files.map(i => i.file));
 	}
 
 	@multiCommand('gitlens.addToGitignore.multi:')

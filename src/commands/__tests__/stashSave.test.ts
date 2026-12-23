@@ -1,14 +1,17 @@
 import * as assert from 'assert';
 import * as sinon from 'sinon';
-import type { Uri } from 'vscode';
-import { window } from 'vscode';
-import type { GitStatusFile } from '@gitlens/git/models/statusFile.js';
+import { Uri, window } from 'vscode';
+import type { GitFileChangeShape } from '@gitlens/git/models/fileChange.js';
+import type { GitStatus } from '@gitlens/git/models/status.js';
+import { GitStatusFile } from '@gitlens/git/models/statusFile.js';
 import type { ScmResource } from '../../@types/vscode.git.resources.d.js';
 import { ScmResourceGroupType, ScmStatus } from '../../@types/vscode.git.resources.enums.js';
 import type { Container } from '../../container.js';
 import type { GlRepository } from '../../git/models/repository.js';
 import type { CommandScmGroupsContext, CommandScmStatesContext } from '../commandContext.js';
 import {
+	getStashPathsForFile,
+	getStashPathsForFileChanges,
 	getStashSaveArgsForScmGroups,
 	getStashSaveArgsForScmStates,
 	getStashSaveArgsForStagedScmGroup,
@@ -464,6 +467,64 @@ suite('StashSave Helpers', () => {
 			assert.deepStrictEqual(result.uris, [newUri, originalUri]);
 		});
 
+		test('selected staged rename leaves out its original path when an untracked file now sits there', async () => {
+			const repo = createMockRepo({
+				files: [
+					{
+						path: 'new.txt',
+						originalPath: 'old.txt',
+						indexStatus: 'R',
+						status: 'R',
+					} as unknown as GitStatusFile,
+					{ path: 'old.txt', workingTreeStatus: '?', status: '?' } as unknown as GitStatusFile,
+				],
+			});
+			const container = createMockContainer(repo);
+			const newUri = createMockUri('/mock/repo/new.txt');
+			const renamedResource = createMockScmResource({
+				uri: newUri,
+				original: createMockUri('/mock/repo/old.txt'),
+				type: ScmStatus.INDEX_RENAMED,
+				resourceGroupType: ScmResourceGroupType.Index,
+			});
+			const context = createMockScmStatesContext('gitlens.stashSave.files:scm', [renamedResource]);
+
+			const result = await getStashSaveArgsForScmStates(container, context, {});
+
+			assert.ok(result != null);
+			assert.deepStrictEqual(result.uris, [newUri]);
+		});
+
+		test('selected working tree row of a staged rename passes its original path too', async () => {
+			const repo = createMockRepo({
+				files: [
+					{
+						path: 'new.txt',
+						originalPath: 'old.txt',
+						indexStatus: 'R',
+						workingTreeStatus: 'M',
+						status: 'R',
+					} as unknown as GitStatusFile,
+				],
+			});
+			const container = createMockContainer(repo);
+			const newUri = createMockUri('/mock/repo/new.txt');
+			const workingResource = createMockScmResource({
+				uri: newUri,
+				type: ScmStatus.MODIFIED,
+				resourceGroupType: ScmResourceGroupType.WorkingTree,
+			});
+			const context = createMockScmStatesContext('gitlens.stashSave.files:scm', [workingResource]);
+
+			const result = await getStashSaveArgsForScmStates(container, context, {});
+
+			assert.ok(result != null);
+			assert.deepStrictEqual(
+				result.uris?.map(u => u.fsPath),
+				['/mock/repo/new.txt', '/mock/repo/old.txt'],
+			);
+		});
+
 		test('selected mixed staged and working files does not set keepStaged when unselected staged files exist (#6700)', async () => {
 			const repo = createMockRepo({
 				files: [createStagedFile(), createStagedFile(), createWorkingFile()],
@@ -556,5 +617,170 @@ suite('StashSave Helpers', () => {
 			assert.strictEqual(result.onlyStaged, undefined);
 			assert.strictEqual(result.keepStaged, undefined);
 		});
+	});
+
+	suite('getStashPathsForFile', () => {
+		test('staged rename (status file) includes the original path', () => {
+			const paths = getStashPathsForFile({
+				path: 'new.txt',
+				originalPath: 'old.txt',
+				status: 'R',
+				indexStatus: 'R',
+			});
+
+			assert.deepStrictEqual(paths, ['new.txt', 'old.txt']);
+		});
+
+		test('staged rename with working-tree changes includes the original path', () => {
+			const paths = getStashPathsForFile({
+				path: 'new.txt',
+				originalPath: 'old.txt',
+				status: 'R',
+				indexStatus: 'R',
+				workingTreeStatus: 'M',
+			});
+
+			assert.deepStrictEqual(paths, ['new.txt', 'old.txt']);
+		});
+
+		test('staged rename (file change without index status) includes the original path', () => {
+			const paths = getStashPathsForFile({ path: 'new.txt', originalPath: 'old.txt', status: 'R', staged: true });
+
+			assert.deepStrictEqual(paths, ['new.txt', 'old.txt']);
+		});
+
+		test('staged copy stashes only its own path', () => {
+			const paths = getStashPathsForFile({
+				path: 'copy.txt',
+				originalPath: 'src.txt',
+				status: 'C',
+				indexStatus: 'C',
+			});
+
+			assert.deepStrictEqual(paths, ['copy.txt']);
+		});
+
+		test('unstaged rename row without index status stashes only its own path', () => {
+			const paths = getStashPathsForFile({
+				path: 'new.txt',
+				originalPath: 'old.txt',
+				status: 'R',
+				staged: false,
+			});
+
+			assert.deepStrictEqual(paths, ['new.txt']);
+		});
+
+		test('rename without an original path stashes only its own path', () => {
+			const paths = getStashPathsForFile({ path: 'new.txt', status: 'R', indexStatus: 'R' });
+
+			assert.deepStrictEqual(paths, ['new.txt']);
+		});
+
+		test('modified file stashes only its own path', () => {
+			const paths = getStashPathsForFile({ path: 'b.txt', status: 'M', indexStatus: 'M' });
+
+			assert.deepStrictEqual(paths, ['b.txt']);
+		});
+	});
+});
+
+const fileChangesRepoPath = '/repo';
+
+function row(
+	path: string,
+	status: GitFileChangeShape['status'],
+	staged: boolean,
+	originalPath?: string,
+): GitFileChangeShape {
+	return { repoPath: fileChangesRepoPath, path: path, status: status, staged: staged, originalPath: originalPath };
+}
+
+function statusOf(...files: [x: string, y: string, path: string, originalPath?: string][]): GitStatus {
+	return {
+		files: files.map(
+			([x, y, path, originalPath]) =>
+				new GitStatusFile(
+					fileChangesRepoPath,
+					x,
+					y,
+					path,
+					Uri.file(`${fileChangesRepoPath}/${path}`),
+					originalPath,
+				),
+		),
+	} as unknown as GitStatus;
+}
+
+suite('getStashPathsForFileChanges', () => {
+	function noStatus(): Promise<GitStatus | undefined> {
+		return Promise.reject(new Error('status should not be read'));
+	}
+
+	test('staged rename row stashes both paths', async () => {
+		const paths = await getStashPathsForFileChanges([row('new.txt', 'R', true, 'old.txt')], () =>
+			Promise.resolve(statusOf(['R', '.', 'new.txt', 'old.txt'])),
+		);
+
+		assert.deepStrictEqual(paths, ['new.txt', 'old.txt']);
+	});
+
+	test('status file of a renamed and modified file stashes both paths', async () => {
+		const paths = await getStashPathsForFileChanges(
+			[{ path: 'new.txt', originalPath: 'old.txt', status: 'R', indexStatus: 'R', workingTreeStatus: 'M' }],
+			() => Promise.resolve(statusOf(['R', 'M', 'new.txt', 'old.txt'])),
+		);
+
+		assert.deepStrictEqual(paths, ['new.txt', 'old.txt']);
+	});
+
+	test('staged rename whose original path holds a new untracked file stashes only the new path', async () => {
+		const paths = await getStashPathsForFileChanges([row('new.txt', 'R', true, 'old.txt')], () =>
+			Promise.resolve(statusOf(['R', '.', 'new.txt', 'old.txt'], ['?', '?', 'old.txt'])),
+		);
+
+		assert.deepStrictEqual(paths, ['new.txt']);
+	});
+
+	test('staged copy row stashes only the copy', async () => {
+		const paths = await getStashPathsForFileChanges([row('copy.txt', 'C', true, 'src.txt')], () =>
+			Promise.resolve(statusOf(['C', '.', 'copy.txt', 'src.txt'])),
+		);
+
+		assert.deepStrictEqual(paths, ['copy.txt']);
+	});
+
+	test('rows without a rename stash only their own paths', async () => {
+		const paths = await getStashPathsForFileChanges(
+			[row('b.txt', 'M', true), row('c.txt', 'M', false), row('d.txt', '?', false)],
+			noStatus,
+		);
+
+		assert.deepStrictEqual(paths, ['b.txt', 'c.txt', 'd.txt']);
+	});
+
+	test('unstaged row of a renamed and modified file stashes both paths', async () => {
+		const paths = await getStashPathsForFileChanges([row('new.txt', 'M', false, 'old.txt')], () =>
+			Promise.resolve(statusOf(['R', 'M', 'new.txt', 'old.txt'])),
+		);
+
+		assert.deepStrictEqual(paths, ['new.txt', 'old.txt']);
+	});
+
+	test('unstaged row of a copied and modified file stashes only the copy', async () => {
+		const paths = await getStashPathsForFileChanges([row('copy.txt', 'M', false, 'src.txt')], () =>
+			Promise.resolve(statusOf(['C', 'M', 'copy.txt', 'src.txt'])),
+		);
+
+		assert.deepStrictEqual(paths, ['copy.txt']);
+	});
+
+	test('both rows of a mixed rename stash each path once', async () => {
+		const paths = await getStashPathsForFileChanges(
+			[row('new.txt', 'R', true, 'old.txt'), row('new.txt', 'M', false, 'old.txt')],
+			() => Promise.resolve(statusOf(['R', 'M', 'new.txt', 'old.txt'])),
+		);
+
+		assert.deepStrictEqual(paths, ['new.txt', 'old.txt']);
 	});
 });
