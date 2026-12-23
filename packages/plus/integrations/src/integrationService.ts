@@ -227,6 +227,10 @@ import type {
 import type { Integration, IntegrationBase, IntegrationById } from './models/integration.js';
 import type {
 	CaptureRelationshipCurrency,
+	IssueLinksOptions,
+	IssueLinksResult,
+	IssueLinkWriteOptions,
+	IssueLinkWriteResult,
 	IssueRelationshipConnection,
 	IssueRelationshipsOptions,
 	IssueRelationshipsResult,
@@ -2638,6 +2642,34 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		return target.ok
 			? target.integration.writeIssueRelationship(input, target.isCurrent, captureCurrency)
+			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
+	}
+
+	async getIssueLinks(
+		options: IssueLinksOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueLinksResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = structuredClone(options);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.getIssueLinks(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async writeIssueLink(
+		options: IssueLinkWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueLinkWriteResult> {
+		if (options == null) {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false, outcome: 'not-sent' };
+		}
+
+		const input = structuredClone(options);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.writeIssueLink(input, target.isCurrent, captureCurrency)
 			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
 	}
 

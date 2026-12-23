@@ -314,6 +314,11 @@ export type {
 } from './models/workItemWrites.js';
 export type {
 	CaptureRelationshipCurrency,
+	IssueLinkRelation,
+	IssueLinksOptions,
+	IssueLinksResult,
+	IssueLinkWriteOptions,
+	IssueLinkWriteResult,
 	IssueRelationshipsOptions,
 	IssueRelationshipsResult,
 	IssueRelationshipWriteOptions,

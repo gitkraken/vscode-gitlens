@@ -405,7 +405,10 @@ export class ProvidersApi implements Disposable {
 	private readonly providers: Providers;
 	private readonly request: ProviderRequestFunction;
 	private readonly github: GitHub;
-	readonly githubRelationships: Pick<GitHub, 'getIssueRelationships' | 'writeIssueRelationship'>;
+	readonly githubRelationships: Pick<
+		GitHub,
+		'getIssueRelationships' | 'writeIssueRelationship' | 'getIssueLinks' | 'writeIssueLink'
+	>;
 	private azureRestApi: AzureDevOps;
 	private azureServerDiscoveryApi: AzureDevOps;
 	private readonly disposable: Disposable | undefined;
@@ -422,6 +425,12 @@ export class ProvidersApi implements Disposable {
 			getIssueRelationships: (input, options) => providerApis.github.getIssueRelationships(input, options),
 			writeIssueRelationship: (input, options) =>
 				providerApis.github.writeIssueRelationship(
+					input,
+					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
+				),
+			getIssueLinks: (input, options) => providerApis.github.getIssueLinks(input, options),
+			writeIssueLink: (input, options) =>
+				providerApis.github.writeIssueLink(
 					input,
 					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
 				),

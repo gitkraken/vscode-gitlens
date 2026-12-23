@@ -164,6 +164,10 @@ import type {
 } from './models/gitlabMergeRequestWrites.js';
 import type {
 	CaptureRelationshipCurrency,
+	IssueLinksOptions,
+	IssueLinksResult,
+	IssueLinkWriteOptions,
+	IssueLinkWriteResult,
 	IssueRelationshipsOptions,
 	IssueRelationshipsResult,
 	IssueRelationshipWriteOptions,
@@ -1552,6 +1556,18 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueRelationshipWriteResult>;
+	/** Read one page of the issues a GitHub.com issue is blocked by, blocking or related to. */
+	getIssueLinks(
+		options: IssueLinksOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueLinksResult>;
+	/** Add or remove one directed dependency or one symmetric related link with one mutation. */
+	writeIssueLink(
+		options: IssueLinkWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueLinkWriteResult>;
 	listGitHubIssueAssignableUsers(
 		options: GitHubIssueAssignableUsersOptions,
 		isHostSessionCurrent?: () => boolean,

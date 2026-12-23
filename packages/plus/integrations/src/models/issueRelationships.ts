@@ -1,9 +1,14 @@
 import type {
+	GitHubGetIssueLinksInput,
 	GitHubGetIssueRelationshipsInput,
+	GitHubIssueLinkRelation,
+	GitHubIssueLinksResult,
 	GitHubIssueRelationshipFailure,
 	GitHubIssueRelationshipPin,
 	GitHubIssueRelationshipReceipt,
 	GitHubIssueRelationshipsResult,
+	GitHubWriteIssueLinkInput,
+	GitHubWriteIssueLinkResult,
 	GitHubWriteIssueRelationshipInput,
 	GitHubWriteIssueRelationshipResult,
 } from '@gitkraken/provider-apis/providers';
@@ -37,3 +42,11 @@ export type IssueRelationshipWriteOptions = IssueRelationshipConnection &
 				))
 	);
 export type IssueRelationshipWriteResult = GitHubWriteIssueRelationshipResult;
+
+export type IssueLinkRelation = GitHubIssueLinkRelation;
+export type IssueLinksOptions = IssueRelationshipConnection & GitHubGetIssueLinksInput;
+export type IssueLinksResult =
+	| (Extract<GitHubIssueLinksResult, { ok: true }> & { connectionProof: string })
+	| IssueRelationshipFailure;
+export type IssueLinkWriteOptions = IssueRelationshipConnection & GitHubWriteIssueLinkInput;
+export type IssueLinkWriteResult = GitHubWriteIssueLinkResult;
