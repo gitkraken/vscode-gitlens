@@ -498,9 +498,13 @@ export class StashGitSubProvider implements GitStashSubProvider {
 		options: { includeUntracked?: boolean; keepIndex?: boolean } | undefined,
 		runOptions?: GitOperationRunOptions,
 	): Promise<void> {
-		const selected = new Set(selectedPaths);
-		const isSelected = (path: string): boolean => {
+		// KEEP: git reports paths composed on macOS, where a selected path can come decomposed
+		const normalize = isMac ? (path: string) => path.normalize('NFC') : (path: string) => path;
+		const selected = new Set(selectedPaths.map(normalize));
+		const isSelected = (gitPath: string): boolean => {
 			if (selected.has('')) return true;
+
+			const path = normalize(gitPath);
 
 			for (let i = path.indexOf('/'); i !== -1; i = path.indexOf('/', i + 1)) {
 				if (selected.has(path.substring(0, i))) return true;
