@@ -526,17 +526,32 @@ export class StashGitSubProvider implements GitStashSubProvider {
 			);
 		}
 
-		if (keepIndex) {
-			if (onlyStaged) {
-				await Promise.all(deletedPaths.map(p => unlink(join(repoPath, p)).catch(() => undefined)));
-			}
-			return;
+		if (keepIndex && onlyStaged) {
+			await Promise.all(deletedPaths.map(p => unlink(join(repoPath, p)).catch(() => undefined)));
 		}
 
 		try {
 			await refreshIndexAfter(this.indexRefresher, repoPath, async () => {
-				await this.git.run({ cwd: repoPath, ...runOptions, stdin: stdin }, 'reset', '-q', ...pathspecArgs);
-				if (deletedPaths.length) {
+				// SEE: git's read-cache.c `ie_modified` takes a size change as a modification without reading the file, so
+				// re-add the entries: the stash rewrote these files (with line-ending conversion) through another index
+				await this.git.run(
+					{ cwd: repoPath, ...runOptions, stdin: stdin },
+					'rm',
+					'--cached',
+					'-f',
+					'-q',
+					'-r',
+					'--ignore-unmatch',
+					...pathspecArgs,
+				);
+				await this.git.run(
+					{ cwd: repoPath, ...runOptions, stdin: stdin },
+					'reset',
+					'-q',
+					keepIndex ? indexTree : 'HEAD',
+					...pathspecArgs,
+				);
+				if (!keepIndex && deletedPaths.length) {
 					await this.runWithPaths(repoPath, ['checkout', 'HEAD'], deletedPaths);
 				}
 			});
