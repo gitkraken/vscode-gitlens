@@ -217,25 +217,29 @@ async function dispatchCli(
 	});
 	terminal.show();
 
-	// Launch the CLI bare. Multi-line argv is unreliable across shells; deliver the prompt
-	// via paste block once the TUI is ready. The CLI is started through the shell integration when there
-	// is one, whose end event is how its exit is known; without that there is no telling a live CLI from
-	// the shell it leaves behind, so the terminal is not kept and the prompt is pasted unchecked.
+	// Without shell integration there is no telling a live CLI from the shell it leaves behind,
+	// so the terminal is not kept and a paste goes in unchecked
 	const integration = await waitForShellIntegration(terminal, shellIntegrationWaitMs);
+	const launch =
+		prompt && descriptor.agent.name === 'claude-cli'
+			? await getLaunchWithPrompt(executable, terminal.state.shell ?? getShellType(env.shell), prompt)
+			: undefined;
 	if (integration == null) {
-		terminal.sendText(executable, true);
+		terminal.sendText(launch?.commandLine ?? executable, true);
 		if (!prompt) return;
 
 		await wait(defaultBootDelayMs);
+		if (launch != null) {
+			await wait(exitAfterPasteWaitMs);
+			launch.dispose();
+			return;
+		}
+
 		terminal.show();
 		pastePrompt(terminal, prompt);
 		return;
 	}
 
-	const launch =
-		prompt && descriptor.agent.name === 'claude-cli'
-			? await getLaunchWithPrompt(executable, terminal.state.shell, prompt)
-			: undefined;
 	const execution = integration.executeCommand(launch?.commandLine ?? executable);
 	if (sessionKey != null) {
 		watchCliSessions();
@@ -298,6 +302,15 @@ async function getLaunchWithPrompt(
 		return undefined;
 	}
 	return { commandLine: commandLine, dispose: () => void file.dispose() };
+}
+
+function getShellType(shellPath: string): string | undefined {
+	const name = shellPath
+		.split(/[\\/]/)
+		.pop()
+		?.replace(/\.exe$/i, '')
+		.toLowerCase();
+	return name === 'powershell' ? 'pwsh' : name || undefined;
 }
 
 export function getPromptFileCommandLine(
