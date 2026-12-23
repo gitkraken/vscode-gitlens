@@ -561,7 +561,7 @@ const errorToReasonMap = new Map<GitCommand, [RegExp, GitCommandToReasonMap[GitC
 		[
 			[GitErrors.stashConflictingStagedAndUnstagedLines, 'conflictingStagedAndUnstagedLines'],
 			[GitErrors.stashNothingToSave, 'nothingToSave'],
-			[GitErrors.stashSavedWorkingDirAndIndexState, 'conflictingStagedAndUnstagedLines'],
+			[GitErrors.stashSavedWorkingDirAndIndexState, 'workingTreeNotUpdated'],
 		],
 	],
 	[
