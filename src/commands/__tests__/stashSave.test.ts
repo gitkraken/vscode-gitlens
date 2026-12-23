@@ -521,7 +521,7 @@ suite('StashSave Helpers', () => {
 			assert.ok(result != null);
 			assert.deepStrictEqual(
 				result.uris?.map(u => u.fsPath),
-				['/mock/repo/new.txt', '/mock/repo/old.txt'],
+				[newUri.fsPath, Uri.file('/mock/repo/old.txt').fsPath],
 			);
 		});
 
