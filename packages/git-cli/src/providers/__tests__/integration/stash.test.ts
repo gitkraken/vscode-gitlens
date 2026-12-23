@@ -661,6 +661,33 @@ suite('StashSubProvider.saveStash', () => {
 		}
 	});
 
+	test('stashes a submodule with other files while .gitmodules has unstaged changes', async () => {
+		const r = createTestRepo();
+		const sub = createTestRepo();
+		const git = (...args: string[]) =>
+			execFileSync('git', args, { cwd: r.path, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
+		try {
+			addCommit(r.path, 'a.txt', 'a\n', 'add a.txt');
+			git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub.path, 'lib');
+			git('commit', '-q', '-m', 'add lib');
+
+			addCommit(join(r.path, 'lib'), 'b.txt', 'b\n', 'add b.txt');
+			git('add', 'lib');
+			writeFileSync(join(r.path, 'a.txt'), 'a\nchanged\n');
+			writeFileSync(join(r.path, '.gitmodules'), `${readFileSync(join(r.path, '.gitmodules'), 'utf-8')}# note\n`);
+
+			await r.provider.stash?.saveStash(r.path, 'submodule', [join(r.path, 'lib'), join(r.path, 'a.txt')], {
+				includeUntracked: true,
+			});
+
+			assert.strictEqual(git('status', '--porcelain'), ' M .gitmodules\n M lib\n');
+			assert.strictEqual(readFileSync(join(r.path, 'a.txt'), 'utf-8'), 'a\n');
+		} finally {
+			sub.cleanup();
+			r.cleanup();
+		}
+	});
+
 	test('brings a staged rename and deletion stashed with other files back staged on pop --index', async () => {
 		const r = createTestRepo();
 		const git = (...args: string[]) => execFileSync('git', args, { cwd: r.path, encoding: 'utf-8' });

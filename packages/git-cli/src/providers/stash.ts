@@ -398,7 +398,8 @@ export class StashGitSubProvider implements GitStashSubProvider {
 			),
 		);
 
-		const pathspecs = paths.map(p => `:(literal)${splitPath(p, repoPath)[0]}`);
+		const relativePaths = paths.map(p => splitPath(p, repoPath)[0]);
+		const pathspecs = relativePaths.map(p => `:(literal)${p}`);
 
 		const stdin = await this.git.supports('git:stash:push:stdin');
 
@@ -419,7 +420,7 @@ export class StashGitSubProvider implements GitStashSubProvider {
 		await this.stashSelectedPaths(
 			repoPath,
 			message,
-			pathspecs,
+			relativePaths,
 			deletedPaths,
 			{ ...options, stdin: stdin },
 			runOptions,
@@ -483,11 +484,12 @@ export class StashGitSubProvider implements GitStashSubProvider {
 	private async stashSelectedPaths(
 		repoPath: string,
 		message: string | undefined,
-		pathspecs: string[],
+		relativePaths: string[],
 		deletedPaths: string[],
 		options: { includeUntracked?: boolean; keepIndex?: boolean; onlyStaged?: boolean; stdin: boolean },
 		runOptions?: GitOperationRunOptions,
 	): Promise<void> {
+		const pathspecs = relativePaths.map(p => `:(literal)${p}`);
 		const deletedPathspecs = new Set(deletedPaths.map(p => `:(literal)${p}`));
 		const pushPathspecs = pathspecs.filter(p => !deletedPathspecs.has(p));
 		const onlyStaged = options.onlyStaged || !pushPathspecs.length;
@@ -535,14 +537,11 @@ export class StashGitSubProvider implements GitStashSubProvider {
 				// SEE: git's read-cache.c `ie_modified` takes a size change as a modification without reading the file, so
 				// re-add the entries: the stash rewrote these files (with line-ending conversion) through another index
 				await this.git.run(
-					{ cwd: repoPath, ...runOptions, stdin: stdin },
-					'rm',
-					'--cached',
-					'-f',
-					'-q',
-					'-r',
-					'--ignore-unmatch',
-					...pathspecArgs,
+					{ cwd: repoPath, ...runOptions, stdin: relativePaths.join('\0') },
+					'update-index',
+					'-z',
+					'--force-remove',
+					'--stdin',
 				);
 				await this.git.run(
 					{ cwd: repoPath, ...runOptions, stdin: stdin },
