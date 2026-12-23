@@ -446,7 +446,7 @@ jobs:
               if: ${{ !cancelled() && matrix.editor.id == 'vscode' }}
               run: >
                   node --test scripts/__tests__/e2eSummary.test.mjs scripts/__tests__/e2eBuildStamp.test.mjs
-                  scripts/__tests__/e2eProvisionVSCode.test.mjs
+                  scripts/__tests__/e2eProvisionVSCode.test.mjs scripts/__tests__/e2eTestQuality.test.mjs
 
             - name: Summarize E2E results
               if: ${{ !cancelled() }}
@@ -493,6 +493,31 @@ jobs:
                   retention-days: 14
                   if-no-files-found: ignore
 
+            # KEEP: always(), and `started` even without a report — it tells the sending job that this attempt tested this
+            # editor; otherwise a leg that broke early makes that job send the results of the previous attempt as new
+            - name: Collect the JUnit report for TestQuality
+              if: ${{ always() }}
+              continue-on-error: true
+              env:
+                  EDITOR_ID: ${{ matrix.editor.id }}
+              run: |
+                  dir="out/e2e-testquality/$EDITOR_ID-$RUNNER_OS-$GITHUB_RUN_ATTEMPT"
+                  mkdir -p "$dir"
+                  touch "$dir/started"
+                  for file in junit.xml summary.json; do
+                    if [ -f "out/e2e-report/$file" ]; then cp "out/e2e-report/$file" "$dir/"; fi
+                  done
+
+            - name: Upload the JUnit report for TestQuality
+              if: ${{ always() }}
+              continue-on-error: true
+              uses: actions/upload-artifact@v7
+              with:
+                  name: e2e-testquality-${{ matrix.editor.id }}-${{ github.run_attempt }}
+                  path: out/e2e-testquality/
+                  retention-days: 14
+                  if-no-files-found: ignore
+
             - name: Upload graph performance measurements
               if: ${{ !cancelled() && matrix.editor.id == 'vscode' }}
               uses: actions/upload-artifact@v7
@@ -501,6 +526,54 @@ jobs:
                   path: out/perf/commit-graph-browser-*.json
                   retention-days: 14
                   if-no-files-found: ignore
+
+    # KEEP: main only, so branch results don't mix with main's; this `if` does not protect the key — a branch can change it
+    e2e-testquality:
+        name: Send E2E results to TestQuality
+        needs: e2e-tests
+        runs-on: ubuntu-latest
+        if: >-
+            ${{ !cancelled() && needs.e2e-tests.result != 'skipped' && github.repository == 'gitkraken/vscode-gitlens'
+            && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+        continue-on-error: true
+        timeout-minutes: 20
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - name: Calc tools versions
+              id: tools-versions
+              run: |
+                  NODE_VERSION=$(jq -r '.engines.node | gsub("[^0-9.]"; "")' package.json)
+                  echo "node-version=$NODE_VERSION" >> $GITHUB_OUTPUT
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: ${{ steps.tools-versions.outputs.node-version }}
+
+            # KEEP: merge-multiple — without it a single matching artifact is unpacked with a different layout
+            - name: Download the JUnit reports
+              uses: actions/download-artifact@v8
+              with:
+                  pattern: e2e-testquality-*
+                  path: out/e2e-testquality/
+                  merge-multiple: true
+
+            - name: Send the results
+              if: ${{ !cancelled() }}
+              env:
+                  TESTQUALITY_API_KEY: ${{ secrets.TESTQUALITY_API_KEY }}
+                  TESTQUALITY_API_BASE_URL: ${{ vars.TESTQUALITY_API_BASE_URL }}
+                  TESTQUALITY_WEB_BASE_URL: ${{ vars.TESTQUALITY_WEB_BASE_URL }}
+                  TESTQUALITY_PROJECT_ID: ${{ vars.TESTQUALITY_PROJECT_ID }}
+                  TESTQUALITY_PLAN_ID_E2E: ${{ vars.TESTQUALITY_PLAN_ID_E2E }}
+                  TESTQUALITY_FOLDER_ID_E2E: ${{ vars.TESTQUALITY_FOLDER_ID_E2E }}
+              run: node scripts/e2eTestQuality.mjs out/e2e-testquality
 
     e2e-web:
         name: E2E Tests (VS Code for the Web)
