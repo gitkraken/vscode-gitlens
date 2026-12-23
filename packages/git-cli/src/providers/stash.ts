@@ -776,7 +776,6 @@ export class StashGitSubProvider implements GitStashSubProvider {
 							includeUntracked: options.includeUntracked,
 							keepIndex: keepIndex,
 							pathspecs: pushPathspecs,
-							stdin: options.stdin,
 						},
 				{ ...runOptions, env: { ...runOptions?.env, ...index.env } },
 			);
@@ -810,7 +809,6 @@ export class StashGitSubProvider implements GitStashSubProvider {
 			keepIndex?: boolean;
 			onlyStaged?: boolean;
 			pathspecs?: string[];
-			stdin?: boolean;
 		},
 		runOptions?: GitOperationRunOptions,
 	): Promise<void> {
@@ -859,22 +857,12 @@ export class StashGitSubProvider implements GitStashSubProvider {
 			params.push('-m', message);
 		}
 
-		let stdin: string | undefined;
-		if (options?.pathspecs?.length) {
-			if (options.stdin) {
-				stdin = options.pathspecs.join('\0');
-				params.push('--pathspec-from-file=-', '--pathspec-file-nul', '--');
-			} else {
-				params.push('--', ...options.pathspecs);
-			}
-		} else {
-			params.push('--');
-		}
+		params.push('--', ...(options?.pathspecs ?? []));
 
 		let nothingToSave = false;
 		try {
 			const result = await refreshIndexAfter(this.indexRefresher, repoPath, () =>
-				this.git.run({ cwd: repoPath, ...runOptions, stdin: stdin }, ...params),
+				this.git.run({ cwd: repoPath, ...runOptions }, ...params),
 			);
 			if (GitErrors.stashNothingToSave.test(result.stdout)) {
 				nothingToSave = true;
