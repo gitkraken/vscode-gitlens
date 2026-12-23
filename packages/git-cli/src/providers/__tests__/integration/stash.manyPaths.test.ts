@@ -164,6 +164,41 @@ suite('StashSubProvider.saveStash by path', () => {
 		assert.ok(!existsSync(join(repo.path, 'dir/u.txt')));
 	});
 
+	test('removes a selected untracked folder whole, its emptied folders included', async () => {
+		mkdirSync(join(repo.path, 'feat/sub'), { recursive: true });
+		writeFileSync(join(repo.path, 'feat/b.ts'), 'b\n');
+		writeFileSync(join(repo.path, 'feat/sub/a.ts'), 'a\n');
+
+		await repo.provider.stash?.saveStash(repo.path, 'feat', [join(repo.path, 'feat')], { includeUntracked: true });
+
+		assert.strictEqual(git(repo, 'status', '--porcelain'), '');
+		assert.ok(!existsSync(join(repo.path, 'feat')));
+		assert.strictEqual(git(repo, 'ls-tree', '-r', '--name-only', 'stash@{0}^3'), 'feat/b.ts\nfeat/sub/a.ts\n');
+	});
+
+	test('stashes a file removed from the index but kept on disk, restoring it from HEAD', async () => {
+		git(repo, 'rm', '-q', '--cached', 'a.txt');
+		writeFileSync(join(repo.path, 'a.txt'), 'changed\n');
+
+		await repo.provider.stash?.saveStash(repo.path, 'kept', [join(repo.path, 'a.txt')], {
+			includeUntracked: true,
+		});
+
+		assert.strictEqual(git(repo, 'status', '--porcelain'), '');
+		assert.strictEqual(readFileSync(join(repo.path, 'a.txt'), 'utf8'), 'base\n');
+		assert.strictEqual(git(repo, 'show', 'stash@{0}^3:a.txt'), 'changed\n');
+	});
+
+	test('names the branch, not a tag of the same name', async () => {
+		git(repo, 'checkout', '-q', '-b', 'v2');
+		git(repo, 'tag', 'v2');
+		writeFileSync(join(repo.path, 'a.txt'), 'changed\n');
+
+		await repo.provider.stash?.saveStash(repo.path, 'tagged', [join(repo.path, 'a.txt')]);
+
+		assert.strictEqual(git(repo, 'stash', 'list', '--format=%gs').trim(), 'On v2: tagged');
+	});
+
 	test('rejects a selection with nothing to save, leaving no stash entry', async () => {
 		writeFileSync(join(repo.path, 'b.txt'), 'changed\n');
 
@@ -172,5 +207,32 @@ suite('StashSubProvider.saveStash by path', () => {
 		);
 		assert.strictEqual(git(repo, 'stash', 'list'), '');
 		assert.strictEqual(git(repo, 'status', '--porcelain'), ' M b.txt\n');
+	});
+});
+
+suite('StashSubProvider.saveStash by path without an identity', () => {
+	let repo: TestRepo;
+
+	setup(() => {
+		repo = createTestRepo({ gitOptions: { env: { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } } });
+		writeFileSync(join(repo.path, 'a.txt'), 'base\n');
+		git(repo, 'add', '-A');
+		git(repo, 'commit', '-q', '-m', 'baseline');
+		git(repo, 'config', '--unset', 'user.name');
+		git(repo, 'config', '--unset', 'user.email');
+		git(repo, 'config', 'user.useConfigOnly', 'true');
+	});
+
+	teardown(() => {
+		repo.cleanup();
+	});
+
+	test("falls back to git stash's own identity, as git does", async () => {
+		writeFileSync(join(repo.path, 'a.txt'), 'changed\n');
+
+		await repo.provider.stash?.saveStash(repo.path, 'anonymous', [join(repo.path, 'a.txt')]);
+
+		assert.strictEqual(git(repo, 'status', '--porcelain'), '');
+		assert.strictEqual(git(repo, 'log', '-1', '--format=%an <%ae>', 'stash@{0}').trim(), 'git stash <git@stash>');
 	});
 });
