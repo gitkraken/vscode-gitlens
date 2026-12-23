@@ -66,6 +66,34 @@ suite('StashSubProvider.saveStash by literal path (#6744)', () => {
 		assert.strictEqual(git(repo, 'stash', 'show', '--name-only', 'stash@{0}'), `${bracketFile}\n`);
 	});
 
+	test('stashes a staged deletion whose path holds brackets without unstaging the files they match', async () => {
+		git(repo, 'rm', '-q', bracketFile);
+		write(repo, globMatch, 'staged\n');
+		git(repo, 'add', globMatch);
+		write(repo, 'other.txt', 'unstaged\n');
+
+		await repo.provider.stash?.saveStash(repo.path, 'brackets', [
+			join(repo.path, bracketFile),
+			join(repo.path, 'other.txt'),
+		]);
+
+		assert.strictEqual(git(repo, 'status', '--porcelain'), `M  ${globMatch}\n`);
+		assert.strictEqual(read(repo, bracketFile), 'base\n');
+		assert.strictEqual(
+			git(
+				repo,
+				'diff',
+				'--name-status',
+				'stash@{0}^1',
+				'stash@{0}',
+				'--',
+				`:(literal)${bracketFile}`,
+				'other.txt',
+			),
+			`D\t${bracketFile}\nM\tother.txt\n`,
+		);
+	});
+
 	test('stashes files named with a leading dash, a space and non-ASCII characters', async () => {
 		const names = ['-dash.txt', 'with space.txt', 'ünïcødé.txt'];
 		for (const name of names) {

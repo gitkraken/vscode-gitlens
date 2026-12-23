@@ -1,6 +1,9 @@
-import type { Uri } from 'vscode';
-import { l10n, window } from 'vscode';
+import { l10n, Uri, window } from 'vscode';
 import { undefinedOnGitWarning } from '@gitlens/git/errors.js';
+import type { GitFile } from '@gitlens/git/models/file.js';
+import { GitFileIndexStatus } from '@gitlens/git/models/fileStatus.js';
+import type { GitStatus } from '@gitlens/git/models/status.js';
+import { splitPath } from '@gitlens/utils/path.js';
 import type { ScmResource } from '../@types/vscode.git.resources.d.js';
 import { ScmResourceGroupType, ScmStatus } from '../@types/vscode.git.resources.enums.js';
 import type { Container } from '../container.js';
@@ -45,7 +48,11 @@ export class StashSaveCommand extends GlCommandBase {
 		if (isCommandContextViewNodeHasFile(context)) {
 			args = { ...args };
 			args.repoPath = context.node.file.repoPath ?? context.node.repoPath;
-			args.uris = [GitUri.fromFile(context.node.file, args.repoPath)];
+			const repoPath = args.repoPath;
+			const paths = await getStashPathsForFileChanges([context.node.file], () =>
+				this.container.git.getRepositoryService(repoPath).status.getStatus(),
+			);
+			args.uris = paths.map(p => GitUri.fromFile(p, repoPath));
 		} else if (isCommandContextViewNodeHasRepository(context)) {
 			args = { ...args };
 			args.repoPath = context.node.repo.path;
@@ -107,6 +114,36 @@ export class StashSaveCommand extends GlCommandBase {
 	}
 }
 
+export function getStashPathsForFile(file: GitFile & { readonly staged?: boolean }): string[] {
+	const indexStatus = file.indexStatus ?? (file.staged ? file.status : undefined);
+	return indexStatus === GitFileIndexStatus.Renamed && file.originalPath
+		? [file.path, file.originalPath]
+		: [file.path];
+}
+
+export async function getStashPathsForFileChanges(
+	files: readonly (GitFile & { readonly staged?: boolean })[],
+	getStatus: () => Promise<GitStatus | undefined>,
+): Promise<string[]> {
+	// KEEP: only status shows the index side of an unstaged rename row, or an untracked file in a rename's source path
+	const status = files.some(f => f.originalPath != null) ? await getStatus() : undefined;
+	const untracked = new Set(status?.files.filter(s => s.status === '?').map(s => s.path));
+
+	const paths = new Set<string>();
+	for (const f of files) {
+		const indexStatus =
+			f.indexStatus == null && !f.staged && f.originalPath != null
+				? status?.files.find(s => s.path === f.path)?.indexStatus
+				: f.indexStatus;
+		for (const p of getStashPathsForFile({ ...f, indexStatus: indexStatus })) {
+			if (p === f.originalPath && untracked.has(p)) continue;
+
+			paths.add(p);
+		}
+	}
+	return [...paths];
+}
+
 export async function getStashSaveArgsForScmStates(
 	container: Container,
 	context: CommandScmStatesContext,
@@ -122,12 +159,6 @@ export async function getStashSaveArgsForScmStates(
 
 	for (const resource of context.scmResourceStates as ScmResource[]) {
 		uris.push(resource.resourceUri);
-		if (
-			resource.original != null &&
-			(resource.type === ScmStatus.INDEX_RENAMED || resource.type === ScmStatus.INTENT_TO_RENAME)
-		) {
-			uris.push(resource.original);
-		}
 
 		if (resource.type === ScmStatus.UNTRACKED) {
 			selectedUntracked++;
@@ -195,8 +226,35 @@ export async function getStashSaveArgsForScmStates(
 	}
 	args.includeUntracked = Boolean(selectedUntracked);
 
-	args.uris = uris;
+	args.uris = [...uris, ...getScmRenameOriginalUris(context.scmResourceStates, status, repo?.path)];
 	return args;
+}
+
+function getScmRenameOriginalUris(
+	resources: readonly ScmResource[],
+	status: GitStatus | undefined,
+	repoPath: string | undefined,
+): Uri[] {
+	const files = new Map(status?.files.map(f => [f.path, f]));
+	const originals = new Map<string, Uri>();
+	for (const resource of resources) {
+		let original =
+			resource.type === ScmStatus.INDEX_RENAMED || resource.type === ScmStatus.INTENT_TO_RENAME
+				? resource.original
+				: undefined;
+		if (original == null && repoPath != null) {
+			const file = files.get(splitPath(resource.resourceUri.fsPath, repoPath)[0]);
+			if (file?.indexStatus === GitFileIndexStatus.Renamed && file.originalPath) {
+				original = Uri.joinPath(Uri.file(repoPath), file.originalPath);
+			}
+		}
+		if (original == null) continue;
+
+		if (repoPath != null && files.get(splitPath(original.fsPath, repoPath)[0])?.status === '?') continue;
+
+		originals.set(original.fsPath, original);
+	}
+	return [...originals.values()];
 }
 
 export async function getStashSaveArgsForScmGroups(
