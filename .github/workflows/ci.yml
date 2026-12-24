@@ -528,13 +528,30 @@ jobs:
                   if-no-files-found: ignore
 
     # KEEP: main only, so branch results don't mix with main's; this `if` does not protect the key — a branch can change it
-    e2e-testquality:
-        name: Send E2E results to TestQuality
+    e2e-attempt:
+        name: Record the E2E attempt
         needs: e2e-tests
         runs-on: ubuntu-latest
         if: >-
             ${{ !cancelled() && needs.e2e-tests.result != 'skipped' && github.repository == 'gitkraken/vscode-gitlens'
             && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+        continue-on-error: true
+        timeout-minutes: 5
+        permissions: {}
+        outputs:
+            tested: ${{ steps.attempt.outputs.tested }}
+        steps:
+            # KEEP: a job of its own — a re-run of any E2E job runs it again, and a re-run of only the sending job keeps its
+            # output, so the script can tell a lost report from results it may send again
+            - name: Record the attempt
+              id: attempt
+              run: echo "tested=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+    e2e-testquality:
+        name: Send E2E results to TestQuality
+        needs: [e2e-tests, e2e-attempt]
+        runs-on: ubuntu-latest
+        if: ${{ !cancelled() && needs.e2e-attempt.result != 'skipped' }}
         continue-on-error: true
         timeout-minutes: 20
         permissions:
@@ -567,6 +584,7 @@ jobs:
             # KEEP: no `if` — after a failed download the script would send the reports of an earlier attempt as this one's
             - name: Send the results
               env:
+                  E2E_TESTED_ATTEMPT: ${{ needs.e2e-attempt.outputs.tested }}
                   TESTQUALITY_API_KEY: ${{ secrets.TESTQUALITY_API_KEY }}
                   TESTQUALITY_API_BASE_URL: ${{ vars.TESTQUALITY_API_BASE_URL }}
                   TESTQUALITY_WEB_BASE_URL: ${{ vars.TESTQUALITY_WEB_BASE_URL }}

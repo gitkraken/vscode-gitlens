@@ -330,14 +330,15 @@ function listReports(root) {
 /**
  * @param {string} root
  * @param {number} attempt
+ * @param {number} tested
  * @returns {ReportSource[]}
  */
-export function findReports(root, attempt) {
+export function findReports(root, attempt, tested) {
 	const sources = listReports(root);
 
 	// KEEP: "Re-run failed jobs" runs only some editors again — sending the others too would duplicate their results
-	const current = sources.filter(s => s.attempt === attempt);
-	if (current.length > 0) return current;
+	const latest = sources.filter(s => s.attempt === tested);
+	if (tested === attempt || latest.length === 0) return latest;
 
 	return sources.filter((s, i) => s.editor !== sources[i - 1]?.editor || s.os !== sources[i - 1]?.os);
 }
@@ -493,17 +494,21 @@ async function main(argv, env) {
 	};
 
 	const settings = dryRun ? undefined : settingsProblem(env);
-	const reports = settings ? [] : findReports(root, Number(env.GITHUB_RUN_ATTEMPT ?? '1'));
+	const attempt = Number(env.GITHUB_RUN_ATTEMPT ?? '1');
+	const tested = Number(env.E2E_TESTED_ATTEMPT ?? attempt);
+	const reports = settings ? [] : findReports(root, attempt, tested);
 	if (settings) {
 		warn(`Nothing was sent to TestQuality — ${settings}`);
+	} else if (!tested) {
+		warn('Nothing was sent to TestQuality — it is unknown which attempt ran the E2E tests');
 	} else if (reports.length === 0) {
-		warn('Nothing was sent to TestQuality — no E2E reports found');
+		warn(`Nothing was sent to TestQuality — attempt ${tested} left no E2E reports`);
 	}
 
 	const picked = new Set(reports.map(s => `${s.editor} ${s.os}`));
 	const others = reports.length > 0 ? listReports(root).filter(s => !picked.has(`${s.editor} ${s.os}`)) : [];
 	for (const editor of new Set(others.map(s => s.editor))) {
-		note('➖', `${editor}: not tested in this attempt, so its earlier results are not sent again`);
+		note('➖', `${editor}: no report from this attempt, so its earlier results are not sent again`);
 	}
 
 	for (const source of reports) {

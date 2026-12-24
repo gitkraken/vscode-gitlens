@@ -298,15 +298,17 @@ test('counts summary entries that match no test', () => {
 	assert.equal(countCases(cases).flaky, 0);
 });
 
-test('picks the editors this attempt tested, or the newest ones when it tested none', async () => {
+test('picks the editors this attempt tested, or the newest ones when only the sending is re-run', async () => {
 	await withReports(
 		async root => {
-			const names = (/** @type {number} */ attempt) =>
-				findReports(root, attempt).map(s => `${s.editor} ${s.os} ${s.attempt}`);
-			assert.deepEqual(names(1), ['positron Linux 1', 'vscode Linux 1']);
-			assert.deepEqual(names(2), ['positron Linux 2']);
-			assert.deepEqual(names(3), ['positron Linux 2', 'vscode Linux 1']);
-			assert.deepEqual(findReports(join(root, 'none'), 1), []);
+			const names = (/** @type {number} */ attempt, /** @type {number} */ tested) =>
+				findReports(root, attempt, tested).map(s => `${s.editor} ${s.os} ${s.attempt}`);
+			assert.deepEqual(names(1, 1), ['positron Linux 1', 'vscode Linux 1']);
+			assert.deepEqual(names(2, 2), ['positron Linux 2']);
+			assert.deepEqual(names(3, 2), ['positron Linux 2', 'vscode Linux 1']);
+			assert.deepEqual(names(3, 3), []);
+			assert.deepEqual(names(4, 3), []);
+			assert.deepEqual(findReports(join(root, 'none'), 1, 1), []);
 		},
 		{
 			'vscode-Linux-1/junit.xml': report,
@@ -330,8 +332,8 @@ test('an editor that broke before its report gets a warning, and nobody is sent 
 						/^::warning title=TestQuality::positron: not sent — its E2E job left no readable/m,
 					);
 					assert.match(page, /⚠️ positron: not sent/);
-					assert.match(page, /➖ vscode: not tested in this attempt/);
-					assert.match(page, /➖ windsurf: not tested in this attempt/);
+					assert.match(page, /➖ vscode: no report from this attempt/);
+					assert.match(page, /➖ windsurf: no report from this attempt/);
 					assert.doesNotMatch(page, /➖ positron|✅/);
 				},
 				{
@@ -342,6 +344,42 @@ test('an editor that broke before its report gets a warning, and nobody is sent 
 				},
 			),
 	);
+});
+
+for (const { name, attempt, tested, expected } of [
+	{ name: 'tested again without a trace', attempt: '2', tested: '2', expected: /attempt 2 left no E2E reports/ },
+	{ name: 'lost, then only the sending is re-run', attempt: '3', tested: '2', expected: /attempt 2 left no E2E/ },
+	{ name: 'at an unknown attempt', attempt: '2', tested: '', expected: /unknown which attempt ran the E2E tests/ },
+]) {
+	test(`earlier reports are not sent as new: E2E ${name}`, async () => {
+		await withServer(
+			(_, response) => response.end('{"run_id":1}'),
+			(env, requests) =>
+				withReports(
+					async root => {
+						const { code, page } = await run(root, {
+							...env,
+							GITHUB_RUN_ATTEMPT: attempt,
+							E2E_TESTED_ATTEMPT: tested,
+						});
+						assert.equal(code, 0);
+						assert.equal(requests.length, 0);
+						assert.match(page, /⚠️ Nothing was sent to TestQuality/);
+						assert.match(page, expected);
+					},
+					{ 'vscode-Linux-1/junit.xml': report, 'positron-Linux-1/junit.xml': report },
+				),
+		);
+	});
+}
+
+test('the script learns the tested attempt from a job that is re-run with the E2E jobs only', async () => {
+	const { jobs } = parse(await readFile(resolve(import.meta.dirname, '../../.github/workflows/ci.yml'), 'utf8'));
+	assert.equal(jobs['e2e-attempt'].needs, 'e2e-tests');
+	assert.equal(jobs['e2e-attempt'].outputs.tested, '${{ steps.attempt.outputs.tested }}');
+	assert.ok(jobs['e2e-testquality'].needs.includes('e2e-attempt'));
+	const send = jobs['e2e-testquality'].steps.at(-1);
+	assert.equal(send.env.E2E_TESTED_ATTEMPT, '${{ needs.e2e-attempt.outputs.tested }}');
 });
 
 test('the workflow does not send after a failed download, which can leave only the reports of earlier attempts', async () => {
@@ -379,6 +417,7 @@ test('re-running only the sending job sends the last reports, linked to the atte
 				const { page } = await run(root, {
 					...env,
 					GITHUB_RUN_ATTEMPT: '2',
+					E2E_TESTED_ATTEMPT: '1',
 					GITHUB_EVENT_NAME: 'workflow_dispatch',
 				});
 				assert.equal(requests.length, 1);
