@@ -89,6 +89,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Fixes the status bar blame repeatedly showing "Unable to get absolute uri ... Base path '' must be an absolute path" while editing a file that was opened before its repository was found ([#6667](https://github.com/gitkraken/vscode-gitlens/issues/6667)) &mdash; thanks to [PR #6668](https://github.com/gitkraken/vscode-gitlens/pull/6668) by Cirus Thenter ([@cirusthenter](https://github.com/cirusthenter))
 - Fixes GitLens silently failing when Git can't be found or used &mdash; blame, history and repositories disappeared without explanation; GitLens now shows the error, and setting `git.path` to a working Git restores everything without reloading the window ([#6343](https://github.com/gitkraken/vscode-gitlens/issues/6343))
 - Fixes staging and unstaging from views, _Inspect_ and the _Commit Graph_ failing silently when another Git process (such as an AI agent) holds the repository's index lock &mdash; GitLens now waits longer for the lock, then shows an error with a _Retry_ action, and the _Commit Graph_'s checkbox no longer stays flipped after a failed stage ([#6352](https://github.com/gitkraken/vscode-gitlens/issues/6352))
 - Fixes GitLens showing a cherry-pick, merge, revert or rebase as still in progress after it finished cleanly, until the repository was reopened, and a rebase paused by Git's apply backend showing as step 0 of 0
