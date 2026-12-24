@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { test } from 'node:test';
+import { parse } from 'yaml';
 import { cleanReason, countCases, findReports, markFromSummary, parseJunit, toCleanJunit } from '../e2eTestQuality.mjs';
 
 const script = resolve(import.meta.dirname, '../e2eTestQuality.mjs');
@@ -341,6 +342,17 @@ test('an editor that broke before its report gets a warning, and nobody is sent 
 				},
 			),
 	);
+});
+
+test('the workflow does not send after a failed download, which can leave only the reports of earlier attempts', async () => {
+	const workflow = parse(await readFile(resolve(import.meta.dirname, '../../.github/workflows/ci.yml'), 'utf8'));
+	/** @type {Record<string, unknown>[]} */
+	const steps = workflow.jobs['e2e-testquality'].steps;
+	const download = steps.findIndex(s => String(s.uses).startsWith('actions/download-artifact@'));
+	const send = steps.findIndex(s => String(s.run).includes('scripts/e2eTestQuality.mjs'));
+	assert.ok(download >= 0 && send > download);
+	assert.equal(steps[download]['continue-on-error'], undefined);
+	assert.equal(steps[send].if, undefined);
 });
 
 test('an editor without a report is named next to the ones that were sent', async () => {

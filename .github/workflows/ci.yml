@@ -564,8 +564,8 @@ jobs:
                   path: out/e2e-testquality/
                   merge-multiple: true
 
+            # KEEP: no `if` — after a failed download the script would send the reports of an earlier attempt as this one's
             - name: Send the results
-              if: ${{ !cancelled() }}
               env:
                   TESTQUALITY_API_KEY: ${{ secrets.TESTQUALITY_API_KEY }}
                   TESTQUALITY_API_BASE_URL: ${{ vars.TESTQUALITY_API_BASE_URL }}
