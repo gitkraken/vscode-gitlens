@@ -166,7 +166,7 @@ for those. Build first (`pnpm run bundle`, or at least the webworker extension p
 webviews). The first run downloads VS Code for the Web into `.vscode-test-web`. Chromium comes from
 `pnpm exec playwright install chromium-headless-shell`. Each run writes `out/web-smoke/`: `summary.txt`,
 `summary.json`, `console.log` (extension host and browser console), plus `failure.png` when it fails. CI runs it only
-with the manually dispatched E2E run (`e2e-web` job), not on PRs, and uploads that folder when the job fails. When a
+with a dispatched or nightly E2E run (`e2e-web` job), not on PRs, and uploads that folder when the job fails. When a
 change removes web commands, lower `minRegisteredCommands` in the test.
 
 ### Graph bundle budget
@@ -381,8 +381,9 @@ Two side effects to know about:
 In CI, `@signed-in` specs run only in the `e2e-signed-in` job of `ci.yml`; the regular e2e legs run with
 `--grep-invert @signed-in` and hold no credentials. The job:
 
-- starts only on a manual dispatch from `main`, and only once the repository variable `E2E_SIGNED_IN` is `true` (a
-  repository variable, not an Environment one: the job's `if` is evaluated before the Environment is attached);
+- starts only on `main`, on a manual dispatch or in the [nightly run](#nightly-e2e-run), and only once the repository
+  variable `E2E_SIGNED_IN` is `true` (a repository variable, not an Environment one: the job's `if` is evaluated before
+  the Environment is attached);
 - takes its secrets from the `e2e-staging` Environment, whose deployments are limited to `main`:
   `GK_E2E_ACCESS_TOKEN_COOKIE` (the staging test account's `stagingAccessToken`), a Cloudflare Access service token
   (`GK_E2E_CF_ACCESS_CLIENT_ID` / `GK_E2E_CF_ACCESS_CLIENT_SECRET`), `GK_E2E_GITHUB_TOKEN`, read-only on the
@@ -470,6 +471,15 @@ A CI run keeps the trace of every failed attempt (`trace: 'retain-on-failure'`),
 Each regular E2E job uploads the reports as `playwright-report-<editor>` and the summary as `e2e-summary-<editor>`, for 14 days. The signed-in job uploads only `e2e-summary-signed-in`, after the secret scan.
 
 To summarize a local run the same way, set `CI=1` (`$env:CI = '1'` in PowerShell), run `pnpm run test:e2e …`, then `node scripts/e2eSummary.mjs out/e2e-report/results.json`.
+
+### Nightly E2E run
+
+`ci.yml` also starts every day at 01:37 UTC on the latest `main` commit, and GitHub can start it late. The run is named "Nightly E2E" in the Actions list. It runs three of the E2E jobs of a manual dispatch from `main`: VS Code, the web smoke test and, while `E2E_SIGNED_IN` is `true`, the signed-in job. Windsurf and Positron run only on a manual dispatch. Every job runs on Linux (`ubuntu-latest`), so neither the nightly nor a dispatch covers Windows or macOS. The `@cli-insiders` specs stay off, and the build, unit and integration jobs are skipped, because the push to `main` already ran them on that commit. A commit that was tested the night before is tested again: a result that changes on the same commit points to a flaky test, a new editor build or an outside service.
+
+- **Turn it on or off**: the repository variable `E2E_NIGHTLY`. Only `true` (any letter case) turns the nightly on; with any other value, or none, every job is skipped (the run still shows in the list, as skipped). To keep the nightly but stop its sign-ins, unset `E2E_SIGNED_IN`, which also turns the signed-in job off for manual dispatches.
+- **Who reads it**: QA, every working morning: the failed and flaky tests in the run's summaries. GitHub itself notifies only the user who last changed the cron line or, once a disabled workflow is enabled again, the user who enabled it.
+- **Overlap**: a manual dispatch and the nightly can run side by side; only their signed-in jobs wait for each other. GitHub keeps one waiting job per group, so a third signed-in job cancels the one that waits.
+- **If it stops**: GitHub disables scheduled workflows in a public repository after 60 days without repository activity. Enable the CI workflow again from the Actions tab.
 
 ### Editor downloads and the bundle under test in CI
 

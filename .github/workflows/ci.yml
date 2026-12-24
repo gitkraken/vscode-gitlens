@@ -1,5 +1,7 @@
 name: CI
 
+run-name: ${{ github.event_name == 'schedule' && 'Nightly E2E' || '' }}
+
 on:
     push:
         branches:
@@ -17,12 +19,14 @@ on:
                 description: 'Also run the opt-in GK CLI insiders-channel E2E specs (@cli-insiders)'
                 type: boolean
                 default: false
+    schedule:
+        - cron: '37 1 * * *'
 
 jobs:
     build:
         name: Format, Typecheck, Lint, & Build
         runs-on: ubuntu-latest
-        if: ${{ !github.event.pull_request.draft || github.run_attempt != '1' }}
+        if: ${{ github.event_name != 'schedule' && (!github.event.pull_request.draft || github.run_attempt != '1') }}
         timeout-minutes: 10
         steps:
             - name: Checkout
@@ -84,7 +88,7 @@ jobs:
     unit-tests:
         name: Unit Tests
         runs-on: ubuntu-latest
-        if: ${{ !github.event.pull_request.draft || github.run_attempt != '1' }}
+        if: ${{ github.event_name != 'schedule' && (!github.event.pull_request.draft || github.run_attempt != '1') }}
         timeout-minutes: 15
         steps:
             - name: Checkout
@@ -155,7 +159,7 @@ jobs:
     integration-tests:
         name: Integration Tests
         runs-on: ubuntu-latest
-        if: ${{ !github.event.pull_request.draft || github.run_attempt != '1' }}
+        if: ${{ github.event_name != 'schedule' && (!github.event.pull_request.draft || github.run_attempt != '1') }}
         timeout-minutes: 10
         steps:
             - name: Checkout
@@ -192,7 +196,7 @@ jobs:
     derive-matrix:
         name: Derive editor matrix
         runs-on: ubuntu-latest
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.repository == 'gitkraken/vscode-gitlens' && vars.E2E_NIGHTLY == 'true') }}
         timeout-minutes: 5
         outputs:
             editors: ${{ steps.gen.outputs.editors }}
@@ -211,14 +215,17 @@ jobs:
               with:
                   node-version: ${{ steps.tools-versions.outputs.node-version }}
 
-            # Single source of truth for the editor matrix is tests/e2e/editors.ts; read it directly
-            # (Node strips the TS types) so the CI matrix never drifts from the Playwright projects.
-            # `ciEditors` is `editors` minus login-walled forks (e.g. Cursor) that can't run in CI —
-            # the exclusion lives in the registry, not here, so this step stays a dumb serializer.
+            # KEEP: an empty list must fail here, or the E2E job is skipped silently
             - name: Generate matrix
               id: gen
               run: |
-                  editors=$(node --experimental-strip-types -e "import('./tests/e2e/editors.ts').then(m => console.log(JSON.stringify(m.ciEditors)))")
+                  editors=$(node --experimental-strip-types -e "
+                    import('./tests/e2e/editors.ts').then(m => {
+                      const nightly = process.env.GITHUB_EVENT_NAME === 'schedule';
+                      const editors = m.ciEditors.filter(e => !nightly || e.id === 'vscode');
+                      if (!editors.length) throw new Error('No editor to run the E2E tests on');
+                      console.log(JSON.stringify(editors));
+                    })")
                   # Heredoc-delimited output is robust even if the value ever spans lines — this is the
                   # workflow's source of truth, and a bare `echo name=$value` would corrupt fromJSON().
                   {
@@ -231,7 +238,7 @@ jobs:
         name: E2E Tests (${{ matrix.editor.name }})
         needs: derive-matrix
         runs-on: ubuntu-latest
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.repository == 'gitkraken/vscode-gitlens' && vars.E2E_NIGHTLY == 'true') }}
         timeout-minutes: 25
         # Experimental forks have known editor-specific UI gaps; keep them informational so they don't
         # block CI, while non-experimental editors (VS Code, Windsurf) remain required.
@@ -505,7 +512,7 @@ jobs:
     e2e-web:
         name: E2E Tests (VS Code for the Web)
         runs-on: ubuntu-latest
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.repository == 'gitkraken/vscode-gitlens' && vars.E2E_NIGHTLY == 'true') }}
         timeout-minutes: 15
         permissions:
             contents: read
@@ -630,11 +637,11 @@ jobs:
     e2e-signed-in:
         name: E2E Tests (VS Code, signed in - staging)
         runs-on: ubuntu-latest
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.E2E_SIGNED_IN == 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && vars.E2E_SIGNED_IN == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.repository == 'gitkraken/vscode-gitlens' && vars.E2E_NIGHTLY == 'true')) }}
         environment: e2e-staging
         permissions:
             contents: read
-        # One run at a time: two runs would sign the same test account in at once
+        # KEEP: one run at a time — two runs would sign the same test account in at once
         concurrency:
             group: e2e-signed-in
             cancel-in-progress: false
