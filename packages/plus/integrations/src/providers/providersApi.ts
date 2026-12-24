@@ -413,6 +413,9 @@ export class ProvidersApi implements Disposable {
 		| 'writeIssueLink'
 		| 'getClosingReferences'
 		| 'writeClosingReference'
+		| 'getLinkedBranches'
+		| 'prepareLinkedBranch'
+		| 'writeLinkedBranch'
 	>;
 	private azureRestApi: AzureDevOps;
 	private azureServerDiscoveryApi: AzureDevOps;
@@ -442,6 +445,13 @@ export class ProvidersApi implements Disposable {
 			getClosingReferences: (input, options) => providerApis.github.getClosingReferences(input, options),
 			writeClosingReference: (input, options) =>
 				providerApis.github.writeClosingReference(
+					input,
+					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
+				),
+			getLinkedBranches: (input, options) => providerApis.github.getLinkedBranches(input, options),
+			prepareLinkedBranch: (input, options) => providerApis.github.prepareLinkedBranch(input, options),
+			writeLinkedBranch: (input, options) =>
+				providerApis.github.writeLinkedBranch(
 					input,
 					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
 				),

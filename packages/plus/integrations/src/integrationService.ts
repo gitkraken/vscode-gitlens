@@ -240,6 +240,11 @@ import type {
 	IssueRelationshipsResult,
 	IssueRelationshipWriteOptions,
 	IssueRelationshipWriteResult,
+	LinkedBranchesResult,
+	LinkedBranchPrepareOptions,
+	LinkedBranchPrepareResult,
+	LinkedBranchWriteOptions,
+	LinkedBranchWriteResult,
 } from './models/issueRelationships.js';
 import type { IssuesIntegration } from './models/issuesIntegration.js';
 import type {
@@ -2702,6 +2707,46 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		return target.ok
 			? target.integration.writeClosingReference(input, target.isCurrent, captureCurrency)
+			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
+	}
+
+	async getLinkedBranches(
+		options: IssueRelationshipsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<LinkedBranchesResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = structuredClone(options);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.getLinkedBranches(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async prepareLinkedBranch(
+		options: LinkedBranchPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<LinkedBranchPrepareResult> {
+		const input = structuredClone(options);
+		if (typeof input?.expectedLogin !== 'string') return { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.prepareLinkedBranch(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async writeLinkedBranch(
+		options: LinkedBranchWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<LinkedBranchWriteResult> {
+		const input = structuredClone(options);
+		if (typeof input?.expectedLogin !== 'string' || !input.expectedConnectionProof) {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false, outcome: 'not-sent' };
+		}
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.writeLinkedBranch(input, target.isCurrent, captureCurrency)
 			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
 	}
 
