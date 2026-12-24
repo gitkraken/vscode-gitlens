@@ -277,8 +277,9 @@ suite('getGitDir without running git (real git)', () => {
 		const bare = join(root, 'bare.git');
 		git(root, 'clone', '-q', '--bare', main, bare);
 
-		const { revParses: count } = await getGitDir(bare);
+		const { gitDir, revParses: count } = await getGitDir(bare);
 		assert.ok(count > 0, 'a bare repository should be resolved by git');
+		assert.deepStrictEqual(describe(gitDir), describe({ uri: fileUri(bare) }));
 	});
 
 	test('asks git about a repository with core.worktree or core.bare set', async () => {
