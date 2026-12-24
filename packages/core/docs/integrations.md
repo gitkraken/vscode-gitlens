@@ -1015,7 +1015,8 @@ state of either resource. A successful result carries `unchanged` and the `origi
   `outcome: 'rejected'` and the same `detail`.
 - GitHub allows 10 manual links per issue and per pull request. When an `add` is dispatched against a full
   side and GitHub answers with its limit refusal, the result is `conflict` with `outcome: 'rejected'` and
-  `detail: 'reference-limit'`. An `add` on a pair that is already linked still returns `unchanged: true`.
+  `detail: 'reference-limit'`. An `add` on a pair the first page already shows as linked never reaches that
+  check: it returns `unchanged: true` without a mutation.
 - A dispatched mutation whose answer cannot prove the requested state returns `outcome: 'unconfirmed'`: a
   success payload that does not show it, an error GitHub does not explain, or a lost response. Read the
   references again before another write; never repeat the write blindly.
