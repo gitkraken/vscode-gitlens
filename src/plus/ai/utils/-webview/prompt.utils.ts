@@ -24,6 +24,7 @@ import {
 	reviewOverview,
 	reviewPullRequest,
 	reviewRefine,
+	setupRemote,
 	startWorkFromIssue,
 } from '@gitlens/ai/prompts.js';
 import { estimatedCharactersPerToken } from '@gitlens/ai/utils/ai.utils.js';
@@ -93,6 +94,8 @@ export function getLocalPromptTemplate<T extends PromptTemplateType>(
 			return deepReviewFocus as PromptTemplate<T>;
 		case 'deep-review-orient':
 			return deepReviewOrient as PromptTemplate<T>;
+		case 'setup-remote':
+			return setupRemote as PromptTemplate<T>;
 		case 'start-review-pullRequest':
 			return reviewPullRequest as PromptTemplate<T>;
 		case 'start-work-issue':

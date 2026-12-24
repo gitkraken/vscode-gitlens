@@ -36,6 +36,9 @@ export interface RunPromptInAgentCommandArgs {
 	 *  `false` when the user takes it up and the prompt is on its way again — so the caller can say, while it
 	 *  waits, that no agent has the prompt yet. Dismissing the toast ends in a `failed` outcome instead. */
 	onRetryOffer?: (offered: boolean) => void;
+	/** Checked before every dispatch, retries and Pick another agent included: when it returns false the
+	 *  prompt is not sent, because whatever it needs from the caller (a report channel) is gone. */
+	isCurrent?: () => boolean;
 }
 
 /** How a {@link RunPromptInAgentCommand} ended: the prompt reached an agent, the user backed out of the
@@ -93,6 +96,11 @@ export class RunPromptInAgentCommand extends GlCommandBase {
 		args: RunPromptInAgentCommandArgs,
 		retries = 0,
 	): Promise<RunPromptInAgentOutcome> {
+		if (args.isCurrent?.() === false) {
+			void window.showWarningMessage(l10n.t('This setup has ended; start it again from GitLens.'));
+			return 'failed';
+		}
+
 		const result = await runAgent(descriptor, args.prompt, {
 			cwd: args.cwd,
 			autoExecute: args.autoExecute,
@@ -108,7 +116,13 @@ export class RunPromptInAgentCommand extends GlCommandBase {
 			`dispatch kind=${descriptor.kind} agentId=${descriptor.id} source=${args.source ?? '?'} retries=${retries}`,
 		);
 
-		const retried = this.offerRetry(descriptor, args, retries, result.clipboardCopiedAsFallback === true);
+		const retried = this.offerRetry(
+			descriptor,
+			args,
+			retries,
+			result.clipboardCopiedAsFallback === true,
+			result.agentExited === true,
+		);
 		if (args.waitForRetry) return retried;
 
 		// Nobody waits on the toast: a Retry from it shows its own failure, so only a throw is left to log
@@ -121,6 +135,7 @@ export class RunPromptInAgentCommand extends GlCommandBase {
 		args: RunPromptInAgentCommandArgs,
 		retries: number,
 		copiedToClipboard: boolean,
+		agentExited: boolean,
 	): Promise<RunPromptInAgentOutcome> {
 		// Cap Retry after `maxRetries` attempts so a misconfigured agent can't trap the user
 		// in a retry loop (every CLI retry spawns a fresh terminal). "Pick another agent"
@@ -130,9 +145,14 @@ export class RunPromptInAgentCommand extends GlCommandBase {
 		const canRetry = retries < RunPromptInAgentCommand.maxRetries;
 		const actions = canRetry ? [retryAction, pickAnotherAction] : [pickAnotherAction];
 
-		const message = copiedToClipboard
-			? l10n.t("Couldn't reach {0}. Prompt copied to clipboard.", descriptor.label)
-			: l10n.t("Couldn't reach {0}.", descriptor.label);
+		const message = agentExited
+			? l10n.t(
+					'{0} closed before it took the prompt. If it asked whether to trust this folder, run it in a terminal there and trust the folder, then retry. Prompt copied to clipboard.',
+					descriptor.label,
+				)
+			: copiedToClipboard
+				? l10n.t("Couldn't reach {0}. Prompt copied to clipboard.", descriptor.label)
+				: l10n.t("Couldn't reach {0}.", descriptor.label);
 		// Only a caller still waiting on the outcome can act on the offer — see `onRetryOffer`
 		const onRetryOffer = args.waitForRetry ? args.onRetryOffer : undefined;
 		onRetryOffer?.(true);

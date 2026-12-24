@@ -1,8 +1,8 @@
 import type { Terminal, TerminalShellExecution, TerminalShellIntegration } from 'vscode';
 import { commands, Disposable, env, l10n, window, workspace } from 'vscode';
+import { writeAgentPromptFile } from '@env/agents/agentPromptFile.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { getAgentTerminalIcon } from '../../agents/utils/-webview/agentIcon.js';
-import { executeCoreCommand } from '../../system/-webview/command.js';
 import { openTerminal } from '../../system/-webview/terminal.js';
 import type { ChatMode } from '../chat/utils/-webview/chat.utils.js';
 import { openChat } from '../chat/utils/-webview/chat.utils.js';
@@ -14,11 +14,14 @@ const defaultBootDelayMs = 1500;
 const defaultReuseDelayMs = 300;
 /** How long to wait for a new terminal's shell integration before launching the CLI without it */
 const shellIntegrationWaitMs = 3000;
+const exitAfterPasteWaitMs = 3000;
 
 // VT bracketed-paste markers (xterm convention). Wrapping a payload between these tells the TUI
 // "this is one paste block" so embedded CRs are content (soft newlines), not submissions.
 const bpmStart = '\u001b[200~';
 const bpmEnd = '\u001b[201~';
+
+class CliAgentExitedError extends Error {}
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
@@ -44,6 +47,8 @@ export interface RunAgentResult {
 	readonly success: boolean;
 	/** Set when `success === false` and the prompt has been copied to the clipboard as a fallback. */
 	readonly clipboardCopiedAsFallback?: boolean;
+	/** Set when `success === false` because the CLI agent exited before it took the prompt. */
+	readonly agentExited?: boolean;
 	readonly error?: Error;
 }
 
@@ -99,6 +104,7 @@ export async function runAgent(
 		return {
 			success: false,
 			clipboardCopiedAsFallback: true,
+			agentExited: ex instanceof CliAgentExitedError,
 			error: ex instanceof Error ? ex : new Error(String(ex)),
 		};
 	}
@@ -170,11 +176,10 @@ function waitForShellIntegration(terminal: Terminal, timeoutMs: number): Promise
 	});
 }
 
-async function pastePrompt(prompt: string): Promise<void> {
-	// Use `sendSequence` with BPM markers instead of `terminal.paste` to avoid VS Code's paste warning
-	// and clobbering the user's clipboard. Newlines are normalized to \r so the TUI sees one atomic paste.
-	const payload = `${bpmStart}${prompt.replace(/\r?\n/g, '\r')}${bpmEnd}\r`;
-	await executeCoreCommand('workbench.action.terminal.sendSequence', { text: payload });
+export function pastePrompt(terminal: Terminal, prompt: string): void {
+	// KEEP: not `sendSequence`, which resolves VS Code variables such as `${file}` in the prompt,
+	// and not `paste`, which warns and overwrites the clipboard
+	terminal.sendText(`${bpmStart}${prompt.replace(/\r?\n/g, '\r')}${bpmEnd}\r`, false);
 }
 
 async function dispatchCli(
@@ -201,7 +206,7 @@ async function dispatchCli(
 		if (!prompt) return;
 
 		await wait(defaultReuseDelayMs);
-		await pastePrompt(prompt);
+		pastePrompt(existing, prompt);
 		return;
 	}
 
@@ -212,27 +217,122 @@ async function dispatchCli(
 	});
 	terminal.show();
 
-	// Launch the CLI bare. Multi-line argv is unreliable across shells; deliver the prompt
-	// via paste block once the TUI is ready. A session to keep is started through the shell
-	// integration, whose end event is how its exit is known; without that there is no telling a live
-	// CLI from the shell it leaves behind, so the terminal is not kept.
-	const integration =
-		sessionKey != null ? await waitForShellIntegration(terminal, shellIntegrationWaitMs) : undefined;
-	if (integration != null && sessionKey != null) {
-		watchCliSessions();
-		cliSessions.set(sessionKey, {
-			terminal: terminal,
-			execution: integration.executeCommand(executable),
-			agent: descriptor,
-		});
-	} else {
-		terminal.sendText(executable, true);
-	}
-	if (!prompt) return;
+	// Without shell integration there is no telling a live CLI from the shell it leaves behind,
+	// so the terminal is not kept and a paste goes in unchecked
+	const integration = await waitForShellIntegration(terminal, shellIntegrationWaitMs);
+	const launch =
+		prompt && descriptor.agent.name === 'claude-cli'
+			? await getLaunchWithPrompt(executable, terminal.state.shell ?? getShellType(env.shell), prompt)
+			: undefined;
+	if (integration == null) {
+		terminal.sendText(launch?.commandLine ?? executable, true);
+		if (!prompt) return;
 
-	await wait(defaultBootDelayMs);
-	terminal.show();
-	await pastePrompt(prompt);
+		await wait(defaultBootDelayMs);
+		if (launch != null) {
+			await wait(exitAfterPasteWaitMs);
+			launch.dispose();
+			return;
+		}
+
+		terminal.show();
+		pastePrompt(terminal, prompt);
+		return;
+	}
+
+	const execution = integration.executeCommand(launch?.commandLine ?? executable);
+	if (sessionKey != null) {
+		watchCliSessions();
+		cliSessions.set(sessionKey, { terminal: terminal, execution: execution, agent: descriptor });
+	}
+	if (!prompt) {
+		launch?.dispose();
+		return;
+	}
+
+	let stopWatching: Disposable | undefined;
+	const exited = new Promise<true>(resolve => {
+		stopWatching = Disposable.from(
+			window.onDidEndTerminalShellExecution(e => {
+				if (e.execution === execution) {
+					resolve(true);
+				}
+			}),
+			window.onDidCloseTerminal(t => {
+				if (t === terminal) {
+					resolve(true);
+				}
+			}),
+		);
+	});
+	const exitedWithin = (ms: number) => Promise.race([exited, wait(ms).then(() => false as const)]);
+
+	try {
+		// KEEP: a prompt pasted after the CLI exits lands in the shell, which runs it as commands
+		if (await exitedWithin(defaultBootDelayMs)) {
+			throw new CliAgentExitedError(`CLI agent '${descriptor.label}' exited before it took the prompt`);
+		}
+
+		if (launch == null) {
+			terminal.show();
+			pastePrompt(terminal, prompt);
+		}
+
+		if (await exitedWithin(exitAfterPasteWaitMs)) {
+			throw new CliAgentExitedError(`CLI agent '${descriptor.label}' exited before it took the prompt`);
+		}
+	} finally {
+		stopWatching?.dispose();
+		launch?.dispose();
+	}
+}
+
+// KEEP: pasted, the prompt's Enter answers the CLI's trust question; as a literal argument it needs per-shell escaping
+async function getLaunchWithPrompt(
+	executable: string,
+	shell: string | undefined,
+	prompt: string,
+): Promise<(Disposable & { commandLine: string }) | undefined> {
+	const file = await writeAgentPromptFile(prompt);
+	if (file == null) return undefined;
+
+	const commandLine = getPromptFileCommandLine(executable, shell, file.path);
+	if (commandLine == null) {
+		file.dispose();
+		return undefined;
+	}
+	return { commandLine: commandLine, dispose: () => void file.dispose() };
+}
+
+function getShellType(shellPath: string): string | undefined {
+	const name = shellPath
+		.split(/[\\/]/)
+		.pop()
+		?.replace(/\.exe$/i, '')
+		.toLowerCase();
+	return name === 'powershell' ? 'pwsh' : name || undefined;
+}
+
+export function getPromptFileCommandLine(
+	executable: string,
+	shell: string | undefined,
+	path: string,
+): string | undefined {
+	switch (shell) {
+		case 'bash':
+		case 'zsh':
+		case 'sh':
+		case 'ksh': {
+			const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
+			return `${quote(executable)} "$(cat ${quote(path)})"`;
+		}
+		case 'fish': {
+			const quote = (value: string) => `'${value.replace(/[\\']/g, '\\$&')}'`;
+			return `${quote(executable)} (cat ${quote(path)} | string collect)`;
+		}
+		default:
+			return undefined;
+	}
 }
 
 async function copyPromptAsFallback(prompt: string): Promise<void> {
