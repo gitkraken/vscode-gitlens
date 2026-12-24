@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RepositoryChange } from '@gitlens/git/models/repository.js';
 import type { TestRepo } from './helpers.js';
@@ -661,6 +661,36 @@ suite('StashSubProvider.saveStash', () => {
 		}
 	});
 
+	test('stashes a submodule with other files while .gitmodules has unstaged changes', async () => {
+		const r = createTestRepo();
+		const sub = createTestRepo();
+		const git = (...args: string[]) =>
+			execFileSync('git', args, { cwd: r.path, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
+		try {
+			addCommit(r.path, 'a.txt', 'a\n', 'add a.txt');
+			git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub.path, 'lib');
+			git('commit', '-q', '-m', 'add lib');
+			git('-C', 'lib', 'config', 'user.email', 'test@gitlens.test');
+			git('-C', 'lib', 'config', 'user.name', 'Test User');
+			git('-C', 'lib', 'config', 'commit.gpgsign', 'false');
+
+			addCommit(join(r.path, 'lib'), 'b.txt', 'b\n', 'add b.txt');
+			git('add', 'lib');
+			writeFileSync(join(r.path, 'a.txt'), 'a\nchanged\n');
+			writeFileSync(join(r.path, '.gitmodules'), `${readFileSync(join(r.path, '.gitmodules'), 'utf-8')}# note\n`);
+
+			await r.provider.stash?.saveStash(r.path, 'submodule', [join(r.path, 'lib'), join(r.path, 'a.txt')], {
+				includeUntracked: true,
+			});
+
+			assert.strictEqual(git('status', '--porcelain'), ' M .gitmodules\n M lib\n');
+			assert.strictEqual(readFileSync(join(r.path, 'a.txt'), 'utf-8'), 'a\n');
+		} finally {
+			sub.cleanup();
+			r.cleanup();
+		}
+	});
+
 	test('brings a staged rename and deletion stashed with other files back staged on pop --index', async () => {
 		const r = createTestRepo();
 		const git = (...args: string[]) => execFileSync('git', args, { cwd: r.path, encoding: 'utf-8' });
@@ -696,6 +726,91 @@ suite('StashSubProvider.saveStash', () => {
 			r.cleanup();
 		}
 	});
+});
+
+suite('StashSubProvider.saveStash with line-ending conversion', () => {
+	const cases: { name: string; setup: (git: (...args: string[]) => string, path: string) => void; eol: string }[] = [
+		{ name: 'core.autocrlf=true and an LF file', setup: git => git('config', 'core.autocrlf', 'true'), eol: '\n' },
+		{
+			name: 'eol=crlf in .gitattributes and an LF file',
+			setup: (git, path) => {
+				writeFileSync(join(path, '.gitattributes'), '* text eol=crlf\n');
+				git('add', '.gitattributes');
+				git('commit', '-q', '-m', 'add .gitattributes');
+			},
+			eol: '\n',
+		},
+		{
+			name: 'core.autocrlf=input and a CRLF file',
+			setup: git => git('config', 'core.autocrlf', 'input'),
+			eol: '\r\n',
+		},
+	];
+
+	// KEEP: an index entry as new as the index makes git compare content, which hides the stale size
+	const backdate = (...files: string[]) => {
+		for (const f of files) {
+			utimesSync(f, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+		}
+	};
+
+	for (const c of cases) {
+		test(`leaves a stashed file unchanged with ${c.name}`, async () => {
+			const r = createTestRepo();
+			const git = (...args: string[]) =>
+				execFileSync('git', args, { cwd: r.path, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
+			const lines = (...l: string[]) => l.map(x => `${x}${c.eol}`).join('');
+			try {
+				c.setup(git, r.path);
+				writeFileSync(join(r.path, 'notes.txt'), lines('a', 'b', 'c'));
+				writeFileSync(join(r.path, 'other.txt'), lines('x'));
+				backdate(join(r.path, 'notes.txt'), join(r.path, 'other.txt'));
+				git('add', 'notes.txt', 'other.txt');
+				git('commit', '-q', '-m', 'add files');
+
+				writeFileSync(join(r.path, 'notes.txt'), lines('A', 'b', 'c'));
+				writeFileSync(join(r.path, 'other.txt'), lines('y'));
+				git('add', 'other.txt');
+
+				await r.provider.stash?.saveStash(r.path, 'notes', [join(r.path, 'notes.txt')], {
+					includeUntracked: true,
+				});
+
+				assert.strictEqual(git('status', '--porcelain'), 'M  other.txt\n');
+
+				git('stash', 'pop', '-q');
+				assert.strictEqual(git('status', '--porcelain'), ' M notes.txt\nM  other.txt\n');
+				assert.match(readFileSync(join(r.path, 'notes.txt'), 'utf-8'), /^A\r?\nb\r?\nc\r?\n$/);
+			} finally {
+				r.cleanup();
+			}
+		});
+
+		test(`keeps a stashed file staged with keepIndex and ${c.name}`, async () => {
+			const r = createTestRepo();
+			const git = (...args: string[]) =>
+				execFileSync('git', args, { cwd: r.path, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
+			const lines = (...l: string[]) => l.map(x => `${x}${c.eol}`).join('');
+			try {
+				c.setup(git, r.path);
+				writeFileSync(join(r.path, 'notes.txt'), lines('a', 'b', 'c'));
+				git('add', 'notes.txt');
+				git('commit', '-q', '-m', 'add notes.txt');
+
+				writeFileSync(join(r.path, 'notes.txt'), lines('A', 'b', 'c'));
+				backdate(join(r.path, 'notes.txt'));
+				git('add', 'notes.txt');
+				writeFileSync(join(r.path, 'notes.txt'), lines('A', 'b', 'C'));
+
+				await r.provider.stash?.saveStash(r.path, 'notes', [join(r.path, 'notes.txt')], { keepIndex: true });
+
+				assert.strictEqual(git('status', '--porcelain'), 'M  notes.txt\n');
+				assert.match(readFileSync(join(r.path, 'notes.txt'), 'utf-8'), /^A\r?\nb\r?\nc\r?\n$/);
+			} finally {
+				r.cleanup();
+			}
+		});
+	}
 });
 
 suite('StashSubProvider untracked files', () => {
