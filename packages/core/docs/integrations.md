@@ -982,6 +982,32 @@ A host selection that retires while the SDK proves `unchanged: true` returns `no
 issue relationships, and GitHub Enterprise Server is unsupported.
 [GitHub GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)
 
+### GitHub.com issue branches
+
+Use the GitHub.com provider and an explicit `connectionId` for all three calls. Pass `expectedLogin` to check
+the selected viewer. Both preparation and execution require it. GitHub Enterprise Server is unsupported.
+
+- `getLinkedBranches` takes an `issue` with `owner`, `repo` and `number`. A successful page includes the issue,
+  `issueRepositoryId`, `branches`, `totalCount`, `pageInfo` and an opaque `connectionProof`. For the next page,
+  pass the issue's `nodeId` as `issue.expectedNodeId`, the proof as `expectedConnectionProof` and
+  `pageInfo.endCursor` as `cursor`. Each row identifies the link by `linkedBranchId`. A null `ref` cannot be
+  verified for unlinking. Direct the user to the issue's GitHub URL in that case.
+- `prepareLinkedBranch` is read-only. For `action: 'create'`, pass the issue and the destination's `owner`,
+  `repo`, new branch `name` and `base` branch name, both without the Git ref prefix. The destination can be
+  another repository. For `action: 'unlink'`, pass the issue, `linkedBranchId` and the linked ref's `owner`,
+  `repo` and `name`. Show the returned `plan` for approval, including the repository, ref and full commit ID.
+- `writeLinkedBranch` takes the fields of the approved plan, the same provider, connection and login, and the
+  preparation's `connectionProof` as `expectedConnectionProof`. Replacing the credential or restarting the
+  manager invalidates the proof. A stale base, changed repository, mismatched link or existing branch stops
+  the write before dispatch. Inspect `detail` for the cause. The SDK requires a write role on the issue
+  repository and, for creation, on the active destination. GitHub makes the final authorization decision.
+
+Creation passes the approved commit to GitHub. Unlink removes only the issue association, then checks that
+the link is absent and the Git ref and commit are unchanged. GitHub cannot guard concurrent ref changes
+between the last read and dispatch. The host's `fetchMutation` must refuse redirects and retries. If the
+outcome is `unconfirmed`, inspect the issue and branch before taking further action. Never replay the write.
+[GitHub GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)
+
 ### GitHub.com closing references
 
 Call `getClosingReferences` with the same connection fields as `getIssueRelationships`, an `origin` and one

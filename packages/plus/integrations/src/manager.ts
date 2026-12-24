@@ -176,6 +176,11 @@ import type {
 	IssueRelationshipsResult,
 	IssueRelationshipWriteOptions,
 	IssueRelationshipWriteResult,
+	LinkedBranchesResult,
+	LinkedBranchPrepareOptions,
+	LinkedBranchPrepareResult,
+	LinkedBranchWriteOptions,
+	LinkedBranchWriteResult,
 } from './models/issueRelationships.js';
 import type {
 	IssueTrackerCreateOptions,
@@ -1584,6 +1589,27 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<ClosingReferenceWriteResult>;
+
+	/** List one page of GitHub.com issue Development branches, including unavailable refs. */
+	getLinkedBranches(
+		options: IssueRelationshipsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<LinkedBranchesResult>;
+
+	/** Resolve the branch and commit for approval without sending a mutation. */
+	prepareLinkedBranch(
+		options: LinkedBranchPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<LinkedBranchPrepareResult>;
+
+	/** Revalidate the approved plan and connection before one creation or unlink mutation. */
+	writeLinkedBranch(
+		options: LinkedBranchWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<LinkedBranchWriteResult>;
 	listGitHubIssueAssignableUsers(
 		options: GitHubIssueAssignableUsersOptions,
 		isHostSessionCurrent?: () => boolean,

@@ -108,6 +108,11 @@ import type {
 	IssueRelationshipsResult,
 	IssueRelationshipWriteOptions,
 	IssueRelationshipWriteResult,
+	LinkedBranchesResult,
+	LinkedBranchPrepareOptions,
+	LinkedBranchPrepareResult,
+	LinkedBranchWriteOptions,
+	LinkedBranchWriteResult,
 } from '../models/issueRelationships.js';
 import type {
 	IntegrationCacheDescriptor,
@@ -2162,6 +2167,50 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
+	getLinkedBranches(
+		options: IssueRelationshipsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<LinkedBranchesResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getLinkedBranches(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	prepareLinkedBranch(
+		options: LinkedBranchPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<LinkedBranchPrepareResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.prepareLinkedBranch(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	writeLinkedBranch(
+		options: LinkedBranchWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<LinkedBranchWriteResult> {
+		return this.withRelationshipSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writeLinkedBranch(options, credentials),
+		);
+	}
+
 	private async getIssueSession(options: IssueRelationshipConnection, isHostSessionCurrent?: () => boolean) {
 		const credential = await this.getIssueCredential(options).catch((ex: unknown) =>
 			isCancellationError(ex) ? undefined : issueWriteFailure(ex),
@@ -2331,7 +2380,10 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			| IssueLinksResult
 			| IssueLinkWriteResult
 			| ClosingReferencesResult
-			| ClosingReferenceWriteResult,
+			| ClosingReferenceWriteResult
+			| LinkedBranchesResult
+			| LinkedBranchPrepareResult
+			| LinkedBranchWriteResult,
 	>(
 		options: IssueRelationshipConnection,
 		write: boolean,

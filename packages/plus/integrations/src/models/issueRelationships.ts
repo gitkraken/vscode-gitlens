@@ -10,6 +10,9 @@ import type {
 	GitHubIssueRelationshipPin,
 	GitHubIssueRelationshipReceipt,
 	GitHubIssueRelationshipsResult,
+	GitHubLinkedBranchesResult,
+	GitHubPrepareLinkedBranchInput,
+	GitHubPrepareLinkedBranchResult,
 	GitHubPullRequestReferenceReceipt,
 	GitHubWriteClosingReferenceInput,
 	GitHubWriteClosingReferenceResult,
@@ -17,6 +20,8 @@ import type {
 	GitHubWriteIssueLinkResult,
 	GitHubWriteIssueRelationshipInput,
 	GitHubWriteIssueRelationshipResult,
+	GitHubWriteLinkedBranchInput,
+	GitHubWriteLinkedBranchResult,
 } from '@gitkraken/provider-apis/providers';
 import type { IntegrationIds } from '../constants.js';
 
@@ -65,3 +70,18 @@ export type ClosingReferencesResult =
 	| IssueRelationshipFailure;
 export type ClosingReferenceWriteOptions = IssueRelationshipConnection & GitHubWriteClosingReferenceInput;
 export type ClosingReferenceWriteResult = GitHubWriteClosingReferenceResult;
+
+export type LinkedBranchesResult =
+	| (Extract<GitHubLinkedBranchesResult, { ok: true }> & { connectionProof: string })
+	| IssueRelationshipFailure;
+export type LinkedBranchPrepareOptions = IssueRelationshipConnection &
+	GitHubPrepareLinkedBranchInput & { expectedLogin: string };
+export type LinkedBranchPrepareResult =
+	| (Extract<GitHubPrepareLinkedBranchResult, { ok: true }> & { connectionProof: string })
+	| Extract<GitHubPrepareLinkedBranchResult, { ok: false }>;
+export type LinkedBranchWriteOptions = IssueRelationshipConnection &
+	GitHubWriteLinkedBranchInput & {
+		expectedLogin: string;
+		expectedConnectionProof: string;
+	};
+export type LinkedBranchWriteResult = GitHubWriteLinkedBranchResult;

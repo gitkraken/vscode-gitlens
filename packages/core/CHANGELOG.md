@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue Development branch reads, creation from a pinned commit and unlinking that preserves the Git branch to `IntegrationManager` ([#6297](https://github.com/gitkraken/vscode-gitlens/issues/6297))
+
 ## [0.98.0] - 2026-12-24
 
 ### Added
