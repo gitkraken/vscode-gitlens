@@ -227,6 +227,10 @@ import type {
 import type { Integration, IntegrationBase, IntegrationById } from './models/integration.js';
 import type {
 	CaptureRelationshipCurrency,
+	ClosingReferencesOptions,
+	ClosingReferencesResult,
+	ClosingReferenceWriteOptions,
+	ClosingReferenceWriteResult,
 	IssueLinksOptions,
 	IssueLinksResult,
 	IssueLinkWriteOptions,
@@ -2670,6 +2674,34 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		return target.ok
 			? target.integration.writeIssueLink(input, target.isCurrent, captureCurrency)
+			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
+	}
+
+	async getClosingReferences(
+		options: ClosingReferencesOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<ClosingReferencesResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = structuredClone(options);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.getClosingReferences(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async writeClosingReference(
+		options: ClosingReferenceWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<ClosingReferenceWriteResult> {
+		if (options == null) {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false, outcome: 'not-sent' };
+		}
+
+		const input = structuredClone(options);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.writeClosingReference(input, target.isCurrent, captureCurrency)
 			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
 	}
 

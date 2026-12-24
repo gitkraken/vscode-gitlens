@@ -94,6 +94,10 @@ import type {
 } from '../models/integration.js';
 import type {
 	CaptureRelationshipCurrency,
+	ClosingReferencesOptions,
+	ClosingReferencesResult,
+	ClosingReferenceWriteOptions,
+	ClosingReferenceWriteResult,
 	IssueLinksOptions,
 	IssueLinksResult,
 	IssueLinkWriteOptions,
@@ -2131,6 +2135,33 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
+	getClosingReferences(
+		options: ClosingReferencesOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<ClosingReferencesResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getClosingReferences(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	writeClosingReference(
+		options: ClosingReferenceWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<ClosingReferenceWriteResult> {
+		return this.withRelationshipSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writeClosingReference(options, credentials),
+		);
+	}
+
 	private async getIssueSession(options: IssueRelationshipConnection, isHostSessionCurrent?: () => boolean) {
 		const credential = await this.getIssueCredential(options).catch((ex: unknown) =>
 			isCancellationError(ex) ? undefined : issueWriteFailure(ex),
@@ -2294,7 +2325,13 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 	}
 
 	private async withRelationshipSession<
-		T extends IssueRelationshipsResult | IssueRelationshipWriteResult | IssueLinksResult | IssueLinkWriteResult,
+		T extends
+			| IssueRelationshipsResult
+			| IssueRelationshipWriteResult
+			| IssueLinksResult
+			| IssueLinkWriteResult
+			| ClosingReferencesResult
+			| ClosingReferenceWriteResult,
 	>(
 		options: IssueRelationshipConnection,
 		write: boolean,

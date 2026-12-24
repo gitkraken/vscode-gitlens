@@ -407,7 +407,12 @@ export class ProvidersApi implements Disposable {
 	private readonly github: GitHub;
 	readonly githubRelationships: Pick<
 		GitHub,
-		'getIssueRelationships' | 'writeIssueRelationship' | 'getIssueLinks' | 'writeIssueLink'
+		| 'getIssueRelationships'
+		| 'writeIssueRelationship'
+		| 'getIssueLinks'
+		| 'writeIssueLink'
+		| 'getClosingReferences'
+		| 'writeClosingReference'
 	>;
 	private azureRestApi: AzureDevOps;
 	private azureServerDiscoveryApi: AzureDevOps;
@@ -431,6 +436,12 @@ export class ProvidersApi implements Disposable {
 			getIssueLinks: (input, options) => providerApis.github.getIssueLinks(input, options),
 			writeIssueLink: (input, options) =>
 				providerApis.github.writeIssueLink(
+					input,
+					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
+				),
+			getClosingReferences: (input, options) => providerApis.github.getClosingReferences(input, options),
+			writeClosingReference: (input, options) =>
+				providerApis.github.writeClosingReference(
 					input,
 					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
 				),

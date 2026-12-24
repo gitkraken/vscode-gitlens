@@ -314,6 +314,11 @@ export type {
 } from './models/workItemWrites.js';
 export type {
 	CaptureRelationshipCurrency,
+	ClosingReferenceOrigin,
+	ClosingReferencesOptions,
+	ClosingReferencesResult,
+	ClosingReferenceWriteOptions,
+	ClosingReferenceWriteResult,
 	IssueLinkRelation,
 	IssueLinksOptions,
 	IssueLinksResult,
@@ -326,6 +331,7 @@ export type {
 	IssueRelationshipPin,
 	IssueRelationshipReceipt,
 	IssueRelationshipFailure,
+	PullRequestReferenceReceipt,
 } from './models/issueRelationships.js';
 export type { IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 export type {

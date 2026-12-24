@@ -982,6 +982,50 @@ A host selection that retires while the SDK proves `unchanged: true` returns `no
 issue relationships, and GitHub Enterprise Server is unsupported.
 [GitHub GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)
 
+### GitHub.com closing references
+
+Call `getClosingReferences` with the same connection fields as `getIssueRelationships`, an `origin` and one
+subject: an `issue` pin reads the pull requests listed in the issue's Development section, and a `pullRequest`
+pin reads the issues that pull request closes. `origin` is `manual` for links someone added explicitly and
+`derived` for references GitHub detected from a closing keyword. GitHub keeps one origin per issue and pull
+request pair, so a pair never appears under both; read each origin for the full list. A successful read
+returns the canonical subject, a page of `pullRequests` (with `state`, `isDraft` and `baseRefName`, from any
+repository the credential can read) or `issues`, `totalCount`, `pageInfo` and a `connectionProof`; pass
+`pageInfo.endCursor` as `cursor` for the next page. A mention without a closing keyword is not a closing
+reference and is never returned. `origin` is also the editability of a row: only a `manual`
+reference can be removed through `writeClosingReference`.
+
+Call `writeClosingReference` with the same connection, `action: 'add'` or `'remove'`, and `issue` and
+`pullRequest` pins that carry `owner`, `repo`, `number` and `expectedNodeId`. The pins are copied on entry.
+Before dispatch the SDK reads both resources, checks their node IDs and kinds, refuses a read-only or archived
+issue repository as `forbidden` and reads the first 100 manual and derived references of the issue. It then
+sends at most one `addCloseIssueReferences` or `removeCloseIssueReferences` mutation with the node IDs GitHub
+returned. GitHub makes the final permission decision: it requires write access on the issue's repository and
+accepts a read-only pull request. The write never edits the pull request body, a keyword reference or the
+state of either resource. A successful result carries `unchanged` and the `origin` of the pair afterwards
+(`null` when it has no reference):
+
+- `add` on a pair the first page shows as linked returns `unchanged: true` with its origin. GitHub records
+  nothing when the pair already has a keyword reference, so that pair stays `derived`.
+- `remove` on a pair both complete lists show as unlinked returns `unchanged: true`. A pair listed as
+  `derived` returns `unsupported` with `outcome: 'not-sent'` and `detail: 'derived-reference'`: only an edit
+  of the pull request body removes it, so send the user to the pull request URL.
+- When neither first page shows the pair and an origin has more than 100 references, the mutation is
+  dispatched and GitHub decides. Its refusal to remove a keyword reference comes back as `unsupported` with
+  `outcome: 'rejected'` and the same `detail`.
+- GitHub allows 10 manual links per issue and per pull request. A full side returns `conflict` with
+  `outcome: 'rejected'` and `detail: 'reference-limit'`.
+- A mutation payload that cannot prove the requested state returns `outcome: 'unconfirmed'`. Read the
+  references again before another write; never repeat the write blindly.
+
+A pair linked manually before a closing keyword was added stays `manual`; removing that link leaves the pair
+without a reference until the pull request body is saved again. A host selection that retires while the SDK
+proves `unchanged: true` returns `no-connection` with `outcome: 'not-sent'`. The mutation is sent with
+`redirect: 'error'` through `http.fetchMutation` when the host provides it, so the transport must not follow
+a redirect or retry. The optional second and third arguments behave as for issue relationships, and GitHub
+Enterprise Server is unsupported.
+[Linking a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)
+
 ### GitHub issue writes
 
 Use the selected GitHub connection ID from `getConfigured()` together with `providerId`, `owner`, and `repo`.

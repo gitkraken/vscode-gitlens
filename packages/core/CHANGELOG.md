@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com closing reference reads (the pull requests that close an issue and the issues a pull request closes, by manual or keyword-derived origin) and single manual link writes to `IntegrationManager` ([#6296](https://github.com/gitkraken/vscode-gitlens/issues/6296))
+
 ## [0.97.0] - 2026-12-23
 
 ### Added
