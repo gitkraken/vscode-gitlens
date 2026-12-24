@@ -2055,7 +2055,7 @@ export class GraphPanelsService {
 			const remoteName = upstreamName ? getRemoteNameFromBranchName(upstreamName) : undefined;
 
 			let webviewItem = `gitlens:worktree${w.isDefault ? '+default' : ''}${
-				w.workspaceFolder != null ? '+active' : ''
+				w.opened ? '+active' : ''
 			}${w.locked ? '+locked' : ''}`;
 			if (w.branch != null) {
 				webviewItem += '+branch';
@@ -2140,7 +2140,7 @@ export class GraphPanelsService {
 				sha: w.sha,
 				isDefault: w.isDefault,
 				locked: w.locked !== false,
-				opened: w.workspaceFolder != null,
+				opened: w.opened,
 				wipSha: wipSha,
 				// Last known verdict; the probe fired below re-pushes and corrects it.
 				hasChanges: this.context.getLastWorktreeChange(w.path)?.hasChanges,
