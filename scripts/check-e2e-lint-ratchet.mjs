@@ -4,10 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const baselineFile = 'oxlint-suppressions.json';
+const configFile = '.oxlintrc.json';
 const allowedFiles = 'tests/e2e/';
 const allowedRules = 'playwright/';
 
 /** @typedef {Record<string, Record<string, { count: number }>>} Baseline */
+/** @typedef {{ baseline: Baseline; config: string }} Base */
 
 /**
  * @param {Baseline} baseline
@@ -25,7 +27,7 @@ function getTotals(baseline) {
 
 /**
  * @param {Baseline} current
- * @param {Baseline | undefined} base
+ * @param {Base | undefined} base
  * @param {(file: string) => boolean} exists
  * @returns {string[]}
  */
@@ -43,8 +45,10 @@ export function findProblems(current, base, exists) {
 	}
 
 	if (base != null) {
-		const baseTotals = getTotals(base);
+		const baseTotals = getTotals(base.baseline);
 		for (const [rule, count] of getTotals(current)) {
+			if (!base.config.includes(`"${rule}"`)) continue;
+
 			const allowed = baseTotals.get(rule) ?? 0;
 			if (count > allowed) {
 				problems.push(`${rule}: ${count} suppressed, at most ${allowed} allowed`);
@@ -77,11 +81,11 @@ function main() {
 	let base;
 	try {
 		const commit = resolveBase(root);
-		if (git(root, ['ls-tree', '--name-only', commit, '--', baselineFile])) {
-			base = JSON.parse(git(root, ['show', `${commit}:${baselineFile}`]));
-		} else {
-			console.log(`${baselineFile} is new since ${commit.slice(0, 9)}, nothing to compare`);
-		}
+		const hasBaseline = git(root, ['ls-tree', '--name-only', commit, '--', baselineFile]) !== '';
+		base = {
+			baseline: hasBaseline ? JSON.parse(git(root, ['show', `${commit}:${baselineFile}`])) : {},
+			config: git(root, ['show', `${commit}:${configFile}`]),
+		};
 	} catch (ex) {
 		console.error(`Unable to read the base ${baselineFile}: ${ex.stderr || ex.message}`);
 		process.exitCode = process.env.CI ? 1 : 0;
