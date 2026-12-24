@@ -85,6 +85,46 @@ async function setup() {
 	};
 }
 
+const ids = (...linkedIds: string[]) => ({
+	nodes: linkedIds.map(id => ({ id: id })),
+	pageInfo: { hasNextPage: false },
+});
+
+function preflight(query: string, authorization: string | null, ...manual: string[]): Response {
+	if (query.startsWith('query WriteViewer')) {
+		assert.equal(authorization, 'token selected-token');
+		return Response.json({ data: { viewer: { login: 'Selected' } } });
+	}
+
+	assert.equal(authorization, 'Bearer selected-token');
+	assert.match(query, /^query PreflightClosingReference/);
+	return Response.json({
+		data: {
+			issue: {
+				issue: {
+					...issueNode,
+					repository: { ...issueNode.repository, isArchived: false, viewerPermission: 'WRITE' },
+					manual: ids(...manual),
+					derived: ids(),
+				},
+			},
+			pullRequest: { pullRequest: pullRequestNode },
+		},
+	});
+}
+
+function parseRequest(init: RequestInit | undefined): {
+	query: string;
+	variables: unknown;
+	authorization: string | null;
+} {
+	assert.ok(typeof init?.body === 'string');
+	return {
+		...(JSON.parse(init.body) as { query: string; variables: unknown }),
+		authorization: new Headers(init.headers).get('authorization'),
+	};
+}
+
 suite('IntegrationManager GitHub closing references', () => {
 	teardown(() => mock.restoreAll());
 
@@ -271,42 +311,17 @@ suite('IntegrationManager GitHub closing references', () => {
 	test('sends the SDK preflight through fetch and one mutation through the mutation transport', async () => {
 		const ctx = await setup();
 		try {
-			const ids = (...linkedIds: string[]) => ({
-				nodes: linkedIds.map(id => ({ id: id })),
-				pageInfo: { hasNextPage: false },
-			});
 			const reads: string[] = [];
 			ctx.runtime.http.fetch = async (_url, init) => {
-				assert.ok(typeof init?.body === 'string');
-				const { query } = JSON.parse(init.body) as { query: string };
+				const { query, authorization } = parseRequest(init);
 				reads.push(query);
-				const authorization = new Headers(init.headers).get('authorization');
-				if (query.startsWith('query WriteViewer')) {
-					assert.equal(authorization, 'token selected-token');
-					return Response.json({ data: { viewer: { login: 'Selected' } } });
-				}
-
-				assert.equal(authorization, 'Bearer selected-token');
-				assert.match(query, /^query PreflightClosingReference/);
-				return Response.json({
-					data: {
-						issue: {
-							issue: {
-								...issueNode,
-								repository: { ...issueNode.repository, isArchived: false, viewerPermission: 'WRITE' },
-								manual: ids(),
-								derived: ids(),
-							},
-						},
-						pullRequest: { pullRequest: pullRequestNode },
-					},
-				});
+				return preflight(query, authorization);
 			};
-			const mutations: { query: string; variables: unknown; intent: string }[] = [];
+			const mutations: { query: string; variables: unknown; intent: string; redirect: unknown }[] = [];
 			ctx.runtime.http.fetchMutation = async (_url, init, intent) => {
-				assert.equal(new Headers(init.headers).get('authorization'), 'Bearer selected-token');
-				assert.ok(typeof init.body === 'string');
-				mutations.push({ ...(JSON.parse(init.body) as { query: string; variables: unknown }), intent: intent });
+				const { query, variables, authorization } = parseRequest(init);
+				mutations.push({ query: query, variables: variables, intent: intent, redirect: init.redirect });
+				assert.equal(authorization, 'Bearer selected-token');
 				return Response.json({
 					data: {
 						updated: { issue: { ...issueNode, manual: ids(pullRequest.expectedNodeId), derived: ids() } },
@@ -318,6 +333,7 @@ suite('IntegrationManager GitHub closing references', () => {
 			assert.equal(reads.filter(q => q.startsWith('query PreflightClosingReference')).length, 1);
 			assert.equal(mutations.length, 1);
 			assert.equal(mutations[0].intent, 'mutation');
+			assert.equal(mutations[0].redirect, 'error');
 			assert.match(mutations[0].query, /addCloseIssueReferences\(input: \$input\)/);
 			assert.deepEqual(mutations[0].variables, {
 				input: { issueId: issue.expectedNodeId, pullRequestIds: [pullRequest.expectedNodeId] },
@@ -327,11 +343,103 @@ suite('IntegrationManager GitHub closing references', () => {
 		}
 	});
 
+	for (const transport of ['the mutation transport', 'fetch alone'] as const) {
+		test(`sends a mutation whose response is lost once over ${transport} and reports it unconfirmed`, async () => {
+			const ctx = await setup();
+			try {
+				const attempts: { query: string; redirect: unknown; via: string }[] = [];
+				const lose = (query: string, init: RequestInit | undefined, via: string): never => {
+					attempts.push({ query: query, redirect: init?.redirect, via: via });
+					throw new TypeError('fetch failed');
+				};
+				ctx.runtime.http.fetch = async (_url, init) => {
+					const { query, authorization } = parseRequest(init);
+					return query.startsWith('mutation')
+						? lose(query, init, 'fetch')
+						: preflight(query, authorization, pullRequest.expectedNodeId);
+				};
+				if (transport === 'the mutation transport') {
+					ctx.runtime.http.fetchMutation = async (_url, init) =>
+						lose(parseRequest(init).query, init, 'fetchMutation');
+				}
+				const result = await ctx.manager.writeClosingReference({
+					...add,
+					action: 'remove',
+					expectedLogin: 'selected',
+				});
+				assert.equal(attempts.length, 1);
+				assert.equal(attempts[0].via, transport === 'fetch alone' ? 'fetch' : 'fetchMutation');
+				assert.equal(attempts[0].redirect, 'error');
+				assert.match(attempts[0].query, /removeCloseIssueReferences\(input: \$input\)/);
+				assert.deepEqual(result, { ok: false, reason: 'unknown', outcome: 'unconfirmed' });
+			} finally {
+				ctx.dispose();
+			}
+		});
+	}
+
+	test('pins a write to the connection proof, the options at call time and the captured currency', async () => {
+		const ctx = await setup();
+		try {
+			const write = mock.method(GitHub.prototype, 'writeClosingReference', async () => linked);
+			const page = {
+				ok: true as const,
+				origin: 'manual' as const,
+				issue: issueReceipt,
+				pullRequests: [],
+				totalCount: 0,
+				pageInfo: { hasNextPage: false, endCursor: null },
+			};
+			mock.method(GitHub.prototype, 'getClosingReferences', async () => page);
+			const read = await ctx.manager.getClosingReferences({ ...selected, issue: issue, origin: 'manual' });
+			assert.ok(read.ok);
+			assert.deepEqual(await ctx.manager.writeClosingReference({ ...add, expectedConnectionProof: 'stale' }), {
+				ok: false,
+				reason: 'no-connection',
+				mutationDispatched: false,
+				outcome: 'not-sent',
+			});
+			assert.equal(write.mock.callCount(), 0);
+
+			const options = {
+				...add,
+				issue: { ...issue },
+				pullRequest: { ...pullRequest },
+				expectedConnectionProof: read.connectionProof,
+			};
+			let current = true;
+			let captured: (() => boolean) | undefined;
+			const pending = ctx.manager.writeClosingReference(
+				options,
+				() => current,
+				isCurrent => {
+					captured = isCurrent;
+				},
+			);
+			options.issue.expectedNodeId = 'I_other';
+			options.pullRequest.number = 99;
+			options.action = 'remove';
+			assert.deepEqual(await pending, linked);
+			assert.equal(write.mock.callCount(), 1);
+			assert.partialDeepStrictEqual(write.mock.calls[0].arguments[0], {
+				action: 'add',
+				issue: issue,
+				pullRequest: pullRequest,
+			});
+			assert.ok(captured);
+			assert.equal(captured(), true);
+			current = false;
+			assert.equal(captured(), false);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
 	test('withholds a write receipt when the host selection retires during dispatch', async () => {
 		const ctx = await setup();
 		try {
 			let current = true;
-			mock.method(GitHub.prototype, 'writeClosingReference', async () => {
+			const write = mock.method(GitHub.prototype, 'writeClosingReference', async () => {
 				current = false;
 				return linked;
 			});
@@ -341,7 +449,7 @@ suite('IntegrationManager GitHub closing references', () => {
 				outcome: 'unconfirmed',
 			});
 			current = true;
-			mock.method(GitHub.prototype, 'writeClosingReference', async () => {
+			write.mock.mockImplementation(async () => {
 				current = false;
 				return { ...linked, unchanged: true };
 			});
