@@ -1,4 +1,7 @@
 import type {
+	GitHubClosingReferenceOrigin,
+	GitHubClosingReferencesResult,
+	GitHubGetClosingReferencesInput,
 	GitHubGetIssueLinksInput,
 	GitHubGetIssueRelationshipsInput,
 	GitHubIssueLinkRelation,
@@ -7,6 +10,9 @@ import type {
 	GitHubIssueRelationshipPin,
 	GitHubIssueRelationshipReceipt,
 	GitHubIssueRelationshipsResult,
+	GitHubPullRequestReferenceReceipt,
+	GitHubWriteClosingReferenceInput,
+	GitHubWriteClosingReferenceResult,
 	GitHubWriteIssueLinkInput,
 	GitHubWriteIssueLinkResult,
 	GitHubWriteIssueRelationshipInput,
@@ -50,3 +56,12 @@ export type IssueLinksResult =
 	| IssueRelationshipFailure;
 export type IssueLinkWriteOptions = IssueRelationshipConnection & GitHubWriteIssueLinkInput;
 export type IssueLinkWriteResult = GitHubWriteIssueLinkResult;
+
+export type ClosingReferenceOrigin = GitHubClosingReferenceOrigin;
+export type PullRequestReferenceReceipt = GitHubPullRequestReferenceReceipt;
+export type ClosingReferencesOptions = IssueRelationshipConnection & GitHubGetClosingReferencesInput;
+export type ClosingReferencesResult =
+	| (Extract<GitHubClosingReferencesResult, { ok: true }> & { connectionProof: string })
+	| IssueRelationshipFailure;
+export type ClosingReferenceWriteOptions = IssueRelationshipConnection & GitHubWriteClosingReferenceInput;
+export type ClosingReferenceWriteResult = GitHubWriteClosingReferenceResult;

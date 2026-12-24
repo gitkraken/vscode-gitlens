@@ -164,6 +164,10 @@ import type {
 } from './models/gitlabMergeRequestWrites.js';
 import type {
 	CaptureRelationshipCurrency,
+	ClosingReferencesOptions,
+	ClosingReferencesResult,
+	ClosingReferenceWriteOptions,
+	ClosingReferenceWriteResult,
 	IssueLinksOptions,
 	IssueLinksResult,
 	IssueLinkWriteOptions,
@@ -1568,6 +1572,18 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueLinkWriteResult>;
+	/** Read one page of the pull requests that close a GitHub.com issue, or the issues a pull request closes, for one origin. */
+	getClosingReferences(
+		options: ClosingReferencesOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<ClosingReferencesResult>;
+	/** Add or remove the manual closing reference of one issue and pull request pair with at most one mutation. */
+	writeClosingReference(
+		options: ClosingReferenceWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<ClosingReferenceWriteResult>;
 	listGitHubIssueAssignableUsers(
 		options: GitHubIssueAssignableUsersOptions,
 		isHostSessionCurrent?: () => boolean,
