@@ -1011,7 +1011,9 @@ outcome is `unconfirmed`, inspect the issue and branch before taking further act
 ### GitHub.com issue comments
 
 Use the GitHub.com provider and an explicit `connectionId` for all four calls. Pass `expectedLogin` to check
-the selected viewer. Both preparation and execution require it. GitHub Enterprise Server is unsupported.
+the selected viewer. Both preparation and execution require it. GitHub Enterprise Server is unsupported. A
+malformed request, such as a missing issue, comment reference or `body`, answers `invalid-input` before Core
+contacts GitHub.
 
 - `getIssueComments` takes an `issue` with `owner`, `repo` and `number`. A successful page includes the issue,
   `issueRepositoryId`, `comments` oldest first, `totalCount`, `pageInfo` and an opaque `connectionProof`. For the
@@ -1034,18 +1036,20 @@ the selected viewer. Both preparation and execution require it. GitHub Enterpris
   manager invalidates the proof. It repeats every check and stops before dispatch with `comment-changed` when
   the comment's Markdown or last edit time differs from the approved one. `action` alone selects the operation,
   so an edit without a string `body` is refused and never becomes a deletion. An edit whose Markdown already
-  matches returns `unchanged: true` and sends nothing.
+  matches returns `unchanged: true` and sends no mutation, after the same viewer and comment reads.
 
 Each write sends at most one mutation, then reads the comment back. A creation is confirmed only when the stored
 Markdown equals the approved one and GitHub reports the viewer as its author, an edit only when the same comment
 holds the approved Markdown, and a deletion only when GitHub reports no node for the comment. The body is sent
 unchanged, within the 262,144 UTF-8 bytes GitHub.com accepted in live checks. GitHub's mutations take no expected
-version, so a change between the last read and dispatch cannot be refused. The host's `fetchMutation` must refuse
-redirects and retries. If the outcome is `unconfirmed`, inspect the issue before taking further action. An
-unconfirmed creation carries `commentId` only when the mutation answered without errors and named the comment;
-an unconfirmed edit or deletion whose mutation answered without errors carries the approved comment's ID. Never
-replay the write: a repeated creation posts a second comment. Pull request conversations and review comments are
-out of scope.
+version, so a change between the last read and dispatch cannot be refused. The host's `fetchMutation`, or its
+`fetch` when it provides no `fetchMutation`, must refuse redirects and retries. If the outcome is `unconfirmed`,
+inspect the issue before taking further action. While the connection stays selected, an unconfirmed creation
+carries `commentId` only when the mutation answered without errors and named the comment, and an unconfirmed
+edit or deletion whose mutation answered without errors carries the approved comment's ID. When the connection
+is retired or replaced during the write, the result has no `commentId`, so keep the approved plan's comment ID to
+reconcile. Never replay the write: a repeated creation posts a second comment. Pull request conversations and
+review comments are out of scope.
 [GitHub REST issue comments](https://docs.github.com/en/rest/issues/comments) and
 [GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)
 
