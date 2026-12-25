@@ -34,6 +34,7 @@ export interface WatchSessionLifecycle {
 
 export interface WatchSessionOptions {
 	readonly repoPath: string;
+	readonly leadingRefChanges?: boolean;
 	/** Default debounce for repo changes. Default: 250ms */
 	readonly defaultRepoDelayMs?: number;
 	/** Default debounce for working tree changes. Default: 2500ms */
@@ -273,6 +274,9 @@ export class RepositoryWatchSession implements UnifiedDisposable {
 	 * the window can't say when its changes were observed
 	 */
 	private pendingRepoUnstamped = false;
+	private pendingRepoBlocksLeading = false;
+	private pendingRepoLeadingBatch: symbol | undefined;
+	private readonly leadingRefChanges: boolean;
 	private readonly repoClock: DebounceClock;
 	private effectiveRepoMs: number;
 	private effectiveRepoMaxWaitMs: number;
@@ -300,6 +304,7 @@ export class RepositoryWatchSession implements UnifiedDisposable {
 
 	constructor(options: WatchSessionOptions) {
 		this.repoPath = options.repoPath;
+		this.leadingRefChanges = options.leadingRefChanges === true;
 		this.defaultRepoMs = options.defaultRepoDelayMs ?? defaultRepoDelay;
 		this.defaultWorkingTreeMs = options.defaultWorkingTreeDelayMs ?? defaultWorkingTreeDelay;
 		this.defaultRepoMaxWaitMs = options.defaultRepoMaxWaitMs ?? defaultRepoMaxWait;
@@ -527,7 +532,9 @@ export class RepositoryWatchSession implements UnifiedDisposable {
 
 	suspend(): void {
 		this._suspended = true;
-		// Cancel active timers — events continue to coalesce but don't fire
+		if (this.leadingRefChanges && this.pendingRepoChanges.size !== 0) {
+			this.pendingRepoBlocksLeading = true;
+		}
 		this.repoClock.suspend();
 		this.workingTreeClock.suspend();
 	}
@@ -579,6 +586,7 @@ export class RepositoryWatchSession implements UnifiedDisposable {
 		ref?: string | false,
 		configBranches?: ReadonlySet<string>,
 		movedWorktree?: string,
+		leadingBatch?: symbol,
 	): void {
 		if (this._disposed) return;
 
@@ -588,6 +596,7 @@ export class RepositoryWatchSession implements UnifiedDisposable {
 			'raw',
 			configBranches,
 			movedWorktree != null ? new Set([movedWorktree]) : undefined,
+			leadingBatch,
 		);
 	}
 
@@ -798,10 +807,34 @@ export class RepositoryWatchSession implements UnifiedDisposable {
 		);
 	}
 
+	get leadingRefOrdinal(): number | undefined {
+		if (
+			!this.leadingRefChanges ||
+			this._disposed ||
+			this._suspended ||
+			this.repoSubscribers.size === 0 ||
+			this.pendingRepoBlocksLeading ||
+			this.pendingRepoRefs.size === 0 ||
+			this.pendingRepoUnnamedRefKinds.size !== 0 ||
+			(this.pendingRepoChanges.has('index') &&
+				(this.pendingRepoChanges.size !== 2 || !this.pendingRepoChanges.has('heads')))
+		) {
+			return undefined;
+		}
+
+		return this.pendingRepoObservedAt;
+	}
+
+	flushLeadingRefChanges(observedAt: number): void {
+		if (this.leadingRefOrdinal !== observedAt) return;
+
+		this.repoClock.cancel();
+		this.flushRepo();
+	}
+
 	private flushRepo(): void {
 		if (this.pendingRepoChanges.size === 0) return;
 
-		// The event is built only here — raw events just add to the pending sets (which the event copies)
 		const event = new WatcherRepoChangeEvent(
 			this.repoPath,
 			[...this.pendingRepoChanges],
@@ -815,8 +848,6 @@ export class RepositoryWatchSession implements UnifiedDisposable {
 			this.pendingRepoUnstamped ? undefined : this.pendingRepoObservedAt,
 		);
 		this.clearPendingRepoChanges();
-		// Advance any cache clock BEFORE notifying subscribers (same rationale as `flushWorkingTree`): a subscriber
-		// that synchronously reads status must see the post-change generation, not a joinable pre-change run.
 		this.onDidFireRepoChangeCallback?.(event);
 		this.repoEmitter.fire(event);
 	}
@@ -835,12 +866,25 @@ export class RepositoryWatchSession implements UnifiedDisposable {
 		origin: 'raw' | 'unfenced' | 'announced',
 		configBranches?: ReadonlySet<string>,
 		movedWorktrees?: ReadonlySet<string>,
+		leadingBatch?: symbol,
 	): void {
 		if (changes.length === 0) return;
 
 		this.pendingRepoObservedAt = nextChangeOrdinal();
 		const now = performance.now();
 		const refKind = typeof ref === 'string' ? getRefChangeKind(ref) : undefined;
+		if (this.leadingRefChanges && !this.pendingRepoBlocksLeading) {
+			if (
+				origin !== 'raw' ||
+				this._suspended ||
+				leadingBatch == null ||
+				(this.pendingRepoLeadingBatch != null && this.pendingRepoLeadingBatch !== leadingBatch)
+			) {
+				this.pendingRepoBlocksLeading = true;
+			} else {
+				this.pendingRepoLeadingBatch = leadingBatch;
+			}
+		}
 		for (const change of changes) {
 			const pending = this.pendingRepoChanges.has(change);
 			// What this report is confined to: the ref it names, or the branches whose config sections it changed
@@ -981,6 +1025,8 @@ export class RepositoryWatchSession implements UnifiedDisposable {
 		this.pendingRepoMovedWorktrees = undefined;
 		this.pendingRepoObservedAt = undefined;
 		this.pendingRepoUnstamped = false;
+		this.pendingRepoBlocksLeading = false;
+		this.pendingRepoLeadingBatch = undefined;
 	}
 
 	private flushWorkingTree(): void {
