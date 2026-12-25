@@ -168,6 +168,13 @@ import type {
 	ClosingReferencesResult,
 	ClosingReferenceWriteOptions,
 	ClosingReferenceWriteResult,
+	IssueCommentOptions,
+	IssueCommentPrepareOptions,
+	IssueCommentPrepareResult,
+	IssueCommentResult,
+	IssueCommentsResult,
+	IssueCommentWriteOptions,
+	IssueCommentWriteResult,
 	IssueLinksOptions,
 	IssueLinksResult,
 	IssueLinkWriteOptions,
@@ -1610,6 +1617,34 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<LinkedBranchWriteResult>;
+
+	/** List one page of a GitHub.com issue's comments, oldest first, with the viewer's declared capabilities. */
+	getIssueComments(
+		options: IssueRelationshipsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentsResult>;
+
+	/** Read one comment of a GitHub.com issue by node ID or database ID. */
+	getIssueComment(
+		options: IssueCommentOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentResult>;
+
+	/** Resolve the issue, the comment and the viewer's capability for approval without sending a mutation. */
+	prepareIssueComment(
+		options: IssueCommentPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentPrepareResult>;
+
+	/** Revalidate the approved plan and connection before one create, edit or permanent delete mutation. */
+	writeIssueComment(
+		options: IssueCommentWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentWriteResult>;
 	listGitHubIssueAssignableUsers(
 		options: GitHubIssueAssignableUsersOptions,
 		isHostSessionCurrent?: () => boolean,

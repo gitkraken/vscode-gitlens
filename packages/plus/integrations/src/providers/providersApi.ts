@@ -416,6 +416,10 @@ export class ProvidersApi implements Disposable {
 		| 'getLinkedBranches'
 		| 'prepareLinkedBranch'
 		| 'writeLinkedBranch'
+		| 'getIssueComments'
+		| 'getIssueComment'
+		| 'prepareIssueComment'
+		| 'writeIssueComment'
 	>;
 	private azureRestApi: AzureDevOps;
 	private azureServerDiscoveryApi: AzureDevOps;
@@ -452,6 +456,14 @@ export class ProvidersApi implements Disposable {
 			prepareLinkedBranch: (input, options) => providerApis.github.prepareLinkedBranch(input, options),
 			writeLinkedBranch: (input, options) =>
 				providerApis.github.writeLinkedBranch(
+					input,
+					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
+				),
+			getIssueComments: (input, options) => providerApis.github.getIssueComments(input, options),
+			getIssueComment: (input, options) => providerApis.github.getIssueComment(input, options),
+			prepareIssueComment: (input, options) => providerApis.github.prepareIssueComment(input, options),
+			writeIssueComment: (input, options) =>
+				providerApis.github.writeIssueComment(
 					input,
 					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
 				),

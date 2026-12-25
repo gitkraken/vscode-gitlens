@@ -231,6 +231,13 @@ import type {
 	ClosingReferencesResult,
 	ClosingReferenceWriteOptions,
 	ClosingReferenceWriteResult,
+	IssueCommentOptions,
+	IssueCommentPrepareOptions,
+	IssueCommentPrepareResult,
+	IssueCommentResult,
+	IssueCommentsResult,
+	IssueCommentWriteOptions,
+	IssueCommentWriteResult,
 	IssueLinksOptions,
 	IssueLinksResult,
 	IssueLinkWriteOptions,
@@ -2747,6 +2754,58 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		return target.ok
 			? target.integration.writeLinkedBranch(input, target.isCurrent, captureCurrency)
+			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
+	}
+
+	async getIssueComments(
+		options: IssueRelationshipsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentsResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = structuredClone(options);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.getIssueComments(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async getIssueComment(
+		options: IssueCommentOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentResult> {
+		if (options == null) return { ok: false, reason: 'invalid-input' };
+
+		const input = structuredClone(options);
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.getIssueComment(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async prepareIssueComment(
+		options: IssueCommentPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentPrepareResult> {
+		const input = structuredClone(options);
+		if (typeof input?.expectedLogin !== 'string') return { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.prepareIssueComment(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async writeIssueComment(
+		options: IssueCommentWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentWriteResult> {
+		const input = structuredClone(options);
+		if (typeof input?.expectedLogin !== 'string' || !input.expectedConnectionProof) {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false, outcome: 'not-sent' };
+		}
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.writeIssueComment(input, target.isCurrent, captureCurrency)
 			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
 	}
 

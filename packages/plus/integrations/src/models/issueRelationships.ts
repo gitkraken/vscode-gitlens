@@ -2,8 +2,14 @@ import type {
 	GitHubClosingReferenceOrigin,
 	GitHubClosingReferencesResult,
 	GitHubGetClosingReferencesInput,
+	GitHubGetIssueCommentInput,
 	GitHubGetIssueLinksInput,
 	GitHubGetIssueRelationshipsInput,
+	GitHubIssueCommentFailure,
+	GitHubIssueCommentPin,
+	GitHubIssueCommentReceipt,
+	GitHubIssueCommentResult,
+	GitHubIssueCommentsResult,
 	GitHubIssueLinkRelation,
 	GitHubIssueLinksResult,
 	GitHubIssueRelationshipFailure,
@@ -11,11 +17,15 @@ import type {
 	GitHubIssueRelationshipReceipt,
 	GitHubIssueRelationshipsResult,
 	GitHubLinkedBranchesResult,
+	GitHubPrepareIssueCommentInput,
+	GitHubPrepareIssueCommentResult,
 	GitHubPrepareLinkedBranchInput,
 	GitHubPrepareLinkedBranchResult,
 	GitHubPullRequestReferenceReceipt,
 	GitHubWriteClosingReferenceInput,
 	GitHubWriteClosingReferenceResult,
+	GitHubWriteIssueCommentInput,
+	GitHubWriteIssueCommentResult,
 	GitHubWriteIssueLinkInput,
 	GitHubWriteIssueLinkResult,
 	GitHubWriteIssueRelationshipInput,
@@ -85,3 +95,25 @@ export type LinkedBranchWriteOptions = IssueRelationshipConnection &
 		expectedConnectionProof: string;
 	};
 export type LinkedBranchWriteResult = GitHubWriteLinkedBranchResult;
+
+export type IssueCommentReceipt = GitHubIssueCommentReceipt;
+export type IssueCommentPin = GitHubIssueCommentPin;
+export type IssueCommentFailure = GitHubIssueCommentFailure;
+export type IssueCommentsResult =
+	| (Extract<GitHubIssueCommentsResult, { ok: true }> & { connectionProof: string })
+	| IssueCommentFailure;
+export type IssueCommentOptions = IssueRelationshipConnection & GitHubGetIssueCommentInput;
+export type IssueCommentResult =
+	| (Extract<GitHubIssueCommentResult, { ok: true }> & { connectionProof: string })
+	| IssueCommentFailure;
+export type IssueCommentPrepareOptions = IssueRelationshipConnection &
+	GitHubPrepareIssueCommentInput & { expectedLogin: string };
+export type IssueCommentPrepareResult =
+	| (Extract<GitHubPrepareIssueCommentResult, { ok: true }> & { connectionProof: string })
+	| IssueCommentFailure;
+export type IssueCommentWriteOptions = IssueRelationshipConnection &
+	GitHubWriteIssueCommentInput & {
+		expectedLogin: string;
+		expectedConnectionProof: string;
+	};
+export type IssueCommentWriteResult = GitHubWriteIssueCommentResult;
