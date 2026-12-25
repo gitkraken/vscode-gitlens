@@ -1047,8 +1047,8 @@ version, so a change between the last read and dispatch cannot be refused. The h
 inspect the issue before taking further action. While the connection stays selected, an unconfirmed creation
 carries `commentId` only when the mutation answered without errors and named the comment, and an unconfirmed
 edit or deletion whose mutation answered without errors carries the approved comment's ID. When the connection
-is retired or replaced during the write, the result has no `commentId`, so keep the approved plan's comment ID to
-reconcile. Never replay the write: a repeated creation posts a second comment. Pull request conversations and
+is retired or replaced during the write, the result may have no `commentId`, so keep the approved plan's comment
+ID to reconcile. Never replay the write: a repeated creation posts a second comment. Pull request conversations and
 review comments are out of scope.
 [GitHub REST issue comments](https://docs.github.com/en/rest/issues/comments) and
 [GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)

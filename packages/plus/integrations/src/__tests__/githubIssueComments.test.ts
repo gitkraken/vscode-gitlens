@@ -462,6 +462,45 @@ suite('IntegrationManager GitHub issue comments', () => {
 				outcome: 'unconfirmed',
 			});
 			assert.equal(ctx.writes.length, 1);
+
+			const original: Stored = {
+				id: 'IC_1',
+				databaseId: '9001',
+				body: 'first  \r\n',
+				lastEditedAt: null,
+				issueId: 'I_7',
+			};
+			const isCurrent = () => current;
+			const afterRetirement =
+				(readBack: 'fails' | 'contradicts'): typeof read =>
+				async (url, init) => {
+					if (current || (typeof init?.body === 'string' && parse(init).viewer)) return read(url, init);
+					if (readBack === 'fails') throw new TypeError('fetch failed');
+
+					return Response.json({ data: { repository: { issue: subject }, comment: node(original) } });
+				};
+			for (const readBack of ['fails', 'contradicts'] as const) {
+				ctx.comments.set('IC_1', { ...original });
+				ctx.runtime.http.fetch = read;
+				current = true;
+				const again = await ctx.manager.prepareIssueComment({
+					...selected,
+					action: 'delete',
+					issue: issue,
+					commentId: 'IC_1',
+				});
+				assert.ok(again.ok && again.action === 'delete');
+				const sent: number = ctx.writes.length;
+				ctx.runtime.http.fetch = afterRetirement(readBack);
+				const result = await ctx.manager.writeIssueComment(
+					{ ...selected, ...again.plan, expectedConnectionProof: again.connectionProof },
+					isCurrent,
+				);
+				assert.equal(result.ok, false);
+				assert.equal(!result.ok && result.reason, 'unknown');
+				assert.equal(!result.ok && result.outcome, 'unconfirmed');
+				assert.equal(ctx.writes.length, sent + 1);
+			}
 		} finally {
 			ctx.dispose();
 		}
@@ -585,6 +624,10 @@ suite('IntegrationManager GitHub issue comments', () => {
 				without(approved, 'comment'),
 				{ ...approved, comment: { ...approved.comment, nodeId: '' } },
 				{ ...approved, comment: without(approved.comment, 'lastEditedAt') },
+				{ ...approved, comment: { ...approved.comment, databaseId: '' } },
+				{ ...approved, comment: without(approved.comment, 'databaseId') },
+				{ ...approved, comment: { ...approved.comment, body: undefined } },
+				{ ...approved, issue: { ...approved.issue, number: 2_147_483_648 } },
 				without(approved, 'issueRepositoryId'),
 				without(approved, 'action'),
 				{ ...approved, action: 'purge' },
@@ -606,6 +649,7 @@ suite('IntegrationManager GitHub issue comments', () => {
 				[' \n\u00a0', 'body-blank'],
 				['a\ud83d', 'body-malformed'],
 				['a'.repeat(262_145), 'body-too-long'],
+				[`${'\u{1F600}'.repeat(65_536)}a`, 'body-too-long'],
 			]) {
 				assert.deepEqual(await write({ ...approved, body: body }), {
 					...notSent,
@@ -623,6 +667,7 @@ suite('IntegrationManager GitHub issue comments', () => {
 				ctx.manager.getIssueComments({ ...target, limit: 1.5 }),
 				ctx.manager.getIssueComments({ ...target, cursor: '' }),
 				ctx.manager.getIssueComments({ ...target, issue: { ...issue, number: 0 } }),
+				ctx.manager.getIssueComments({ ...target, issue: { ...issue, number: 2_147_483_648 } }),
 				ctx.manager.getIssueComments({ ...target, issue: { ...issue, repo: 'a/b' } }),
 				ctx.manager.getIssueComment(undefined as never),
 				ctx.manager.getIssueComment(target as never),
@@ -641,8 +686,74 @@ suite('IntegrationManager GitHub issue comments', () => {
 				assert.deepEqual(await pending, invalid);
 			}
 
+			const tainted = await write(undefined);
+			Object.assign(tainted, { ok: true, reason: 'conflict', detail: 'comment-changed', commentId: 'IC_1' });
+			const first = await ctx.manager.getIssueComments(undefined as never);
+			Object.assign(first, { ok: true, detail: 'archived' });
+			const blank = await write({ ...approved, body: ' ' });
+			Object.assign(blank, { detail: 'locked' });
+			assert.deepEqual(await write(undefined), { ...notSent, reason: 'invalid-input' });
+			assert.deepEqual(await ctx.manager.getIssueComments(undefined as never), invalid);
+			assert.deepEqual(await ctx.manager.getIssueComment(undefined as never), invalid);
+			assert.deepEqual(await ctx.manager.prepareIssueComment(undefined as never), invalid);
+			assert.deepEqual(await write({ ...approved, body: ' ' }), {
+				...notSent,
+				reason: 'invalid-input',
+				detail: 'body-blank',
+			});
+
 			assert.equal(ctx.calls.total, before);
 			assert.equal(ctx.comments.get('IC_1')?.body, 'first  \r\n');
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('accepts the largest page and body, and binds reads to the proof and the host session', async () => {
+		const ctx = await setup();
+		try {
+			const target = { ...selected, issue: issue };
+			const widest = await ctx.manager.getIssueComments({ ...target, limit: 100 });
+			assert.ok(widest.ok);
+			assert.equal(ctx.reads.at(-1)?.variables.limit, 100);
+			const largest = '\u{1F600}'.repeat(65_536);
+			const add = await ctx.manager.prepareIssueComment({ ...target, action: 'create', body: largest });
+			assert.ok(add.ok && add.action === 'create');
+			assert.equal(add.plan.body, largest);
+
+			const disconnected = { ok: false, reason: 'no-connection' };
+			const lookup = { ...target, commentId: 'IC_1' };
+			const remove = { ...lookup, action: 'delete' as const };
+			let before = ctx.calls.total;
+			const stale = { expectedConnectionProof: 'stale' };
+			assert.deepEqual(await ctx.manager.getIssueComments({ ...target, ...stale }), disconnected);
+			assert.deepEqual(await ctx.manager.getIssueComment({ ...lookup, ...stale }), disconnected);
+			assert.deepEqual(await ctx.manager.prepareIssueComment({ ...remove, ...stale }), disconnected);
+			assert.equal(ctx.calls.total, before);
+			assert.deepEqual(await ctx.manager.getIssueComments(target, () => false), disconnected);
+			assert.deepEqual(await ctx.manager.getIssueComment(lookup, () => false), disconnected);
+			assert.deepEqual(await ctx.manager.prepareIssueComment(remove, () => false), disconnected);
+			assert.equal(ctx.calls.total, before);
+
+			let current = true;
+			const read = ctx.runtime.http.fetch;
+			ctx.runtime.http.fetch = async (url, init) => {
+				const result = await read(url, init);
+				current = parse(init).viewer;
+				return result;
+			};
+			for (const pending of [
+				() => ctx.manager.getIssueComments(target, () => current),
+				() => ctx.manager.getIssueComment(lookup, () => current),
+				() => ctx.manager.prepareIssueComment(remove, () => current),
+			]) {
+				current = true;
+				before = ctx.calls.total;
+				assert.deepEqual(await pending(), disconnected);
+				assert.ok(ctx.calls.total > before);
+			}
+
+			assert.equal(ctx.writes.length, 0);
 		} finally {
 			ctx.dispose();
 		}
