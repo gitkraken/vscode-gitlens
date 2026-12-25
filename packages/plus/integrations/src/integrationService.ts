@@ -231,6 +231,13 @@ import type {
 	ClosingReferencesResult,
 	ClosingReferenceWriteOptions,
 	ClosingReferenceWriteResult,
+	IssueCommentOptions,
+	IssueCommentPrepareOptions,
+	IssueCommentPrepareResult,
+	IssueCommentResult,
+	IssueCommentsResult,
+	IssueCommentWriteOptions,
+	IssueCommentWriteResult,
 	IssueLinksOptions,
 	IssueLinksResult,
 	IssueLinkWriteOptions,
@@ -328,6 +335,13 @@ import {
 	isBitbucketServerPullRequestWrite,
 } from './providers/bitbucketServerPullRequestWrites.js';
 import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
+import {
+	cloneIssueCommentInput,
+	invalidIssueCommentPrepare,
+	invalidIssueCommentRead,
+	invalidIssueCommentsRead,
+	invalidIssueCommentWrite,
+} from './providers/github/issueComments.js';
 import type { GitLabIntegration, GitLabSelfHostedIntegration } from './providers/gitlab.js';
 import type { GitLabIssueWriter } from './providers/gitlab/issueWrites.js';
 import type { GitLabMergeRequestWriter } from './providers/gitlab/mergeRequestWrites.js';
@@ -2748,6 +2762,61 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		return target.ok
 			? target.integration.writeLinkedBranch(input, target.isCurrent, captureCurrency)
 			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
+	}
+
+	async getIssueComments(
+		options: IssueRelationshipsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentsResult> {
+		const input = cloneIssueCommentInput(options);
+		const invalid = invalidIssueCommentsRead(input);
+		if (input == null || invalid != null) return invalid ?? { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.getIssueComments(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async getIssueComment(
+		options: IssueCommentOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentResult> {
+		const input = cloneIssueCommentInput(options);
+		const invalid = invalidIssueCommentRead(input);
+		if (input == null || invalid != null) return invalid ?? { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.getIssueComment(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async prepareIssueComment(
+		options: IssueCommentPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentPrepareResult> {
+		const input = cloneIssueCommentInput(options);
+		const invalid = invalidIssueCommentPrepare(input);
+		if (input == null || invalid != null) return invalid ?? { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.prepareIssueComment(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async writeIssueComment(
+		options: IssueCommentWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentWriteResult> {
+		const notSent = { mutationDispatched: false, outcome: 'not-sent' } as const;
+		const input = cloneIssueCommentInput(options);
+		const invalid = invalidIssueCommentWrite(input);
+		if (input == null || invalid != null) return { ok: false, reason: 'invalid-input', ...invalid, ...notSent };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.writeIssueComment(input, target.isCurrent, captureCurrency)
+			: { ...target, ...notSent };
 	}
 
 	private async getGitHubIssueConnection(

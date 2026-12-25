@@ -337,6 +337,16 @@ export type {
 	LinkedBranchPrepareResult,
 	LinkedBranchWriteOptions,
 	LinkedBranchWriteResult,
+	IssueCommentReceipt,
+	IssueCommentPin,
+	IssueCommentFailure,
+	IssueCommentOptions,
+	IssueCommentPrepareOptions,
+	IssueCommentPrepareResult,
+	IssueCommentResult,
+	IssueCommentsResult,
+	IssueCommentWriteOptions,
+	IssueCommentWriteResult,
 } from './models/issueRelationships.js';
 export type { IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 export type {

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue comment reads with the viewer's declared capabilities, and creation, editing and permanent deletion that verify the comment belongs to the pinned issue and read the result back, to `IntegrationManager` ([#6298](https://github.com/gitkraken/vscode-gitlens/issues/6298))
+
 ## [0.99.0] - 2026-12-25
 
 ### Added
