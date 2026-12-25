@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.100.0] - 2026-12-25
+
 ### Added
 
 - Adds GitHub.com issue comment reads with the viewer's declared capabilities, and creation, editing and permanent deletion that verify the comment belongs to the pinned issue and read the result back, to `IntegrationManager` ([#6298](https://github.com/gitkraken/vscode-gitlens/issues/6298))
@@ -1996,7 +1998,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.99.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.100.0...core
+[0.100.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.99.0..releases/core/v0.100.0
 [0.99.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.98.0..releases/core/v0.99.0
 [0.98.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.97.0..releases/core/v0.98.0
 [0.97.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.96.0..releases/core/v0.97.0
