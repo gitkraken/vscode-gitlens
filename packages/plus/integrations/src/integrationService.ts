@@ -231,6 +231,8 @@ import type {
 	ClosingReferencesResult,
 	ClosingReferenceWriteOptions,
 	ClosingReferenceWriteResult,
+	IssueActivityOptions,
+	IssueActivityResult,
 	IssueCommentOptions,
 	IssueCommentPrepareOptions,
 	IssueCommentPrepareResult,
@@ -242,6 +244,8 @@ import type {
 	IssueLinksResult,
 	IssueLinkWriteOptions,
 	IssueLinkWriteResult,
+	IssueParticipantsOptions,
+	IssueParticipantsResult,
 	IssueReactionPrepareOptions,
 	IssueReactionPrepareResult,
 	IssueReactionsOptions,
@@ -249,6 +253,7 @@ import type {
 	IssueReactionWriteOptions,
 	IssueReactionWriteResult,
 	IssueRelationshipConnection,
+	IssueRelationshipFailure,
 	IssueRelationshipsOptions,
 	IssueRelationshipsResult,
 	IssueRelationshipWriteOptions,
@@ -344,10 +349,9 @@ import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers
 import {
 	invalidIssueCommentPrepare,
 	invalidIssueCommentRead,
-	invalidIssueCommentsRead,
 	invalidIssueCommentWrite,
 } from './providers/github/issueComments.js';
-import { cloneIssueInput } from './providers/github/issueInput.js';
+import { cloneIssueInput, isIssueActivityPage, isIssuePage } from './providers/github/issueInput.js';
 import {
 	isIssueReactionPrepare,
 	isIssueReactionsRead,
@@ -2775,14 +2779,56 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
 	}
 
+	getIssueParticipants(
+		options: IssueParticipantsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueParticipantsResult> {
+		return this.readIssuePage(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.getIssueParticipants(input, isCurrent, captureCurrency),
+		);
+	}
+
+	getIssueActivity(
+		options: IssueActivityOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueActivityResult> {
+		return this.readIssuePage(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.getIssueActivity(input, isCurrent, captureCurrency),
+		);
+	}
+
+	private async readIssuePage<T extends IssueActivityResult | IssueParticipantsResult>(
+		options: IssueActivityOptions,
+		isHostSessionCurrent: (() => boolean) | undefined,
+		read: (integration: GitHubIntegration, input: IssueActivityOptions, isCurrent: () => boolean) => Promise<T>,
+	): Promise<T | IssueRelationshipFailure> {
+		const input = cloneIssueInput(options);
+		if (input == null || !isIssueActivityPage(input)) return { ok: false, reason: 'invalid-input' };
+
+		if (input.source !== undefined && input.source !== 'timeline' && input.source !== 'edits') {
+			return { ok: false, reason: 'invalid-input' };
+		}
+
+		try {
+			const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+			if (!target.ok) return target;
+
+			const result = await read(target.integration, input, target.isCurrent);
+			return validateIssuePage(input, result);
+		} catch {
+			return { ok: false, reason: 'unknown' };
+		}
+	}
+
 	async getIssueComments(
 		options: IssueRelationshipsOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentsResult> {
 		const input = cloneIssueInput(options);
-		const invalid = invalidIssueCommentsRead(input);
-		if (input == null || invalid != null) return invalid ?? { ok: false, reason: 'invalid-input' };
+		if (input == null || !isIssuePage(input)) return { ok: false, reason: 'invalid-input' };
 
 		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		return target.ok ? target.integration.getIssueComments(input, target.isCurrent, captureCurrency) : target;
@@ -4444,4 +4490,22 @@ function toProviderSession(
 		// Carried for providers whose client needs an app key alongside the token (e.g. Trello).
 		...(session.appKey != null ? { appKey: session.appKey } : {}),
 	};
+}
+
+function validateIssuePage<T extends IssueActivityResult | IssueParticipantsResult>(
+	input: IssueParticipantsOptions,
+	result: T,
+): T | IssueRelationshipFailure {
+	if (!result.ok) return result;
+	if (
+		result.viewer.login.toLowerCase() !== input.expectedLogin.toLowerCase() ||
+		(input.expectedViewerId !== undefined && input.expectedViewerId !== result.viewer.nodeId)
+	) {
+		return { ok: false, reason: 'no-connection' };
+	}
+	if (input.expectedRepositoryId !== undefined && input.expectedRepositoryId !== result.issueRepositoryId) {
+		return { ok: false, reason: 'conflict' };
+	}
+
+	return result;
 }

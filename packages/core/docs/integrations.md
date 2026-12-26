@@ -1008,6 +1008,26 @@ between the last read and dispatch. The host's `fetchMutation` must refuse redir
 outcome is `unconfirmed`, inspect the issue and branch before taking further action. Never replay the write.
 [GitHub GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)
 
+### GitHub.com issue participants and activity
+
+Use `getIssueParticipants` for the users GitHub lists as participants. Use `getIssueActivity` for the
+timeline or pass `source: 'edits'` for visible issue revision metadata. Each connection has its own order
+and cursor. Revision metadata can include the initial version. Comment events link to the discussion.
+Read comment text with `getIssueComments`.
+
+Both reads require the GitHub.com provider, an explicit `connectionId`, the selected account's
+`expectedLogin` and an `issue` with `owner`, `repo` and `number`. The default limit is 30, with a range
+of 1 to 100. Each successful page has `items`, the canonical `issue`, the authenticated `viewer`,
+`totalCount`, `partial` and `pageInfo`. A missing event actor stays null. Keep any partial flag across
+the whole walk. GitHub may hide events even when the visible connection ends. When a read fails,
+offer the GitHub issue URL instead of reporting an empty history.
+
+For each next page keep the same account, connection, issue and source. Pass `pageInfo.endCursor`
+as `cursor` when `pageInfo.hasNextPage` is true. Copy `issue.nodeId` to `issue.expectedNodeId`,
+`issueRepositoryId` to `expectedRepositoryId`, `viewer.nodeId` to `expectedViewerId` and
+`connectionProof` to `expectedConnectionProof`. Keep the proof private to the host. A credential
+change or manager restart invalidates it.
+
 ### GitHub.com issue comments
 
 Use the GitHub.com provider and an explicit `connectionId` for all four calls. Pass `expectedLogin` to check

@@ -168,6 +168,8 @@ import type {
 	ClosingReferencesResult,
 	ClosingReferenceWriteOptions,
 	ClosingReferenceWriteResult,
+	IssueActivityOptions,
+	IssueActivityResult,
 	IssueCommentOptions,
 	IssueCommentPrepareOptions,
 	IssueCommentPrepareResult,
@@ -179,6 +181,8 @@ import type {
 	IssueLinksResult,
 	IssueLinkWriteOptions,
 	IssueLinkWriteResult,
+	IssueParticipantsOptions,
+	IssueParticipantsResult,
 	IssueReactionPrepareOptions,
 	IssueReactionPrepareResult,
 	IssueReactionsOptions,
@@ -1623,6 +1627,18 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<LinkedBranchWriteResult>;
+
+	getIssueParticipants(
+		options: IssueParticipantsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueParticipantsResult>;
+
+	getIssueActivity(
+		options: IssueActivityOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueActivityResult>;
 
 	/** List one page of a GitHub.com issue's comments, oldest first, with the viewer's declared capabilities. */
 	getIssueComments(

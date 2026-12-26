@@ -2,10 +2,13 @@ import type {
 	GitHubClosingReferenceOrigin,
 	GitHubClosingReferencesResult,
 	GitHubGetClosingReferencesInput,
+	GitHubGetIssueActivityInput,
 	GitHubGetIssueCommentInput,
 	GitHubGetIssueLinksInput,
 	GitHubGetIssueReactionsInput,
 	GitHubGetIssueRelationshipsInput,
+	GitHubIssueActivity,
+	GitHubIssueActivityResult,
 	GitHubIssueCommentFailure,
 	GitHubIssueCommentPin,
 	GitHubIssueCommentReceipt,
@@ -13,6 +16,8 @@ import type {
 	GitHubIssueCommentsResult,
 	GitHubIssueLinkRelation,
 	GitHubIssueLinksResult,
+	GitHubIssueParticipant,
+	GitHubIssueParticipantsResult,
 	GitHubIssueReaction,
 	GitHubIssueReactionFailure,
 	GitHubIssueReactionsResult,
@@ -103,6 +108,22 @@ export type LinkedBranchWriteOptions = IssueRelationshipConnection &
 		expectedConnectionProof: string;
 	};
 export type LinkedBranchWriteResult = GitHubWriteLinkedBranchResult;
+
+export type IssueParticipant = GitHubIssueParticipant;
+export type IssueActivity = GitHubIssueActivity;
+type IssuePageConnection = IssueRelationshipConnection & {
+	expectedLogin: string;
+	expectedRepositoryId?: string;
+	expectedViewerId?: string;
+};
+export type IssueParticipantsOptions = IssuePageConnection & GitHubGetIssueRelationshipsInput;
+export type IssueActivityOptions = IssuePageConnection & GitHubGetIssueActivityInput;
+export type IssueParticipantsResult =
+	| (Extract<GitHubIssueParticipantsResult, { ok: true }> & { connectionProof: string })
+	| IssueRelationshipFailure;
+export type IssueActivityResult =
+	| (Extract<GitHubIssueActivityResult, { ok: true }> & { connectionProof: string })
+	| IssueRelationshipFailure;
 
 export type IssueCommentReceipt = GitHubIssueCommentReceipt;
 export type IssueCommentPin = GitHubIssueCommentPin;

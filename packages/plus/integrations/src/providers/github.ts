@@ -98,6 +98,8 @@ import type {
 	ClosingReferencesResult,
 	ClosingReferenceWriteOptions,
 	ClosingReferenceWriteResult,
+	IssueActivityOptions,
+	IssueActivityResult,
 	IssueCommentOptions,
 	IssueCommentPrepareOptions,
 	IssueCommentPrepareResult,
@@ -109,6 +111,8 @@ import type {
 	IssueLinksResult,
 	IssueLinkWriteOptions,
 	IssueLinkWriteResult,
+	IssueParticipantsOptions,
+	IssueParticipantsResult,
 	IssueReactionPrepareOptions,
 	IssueReactionPrepareResult,
 	IssueReactionsOptions,
@@ -2224,6 +2228,40 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
+	getIssueParticipants(
+		options: IssueParticipantsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueParticipantsResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getIssueParticipants(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	getIssueActivity(
+		options: IssueActivityOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueActivityResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getIssueActivity(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
 	getIssueComments(
 		options: IssueRelationshipsOptions,
 		isHostSessionCurrent?: () => boolean,
@@ -2494,6 +2532,8 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			| LinkedBranchesResult
 			| LinkedBranchPrepareResult
 			| LinkedBranchWriteResult
+			| IssueParticipantsResult
+			| IssueActivityResult
 			| IssueCommentsResult
 			| IssueCommentResult
 			| IssueCommentPrepareResult
