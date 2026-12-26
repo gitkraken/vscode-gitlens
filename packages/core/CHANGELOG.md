@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds paginated GitHub.com issue participants, timeline events and visible edit metadata for a selected account to `IntegrationManager` ([#6300](https://github.com/gitkraken/vscode-gitlens/issues/6300))
+
 ## [0.101.0] - 2026-12-26
 
 ### Added

@@ -416,6 +416,8 @@ export class ProvidersApi implements Disposable {
 		| 'getLinkedBranches'
 		| 'prepareLinkedBranch'
 		| 'writeLinkedBranch'
+		| 'getIssueParticipants'
+		| 'getIssueActivity'
 		| 'getIssueComments'
 		| 'getIssueComment'
 		| 'prepareIssueComment'
@@ -462,6 +464,8 @@ export class ProvidersApi implements Disposable {
 					input,
 					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
 				),
+			getIssueParticipants: (input, options) => providerApis.github.getIssueParticipants(input, options),
+			getIssueActivity: (input, options) => providerApis.github.getIssueActivity(input, options),
 			getIssueComments: (input, options) => providerApis.github.getIssueComments(input, options),
 			getIssueComment: (input, options) => providerApis.github.getIssueComment(input, options),
 			prepareIssueComment: (input, options) => providerApis.github.prepareIssueComment(input, options),

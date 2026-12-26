@@ -39,3 +39,35 @@ export function isCommentRef(input: Record<string, unknown>): boolean {
 
 	return commentId === undefined && typeof databaseId === 'string' && /^[1-9]\d{0,18}$/.test(databaseId);
 }
+
+export function isIssuePage(input: unknown): boolean {
+	if (!isObject(input) || !isIssuePin(input.issue, false)) return false;
+
+	const { cursor, limit } = input;
+	return (
+		(cursor === undefined || hasText(cursor)) &&
+		(limit === undefined || (typeof limit === 'number' && Number.isInteger(limit) && limit >= 1 && limit <= 100))
+	);
+}
+
+export function isIssueActivityPage(input: unknown): boolean {
+	if (!isObject(input) || !isIssuePage(input) || !hasText(input.connectionId) || !hasText(input.expectedLogin)) {
+		return false;
+	}
+
+	const { cursor, expectedConnectionProof, expectedRepositoryId, expectedViewerId } = input;
+	if (cursor !== undefined) {
+		return (
+			isIssuePin(input.issue, true) &&
+			hasText(expectedConnectionProof) &&
+			hasText(expectedRepositoryId) &&
+			hasText(expectedViewerId)
+		);
+	}
+
+	return (
+		(expectedConnectionProof === undefined || hasText(expectedConnectionProof)) &&
+		(expectedRepositoryId === undefined || hasText(expectedRepositoryId)) &&
+		(expectedViewerId === undefined || hasText(expectedViewerId))
+	);
+}
