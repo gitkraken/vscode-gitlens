@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.102.0] - 2026-12-26
+
 ### Added
 
 - Adds paginated GitHub.com issue participants, timeline events and visible edit metadata for a selected account to `IntegrationManager` ([#6300](https://github.com/gitkraken/vscode-gitlens/issues/6300))
@@ -2008,7 +2010,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.101.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.102.0...core
+[0.102.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.101.0..releases/core/v0.102.0
 [0.101.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.100.0..releases/core/v0.101.0
 [0.100.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.99.0..releases/core/v0.100.0
 [0.99.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.98.0..releases/core/v0.99.0
