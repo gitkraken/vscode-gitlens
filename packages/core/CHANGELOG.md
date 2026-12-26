@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue and comment reaction counts, viewer participation and verified add and remove operations for a selected account to `IntegrationManager` ([#6299](https://github.com/gitkraken/vscode-gitlens/issues/6299))
+
 ## [0.100.0] - 2026-12-25
 
 ### Added

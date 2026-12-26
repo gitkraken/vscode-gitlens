@@ -1,4 +1,5 @@
 import type { IssueCommentFailure } from '../../models/issueRelationships.js';
+import { hasText, isCommentRef, isIssuePin, isObject } from './issueInput.js';
 
 // SEE: @gitkraken/provider-apis README, "GitHub.com issue comments": GitHub.com accepted 262,144 UTF-8 bytes.
 const maxBodyBytes = 262_144;
@@ -9,40 +10,6 @@ function invalid(detail?: IssueCommentFailure['detail']): IssueCommentFailure {
 	return detail == null
 		? { ok: false, reason: 'invalid-input' }
 		: { ok: false, reason: 'invalid-input', detail: detail };
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-	return value != null && typeof value === 'object';
-}
-
-function hasText(value: unknown): value is string {
-	return typeof value === 'string' && value.trim().length > 0;
-}
-
-function isRepositorySegment(value: unknown): boolean {
-	return typeof value === 'string' && /^[\w.-]+$/.test(value) && value !== '.' && value !== '..';
-}
-
-function isIssuePin(issue: unknown, requireNodeId: boolean): boolean {
-	if (!isObject(issue)) return false;
-
-	const { owner, repo, number, expectedNodeId } = issue;
-	return (
-		isRepositorySegment(owner) &&
-		isRepositorySegment(repo) &&
-		typeof number === 'number' &&
-		Number.isInteger(number) &&
-		number > 0 &&
-		number <= 2_147_483_647 &&
-		(requireNodeId || expectedNodeId !== undefined ? hasText(expectedNodeId) : true)
-	);
-}
-
-function isCommentRef(input: Record<string, unknown>): boolean {
-	const { commentId, databaseId } = input;
-	if (databaseId === undefined) return hasText(commentId);
-
-	return commentId === undefined && typeof databaseId === 'string' && /^[1-9]\d{0,18}$/.test(databaseId);
 }
 
 function isCommentPin(comment: unknown): boolean {
@@ -64,14 +31,6 @@ function invalidBody(body: unknown): IssueCommentFailure | undefined {
 	if (new TextEncoder().encode(body).length > maxBodyBytes) return invalid('body-too-long');
 
 	return undefined;
-}
-
-export function cloneIssueCommentInput<T>(input: T): T | undefined {
-	try {
-		return structuredClone(input);
-	} catch {
-		return undefined;
-	}
 }
 
 export function invalidIssueCommentsRead(input: unknown): IssueCommentFailure | undefined {

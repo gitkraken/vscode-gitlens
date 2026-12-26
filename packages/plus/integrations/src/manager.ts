@@ -179,6 +179,12 @@ import type {
 	IssueLinksResult,
 	IssueLinkWriteOptions,
 	IssueLinkWriteResult,
+	IssueReactionPrepareOptions,
+	IssueReactionPrepareResult,
+	IssueReactionsOptions,
+	IssueReactionsResult,
+	IssueReactionWriteOptions,
+	IssueReactionWriteResult,
 	IssueRelationshipsOptions,
 	IssueRelationshipsResult,
 	IssueRelationshipWriteOptions,
@@ -1645,6 +1651,26 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentWriteResult>;
+
+	getIssueReactions(
+		options: IssueReactionsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueReactionsResult>;
+
+	prepareIssueReaction(
+		options: IssueReactionPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueReactionPrepareResult>;
+
+	writeIssueReaction(
+		options: IssueReactionWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueReactionWriteResult>;
+
 	listGitHubIssueAssignableUsers(
 		options: GitHubIssueAssignableUsersOptions,
 		isHostSessionCurrent?: () => boolean,
