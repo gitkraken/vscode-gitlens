@@ -361,6 +361,14 @@ export type {
 	IssueReactionWriteResult,
 	IssueReactionsOptions,
 	IssueReactionsResult,
+	IssueSubscription,
+	IssueSubscriptionFailure,
+	IssueSubscriptionOptions,
+	IssueSubscriptionPrepareOptions,
+	IssueSubscriptionPrepareResult,
+	IssueSubscriptionResult,
+	IssueSubscriptionWriteOptions,
+	IssueSubscriptionWriteResult,
 } from './models/issueRelationships.js';
 export type { IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 export type {

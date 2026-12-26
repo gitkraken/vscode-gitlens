@@ -1098,6 +1098,65 @@ authenticated viewer and take no expected version. The host transport must rejec
 A write sends at most one mutation and requires a matching payload and fresh read of the same target
 before reporting success. On `unconfirmed`, read the target again before deciding how to proceed.
 
+### GitHub.com issue subscriptions
+
+Use an explicit GitHub.com `connectionId` and an `issue` with `owner`, `repo` and `number`. These calls read and
+change the selected account's own subscription to one issue. They never change its repository watch settings or
+its notifications inbox. Pull requests and GitHub Enterprise are excluded; GitHub answers `not-found` for a pull
+request number.
+
+- `getIssueSubscription` returns the canonical issue, `issueRepositoryId`, `viewer`, `viewerCanSubscribe` and
+  these fields. With `expectedLogin`, a read that succeeds for a viewer with another login returns
+  `no-connection`.
+  - `viewerSubscription` is the effective state: `subscribed`, `unsubscribed` or `ignored`. It includes
+    repository watching. `null` means unavailable, never unsubscribed.
+  - `viewerThreadSubscriptionStatus` is where that state comes from. `subscribed-to-list` is a watched
+    repository and `subscribed-to-thread` is a subscription to the issue itself. `null` means unavailable.
+  - `writeCapability` says whether GitHub reports the OAuth `notifications` scope for the credential:
+    `granted`, `missing` or `unknown`.
+- `prepareIssueSubscription` requires `expectedLogin` and the desired `state`. The login must match, ignoring
+  case, the credential and the viewer GitHub returns with the subscription, or the result is `no-connection`.
+  A preparation that already failed keeps its reason, so a missing scope is reported as such even when the
+  viewer differs. Keep the returned `plan` for approval. The second, third and fourth arguments, including
+  `captureConnectionProof`, behave as for issue reactions. Never log the proof or expose it in user or agent
+  output. An `unchanged` preparation is complete: it supplies no proof, so discard its plan and prepare again
+  for a later change.
+- `writeIssueSubscription` takes the approved plan fields, same provider, connection and login, and the proof
+  as `expectedConnectionProof`. It rechecks the credential, viewer, repository, issue and scope before dispatch,
+  and decides from the one read that precedes the mutation. On that read the plan's `viewerId` identifies the
+  account, since a login can be renamed and a node ID cannot, and another `viewerId` is a `conflict`. A result
+  whose viewer has another login is never a success: it is `no-connection` when nothing was sent and
+  `unconfirmed` after a mutation. A write that already failed keeps its reason.
+
+`unchanged` is true when both the effective state and the issue's own thread status already match, and then no
+scope is needed and no mutation is sent. Subscribing to an issue in a watched repository is still a change
+while its status is `subscribed-to-list`.
+
+A change requires the `notifications` scope, which `repo` does not include. Without a confirmed grant,
+preparation returns no plan and a write sends nothing. Both return `forbidden` with a `detail`:
+
+- `insufficient-scope`: GitHub reports the credential's scopes and `notifications` is not among them. The user
+  has to authorize the connection again with that scope.
+- `unverified-scope`: GitHub did not report usable scopes, as with credentials other than OAuth tokens. The
+  permission is never assumed.
+
+The capability comes only from the scope list GitHub returns in `X-OAuth-Scopes` for that credential, whatever
+its type. The list holds comma-separated names with optional spaces or tabs around each one. An empty or blank
+list is `missing`. Any other character, an empty name between commas or a repeated name gives `unknown`. Fetch
+joins repeated header lines into one list
+([RFC 9110 §5.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.3)), which is read as one list. A transport
+that hands over the header under more than one key, such as two spellings that differ in case, gives `unknown`.
+
+GitHub can also refuse the mutation itself for the scope. That write returns `insufficient-scope` with
+`outcome: 'rejected'`, while the local refusal has `outcome: 'not-sent'`.
+
+A `forbidden` without `detail` means that GitHub denies the viewer the subscription or the resource. The
+[`updateSubscription` mutation](https://docs.github.com/en/graphql/reference/activity) takes no expected version.
+The host transport must reject redirects and retries. A write sends at most one mutation and requires a matching
+payload and a fresh read that shows the requested state with the issue's own thread status. A state inherited
+from the repository, such as `subscribed-to-list`, never confirms it. On `unconfirmed`, read the issue again
+before deciding how to proceed.
+
 ### GitHub.com closing references
 
 Call `getClosingReferences` with the same connection fields as `getIssueRelationships`, an `origin` and one

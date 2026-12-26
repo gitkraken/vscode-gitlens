@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds the selected account's personal subscription to a GitHub.com issue, with its effective state, thread status and write capability, and verified changes to subscribed, unsubscribed or ignored to `IntegrationManager`. Changes require a connection with the `notifications` scope ([#6301](https://github.com/gitkraken/vscode-gitlens/issues/6301))
+
+### Fixed
+
+- Fixes GitHub.com issue operations rejecting with the raw storage error when the selected connection cannot be read from storage; they return `unknown` instead ([#6301](https://github.com/gitkraken/vscode-gitlens/issues/6301))
+
 ## [0.102.0] - 2026-12-26
 
 ### Added

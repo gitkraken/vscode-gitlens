@@ -258,6 +258,12 @@ import type {
 	IssueRelationshipsResult,
 	IssueRelationshipWriteOptions,
 	IssueRelationshipWriteResult,
+	IssueSubscriptionOptions,
+	IssueSubscriptionPrepareOptions,
+	IssueSubscriptionPrepareResult,
+	IssueSubscriptionResult,
+	IssueSubscriptionWriteOptions,
+	IssueSubscriptionWriteResult,
 	LinkedBranchesResult,
 	LinkedBranchPrepareOptions,
 	LinkedBranchPrepareResult,
@@ -357,6 +363,11 @@ import {
 	isIssueReactionsRead,
 	isIssueReactionWrite,
 } from './providers/github/issueReactions.js';
+import {
+	isIssueSubscriptionPrepare,
+	isIssueSubscriptionRead,
+	isIssueSubscriptionWrite,
+} from './providers/github/issueSubscription.js';
 import type { GitLabIntegration, GitLabSelfHostedIntegration } from './providers/gitlab.js';
 import type { GitLabIssueWriter } from './providers/gitlab/issueWrites.js';
 import type { GitLabMergeRequestWriter } from './providers/gitlab/mergeRequestWrites.js';
@@ -2918,6 +2929,55 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			: { ...target, ...notSent };
 	}
 
+	async getIssueSubscription(
+		options: IssueSubscriptionOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueSubscriptionResult> {
+		const input = cloneIssueInput(options);
+		if (input == null || !isIssueSubscriptionRead(input)) return { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.getIssueSubscription(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async prepareIssueSubscription(
+		options: IssueSubscriptionPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueSubscriptionPrepareResult> {
+		const input = cloneIssueInput(options);
+		if (input == null || !isIssueSubscriptionPrepare(input)) return { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.prepareIssueSubscription(
+					input,
+					target.isCurrent,
+					captureCurrency,
+					captureConnectionProof,
+				)
+			: target;
+	}
+
+	async writeIssueSubscription(
+		options: IssueSubscriptionWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueSubscriptionWriteResult> {
+		const notSent = { mutationDispatched: false, outcome: 'not-sent' } as const;
+		const input = cloneIssueInput(options);
+		if (input == null || !isIssueSubscriptionWrite(input)) {
+			return { ok: false, reason: 'invalid-input', ...notSent };
+		}
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.writeIssueSubscription(input, target.isCurrent, captureCurrency)
+			: { ...target, ...notSent };
+	}
+
 	private async getGitHubIssueConnection(
 		options: Pick<IssueRelationshipsOptions, 'providerId' | 'connectionId' | 'expectedLogin'>,
 		isHostSessionCurrent?: () => boolean,
@@ -2926,10 +2986,11 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			return { ok: false, reason: 'unsupported' } as const;
 		}
 
-		const selectionCurrent = await this.configuredIntegrationService.captureConfiguredConnection(
-			options.providerId,
-			options.connectionId,
-		);
+		const selectionCurrent = await this.configuredIntegrationService
+			.captureConfiguredConnection(options.providerId, options.connectionId)
+			.catch(() => null);
+		if (selectionCurrent === null) return { ok: false, reason: 'unknown' } as const;
+
 		const target = await this.getGitHubWriteConnection(options, 'issue');
 		if (this._disposed) return { ok: false, reason: 'no-connection' } as const;
 		if (!target.ok) return target;
