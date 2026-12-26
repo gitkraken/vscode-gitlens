@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.101.0] - 2026-12-26
+
 ### Added
 
 - Adds GitHub.com issue and comment reaction counts, viewer participation and verified add and remove operations for a selected account to `IntegrationManager` ([#6299](https://github.com/gitkraken/vscode-gitlens/issues/6299))
@@ -2002,7 +2004,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.100.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.101.0...core
+[0.101.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.100.0..releases/core/v0.101.0
 [0.100.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.99.0..releases/core/v0.100.0
 [0.99.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.98.0..releases/core/v0.99.0
 [0.98.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.97.0..releases/core/v0.98.0
