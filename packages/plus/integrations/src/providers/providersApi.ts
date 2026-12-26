@@ -420,6 +420,9 @@ export class ProvidersApi implements Disposable {
 		| 'getIssueComment'
 		| 'prepareIssueComment'
 		| 'writeIssueComment'
+		| 'getIssueReactions'
+		| 'prepareIssueReaction'
+		| 'writeIssueReaction'
 	>;
 	private azureRestApi: AzureDevOps;
 	private azureServerDiscoveryApi: AzureDevOps;
@@ -464,6 +467,13 @@ export class ProvidersApi implements Disposable {
 			prepareIssueComment: (input, options) => providerApis.github.prepareIssueComment(input, options),
 			writeIssueComment: (input, options) =>
 				providerApis.github.writeIssueComment(
+					input,
+					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
+				),
+			getIssueReactions: (input, options) => providerApis.github.getIssueReactions(input, options),
+			prepareIssueReaction: (input, options) => providerApis.github.prepareIssueReaction(input, options),
+			writeIssueReaction: (input, options) =>
+				providerApis.github.writeIssueReaction(
 					input,
 					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
 				),

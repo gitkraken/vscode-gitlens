@@ -4,6 +4,7 @@ import type {
 	GitHubGetClosingReferencesInput,
 	GitHubGetIssueCommentInput,
 	GitHubGetIssueLinksInput,
+	GitHubGetIssueReactionsInput,
 	GitHubGetIssueRelationshipsInput,
 	GitHubIssueCommentFailure,
 	GitHubIssueCommentPin,
@@ -12,6 +13,9 @@ import type {
 	GitHubIssueCommentsResult,
 	GitHubIssueLinkRelation,
 	GitHubIssueLinksResult,
+	GitHubIssueReaction,
+	GitHubIssueReactionFailure,
+	GitHubIssueReactionsResult,
 	GitHubIssueRelationshipFailure,
 	GitHubIssueRelationshipPin,
 	GitHubIssueRelationshipReceipt,
@@ -19,6 +23,8 @@ import type {
 	GitHubLinkedBranchesResult,
 	GitHubPrepareIssueCommentInput,
 	GitHubPrepareIssueCommentResult,
+	GitHubPrepareIssueReactionInput,
+	GitHubPrepareIssueReactionResult,
 	GitHubPrepareLinkedBranchInput,
 	GitHubPrepareLinkedBranchResult,
 	GitHubPullRequestReferenceReceipt,
@@ -28,6 +34,8 @@ import type {
 	GitHubWriteIssueCommentResult,
 	GitHubWriteIssueLinkInput,
 	GitHubWriteIssueLinkResult,
+	GitHubWriteIssueReactionInput,
+	GitHubWriteIssueReactionResult,
 	GitHubWriteIssueRelationshipInput,
 	GitHubWriteIssueRelationshipResult,
 	GitHubWriteLinkedBranchInput,
@@ -117,3 +125,14 @@ export type IssueCommentWriteOptions = IssueRelationshipConnection &
 		expectedConnectionProof: string;
 	};
 export type IssueCommentWriteResult = GitHubWriteIssueCommentResult;
+
+export type IssueReaction = GitHubIssueReaction;
+export type IssueReactionFailure = GitHubIssueReactionFailure;
+export type IssueReactionsOptions = IssueRelationshipConnection & GitHubGetIssueReactionsInput;
+export type IssueReactionsResult = GitHubIssueReactionsResult;
+export type IssueReactionPrepareOptions = IssueRelationshipConnection &
+	GitHubPrepareIssueReactionInput & { expectedLogin: string };
+export type IssueReactionPrepareResult = GitHubPrepareIssueReactionResult;
+export type IssueReactionWriteOptions = IssueRelationshipConnection &
+	GitHubWriteIssueReactionInput & { expectedLogin: string; expectedConnectionProof: string };
+export type IssueReactionWriteResult = GitHubWriteIssueReactionResult;

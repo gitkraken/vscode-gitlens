@@ -109,6 +109,12 @@ import type {
 	IssueLinksResult,
 	IssueLinkWriteOptions,
 	IssueLinkWriteResult,
+	IssueReactionPrepareOptions,
+	IssueReactionPrepareResult,
+	IssueReactionsOptions,
+	IssueReactionsResult,
+	IssueReactionWriteOptions,
+	IssueReactionWriteResult,
 	IssueRelationshipConnection,
 	IssueRelationshipFailure,
 	IssueRelationshipsOptions,
@@ -2279,6 +2285,42 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
+	getIssueReactions(
+		options: IssueReactionsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueReactionsResult> {
+		return this.withRelationshipSession(options, false, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.getIssueReactions(options, credentials),
+		);
+	}
+
+	prepareIssueReaction(
+		options: IssueReactionPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueReactionPrepareResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => api.prepareIssueReaction(options, credentials),
+			captureConnectionProof,
+		);
+	}
+
+	writeIssueReaction(
+		options: IssueReactionWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueReactionWriteResult> {
+		return this.withRelationshipSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writeIssueReaction(options, credentials),
+		);
+	}
+
 	private async getIssueSession(options: IssueRelationshipConnection, isHostSessionCurrent?: () => boolean) {
 		const credential = await this.getIssueCredential(options).catch((ex: unknown) =>
 			isCancellationError(ex) ? undefined : issueWriteFailure(ex),
@@ -2455,7 +2497,10 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			| IssueCommentsResult
 			| IssueCommentResult
 			| IssueCommentPrepareResult
-			| IssueCommentWriteResult,
+			| IssueCommentWriteResult
+			| IssueReactionsResult
+			| IssueReactionPrepareResult
+			| IssueReactionWriteResult,
 	>(
 		options: IssueRelationshipConnection,
 		write: boolean,
@@ -2466,6 +2511,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			credentials: GitHubIssueRelationshipOptions,
 			proof: string,
 		) => Promise<T>,
+		captureConnectionProof?: (proof: string) => void,
 	): Promise<T | IssueRelationshipFailure> {
 		const notSent = write ? ({ mutationDispatched: false, outcome: 'not-sent' } as const) : {};
 		const disconnected = { ok: false, reason: 'no-connection', ...notSent } as const;
@@ -2545,6 +2591,10 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		if (unauthorized) {
 			this.handleConnectionAuthenticationRejection(connectionId, true, token);
 			if (!result.ok) return { ...result, reason: 'no-connection' };
+		}
+
+		if (result.ok) {
+			captureConnectionProof?.(credential.proof);
 		}
 		return result;
 	}

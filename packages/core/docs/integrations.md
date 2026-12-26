@@ -1053,6 +1053,31 @@ review comments are out of scope.
 [GitHub REST issue comments](https://docs.github.com/en/rest/issues/comments) and
 [GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)
 
+### GitHub.com issue reactions
+
+Use an explicit GitHub.com `connectionId` and an `issue` with `owner`, `repo` and `number`. Pass `comment: null`
+for the issue itself, `comment: { commentId }` for a comment node or `comment: { databaseId }` for the
+decimal string from its URL. The comment must belong to that issue and repository. Pull request
+conversations and review comments are excluded.
+
+- `getIssueReactions` returns the canonical issue and optional comment, `issueRepositoryId`, `viewer`,
+  `viewerCanReact`, aggregate `counts` and the selected account's `viewerReactions`. The eight reaction keys
+  are `+1`, `-1`, `laugh`, `hooray`, `confused`, `heart`, `rocket` and `eyes`.
+- `prepareIssueReaction` requires `expectedLogin`, `action` (`add` or `remove`) and `content` (one key).
+  Keep the returned `plan` for approval. Supply the fourth argument, `captureConnectionProof`, to retain
+  the opaque proof privately in the host. The second and third arguments guard the host selection and
+  capture the current-session check as for issue comments. Never log the proof or expose it in user or
+  agent output.
+- `writeIssueReaction` takes the approved plan fields, same provider, connection and login, and the proof
+  as `expectedConnectionProof`. It rechecks the credential, viewer, repository, issue and comment before
+  dispatch. If the desired state already holds, `unchanged` is true and no mutation is sent. A different
+  viewer's reaction of the same type does not affect that decision.
+
+The [GraphQL reaction mutations](https://docs.github.com/en/graphql/reference/reactions) act on the
+authenticated viewer and take no expected version. The host transport must reject redirects and retries.
+A write sends at most one mutation and requires a matching payload and fresh read of the same target
+before reporting success. On `unconfirmed`, read the target again before deciding how to proceed.
+
 ### GitHub.com closing references
 
 Call `getClosingReferences` with the same connection fields as `getIssueRelationships`, an `origin` and one
