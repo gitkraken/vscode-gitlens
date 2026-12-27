@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.103.0] - 2026-12-27
+
 ### Added
 
 - Adds the selected account's personal subscription to a GitHub.com issue, with its effective state, thread status and write capability, and verified changes to subscribed, unsubscribed or ignored to `IntegrationManager`. Changes require a connection with the `notifications` scope ([#6301](https://github.com/gitkraken/vscode-gitlens/issues/6301))
@@ -2018,7 +2020,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.102.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.103.0...core
+[0.103.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.102.0..releases/core/v0.103.0
 [0.102.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.101.0..releases/core/v0.102.0
 [0.101.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.100.0..releases/core/v0.101.0
 [0.100.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.99.0..releases/core/v0.100.0
