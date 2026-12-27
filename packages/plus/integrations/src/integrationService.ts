@@ -244,6 +244,12 @@ import type {
 	IssueLinksResult,
 	IssueLinkWriteOptions,
 	IssueLinkWriteResult,
+	IssueNotificationPrepareOptions,
+	IssueNotificationPrepareResult,
+	IssueNotificationsOptions,
+	IssueNotificationsResult,
+	IssueNotificationWriteOptions,
+	IssueNotificationWriteResult,
 	IssueParticipantsOptions,
 	IssueParticipantsResult,
 	IssueReactionPrepareOptions,
@@ -358,6 +364,7 @@ import {
 	invalidIssueCommentWrite,
 } from './providers/github/issueComments.js';
 import { cloneIssueInput, isIssueActivityPage, isIssuePage } from './providers/github/issueInput.js';
+import { isIssueNotificationChange, isIssueNotificationsPage } from './providers/github/issueNotifications.js';
 import {
 	isIssueReactionPrepare,
 	isIssueReactionsRead,
@@ -2926,6 +2933,58 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		return target.ok
 			? target.integration.writeIssueReaction(input, target.isCurrent, captureCurrency)
+			: { ...target, ...notSent };
+	}
+
+	async getIssueNotifications(
+		options: IssueNotificationsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueNotificationsResult> {
+		const input = cloneIssueInput(options);
+		if (input == null || !isIssueNotificationsPage(input)) return { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.getIssueNotifications(input, target.isCurrent, captureCurrency, captureConnectionProof)
+			: target;
+	}
+
+	async prepareIssueNotification(
+		options: IssueNotificationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueNotificationPrepareResult> {
+		const input = cloneIssueInput(options);
+		if (input == null || !isIssueNotificationChange(input, false)) return { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.prepareIssueNotification(
+					input,
+					target.isCurrent,
+					captureCurrency,
+					captureConnectionProof,
+				)
+			: target;
+	}
+
+	async writeIssueNotification(
+		options: IssueNotificationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueNotificationWriteResult> {
+		const notSent = { mutationDispatched: false, outcome: 'not-sent' } as const;
+		const input = cloneIssueInput(options);
+		if (input == null || !isIssueNotificationChange(input, true)) {
+			return { ok: false, reason: 'invalid-input', ...notSent };
+		}
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.writeIssueNotification(input, target.isCurrent, captureCurrency)
 			: { ...target, ...notSent };
 	}
 

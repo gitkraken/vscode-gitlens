@@ -5,6 +5,7 @@ import type {
 	GitHubGetIssueActivityInput,
 	GitHubGetIssueCommentInput,
 	GitHubGetIssueLinksInput,
+	GitHubGetIssueNotificationsInput,
 	GitHubGetIssueReactionsInput,
 	GitHubGetIssueRelationshipsInput,
 	GitHubGetIssueSubscriptionInput,
@@ -17,6 +18,8 @@ import type {
 	GitHubIssueCommentsResult,
 	GitHubIssueLinkRelation,
 	GitHubIssueLinksResult,
+	GitHubIssueNotification,
+	GitHubIssueNotificationsResult,
 	GitHubIssueParticipant,
 	GitHubIssueParticipantsResult,
 	GitHubIssueReaction,
@@ -32,6 +35,7 @@ import type {
 	GitHubLinkedBranchesResult,
 	GitHubPrepareIssueCommentInput,
 	GitHubPrepareIssueCommentResult,
+	GitHubPrepareIssueNotificationResult,
 	GitHubPrepareIssueReactionInput,
 	GitHubPrepareIssueReactionResult,
 	GitHubPrepareIssueSubscriptionInput,
@@ -45,6 +49,8 @@ import type {
 	GitHubWriteIssueCommentResult,
 	GitHubWriteIssueLinkInput,
 	GitHubWriteIssueLinkResult,
+	GitHubWriteIssueNotificationInput,
+	GitHubWriteIssueNotificationResult,
 	GitHubWriteIssueReactionInput,
 	GitHubWriteIssueReactionResult,
 	GitHubWriteIssueRelationshipInput,
@@ -154,6 +160,16 @@ export type IssueCommentWriteOptions = IssueRelationshipConnection &
 		expectedConnectionProof: string;
 	};
 export type IssueCommentWriteResult = GitHubWriteIssueCommentResult;
+
+export type IssueNotification = GitHubIssueNotification;
+export type IssueNotificationsOptions = IssueRelationshipConnection &
+	GitHubGetIssueNotificationsInput & { expectedLogin: string; expectedViewerId?: string };
+export type IssueNotificationsResult = GitHubIssueNotificationsResult;
+export type IssueNotificationPrepareOptions = IssueRelationshipConnection &
+	GitHubWriteIssueNotificationInput & { expectedLogin: string };
+export type IssueNotificationPrepareResult = GitHubPrepareIssueNotificationResult;
+export type IssueNotificationWriteOptions = IssueNotificationPrepareOptions & { expectedConnectionProof: string };
+export type IssueNotificationWriteResult = GitHubWriteIssueNotificationResult;
 
 export type IssueReaction = GitHubIssueReaction;
 export type IssueReactionFailure = GitHubIssueReactionFailure;

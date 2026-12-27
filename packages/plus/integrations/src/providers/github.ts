@@ -111,6 +111,12 @@ import type {
 	IssueLinksResult,
 	IssueLinkWriteOptions,
 	IssueLinkWriteResult,
+	IssueNotificationPrepareOptions,
+	IssueNotificationPrepareResult,
+	IssueNotificationsOptions,
+	IssueNotificationsResult,
+	IssueNotificationWriteOptions,
+	IssueNotificationWriteResult,
 	IssueParticipantsOptions,
 	IssueParticipantsResult,
 	IssueReactionPrepareOptions,
@@ -161,7 +167,6 @@ import { GitHubIssueMilestones } from './github/issueMilestones.js';
 import { GitHubIssueProjects } from './github/issueProjects.js';
 import { toIssueSelectionFailure } from './github/issueSelection.js';
 import { GitHubIssueStatuses } from './github/issueStatuses.js';
-import { isExpectedViewer } from './github/issueSubscription.js';
 import { GitHubIssueTypes } from './github/issueTypes.js';
 import { providersMetadata } from './metadata.js';
 import type {
@@ -176,6 +181,14 @@ import type { ProvidersApi } from './providersApi.js';
 import { providerFanOutConcurrency, resolveBranchPullRequests } from './utils/providerPaging.js';
 
 type GitHubPullRequestFacetCursor = Record<string, string>;
+type PersonalIssueResult =
+	| IssueNotificationsResult
+	| IssueNotificationPrepareResult
+	| IssueNotificationWriteResult
+	| IssueSubscriptionResult
+	| IssueSubscriptionPrepareResult
+	| IssueSubscriptionWriteResult;
+
 type PullRequestSessionResult = { ok: true } | { ok: false; reason: string };
 type PullRequestWriteRun<T> = (
 	api: GitHubApi,
@@ -2366,52 +2379,76 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
+	getIssueNotifications(
+		options: IssueNotificationsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueNotificationsResult> {
+		return this.withPersonalIssueSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => api.getIssueNotifications(options, credentials),
+			captureConnectionProof,
+		);
+	}
+
+	prepareIssueNotification(
+		options: IssueNotificationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueNotificationPrepareResult> {
+		return this.withPersonalIssueSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => api.prepareIssueNotification(options, credentials),
+			captureConnectionProof,
+		);
+	}
+
+	writeIssueNotification(
+		options: IssueNotificationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueNotificationWriteResult> {
+		return this.withPersonalIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writeIssueNotification(options, credentials),
+		);
+	}
+
 	getIssueSubscription(
 		options: IssueSubscriptionOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueSubscriptionResult> {
-		return this.withRelationshipSession(
+		return this.withPersonalIssueSession(
 			options,
 			false,
 			isHostSessionCurrent,
 			captureCurrency,
-			async (api, credentials) => {
-				const result = await api.getIssueSubscription(options, credentials);
-				return !result.ok || isExpectedViewer(result.viewer, options.expectedLogin)
-					? result
-					: { ok: false, reason: 'no-connection' };
-			},
+			(api, credentials) => api.getIssueSubscription(options, credentials),
 		);
 	}
 
-	async prepareIssueSubscription(
+	prepareIssueSubscription(
 		options: IssueSubscriptionPrepareOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 		captureConnectionProof?: (proof: string) => void,
 	): Promise<IssueSubscriptionPrepareResult> {
-		let proof: string | undefined;
-		const result = await this.withRelationshipSession(
+		return this.withPersonalIssueSession(
 			options,
 			false,
 			isHostSessionCurrent,
 			captureCurrency,
-			async (api, credentials) => {
-				const prepared = await api.prepareIssueSubscription(options, credentials);
-				return !prepared.ok || isExpectedViewer(prepared.viewer, options.expectedLogin)
-					? prepared
-					: { ok: false, reason: 'no-connection' };
-			},
-			value => {
-				proof = value;
-			},
+			(api, credentials) => api.prepareIssueSubscription(options, credentials),
+			captureConnectionProof,
 		);
-		if (result.ok && !result.unchanged && proof != null) {
-			captureConnectionProof?.(proof);
-		}
-
-		return result;
 	}
 
 	writeIssueSubscription(
@@ -2419,20 +2456,51 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueSubscriptionWriteResult> {
-		return this.withRelationshipSession(
+		return this.withPersonalIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writeIssueSubscription(options, credentials),
+		);
+	}
+
+	private async withPersonalIssueSession<T extends PersonalIssueResult>(
+		options: IssueRelationshipConnection & { expectedViewerId?: string },
+		write: boolean,
+		isHostSessionCurrent: (() => boolean) | undefined,
+		captureCurrency: CaptureRelationshipCurrency | undefined,
+		run: (api: ProvidersApi['githubRelationships'], credentials: GitHubIssueRelationshipOptions) => Promise<T>,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<T | IssueRelationshipFailure> {
+		let proof: string | undefined;
+		const result = await this.withRelationshipSession(
 			options,
-			true,
+			write,
 			isHostSessionCurrent,
 			captureCurrency,
-			async (api, credentials) => {
-				const written = await api.writeIssueSubscription(options, credentials);
-				if (!written.ok || isExpectedViewer(written.viewer, options.expectedLogin)) return written;
-
-				return written.unchanged
-					? { ok: false, reason: 'no-connection', mutationDispatched: false, outcome: 'not-sent' }
-					: { ok: false, reason: 'unknown', outcome: 'unconfirmed' };
+			run,
+			value => {
+				proof = value;
 			},
 		);
+		if (!result.ok) return result;
+
+		const unchanged = 'unchanged' in result && result.unchanged;
+		if (
+			(options.expectedLogin !== undefined &&
+				result.viewer.login.toLowerCase() !== options.expectedLogin.toLowerCase()) ||
+			('items' in result &&
+				options.expectedViewerId !== undefined &&
+				result.viewer.nodeId !== options.expectedViewerId)
+		) {
+			if (!write) return { ok: false, reason: 'no-connection' };
+
+			return unchanged
+				? { ok: false, reason: 'no-connection', mutationDispatched: false, outcome: 'not-sent' }
+				: { ok: false, reason: 'unknown', outcome: 'unconfirmed' };
+		}
+
+		if (!unchanged && proof != null) {
+			captureConnectionProof?.(proof);
+		}
+		return result;
 	}
 
 	private async getIssueSession(options: IssueRelationshipConnection, isHostSessionCurrent?: () => boolean) {
@@ -2617,9 +2685,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			| IssueReactionsResult
 			| IssueReactionPrepareResult
 			| IssueReactionWriteResult
-			| IssueSubscriptionResult
-			| IssueSubscriptionPrepareResult
-			| IssueSubscriptionWriteResult,
+			| PersonalIssueResult,
 	>(
 		options: IssueRelationshipConnection,
 		write: boolean,

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds personal GitHub.com issue notifications to `IntegrationManager`. The selected account can list its issue threads and mark a single verified thread as read or done ([#6302](https://github.com/gitkraken/vscode-gitlens/issues/6302))
+
 ## [0.103.0] - 2026-12-27
 
 ### Added
