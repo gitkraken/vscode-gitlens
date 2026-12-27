@@ -7,6 +7,7 @@ import type {
 	GitHubGetIssueLinksInput,
 	GitHubGetIssueReactionsInput,
 	GitHubGetIssueRelationshipsInput,
+	GitHubGetIssueSubscriptionInput,
 	GitHubIssueActivity,
 	GitHubIssueActivityResult,
 	GitHubIssueCommentFailure,
@@ -25,11 +26,16 @@ import type {
 	GitHubIssueRelationshipPin,
 	GitHubIssueRelationshipReceipt,
 	GitHubIssueRelationshipsResult,
+	GitHubIssueSubscription,
+	GitHubIssueSubscriptionFailure,
+	GitHubIssueSubscriptionResult,
 	GitHubLinkedBranchesResult,
 	GitHubPrepareIssueCommentInput,
 	GitHubPrepareIssueCommentResult,
 	GitHubPrepareIssueReactionInput,
 	GitHubPrepareIssueReactionResult,
+	GitHubPrepareIssueSubscriptionInput,
+	GitHubPrepareIssueSubscriptionResult,
 	GitHubPrepareLinkedBranchInput,
 	GitHubPrepareLinkedBranchResult,
 	GitHubPullRequestReferenceReceipt,
@@ -43,6 +49,8 @@ import type {
 	GitHubWriteIssueReactionResult,
 	GitHubWriteIssueRelationshipInput,
 	GitHubWriteIssueRelationshipResult,
+	GitHubWriteIssueSubscriptionInput,
+	GitHubWriteIssueSubscriptionResult,
 	GitHubWriteLinkedBranchInput,
 	GitHubWriteLinkedBranchResult,
 } from '@gitkraken/provider-apis/providers';
@@ -157,3 +165,14 @@ export type IssueReactionPrepareResult = GitHubPrepareIssueReactionResult;
 export type IssueReactionWriteOptions = IssueRelationshipConnection &
 	GitHubWriteIssueReactionInput & { expectedLogin: string; expectedConnectionProof: string };
 export type IssueReactionWriteResult = GitHubWriteIssueReactionResult;
+
+export type IssueSubscription = GitHubIssueSubscription;
+export type IssueSubscriptionFailure = GitHubIssueSubscriptionFailure;
+export type IssueSubscriptionOptions = IssueRelationshipConnection & GitHubGetIssueSubscriptionInput;
+export type IssueSubscriptionResult = GitHubIssueSubscriptionResult;
+export type IssueSubscriptionPrepareOptions = IssueRelationshipConnection &
+	GitHubPrepareIssueSubscriptionInput & { expectedLogin: string };
+export type IssueSubscriptionPrepareResult = GitHubPrepareIssueSubscriptionResult;
+export type IssueSubscriptionWriteOptions = IssueRelationshipConnection &
+	GitHubWriteIssueSubscriptionInput & { expectedLogin: string; expectedConnectionProof: string };
+export type IssueSubscriptionWriteResult = GitHubWriteIssueSubscriptionResult;

@@ -25,9 +25,13 @@ function parse(init: RequestInit | undefined) {
 	return { ...message, login: login };
 }
 
-async function setup() {
+async function setup(afterLogout = false) {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
+	if (afterLogout) {
+		await configured.retireCloudAccount(configured.beginCloudSync());
+	}
+
 	const store = (id: string, token: string) =>
 		configured.storeSession(selected.providerId, {
 			id: id,
@@ -308,6 +312,23 @@ suite('IntegrationManager GitHub issue reactions', () => {
 					detail: 'comment-not-found',
 				},
 			);
+			assert.deepEqual(ctx.writes, []);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('sanitizes credential storage failures during selection after sign-in', async () => {
+		const ctx = await setup(true);
+		try {
+			const input = await ctx.prepare();
+			ctx.runtime.storage.getSecret = async () => {
+				throw new Error('private storage detail');
+			};
+			const failure = { ok: false, reason: 'unknown' };
+			assert.deepEqual(await ctx.manager.getIssueReactions(target), failure);
+			assert.deepEqual(await ctx.manager.prepareIssueReaction(add), failure);
+			assert.deepEqual(await ctx.manager.writeIssueReaction(input), { ...failure, ...notSent });
 			assert.deepEqual(ctx.writes, []);
 		} finally {
 			ctx.dispose();

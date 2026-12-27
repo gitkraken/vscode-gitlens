@@ -193,6 +193,12 @@ import type {
 	IssueRelationshipsResult,
 	IssueRelationshipWriteOptions,
 	IssueRelationshipWriteResult,
+	IssueSubscriptionOptions,
+	IssueSubscriptionPrepareOptions,
+	IssueSubscriptionPrepareResult,
+	IssueSubscriptionResult,
+	IssueSubscriptionWriteOptions,
+	IssueSubscriptionWriteResult,
 	LinkedBranchesResult,
 	LinkedBranchPrepareOptions,
 	LinkedBranchPrepareResult,
@@ -1686,6 +1692,25 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueReactionWriteResult>;
+
+	getIssueSubscription(
+		options: IssueSubscriptionOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueSubscriptionResult>;
+
+	prepareIssueSubscription(
+		options: IssueSubscriptionPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueSubscriptionPrepareResult>;
+
+	writeIssueSubscription(
+		options: IssueSubscriptionWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueSubscriptionWriteResult>;
 
 	listGitHubIssueAssignableUsers(
 		options: GitHubIssueAssignableUsersOptions,
