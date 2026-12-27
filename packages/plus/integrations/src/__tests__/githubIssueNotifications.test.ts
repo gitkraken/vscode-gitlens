@@ -68,8 +68,11 @@ async function setup(useMutation = true) {
 		status: 200,
 		calls: 0,
 		missing: false,
+		contradictoryInbox: false,
+		inboxPages: [] as number[],
+		indexedAt: Date.parse(row.updated_at),
 		issueId: 'I1',
-		beforeDispatch: () => {},
+		afterDoneList: () => {},
 		afterDispatch: () => {},
 	};
 	const mutate = (url: string, init: RequestInit) => {
@@ -116,10 +119,23 @@ async function setup(useMutation = true) {
 		const query = new URL(url).searchParams;
 		const done = query.get('is_done') === 'true';
 		if (url.startsWith(`${repo}/notifications?`)) {
-			if (done) {
-				state.beforeDispatch();
+			const since = Date.parse(query.get('since') ?? '');
+			const before = Date.parse(query.get('before') ?? '');
+			if (!(since < state.indexedAt && state.indexedAt < before)) return Response.json([]);
+
+			if (!done && state.contradictoryInbox) {
+				const page = Number(query.get('page') ?? 1);
+				state.inboxPages.push(page);
+				if (page === 2) return Response.json([state.thread]);
+
+				return Response.json(Array.from({ length: 100 }, (_, i) => ({ id: String(i + 1) })));
 			}
-			return Response.json(!state.missing && state.done === done ? [state.thread] : []);
+
+			const response = Response.json(!state.missing && state.done === done ? [state.thread] : []);
+			if (done) {
+				state.afterDoneList();
+			}
+			return response;
 		}
 
 		assert.ok(url.startsWith(`${api}/notifications?`));
@@ -242,6 +258,74 @@ suite('IntegrationManager GitHub issue notifications', () => {
 		});
 	}
 
+	test('confirms done when GitHub filters the updated thread one second later during readback', async () => {
+		const ctx = await setup();
+		try {
+			const pin = await ctx.prepare('done');
+			ctx.state.afterDispatch = () => {
+				ctx.state.indexedAt += 1000;
+			};
+			const result = await ctx.manager.writeIssueNotification(pin);
+			assert.ok(result.ok && !result.unchanged && result.notification.done);
+			assert.equal(result.notification.updatedAt, pin.updatedAt);
+			assert.deepEqual(ctx.writes, ['DELETE']);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	for (const skew of [1000, -1000]) {
+		test(`prepares and confirms read and done when GitHub already filters the thread one second ${skew > 0 ? 'later' : 'earlier'}`, async () => {
+			const ctx = await setup();
+			try {
+				ctx.state.indexedAt += skew;
+				for (const action of ['read', 'done'] as const) {
+					const result = await ctx.manager.writeIssueNotification(await ctx.prepare(action));
+					assert.ok(result.ok && !result.unchanged);
+					assert.equal(result.notification.done, action === 'done');
+					assert.equal(result.notification.updatedAt, row.updated_at);
+				}
+				assert.deepEqual(ctx.writes, ['PATCH', 'DELETE']);
+			} finally {
+				ctx.dispose();
+			}
+		});
+	}
+
+	test('rejects a done confirmation and no-op when the inbox also contains the thread on page two', async () => {
+		const ctx = await setup();
+		try {
+			const pin = await ctx.prepare('done');
+			ctx.state.afterDispatch = () => {
+				ctx.state.contradictoryInbox = true;
+			};
+			assert.deepEqual(await ctx.manager.writeIssueNotification(pin), uncertain);
+			assert.deepEqual(ctx.state.inboxPages, [1, 2]);
+			assert.deepEqual(await ctx.manager.prepareIssueNotification(pin), { ok: false, reason: 'conflict' });
+			assert.deepEqual(ctx.writes, ['DELETE']);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('leaves done unconfirmed when new activity follows the done list snapshot', async () => {
+		const ctx = await setup();
+		try {
+			const pin = await ctx.prepare('done');
+			ctx.state.afterDoneList = () => {
+				if (!ctx.state.done) return;
+
+				ctx.state.thread.updated_at = '2026-12-27T14:13:20Z';
+				ctx.state.thread.unread = true;
+			};
+			assert.deepEqual(await ctx.manager.writeIssueNotification(pin), uncertain);
+			assert.equal(ctx.state.thread.unread, true);
+			assert.deepEqual(ctx.writes, ['DELETE']);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
 	test('rejects invalid pins and endpoints before looking up the credential', async () => {
 		const ctx = await setup();
 		try {
@@ -320,7 +404,7 @@ suite('IntegrationManager GitHub issue notifications', () => {
 			assert.deepEqual(await ctx.manager.getIssueNotifications(selected), disconnected);
 			assert.deepEqual(await ctx.manager.prepareIssueNotification(target), disconnected);
 			ctx.state.user = { ...viewer };
-			ctx.state.beforeDispatch = () => {
+			ctx.state.afterDoneList = () => {
 				ctx.state.current = false;
 			};
 			assert.deepEqual(await ctx.manager.writeIssueNotification(pin, () => ctx.state.current), {

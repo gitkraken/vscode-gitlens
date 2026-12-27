@@ -1129,9 +1129,11 @@ A `forbidden` response can mean a missing scope. GitHub may also hide inaccessib
 
 The host transport must reject redirects and never retry a mutation. A fresh read verifies `unread` for
 read and positive membership in the done list for done. A completed thread can still be fetched by ID.
-Verification checks up to 100 entries per repository list around the event timestamp. Concurrent updates
-within one second can share a timestamp. An ambiguous result after dispatch is `unconfirmed`. Reconcile
-against fresh lists without replaying the write.
+Verification checks the repository's inbox and done lists around the event timestamp, reading up to
+three pages of 100 entries per list. Both lists must be complete and exactly one must contain the thread.
+Core then checks the thread again for changes to its identity, timestamp or unread state. Concurrent
+updates within one second can share a timestamp. Ambiguous results block dispatch or return
+`unconfirmed` after dispatch. Reconcile against fresh lists without replaying the write.
 
 ### GitHub.com issue subscriptions
 
