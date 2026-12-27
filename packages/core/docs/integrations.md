@@ -1098,6 +1098,41 @@ authenticated viewer and take no expected version. The host transport must rejec
 A write sends at most one mutation and requires a matching payload and fresh read of the same target
 before reporting success. On `unconfirmed`, read the target again before deciding how to proceed.
 
+### GitHub.com issue notifications
+
+Pass the GitHub.com provider, an explicit `connectionId` and the selected account's `expectedLogin` on all
+three calls. These operations only affect personal notifications about issues. They leave issue subscriptions,
+repository watch settings and other accounts alone.
+
+- `getIssueNotifications` takes a `filter` of `inbox` (default), `unread` or `done` and a `limit` of 1 to 30
+  (default 10). GitHub paginates before filtering by subject. Follow `pageInfo.nextPage` while
+  `pageInfo.hasNextPage` is true even when `items` is empty. A `partial` page can omit inaccessible issues.
+  Keep the same filter and limit, set `page` to the returned number and supply the first page's
+  `viewer.nodeId` as `expectedViewerId` and its private proof as `expectedConnectionProof`. Hosts exposing
+  cursors should bind opaque handles to the original connection and query and retain proofs in memory.
+- `prepareIssueNotification` takes `action` (`read` or `done`), `threadId` (decimal string), `updatedAt`,
+  `issueRepositoryId`, `viewerId` and the canonical `issue` with `owner`, `repo`, `number` and
+  `expectedNodeId`. Use the IDs from the list and pass its proof to pin the credential. Only present the
+  returned `plan` for approval when `unchanged` is false.
+- `writeIssueNotification` requires the approved plan, the same selection and the preparation proof as
+  `expectedConnectionProof`. It rechecks the viewer, credential, thread, repository, issue and membership
+  before dispatch. If the requested state already holds it returns `unchanged: true` without a mutation.
+
+On list and prepare, pass the host selection guard and currency callback as arguments two and three and
+`captureConnectionProof` as argument four. An unchanged preparation supplies no proof. Keep proofs out of
+results, logs, receipts, cursors and approval records.
+
+The [GitHub notifications API](https://docs.github.com/en/rest/activity/notifications) requires a supported
+credential with the [notifications or repo scope](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps).
+A `forbidden` response can mean a missing scope. GitHub may also hide inaccessible threads behind
+`not-found`. Use [GitHub Notifications](https://github.com/notifications) when the operation is unavailable.
+
+The host transport must reject redirects and never retry a mutation. A fresh read verifies `unread` for
+read and positive membership in the done list for done. A completed thread can still be fetched by ID.
+Verification checks up to 100 entries per repository list around the event timestamp. Concurrent updates
+within one second can share a timestamp. An ambiguous result after dispatch is `unconfirmed`. Reconcile
+against fresh lists without replaying the write.
+
 ### GitHub.com issue subscriptions
 
 Use an explicit GitHub.com `connectionId` and an `issue` with `owner`, `repo` and `number`. These calls read and

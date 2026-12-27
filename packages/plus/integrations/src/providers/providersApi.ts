@@ -425,6 +425,9 @@ export class ProvidersApi implements Disposable {
 		| 'getIssueReactions'
 		| 'prepareIssueReaction'
 		| 'writeIssueReaction'
+		| 'getIssueNotifications'
+		| 'prepareIssueNotification'
+		| 'writeIssueNotification'
 		| 'getIssueSubscription'
 		| 'prepareIssueSubscription'
 		| 'writeIssueSubscription'
@@ -481,6 +484,13 @@ export class ProvidersApi implements Disposable {
 			prepareIssueReaction: (input, options) => providerApis.github.prepareIssueReaction(input, options),
 			writeIssueReaction: (input, options) =>
 				providerApis.github.writeIssueReaction(
+					input,
+					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
+				),
+			getIssueNotifications: (input, options) => providerApis.github.getIssueNotifications(input, options),
+			prepareIssueNotification: (input, options) => providerApis.github.prepareIssueNotification(input, options),
+			writeIssueNotification: (input, options) =>
+				providerApis.github.writeIssueNotification(
 					input,
 					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
 				),

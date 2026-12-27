@@ -2,10 +2,6 @@ import { hasText, isIssuePin, isObject } from './issueInput.js';
 
 const states = new Set<unknown>(['subscribed', 'unsubscribed', 'ignored']);
 
-export function isExpectedViewer(viewer: { login: string }, expectedLogin: string | undefined): boolean {
-	return expectedLogin === undefined || viewer.login.toLowerCase() === expectedLogin.toLowerCase();
-}
-
 export function isIssueSubscriptionRead(input: unknown): boolean {
 	return (
 		isObject(input) &&
