@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.104.0] - 2026-12-27
+
 ### Added
 
 - Adds personal GitHub.com issue notifications to `IntegrationManager`. The selected account can list its issue threads and mark a single verified thread as read or done ([#6302](https://github.com/gitkraken/vscode-gitlens/issues/6302))
@@ -2024,7 +2026,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.103.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.104.0...core
+[0.104.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.103.0..releases/core/v0.104.0
 [0.103.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.102.0..releases/core/v0.103.0
 [0.102.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.101.0..releases/core/v0.102.0
 [0.101.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.100.0..releases/core/v0.101.0
