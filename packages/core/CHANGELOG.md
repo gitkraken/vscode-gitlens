@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes false conflicts when GitHub filters a personal issue notification one second away from its reported update time ([#6302](https://github.com/gitkraken/vscode-gitlens/issues/6302))
+- Prevents false confirmation when GitHub returns incomplete or contradictory notification lists or the issue thread changes during verification ([#6302](https://github.com/gitkraken/vscode-gitlens/issues/6302))
+
 ## [0.104.0] - 2026-12-27
 
 ### Added
