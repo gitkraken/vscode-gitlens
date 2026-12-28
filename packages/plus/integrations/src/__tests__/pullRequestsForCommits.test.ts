@@ -342,6 +342,44 @@ suite('IntegrationManager.getPullRequestsForCommits', () => {
 		manager.dispose();
 	});
 
+	test('a SHA-256 commit id is asked, its all-zero one is a none, and a 63-character one refuses the call', async () => {
+		const { manager, gh } = await connectedGitHub(createFakeRuntime());
+		const github = await apiClient(gh, 'github');
+		const seen: string[] = [];
+		github.getPullRequestsForCommits = (
+			provider: ProviderReference,
+			_token: unknown,
+			_owner: string,
+			_repo: string,
+			chunk: string[],
+		): Promise<GitHubSlot[]> => {
+			seen.push(...chunk);
+			return Promise.resolve(
+				chunk.map((): GitHubSlot => ({ status: 'fulfilled', value: pullRequest(provider, 7) })),
+			);
+		};
+		const repo = { providerId: GitCloudHostIntegrationId.GitHub, owner: 'o', repo: 'r' };
+		const sha256 = 'c'.repeat(64);
+		const zeros = '0'.repeat(64);
+
+		const result = await manager.getPullRequestsForCommits({ ...repo, shas: [sha256, zeros] });
+		assert.deepEqual(seen, [sha256]);
+		assert.deepEqual(
+			result.items.map(i => [i.sha, i.pullRequest?.number]),
+			[
+				[sha256, 7],
+				[zeros, undefined],
+			],
+		);
+
+		const refused = await manager.getPullRequestsForCommits({ ...repo, shas: [sha256.slice(1)] });
+		assert.deepEqual(refused.items, []);
+		assert.equal(refused.warnings.length, 1);
+		assert.deepEqual(seen, [sha256]);
+
+		manager.dispose();
+	});
+
 	test('GitLab: SHAs whose requests fail with 500 are dropped, with one notice and no strike per SHA', async () => {
 		const runtime = createFakeRuntime();
 		runtime.http.fetch = input => {

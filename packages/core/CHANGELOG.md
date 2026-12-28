@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes GitHub pull request diffs, reviews, merges and queueing, and `getPullRequestsForCommits`, refusing the 64-character commit ids of a SHA-256 repository (plus/git-github, plus/integrations)
+- Fixes `isSha`, `isShaWithOptionalRevisionSuffix`, `isShaWithParentSuffix`, `isUncommitted`, `isUncommittedStaged` and `shortenRevision` not recognizing SHA-256 ids, and `revision.resolveShas` returning a full SHA-256 id without checking that it is a commit (git, git-cli)
+
 ## [0.105.0] - 2026-12-28
 
 ### Added

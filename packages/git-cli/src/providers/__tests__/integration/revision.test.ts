@@ -68,6 +68,44 @@ suite('RevisionSubProvider.resolveShas', () => {
 	});
 });
 
+suite('RevisionSubProvider.resolveShas in a SHA-256 repository', () => {
+	let repo: TestRepo;
+	let path: string;
+
+	suiteSetup(function () {
+		repo = createTestRepo();
+		path = makeTempDir('gitlens-test-sha256-shas-');
+		try {
+			execFileSync('git', ['init', '-b', 'main', '--object-format=sha256', path], { stdio: 'pipe' });
+		} catch {
+			this.skip();
+		}
+		execFileSync('git', ['config', 'user.name', 'Test'], { cwd: path });
+		execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: path });
+		addCommit(path, 'file1.txt', 'content', 'First commit');
+	});
+
+	suiteTeardown(() => {
+		repo.cleanup();
+		rmSync(path, { recursive: true, force: true });
+	});
+
+	test('resolves full and abbreviated commit ids', async () => {
+		const headSha = getHeadSha(path);
+		assert.strictEqual(headSha.length, 64);
+		for (const value of [headSha, headSha.slice(0, 50), headSha.slice(0, 8)]) {
+			const resolved = await repo.provider.revision.resolveShas(path, new Set([value]));
+			assert.deepStrictEqual([...resolved], [headSha]);
+		}
+	});
+
+	test('filters out a full blob id', async () => {
+		const blobOid = execFileSync('git', ['rev-parse', 'HEAD:file1.txt'], { cwd: path, encoding: 'utf-8' }).trim();
+		const resolved = await repo.provider.revision.resolveShas(path, new Set([blobOid]));
+		assert.strictEqual(resolved.size, 0);
+	});
+});
+
 suite('RevisionSubProvider.resolveRevision — force bypasses the cache', () => {
 	let repo: TestRepo;
 

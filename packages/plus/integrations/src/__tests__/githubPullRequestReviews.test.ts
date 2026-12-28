@@ -393,6 +393,65 @@ suite('IntegrationManager GitHub pull request diff sessions', () => {
 	});
 });
 
+suite('IntegrationManager GitHub reviews in a SHA-256 repository', () => {
+	const sha256Head = 'b'.repeat(64);
+	const sha256Base = 'a'.repeat(64);
+	const heads = { headRefOid: sha256Head, baseRefOid: sha256Base };
+
+	test('reads the diff', async () => {
+		await fixture(
+			async (manager, calls) => {
+				const result = await manager.getPullRequestDiff({
+					...target,
+					baseSha: sha256Base,
+					headSha: sha256Head,
+				});
+				assert.ok(result.ok && result.complete);
+				assert.ok(calls.some(call => call.path === `/repositories/10/compare/${sha256Base}...${sha256Head}`));
+			},
+			call => {
+				if (call.query.includes('ReviewTarget')) return targetData({ ...heads, changedFiles: 1 });
+				if (!call.path.includes('/compare/')) return undefined;
+				return {
+					base_commit: { sha: sha256Base },
+					files: [{ filename: inline.path, status: 'modified', patch: patch, additions: 3, deletions: 2 }],
+				};
+			},
+		);
+	});
+
+	test('dispatches a draft, a pending decision and a submitted review at the approved head', async () => {
+		const sha256Draft = { ...draft, commitSha: sha256Head };
+		for (const input of [
+			{ ...startDraft, expectedHeadSha: sha256Head },
+			{ ...submit, expectedHeadSha: sha256Head },
+			{ ...finish, expectedHeadSha: sha256Head, expectedPendingReview: sha256Draft },
+		]) {
+			await fixture(
+				async (manager, calls) => {
+					await manager.writePullRequestReview(input);
+					assert.equal(mutations(calls).length, 1, input.action);
+				},
+				call => {
+					if (call.query.includes('ReviewTarget')) {
+						return targetData({
+							...heads,
+							pending: {
+								nodes:
+									input.action === 'submit-pending'
+										? [{ ...draftNode, commit: { oid: sha256Head } }]
+										: [],
+							},
+						});
+					}
+					if (call.query.includes('items: reviewThreads(')) return items(pr.id, [draftThread]);
+					return undefined;
+				},
+			);
+		}
+	});
+});
+
 suite('IntegrationManager GitHub draft saves', () => {
 	test('starts at the approved head without sending an event or forwarding extra fields', async () => {
 		for (const body of [undefined, 'Summary']) {

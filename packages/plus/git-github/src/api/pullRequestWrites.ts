@@ -262,7 +262,7 @@ function isValidWrite(input: GitHubPullRequestWrite): boolean {
 				(input.action === 'enqueue' || mergeMethods.includes(input.mergeMethod)) &&
 				isBranchName(input.expectedBaseRef) &&
 				typeof input.expectedHeadSha === 'string' &&
-				/^[a-f\d]{40}$/i.test(input.expectedHeadSha)
+				/^(?:[a-f\d]{40}|[a-f\d]{64})$/i.test(input.expectedHeadSha)
 			);
 		default:
 			return false;

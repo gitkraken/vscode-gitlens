@@ -85,7 +85,7 @@ const emptyPromise: Promise<GitBlame | ParsedGitDiffHunks | GitLog | undefined> 
 const reflogCommands = ['merge', 'pull'];
 /** Keeps `filterUnpublishedShas` well inside Windows' ~32K command-line cap (40 hex chars + separator each). */
 const maxShasPerRevListSpawn = 500;
-const fullShaRegex = /^[0-9a-f]{40}$/;
+const fullShaRegex = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 // What `rev-list HEAD` reports before the first commit exists (git runs with `LC_ALL=C`)
 const unbornHeadRegex = /bad revision 'HEAD'|ambiguous argument 'HEAD': unknown revision/;
 /** Bounds the diff text held in memory, and piped to `patch-id`, per `diff-tree` spawn. */

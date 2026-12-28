@@ -59,6 +59,35 @@ suite('Revision Utils Test Suite', () => {
 		});
 	});
 
+	suite('SHA-256 ids', () => {
+		const sha256 = 'a1b2c3d4'.repeat(8);
+		const zeroSha256 = '0'.repeat(64);
+
+		test('are full shas only at 64 characters', () => {
+			assert.strictEqual(isSha(sha256), true);
+			assert.strictEqual(isSha(sha256.slice(1)), false);
+			assert.strictEqual(isSha(`${sha256}a`), false);
+			assert.strictEqual(isSha(sha256.slice(0, 50), true), true);
+		});
+
+		test('accept revision and parent suffixes', () => {
+			assert.strictEqual(isShaWithOptionalRevisionSuffix(`${sha256}~2`), true);
+			assert.strictEqual(isShaWithParentSuffix(`${sha256}^`), true);
+		});
+
+		test('are shortened, keeping the suffix', () => {
+			assert.strictEqual(shortenRevision(sha256), 'a1b2c3d');
+			assert.strictEqual(shortenRevision(`${sha256}^`), 'a1b2c3d^');
+		});
+
+		test('are uncommitted when all zeros', () => {
+			assert.strictEqual(isUncommitted(zeroSha256), true);
+			assert.strictEqual(isUncommittedStaged(zeroSha256), false);
+			assert.strictEqual(isUncommittedStaged(`${zeroSha256}:`), true);
+			assert.strictEqual(isUncommitted(sha256), false);
+		});
+	});
+
 	suite('isShaWithOptionalRevisionSuffix', () => {
 		test('accepts a plain 40-char SHA', () => {
 			assert.strictEqual(isShaWithOptionalRevisionSuffix(fullSha), true);

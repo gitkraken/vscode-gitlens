@@ -337,6 +337,27 @@ suite('IntegrationManager GitHub pull request writes', () => {
 		});
 	}
 
+	test('merges a pull request whose head is a SHA-256 commit id', async () => {
+		const sha256 = 'd'.repeat(64);
+		const sha256Node = { ...node, headRefOid: sha256 };
+		await withManager(
+			({ query }) => {
+				if (query.includes('branchProtectionRule')) return deniedBranchProtection;
+				if (query.startsWith('query PullRequestBranchRules')) return branchRules([]);
+				if (query.startsWith('query')) return { data: { ...writeTarget, node: sha256Node } };
+				return { data: { change: { pullRequest: { ...sha256Node, state: 'MERGED' } } } };
+			},
+			async ({ manager, calls }) => {
+				const result = await manager.writePullRequest({ ...merge, expectedHeadSha: sha256 });
+				assert.ok(result.ok);
+				assert.equal(result.pullRequest?.headSha, sha256);
+				assert.deepEqual(calls.at(-1)?.variables, {
+					input: { pullRequestId: node.id, expectedHeadOid: sha256, mergeMethod: 'SQUASH' },
+				});
+			},
+		);
+	});
+
 	test('reports direct strategies across every rules page and uses the canonical node from a legacy alias', async () => {
 		await withManager(
 			({ query, variables }) => {
