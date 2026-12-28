@@ -33,9 +33,9 @@ import * as path from 'node:path';
 import * as process from 'node:process';
 import type { VSCodeInstance } from '../baseTest.js';
 import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
-import type { QuickPick, Step } from '../pageObjects/components/quickPick.js';
+import type { Step } from '../pageObjects/components/quickPick.js';
 import type { GitLensPage } from '../pageObjects/gitLensPage.js';
-import { ShortTimeout } from '../timeouts.js';
+import { MaxTimeout, ShortTimeout } from '../timeouts.js';
 
 /** Git fixture for test repository */
 let git: GitFixture;
@@ -136,7 +136,7 @@ const test = base.extend({
 });
 
 async function selectCommandAndWaitForStepWithOptionalRepo(
-	{ gitlens, gitlens: { quickPick }, page }: VSCodeInstance,
+	{ gitlens, gitlens: { quickPick } }: VSCodeInstance,
 	command: string,
 	step: Step,
 	multipleRepos?: boolean,
@@ -148,7 +148,7 @@ async function selectCommandAndWaitForStepWithOptionalRepo(
 	await quickPick.waitForStep({ placeholder: /Choose a command/ });
 	// Type the command to filter the list
 	await quickPick.enterTextAndWaitForItems(command);
-	await quickPick.selectItem(new RegExp(command, 'i'));
+	await quickPick.selectItem(new RegExp(`^${command}|aka ${command}\\b`, 'i'));
 
 	// May get a repo picker step if multiple repos exist
 	const index = await quickPick.waitForAnyStep([{ placeholder: /Choose a repository/ }, step]);
@@ -156,20 +156,17 @@ async function selectCommandAndWaitForStepWithOptionalRepo(
 		// Repo picker, select repo then wait for step
 		await quickPick.enterTextAndWaitForItems('gltest');
 		if (multipleRepos) {
-			await quickPick.selectItemMulti(/gltest/i);
+			await quickPick.selectItemMulti(/^\s*gltest-[^:]*$/i);
 		} else {
-			await quickPick.selectItem(/gltest/i);
+			await quickPick.selectItem(/^\s*gltest-[^:]*$/i);
 		}
 
-		await page.waitForTimeout(ShortTimeout / 2);
 		await quickPick.waitForStep(step);
 	}
-
-	await page.waitForTimeout(ShortTimeout / 2);
 }
 
 async function selectCommandSubcommandAndWaitForStepWithOptionalRepo(
-	{ gitlens, gitlens: { quickPick }, page }: VSCodeInstance,
+	{ gitlens, gitlens: { quickPick } }: VSCodeInstance,
 	command: string,
 	subcommand: string,
 	step: Step,
@@ -181,7 +178,7 @@ async function selectCommandSubcommandAndWaitForStepWithOptionalRepo(
 	await quickPick.waitForStep({ placeholder: /Choose a command/ });
 	// Type the command to filter the list
 	await quickPick.enterTextAndWaitForItems(command);
-	await quickPick.selectItem(new RegExp(command, 'i'));
+	await quickPick.selectItem(new RegExp(`^${command}|aka ${command}\\b`, 'i'));
 
 	await quickPick.waitForStep({ placeholder: new RegExp(`Choose a ${command} command`, 'i') });
 	await quickPick.enterTextAndWaitForItems(subcommand);
@@ -192,19 +189,13 @@ async function selectCommandSubcommandAndWaitForStepWithOptionalRepo(
 	if (index === 0) {
 		// Repo picker, select repo then wait for step
 		await quickPick.enterTextAndWaitForItems('gltest');
-		await quickPick.selectItem(/gltest/i);
+		await quickPick.selectItem(/^\s*gltest-[^:]*$/i);
 
-		await page.waitForTimeout(ShortTimeout / 2);
 		await quickPick.waitForStep(step);
 	}
-
-	await page.waitForTimeout(ShortTimeout / 2);
 }
 
-async function reverseCommandAndRepo({ gitlens: { quickPick }, page }: VSCodeInstance): Promise<void> {
-	// Wait for quick pick to settle before going back
-	await page.waitForTimeout(ShortTimeout / 2);
-
+async function reverseCommandAndRepo({ gitlens: { quickPick } }: VSCodeInstance): Promise<void> {
 	// Back from current step → (repo) → command
 	await quickPick.goBack();
 	const index = await quickPick.waitForAnyStep([
@@ -218,12 +209,9 @@ async function reverseCommandAndRepo({ gitlens: { quickPick }, page }: VSCodeIns
 }
 
 async function reverseCommandSubcommandAndRepo(
-	{ gitlens: { quickPick }, page }: VSCodeInstance,
+	{ gitlens: { quickPick } }: VSCodeInstance,
 	command: string,
 ): Promise<void> {
-	// Wait for quick pick to settle before going back
-	await page.waitForTimeout(ShortTimeout / 2);
-
 	// Back from current step → (repo) → subcommand
 	await quickPick.goBack();
 	const index = await quickPick.waitForAnyStep([
@@ -237,15 +225,6 @@ async function reverseCommandSubcommandAndRepo(
 
 	// Back from subcommand → command
 	await quickPick.goBackAndWaitForStep({ placeholder: /Choose a command/ });
-}
-
-/**
- * Reads a confirm toggle row's checked state. `getVisibleItems()` returns text only, and a toggle's
- * state lives in its checkbox icon (`gitlens-checkbox-checked` / `-unchecked`), so read the row's markup.
- */
-async function isToggleChecked(quickPick: QuickPick, label: string | RegExp): Promise<boolean> {
-	const row = await quickPick.getVisibleItem(label);
-	return (await row.innerHTML()).includes('gitlens-checkbox-checked');
 }
 
 /**
@@ -285,7 +264,7 @@ test.describe('Quick Wizard — Branch Commands', () => {
 			});
 
 			// Select `main` as base reference
-			await quickPick.selectItem(/main/i);
+			await quickPick.selectItem(/^\s*main\s/i);
 
 			// Enter branch name
 			await quickPick.waitForStep({ title: /Create Branch/, placeholder: /Branch name/i });
@@ -403,7 +382,7 @@ test.describe('Quick Wizard — Branch Commands', () => {
 			const deleteBranchToggle = 'Also delete the branch checked out in the worktree';
 			const items = await quickPick.getVisibleItems();
 			expect(items.some(item => item.includes(deleteBranchToggle))).toBeTruthy();
-			expect(await isToggleChecked(quickPick, deleteBranchToggle)).toBeTruthy();
+			expect(await quickPick.isToggleChecked(deleteBranchToggle)).toBeTruthy();
 
 			// Note: The full flow would continue to delete the worktree and the branch together,
 			// but we stop here to test navigation without actually performing destructive operations
@@ -554,7 +533,7 @@ test.describe('Quick Wizard — Branch Commands', () => {
 			const deleteBranchToggle = 'Also delete the branch checked out in the worktree';
 			const items = await quickPick.getVisibleItems();
 			expect(items.some(item => item.includes(deleteBranchToggle))).toBeTruthy();
-			expect(await isToggleChecked(quickPick, deleteBranchToggle)).toBeTruthy();
+			expect(await quickPick.isToggleChecked(deleteBranchToggle)).toBeTruthy();
 
 			// A pruned branch's upstream is gone by definition, so there's nothing to offer deleting
 			expect(items.some(item => item.includes("Also delete the branch's upstream"))).toBeFalsy();
@@ -630,7 +609,7 @@ test.describe('Quick Wizard — Tag Commands', () => {
 			});
 
 			// Select `main` branch as reference
-			await quickPick.selectItem(/main/i);
+			await quickPick.selectItem(/^\s*main\s/i);
 
 			// Enter tag name
 			await quickPick.waitForStep({ title: /Create Tag/, placeholder: /Tag name/i });
@@ -674,7 +653,7 @@ test.describe('Quick Wizard — Tag Commands', () => {
 				placeholder: /Choose a branch or tag/i,
 			});
 
-			await quickPick.selectItem(/main/i);
+			await quickPick.selectItem(/^\s*main\s/i);
 
 			await quickPick.waitForStep({ title: /Create Tag/, placeholder: /Tag name/i });
 			await quickPick.enterText('v1.0.0');
@@ -784,22 +763,20 @@ test.describe('Quick Wizard — Stash Commands', () => {
 			expect(count).toBeGreaterThan(0);
 
 			// Select a stash to show
-			await quickPick.selectItem(/Test stash/i);
+			await quickPick.selectItem(/Test stash 2/i);
 
 			// Show step - starts in commands mode (placeholder is the stash description)
 			await quickPick.waitForStep({ title: /Stash #/i, placeholder: /Stash #.*Test stash/i });
 
 			// Verify we're in commands mode by checking for the toggle to files hint
-			let items = await quickPick.getVisibleItems();
-			expect(items.some(item => /Click to see.*files/i.test(item))).toBeTruthy();
+			await expect(quickPick.item(/Click to see.*files/i)).toBeVisible({ timeout: MaxTimeout });
 
 			// Toggle to files mode (click the toggle item with hint about files)
 			await quickPick.selectItem(/Click to see.*files/i);
 
 			// Verify we're now in files mode by checking for the toggle back to actions hint
 			await quickPick.waitForStep({ title: /Stash #/i });
-			items = await quickPick.getVisibleItems();
-			expect(items.some(item => /Click to see.*actions/i.test(item))).toBeTruthy();
+			await expect(quickPick.item(/Click to see.*actions/i)).toBeVisible({ timeout: MaxTimeout });
 
 			// === REVERSE NAVIGATION ===
 
@@ -816,7 +793,6 @@ test.describe('Quick Wizard — Stash Commands', () => {
 			vscode,
 			vscode: {
 				gitlens: { quickPick },
-				page,
 			},
 		}) => {
 			await selectCommandSubcommandAndWaitForStepWithOptionalRepo(vscode, 'stash', 'list', {
@@ -825,25 +801,21 @@ test.describe('Quick Wizard — Stash Commands', () => {
 			});
 
 			// Select a stash to show
-			await quickPick.selectItem(/Test stash/i);
+			await quickPick.selectItem(/Test stash 2/i);
 
 			// Start in commands mode
 			await quickPick.waitForStep({ title: /Stash #/i });
-			let items = await quickPick.getVisibleItems();
-			expect(items.some(item => /Click to see.*files/i.test(item))).toBeTruthy();
+			await expect(quickPick.item(/Click to see.*files/i)).toBeVisible({ timeout: MaxTimeout });
 
 			// Toggle to files mode
 			await quickPick.selectItem(/Click to see.*files/i);
 			await quickPick.waitForStep({ title: /Stash #/i });
-			items = await quickPick.getVisibleItems();
-			expect(items.some(item => /Click to see.*actions/i.test(item))).toBeTruthy();
+			await expect(quickPick.item(/Click to see.*actions/i)).toBeVisible({ timeout: MaxTimeout });
 
 			// Toggle back to commands mode
 			await quickPick.selectItem(/Click to see.*actions/i);
-			await page.waitForTimeout(ShortTimeout); // Give time for the step to update
 			await quickPick.waitForStep({ title: /Stash #/i });
-			items = await quickPick.getVisibleItems();
-			expect(items.some(item => /Click to see.*files/i.test(item))).toBeTruthy();
+			await expect(quickPick.item(/Click to see.*files/i)).toBeVisible({ timeout: MaxTimeout });
 
 			// Back from commands → should go directly to stash picker (not through files mode)
 			await quickPick.goBackAndWaitForStep({ title: /Stashes/i, placeholder: /Choose a stash/i });
@@ -866,7 +838,7 @@ test.describe('Quick Wizard — Stash Commands', () => {
 			});
 
 			// Select a stash to apply
-			await quickPick.selectItem(/Test stash/i);
+			await quickPick.selectItem(/Test stash 2/i);
 
 			// Confirm step
 			await quickPick.waitForStep({ title: /Confirm Apply Stash/i });
@@ -896,7 +868,7 @@ test.describe('Quick Wizard — Stash Commands', () => {
 			});
 
 			// Select a stash to pop
-			await quickPick.selectItem(/Test stash/i);
+			await quickPick.selectItem(/Test stash 2/i);
 
 			// Confirm step
 			await quickPick.waitForStep({ title: /Confirm Pop Stash/i });
@@ -926,7 +898,7 @@ test.describe('Quick Wizard — Stash Commands', () => {
 			});
 
 			// Select a stash to drop
-			await quickPick.selectItemMulti(/Test stash/i);
+			await quickPick.selectItemMulti(/Test stash 2/i);
 
 			// Confirm step
 			await quickPick.waitForStep({ title: /Confirm Drop Stash/i });
@@ -956,7 +928,7 @@ test.describe('Quick Wizard — Stash Commands', () => {
 			});
 
 			// Select a stash to rename
-			await quickPick.selectItem(/Test stash/i);
+			await quickPick.selectItem(/Test stash 2/i);
 
 			// Enter new message
 			await quickPick.waitForStep({ title: /Rename Stash/i, placeholder: /Stash message/i });
@@ -1215,7 +1187,6 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			vscode,
 			vscode: {
 				gitlens: { quickPick },
-				page,
 			},
 		}) => {
 			await selectCommandAndWaitForStepWithOptionalRepo(vscode, 'merge', {
@@ -1227,6 +1198,9 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			// the ref list. It is a `Directive.Noop` checkbox, so selecting it flips the pick-commit
 			// state in place and stays on this step instead of advancing.
 			await quickPick.selectItem(/Choose a Specific Commit/i);
+			await expect
+				.poll(() => quickPick.isToggleChecked(/Choose a Specific Commit/i), { timeout: MaxTimeout })
+				.toBe(true);
 
 			// Still on the branch step — the toggle modifies it rather than moving past it
 			await quickPick.waitForStep({ title: /Merge/i, placeholder: /Choose a branch/i });
@@ -1234,13 +1208,12 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			// Select a branch (with the toggle on, selecting a branch leads to the commit step)
 			await quickPick.enterTextAndWaitForItems('feature-1');
 			await quickPick.selectItem(/feature-1/i);
-			await page.waitForTimeout(ShortTimeout);
 
 			// Should go to commit selection step (because toggle was enabled)
 			await quickPick.waitForStep({ title: /Merge/i, placeholder: /Choose a commit/i });
 
 			// Select a commit to merge
-			await quickPick.selectItem(/Feature 1 commit/i);
+			await quickPick.selectItem(/Feature 1 commit B/i);
 
 			// Confirm step
 			await quickPick.waitForStep({ title: /Confirm Merge/i });
@@ -1292,7 +1265,6 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			vscode,
 			vscode: {
 				gitlens: { quickPick },
-				page,
 			},
 		}) => {
 			await selectCommandAndWaitForStepWithOptionalRepo(vscode, 'rebase', {
@@ -1303,7 +1275,6 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			// Select the current branch (main) forces commit selection
 			// Use a pattern that matches "main" at the start but allows for additional text (icons, description)
 			await quickPick.selectItem(/^\s*main\s/i);
-			await page.waitForTimeout(ShortTimeout);
 
 			// Select the most recent commit (Fourth commit) - rebasing onto HEAD results in "Nothing to rebase"
 			await quickPick.waitForStep({ title: /Rebase/i, placeholder: /Choose a commit/i });
@@ -1328,7 +1299,6 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			vscode,
 			vscode: {
 				gitlens: { quickPick },
-				page,
 			},
 		}) => {
 			await selectCommandAndWaitForStepWithOptionalRepo(vscode, 'rebase', {
@@ -1339,7 +1309,6 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			// Select the current branch (main) forces commit selection
 			// Use a pattern that matches "main" at the start but allows for additional text (icons, description)
 			await quickPick.selectItem(/^\s*main\s/i);
-			await page.waitForTimeout(ShortTimeout);
 
 			// Select an older commit (Third commit) - allows a real rebase operation
 			await quickPick.waitForStep({ title: /Rebase/i, placeholder: /Choose a commit/i });
@@ -1364,7 +1333,6 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			vscode,
 			vscode: {
 				gitlens: { quickPick },
-				page,
 			},
 		}) => {
 			await selectCommandAndWaitForStepWithOptionalRepo(vscode, 'rebase', {
@@ -1376,6 +1344,9 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			// the ref list. It is a `Directive.Noop` checkbox, so selecting it flips the pick-commit
 			// state in place and stays on this step instead of advancing.
 			await quickPick.selectItem(/Choose a Specific Commit/i);
+			await expect
+				.poll(() => quickPick.isToggleChecked(/Choose a Specific Commit/i), { timeout: MaxTimeout })
+				.toBe(true);
 
 			// Still on the branch step — the toggle modifies it rather than moving past it
 			await quickPick.waitForStep({ title: /Rebase/i, placeholder: /Choose a branch/i });
@@ -1383,13 +1354,12 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			// Select a branch (with the toggle on, selecting a branch leads to the commit step)
 			await quickPick.enterTextAndWaitForItems('feature-1');
 			await quickPick.selectItem(/feature-1/i);
-			await page.waitForTimeout(ShortTimeout);
 
 			// Should go to commit selection step (because toggle was enabled)
 			await quickPick.waitForStep({ title: /Rebase/i, placeholder: /Choose a commit/i });
 
 			// Select a commit to rebase onto
-			await quickPick.selectItem(/Feature 1 commit/i);
+			await quickPick.selectItem(/Feature 1 commit B/i);
 
 			// Confirm step - title is "Confirm Rebase main onto <sha> (<message>)"
 			await quickPick.waitForStep({ title: /Confirm Rebase main onto/i });
@@ -1412,7 +1382,6 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			vscode,
 			vscode: {
 				gitlens: { quickPick },
-				page,
 			},
 		}) => {
 			await selectCommandAndWaitForStepWithOptionalRepo(vscode, 'cherry', {
@@ -1426,9 +1395,8 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			await quickPick.selectItem(/feature-1/i);
 
 			// Select a commit
-			await page.waitForTimeout(ShortTimeout);
 			await quickPick.waitForStep({ title: /Cherry Pick/i, placeholder: /Choose commit/i });
-			await quickPick.selectItemMulti(/Feature 1 commit/i);
+			await quickPick.selectItemMulti(/Feature 1 commit B/i);
 
 			// Confirm step
 			await quickPick.waitForStep({ title: /Confirm/i });
@@ -1461,7 +1429,7 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			// Select a branch to pick from - main is currently checked out, so picking from main has no commits
 			// Select develop which was branched from main at the same point, so no unique commits
 			await quickPick.enterTextAndWaitForItems('develop');
-			await quickPick.selectItem(/develop/i);
+			await quickPick.selectItem(/^develop\s/i);
 
 			// Should show "no commits" placeholder
 			await quickPick.waitForStep({ title: /Cherry Pick/i, placeholder: /No pickable commits/i });
@@ -1491,7 +1459,7 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			});
 
 			// Select a commit to reset to
-			await quickPick.selectItem(/commit/i);
+			await quickPick.selectItem(/Fourth commit/i);
 
 			// Confirm step
 			await quickPick.waitForStep({ title: /Confirm Reset Branch/i });
@@ -1521,7 +1489,7 @@ test.describe('Quick Wizard — Merge/Rebase/Cherry-pick/Reset/Revert Commands',
 			});
 
 			// Select a commit to revert
-			await quickPick.selectItemMulti(/commit/i);
+			await quickPick.selectItemMulti(/Fourth commit/i);
 
 			// Confirm step
 			await quickPick.waitForStep({ title: /Confirm Revert/i });
@@ -1554,7 +1522,7 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 
 			// Select a branch
 			await quickPick.enterTextAndWaitForItems('main');
-			await quickPick.selectItem(/main/i);
+			await quickPick.selectItem(/^\s*main\s/i);
 
 			await quickPick.waitForStep({ title: /Commits/i, placeholder: /Choose a commit/i });
 
@@ -1564,14 +1532,13 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 			expect(count).toBeGreaterThan(0);
 
 			// Select a commit
-			await quickPick.selectItem(/commit/i);
+			await quickPick.selectItem(/Fourth commit/i);
 
 			// Show step - title is "Commit <sha> (<message>)" - transitions to show command
 			await quickPick.waitForStep({ title: /Commit [a-f0-9]+/i });
 
 			// Verify we're in commands mode by checking for the toggle to files hint
-			const items = await quickPick.getVisibleItems();
-			expect(items.some(item => /Click to see.*files/i.test(item))).toBeTruthy();
+			await expect(quickPick.item(/Click to see.*files/i)).toBeVisible({ timeout: MaxTimeout });
 
 			// === REVERSE NAVIGATION ===
 
@@ -1614,8 +1581,7 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 			await quickPick.waitForStep({ title: /Commit [a-f0-9]+/i });
 
 			// Verify we're in actions mode by checking for the toggle to files hint
-			const items = await quickPick.getVisibleItems();
-			expect(items.some(item => /Click to see.*files/i.test(item))).toBeTruthy();
+			await expect(quickPick.item(/Click to see.*files/i)).toBeVisible({ timeout: MaxTimeout });
 
 			// === REVERSE NAVIGATION ===
 
@@ -1642,7 +1608,9 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 			});
 
 			// Enter a search query and submit (search for "Fourth" which should match our test commit)
-			await quickPick.enterTextAndSubmit('Fourth');
+			await quickPick.enterText('Fourth');
+			await expect(quickPick.activeItem).toHaveText(/Search for.*Fourth/, { timeout: MaxTimeout });
+			await quickPick.submit();
 
 			// Wait for search results
 			await quickPick.waitForStep({ title: /Commit Search/i, placeholder: /.* results for/i });
@@ -1677,12 +1645,8 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 				});
 			}
 
-			// Now at search input - if there's a query value, first back clears it
-			const inputValue = await quickPick.input.inputValue();
-			if (inputValue.trim()) {
-				// First back clears the query, second back goes to previous step
-				await quickPick.goBack();
-			}
+			await expect(quickPick.input).toHaveValue('Fourth', { timeout: MaxTimeout });
+			await quickPick.goBack();
 
 			// Now at search input with empty query, continue reverse
 			await reverseCommandAndRepo(vscode);
@@ -1766,7 +1730,6 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 			vscode,
 			vscode: {
 				gitlens: { quickPick },
-				page,
 			},
 		}) => {
 			await selectCommandAndWaitForStepWithOptionalRepo(vscode, 'search', {
@@ -1775,8 +1738,7 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 			});
 
 			// Search for something that won't exist
-			await quickPick.enterTextAndWaitForItems('xyznonexistentquery123456789');
-			await page.waitForTimeout(ShortTimeout);
+			await quickPick.enterText('xyznonexistentquery123456789');
 			await quickPick.selectItem(/Search for.*xyznonexistentquery123456789/i);
 
 			// Wait for results - should show "No results"
@@ -1785,7 +1747,6 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 			// === REVERSE NAVIGATION ===
 
 			await quickPick.goBack();
-			await page.waitForTimeout(ShortTimeout);
 			await quickPick.waitForStep({
 				title: /Commit Search by Message/i,
 				placeholder: /e.g. "Updates dependencies"/i,
@@ -1808,7 +1769,6 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 			vscode,
 			vscode: {
 				gitlens: { quickPick },
-				page,
 			},
 		}) => {
 			await selectCommandAndWaitForStepWithOptionalRepo(vscode, 'search', {
@@ -1820,9 +1780,7 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 			await quickPick.selectItem(/Search by Author/i);
 
 			// The input should now contain "author:" operator
-			await page.waitForTimeout(ShortTimeout / 2);
-			const inputValue = await quickPick.input.inputValue();
-			expect(inputValue).toContain('author:');
+			await expect(quickPick.input).toHaveValue(/author:/, { timeout: MaxTimeout });
 
 			await quickPick.cancel();
 			expect(await quickPick.isVisible()).toBeFalsy();
@@ -1832,7 +1790,6 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 			vscode,
 			vscode: {
 				gitlens: { quickPick },
-				page,
 			},
 		}) => {
 			await selectCommandAndWaitForStepWithOptionalRepo(vscode, 'search', {
@@ -1844,9 +1801,7 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 			await quickPick.selectItem(/Search by Commit SHA/i);
 
 			// The input should now contain "commit:" operator
-			await page.waitForTimeout(ShortTimeout / 2);
-			const inputValue = await quickPick.input.inputValue();
-			expect(inputValue).toContain('commit:');
+			await expect(quickPick.input).toHaveValue(/commit:/, { timeout: MaxTimeout });
 
 			await quickPick.cancel();
 			expect(await quickPick.isVisible()).toBeFalsy();
@@ -1856,7 +1811,6 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 			vscode,
 			vscode: {
 				gitlens: { quickPick },
-				page,
 			},
 		}) => {
 			await selectCommandAndWaitForStepWithOptionalRepo(vscode, 'search', {
@@ -1866,23 +1820,20 @@ test.describe('Quick Wizard — Log/Show/Search Commands', () => {
 
 			// Enter a search query (but don't submit)
 			await quickPick.enterText('test query');
-			await page.waitForTimeout(ShortTimeout / 2);
 
 			// Verify query is entered
-			let inputValue = await quickPick.input.inputValue();
-			expect(inputValue).toBe('test query');
+			await quickPick.getVisibleItem(/Search for.*test query/);
+			await expect(quickPick.input).toHaveValue('test query', { timeout: MaxTimeout });
 
 			// Press back - should clear the query, not navigate back
 			await quickPick.goBack();
-			await page.waitForTimeout(ShortTimeout / 2);
 
 			// Verify we're still on the search step with empty query
 			await quickPick.waitForStep({
 				title: /Commit Search/i,
 				placeholder: /e.g. "Updates dependencies" author:eamodio/i,
 			});
-			inputValue = await quickPick.input.inputValue();
-			expect(inputValue).toBe('');
+			await expect(quickPick.input).toHaveValue('', { timeout: MaxTimeout });
 
 			// Press back again - now should navigate back (to repo or command)
 			await quickPick.goBack();
@@ -2084,7 +2035,7 @@ test.describe('Quick Wizard — Worktree Commands', () => {
 			await quickPick.selectItem(/Specific Folder/i);
 
 			// The folder picker dialog should appear - press Escape to cancel it
-			await page.waitForTimeout(ShortTimeout);
+			await quickPick.waitForStep({ title: /Choose a Specific Folder/ });
 			await page.keyboard.press('Escape');
 
 			// Should return to confirm step after escaping folder picker
@@ -2122,7 +2073,7 @@ test.describe('Quick Wizard — Worktree Commands', () => {
 			await quickPick.selectItem(/Root Folder/i);
 
 			// The folder picker dialog should appear - press Escape to cancel it
-			await page.waitForTimeout(ShortTimeout);
+			await quickPick.waitForStep({ title: /Choose a Different Root Folder/ });
 			await page.keyboard.press('Escape');
 
 			// Should return to confirm step after escaping folder picker
@@ -2202,10 +2153,9 @@ test.describe('Quick Wizard — Worktree Commands', () => {
 			// The radio choice folds into the action row's detail -- asserted via explicit selection so
 			// the spec does not depend on which choice the setting seeds (radios write through to it)
 			await quickPick.selectItem(/^Open in Current Window/);
-			rows.clear();
-			await collect();
-			expect(shows('Will create worktree')).toBeTruthy();
-			expect(shows('switch this window to it')).toBeTruthy();
+			await expect(quickPick.item(/Will create worktree.*switch this window to it/)).toBeVisible({
+				timeout: MaxTimeout,
+			});
 
 			// Choosing "Don't Open" is a `Directive.Noop` radio: it stays on this step and rewrites the
 			// action row, dropping the open clause.
@@ -2221,9 +2171,8 @@ test.describe('Quick Wizard — Worktree Commands', () => {
 			// action row is the first row, and it has to be on screen both to be read here and to be
 			// clicked below — `selectItem` only matches rows the virtualized list has rendered.
 			await walk(['Will create worktree'], 'ArrowUp');
-			const actionRow = [...rows].find(item => item.includes('Will create worktree'));
-			expect(actionRow).toBeDefined();
-			expect(actionRow).not.toContain(', then');
+			const actionRow = await quickPick.getVisibleItem(/Will create worktree/);
+			await expect(actionRow).not.toContainText(', then', { timeout: MaxTimeout });
 
 			// Create the worktree. With "Don't Open" selected the wizard finishes here rather than
 			// handing off to a follow-up prompt.
@@ -2308,7 +2257,6 @@ test.describe('Quick Wizard — Worktree Commands', () => {
 			await quickPick.waitForStep({ title: /Open Worktree.*feature-with-worktree|Confirm.*Open.*Worktree/i });
 
 			// Verify all expected options are present
-			// Note: getVisibleItems() returns all text content including descriptions
 			const items = await quickPick.getVisibleItems();
 			const hasOpenWorktree = items.some(item => item.includes('open the worktree in the current window'));
 			const hasNewWindow = items.some(item => item.includes('New Window'));
@@ -2395,25 +2343,27 @@ test.describe('Quick Wizard — Worktree Commands', () => {
 			// A regex here because the wording is singular or plural with the number of worktrees picked
 			const deleteBranchToggle = /Also delete the .* checked out in the/;
 
-			// Note: getVisibleItems() returns all text content including descriptions
-			let items = await quickPick.getVisibleItems();
+			const items = await quickPick.getVisibleItems();
 			expect(items.some(item => item.includes('Delete Worktree') && item.includes('Will delete'))).toBeTruthy();
 			expect(items.some(item => item.includes(forceToggle))).toBeTruthy();
 			expect(items.some(item => deleteBranchToggle.test(item))).toBeTruthy();
 
+			// KEEP: toggle Force only after the uncommitted-changes check — an earlier click was sometimes lost
+			await expect(quickPick.item(/Checking Worktrees/)).toHaveCount(0, { timeout: MaxTimeout });
+
 			// Force folds into the action row, which restates itself as a forcible delete
 			await quickPick.selectItem(forceToggle);
-			items = await quickPick.getVisibleItems();
-			expect(
-				items.some(item => item.includes('Force Delete Worktree') && item.includes('Will forcibly delete')),
-			).toBeTruthy();
+			await expect(await quickPick.getVisibleItem(/Will forcibly delete/)).toContainText(
+				'Force Delete Worktree',
+				{ timeout: MaxTimeout },
+			);
 
 			// Delete Branch folds in as well — the branch shows up in the detail, not in the label
 			await quickPick.selectItem(deleteBranchToggle);
-			items = await quickPick.getVisibleItems();
-			expect(
-				items.some(item => item.includes('Force Delete Worktree') && item.includes('along with its branch')),
-			).toBeTruthy();
+			await expect(await quickPick.getVisibleItem(/along with its branch/)).toContainText(
+				'Force Delete Worktree',
+				{ timeout: MaxTimeout },
+			);
 
 			await quickPick.cancel();
 			expect(await quickPick.isVisible()).toBeFalsy();

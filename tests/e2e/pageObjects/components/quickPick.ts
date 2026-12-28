@@ -13,8 +13,13 @@ const QuickPickItemSelector = '.quick-input-list-entry';
 /** Labels of the directive items a step falls back to while it has nothing real to offer. */
 const DirectiveItemPattern = /^(?:Back|Cancel)$/;
 
+// KEEP: a step's title shows before its items load — a step matched by title alone isn't ready while this is up
+const LoadingPlaceholder = 'Loading...';
+
 /** Represents a wizard step identified by title and/or placeholder */
 export type Step = { title?: RegExp; placeholder?: RegExp };
+
+type StepState = { title: string; placeholder: string | null; value: string };
 
 /**
  * Component for VS Code Quick Pick / Quick Input interactions.
@@ -54,44 +59,33 @@ export class QuickPick {
 		return this.container.locator('.quick-input-list .quick-input-list-row');
 	}
 
-	/** Get the first result */
-	get firstResult(): Locator {
-		return this.results.first();
+	get activeItem(): Locator {
+		return this.container.locator('.quick-input-list .monaco-list-row.focused');
 	}
 
-	/** Get the back button */
-	get backButton(): Locator {
-		return this.container.locator('.codicon-quick-input-back').first();
-	}
-
-	/** Get the action buttons in the quick input header */
-	get actionButtons(): Locator {
-		// VS Code uses different selectors for action buttons depending on version
-		// Try multiple selectors: the title bar actions, or the input box actions
-		return this.container.locator('.monaco-action-bar .action-item a.action-label');
+	item(text: string | RegExp): Locator {
+		// KEEP: match one shown line (label with description, or detail) — a recycled row hides the detail of the item it held before
+		const line = this.page.locator('.quick-input-list-row').filter({ hasText: text, visible: true });
+		return this.container.locator(QuickPickItemSelector).filter({ has: line });
 	}
 
 	// ============================================================================
 	// Visibility & State
 	// ============================================================================
 
-	async getVisibleItem(itemLabel: string | RegExp): Promise<Locator> {
-		const locator = this.container
-			.locator(QuickPickItemSelector)
-			.filter({ hasText: itemLabel, visible: true })
-			.first();
-		await locator.waitFor({ state: 'visible', timeout: MaxTimeout });
-
-		return locator;
+	// KEEP: strict — a pattern that matches several rows has to fail, not pick one
+	async getVisibleItem(text: string | RegExp): Promise<Locator> {
+		const item = this.item(text);
+		await expect(item).toBeVisible({ timeout: MaxTimeout });
+		return item;
 	}
 
 	/** Get all visible item labels for debugging */
 	async getVisibleItems(timeout = MaxTimeout): Promise<string[]> {
-		const locator = this.container.locator(QuickPickItemSelector).filter({ visible: true });
-		await locator.first().waitFor({ state: 'visible', timeout: timeout });
-
-		const items = locator.allTextContents();
-		return items;
+		const items = this.container.locator(QuickPickItemSelector).filter({ visible: true });
+		await expect(items).not.toHaveCount(0, { timeout: timeout });
+		// KEEP: inner text, not text content — a recycled row hides the detail of the item it held before
+		return (await items.allInnerTexts()).map(t => t.replace(/\n+/g, ' '));
 	}
 
 	/** Check if the quick pick is visible */
@@ -145,19 +139,8 @@ export class QuickPick {
 	}
 
 	// ============================================================================
-	// Command Palette Operations
+	// Quick Pick Operations
 	// ============================================================================
-
-	/** Open the command palette (Ctrl+Shift+P) */
-	async open(): Promise<void> {
-		// Ensure any previous quick input is closed first
-		if (await this.isVisible()) {
-			await this.page.keyboard.press('Escape');
-			await this.waitForHidden();
-		}
-		await this.page.keyboard.press('Control+Shift+P');
-		await this.input.waitFor({ state: 'visible', timeout: MaxTimeout });
-	}
 
 	/** Close the quick pick */
 	async close(): Promise<void> {
@@ -167,72 +150,19 @@ export class QuickPick {
 		}
 	}
 
-	/**
-	 * Execute a command by name with retry logic.
-	 * Opens command palette, types the command, and executes it.
-	 */
-	async execute(command: string, maxRetries = 3): Promise<void> {
-		for (let attempt = 0; attempt < maxRetries; attempt++) {
-			await this.open();
-			await this.input.fill(`> ${command}`);
-
-			// Wait for results to populate
-			await this.firstResult.waitFor({ state: 'visible', timeout: MaxTimeout });
-			await this.page.waitForTimeout(ShortTimeout / 2); // Brief wait for results to settle
-
-			const firstResultText = await this.firstResult.textContent();
-			if (firstResultText === command) {
-				await this.input.press('Enter');
-				// Wait for command palette to close completely
-				await this.waitForHidden();
-				// Give the command time to execute and UI to settle
-				await this.page.waitForTimeout(ShortTimeout);
-				return;
-			}
-
-			// Close palette and retry
-			await this.close();
-			await this.page.waitForTimeout(ShortTimeout / 2);
-		}
-
-		throw new Error(`Command "${command}" not found in command palette after ${maxRetries} attempts`);
-	}
-
-	/** Quick open a file by name (Ctrl+P) */
-	async quickOpen(filename: string): Promise<void> {
-		await this.page.keyboard.press('Control+P');
-		await this.input.waitFor({ state: 'visible', timeout: MaxTimeout });
-		await this.input.fill(filename);
-		await this.firstResult.waitFor({ state: 'visible', timeout: MaxTimeout });
-		await this.input.press('Enter');
-	}
-
-	// ============================================================================
-	// Quick Pick Operations
-	// ============================================================================
-
 	/** Cancel/close the quick pick - presses Escape until fully closed */
 	async cancel(): Promise<void> {
-		// Press Escape multiple times to ensure wizard is fully closed
-		// (GitLens wizards may have multiple nested states)
-		for (let i = 0; i < 5 && (await this.isVisible()); i++) {
-			await this.page.keyboard.press('Escape');
-			await this.page.waitForTimeout(ShortTimeout / 4);
-		}
-		await this.page.waitForTimeout(ShortTimeout / 2);
-	}
-
-	/** Clear the input field */
-	async clear(): Promise<void> {
-		await this.input.clear();
-		await this.page.waitForTimeout(ShortTimeout / 2);
+		await expect(async () => {
+			if (await this.isVisible()) {
+				await this.page.keyboard.press('Escape');
+			}
+			await expect(this.container).toBeHidden({ timeout: ShortTimeout });
+		}).toPass({ timeout: MaxTimeout });
 	}
 
 	/** Type text into the input field */
 	async enterText(text: string): Promise<void> {
 		await this.input.fill(text);
-		// Wait for the list to update after typing
-		await this.page.waitForTimeout(ShortTimeout);
 	}
 
 	/** Type text and submit */
@@ -247,10 +177,27 @@ export class QuickPick {
 		await this.waitForItems(timeout);
 	}
 
-	/** Go back to the previous step by clicking the Back button */
 	async goBack(): Promise<void> {
+		const before = await this.getStepState();
 		await this.vscode.executeCommand('workbench.action.quickInputBack');
-		await this.page.waitForTimeout(ShortTimeout / 2);
+		await expect
+			.poll(() => this.getStepState(), {
+				message: `Back changes the step (from ${JSON.stringify(before)})`,
+				timeout: MaxTimeout,
+			})
+			.not.toEqual(before);
+	}
+
+	// KEEP: one read — separate reads can pair the previous step's placeholder with the next step's title
+	private getStepState(): Promise<StepState> {
+		return this.container.evaluate(el => {
+			const input = el.querySelector('input');
+			return {
+				title: el.querySelector('.quick-input-title')?.textContent?.replace(/\s+/g, ' ') ?? '',
+				placeholder: input?.getAttribute('placeholder') ?? null,
+				value: input?.value ?? '',
+			};
+		});
 	}
 
 	/**
@@ -271,66 +218,12 @@ export class QuickPick {
 		return this.waitForAnyStep(steps);
 	}
 
-	/**
-	 * Check if we're currently at a step matching the given criteria.
-	 */
-	async isAtStep(step: Step): Promise<boolean> {
-		const currentPlaceholder = await this.getPlaceholder();
-		const currentTitle = await this.getTitle();
-
-		const placeholderMatches =
-			!step.placeholder || (currentPlaceholder != null && step.placeholder.test(currentPlaceholder));
-		const titleMatches = !step.title || (currentTitle != null && step.title.test(currentTitle));
-
-		return placeholderMatches && titleMatches;
-	}
-
 	/** Select an item by its label */
 	async selectItem(label: string | RegExp): Promise<void> {
 		const item = await this.getVisibleItem(label);
 
-		// Avoid tooltips by clicking in the top-left corner
+		// KEEP: the top-left corner — the row's middle opens a tooltip
 		await item.click({ position: { x: 1, y: 1 } });
-		// await this.vscode.executeCommand('quickInput.accept');
-		await this.page.waitForTimeout(ShortTimeout);
-	}
-
-	/**
-	 * Click an action button in the quick pick header by its tooltip.
-	 * Action buttons appear to the right of the title (e.g., "Choose a Specific Commit" toggle).
-	 */
-	async clickActionButton(tooltip: string | RegExp): Promise<void> {
-		// Try multiple selectors for action buttons
-		const selectors = [
-			`${quickInputSelector} .monaco-action-bar .action-item a.action-label`,
-			`${quickInputSelector} .quick-input-titlebar .monaco-action-bar a.action-label`,
-			`${quickInputSelector} a.action-label`,
-			'.quick-input-box .monaco-findInput .controls a.action-label',
-		];
-
-		for (const selector of selectors) {
-			const buttons = this.page.locator(selector);
-			const count = await buttons.count();
-
-			for (let i = 0; i < count; i++) {
-				const btn = buttons.nth(i);
-				// Try both title and aria-label attributes
-				const title = await btn.getAttribute('title');
-				const ariaLabel = await btn.getAttribute('aria-label');
-				const label = title || ariaLabel;
-
-				if (label != null && label.length > 0) {
-					const matches = typeof tooltip === 'string' ? label.includes(tooltip) : tooltip.test(label);
-					if (matches) {
-						await btn.click({ force: true });
-						await this.page.waitForTimeout(ShortTimeout);
-						return;
-					}
-				}
-			}
-		}
-
-		throw new Error(`Action button with tooltip "${tooltip}" not found`);
 	}
 
 	/**
@@ -344,29 +237,30 @@ export class QuickPick {
 		}
 	}
 
+	async isToggleChecked(itemLabel: string | RegExp): Promise<boolean> {
+		const item = await this.getVisibleItem(itemLabel);
+		return (await item.locator('.codicon-gitlens-checkbox-checked').count()) > 0;
+	}
+
 	async toggleItemSelection(itemLabel: string | RegExp, clickIfSingleSelect: boolean): Promise<boolean> {
 		const item = await this.getVisibleItem(itemLabel);
 		await item.focus();
 
-		let toggled = false;
-		// Try to find and click the checkbox inside the item, fall back to Space key
-		if (await item.locator('.monaco-checkbox[role=checkbox]').first().count()) {
+		if (await item.locator('.monaco-checkbox[role=checkbox]').count()) {
 			await item.check();
-			toggled = true;
-		} else if (clickIfSingleSelect) {
-			// Avoid tooltips by clicking in the top-left corner
-			await item.click({ position: { x: 1, y: 1 } });
-			toggled = false;
+			return true;
 		}
 
-		await this.page.waitForTimeout(ShortTimeout / 4);
-		return toggled;
+		if (clickIfSingleSelect) {
+			// KEEP: the top-left corner — the row's middle opens a tooltip
+			await item.click({ position: { x: 1, y: 1 } });
+		}
+		return false;
 	}
 
 	/** Submit the current input (press Enter) */
 	async submit(): Promise<void> {
 		await this.page.keyboard.press('Enter');
-		await this.page.waitForTimeout(ShortTimeout);
 	}
 
 	/**
@@ -375,55 +269,39 @@ export class QuickPick {
 	 * @returns The index of the matched step in the array
 	 */
 	async waitForAnyStep(steps: Step[], timeout = MaxTimeout): Promise<number> {
-		const startTime = Date.now();
-		while (Date.now() - startTime < timeout) {
-			const currentPlaceholder = await this.getPlaceholder();
-			const currentTitle = await this.getTitle();
-
-			for (let i = 0; i < steps.length; i++) {
-				const step = steps[i];
-				const placeholderMatches =
-					!step.placeholder || (currentPlaceholder && step.placeholder.test(currentPlaceholder));
-				const titleMatches = !step.title || (currentTitle && step.title.test(currentTitle));
-
-				if (placeholderMatches && titleMatches) {
-					return i;
-				}
-			}
-			await this.page.waitForTimeout(ShortTimeout / 4);
-		}
-		throw new Error(
-			`None of the expected steps found within ${timeout}ms. ` +
-				`Expected one of: ${steps.map(s => `{title: ${s.title}, placeholder: ${s.placeholder}}`).join(', ')}`,
-		);
-	}
-
-	/**
-	 * Wait briefly and check if we're at an optional step.
-	 * Returns true if the step appeared, false otherwise.
-	 * The caller decides what action to take if the step is present.
-	 */
-	async waitForOptionalStep(step: Step): Promise<boolean> {
-		await this.page.waitForTimeout(ShortTimeout / 2);
-		return this.isAtStep(step);
+		let index = -1;
+		await expect
+			.poll(
+				async () => {
+					const state = await this.getStepState();
+					index = steps.findIndex(s => matchesStep(s, state));
+					return index === -1 ? state : undefined;
+				},
+				{
+					message: `Expected step: ${steps
+						.map(s => `{title: ${s.title}, placeholder: ${s.placeholder}}`)
+						.join(' or ')}`,
+					timeout: timeout,
+				},
+			)
+			.toBeUndefined();
+		return index;
 	}
 
 	/**
 	 * Wait for a step identified by title and/or placeholder patterns
 	 */
 	async waitForStep(step: Step, timeout = MaxTimeout): Promise<void> {
-		await Promise.all([
-			step.title ? this.waitForTitle(step.title, timeout) : undefined,
-			step.placeholder ? this.waitForPlaceholder(step.placeholder, timeout) : undefined,
-		]);
+		await this.waitForAnyStep([step], timeout);
 	}
 
 	/** Wait for items to appear */
 	async waitForItems(timeout = MaxTimeout): Promise<void> {
 		try {
-			await this.container.locator(QuickPickItemSelector).first().waitFor({ state: 'visible', timeout: timeout });
+			await expect(this.container.locator(QuickPickItemSelector).filter({ visible: true })).not.toHaveCount(0, {
+				timeout: timeout,
+			});
 		} catch (ex) {
-			// Log the current state for debugging
 			const placeholder = await this.getPlaceholder();
 			const title = await this.getTitle();
 			console.error(`[QWTEST] waitForItems failed. Title: ${title}, Placeholder: ${placeholder}`);
@@ -431,48 +309,35 @@ export class QuickPick {
 		}
 	}
 
-	/**
-	 * Wait until the list offers a selectable result for the value typed into the step.
-	 *
-	 * A step that takes a typed value (a reference or SHA) shows the `Back`/`Cancel` directives
-	 * until it has validated that value against git, and only then replaces them with the resolved
-	 * item. `Back` is the pre-selected one, so an Enter sent while the directives are still up walks
-	 * the wizard back to its previous step instead of accepting the value — the step being waited
-	 * for then never arrives at all. Call this between typing and submitting on such a step.
-	 *
-	 * A value the step rejects is not a result either: it then offers a single no-op item echoing
-	 * its own placeholder, where Enter does nothing. That case throws instead of returning, so it
-	 * cannot be mistaken for a resolved value.
-	 *
-	 * `waitForItems` is not a substitute: the directives are themselves items, so it returns
-	 * immediately while the value is still unresolved.
-	 */
+	// KEEP: call between typing and submitting on a step that resolves a typed value — until then Enter accepts the
+	// pre-selected `Back`, and `waitForItems` returns at once
 	async waitForResolvedItems(timeout = MaxTimeout): Promise<string[]> {
-		const deadline = Date.now() + timeout;
 		const placeholder = (await this.getPlaceholder())?.trim();
 
-		let items: string[] = [];
-		while (Date.now() < deadline) {
-			// A zero timeout disables Playwright's, so never let the remaining budget reach it.
-			items = await this.getVisibleItems(Math.max(deadline - Date.now(), 1));
+		let resolved: string[] = [];
+		await expect
+			.poll(
+				async () => {
+					const items = (await this.getVisibleItems(timeout)).map(i => i.trim());
+					resolved = items.filter(i => !DirectiveItemPattern.test(i) && i !== placeholder);
+					return resolved.length !== 0 || (placeholder != null && items.includes(placeholder));
+				},
+				{ message: 'The step resolves the typed value', timeout: timeout },
+			)
+			.toBe(true);
 
-			const resolved = items.filter(i => {
-				const text = i.trim();
-				return !DirectiveItemPattern.test(text) && text !== placeholder;
-			});
-			if (resolved.length) return resolved;
-
-			if (placeholder != null && items.some(i => i.trim() === placeholder)) {
-				throw new Error(
-					`The step rejected the typed value — it offers only its placeholder back ("${placeholder}")`,
-				);
-			}
-
-			await this.page.waitForTimeout(ShortTimeout / 5);
+		if (!resolved.length) {
+			throw new Error(
+				`The step rejected the typed value — it offers only its placeholder back ("${placeholder}")`,
+			);
 		}
-
-		throw new Error(
-			`The typed value was never resolved within ${timeout}ms — the list still offers only [${items.join(', ')}]`,
-		);
+		return resolved;
 	}
+}
+
+function matchesStep(step: Step, state: StepState): boolean {
+	if (step.title != null && !step.title.test(state.title)) return false;
+	if (step.placeholder == null) return state.placeholder !== LoadingPlaceholder;
+
+	return state.placeholder != null && step.placeholder.test(state.placeholder);
 }

@@ -259,11 +259,8 @@ for (const locale of locales) {
 				message(runtime, chooseCommandKey),
 			);
 
-			// Click the first item by position — deterministic regardless of the localized item labels,
-			// which typed-text filtering could not fuzzy-match. Any command works: the assertion below is
-			// on the template's literal text, not on which command was chosen.
 			const rootPlaceholder = await vscode.gitlens.quickPick.getPlaceholder();
-			await vscode.gitlens.quickPick.firstResult.click();
+			await vscode.gitlens.quickPick.selectItem(/^branch/);
 			await expect
 				.poll(() => vscode.gitlens.quickPick.getPlaceholder(), { timeout: MaxTimeout })
 				.not.toBe(rootPlaceholder);
