@@ -367,14 +367,25 @@ test.describe('Graph — embedding host contract', () => {
 		const element = graph!.locator('gl-commit-graph').first();
 
 		type HostGlobals = {
-			__glHostGraph?: HTMLElement & { focusRow(sha: string): boolean };
+			__glHostGraph?: HTMLElement & {
+				selectedRows?: Record<string, true>;
+				updateComplete: Promise<boolean>;
+				activeRowElement(): HTMLElement | null;
+				focusRow(sha: string): boolean;
+			};
 			__glHostClicks?: string[];
 			__glHostSetLabel?: (label: string) => void;
 		};
 
 		const mounted = await element.evaluate(async original => {
 			type ReactiveCtor = { elementProperties: Map<PropertyKey, { state?: boolean }> };
-			type ReactiveGraph = HTMLElement & Record<PropertyKey, unknown> & { focusRow(sha: string): boolean };
+			type ReactiveGraph = HTMLElement &
+				Record<PropertyKey, unknown> & {
+					selectedRows?: Record<string, true>;
+					updateComplete: Promise<boolean>;
+					activeRowElement(): HTMLElement | null;
+					focusRow(sha: string): boolean;
+				};
 			type Row = { sha: string; kind: string };
 
 			const globals = globalThis as HostGlobals;
@@ -497,8 +508,32 @@ test.describe('Graph — embedding host contract', () => {
 
 			// KEEP: diagnostics only; a failure in the Tab, chip or tooltip steps reports the focus state at each step
 			try {
-				await element.evaluate((_, sha) => {
+				const unselected = await element.evaluate((original, sha) => {
 					const second = (globalThis as HostGlobals).__glHostGraph!;
+					const tree = second.querySelector<HTMLElement>('[role="tree"]')!;
+					second.focusRow(sha);
+					const cursorRow = second.activeRowElement();
+					tree.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+					const entered = original.ownerDocument.activeElement?.closest<HTMLElement>('.gl-graph__row');
+					return {
+						cursorSha: cursorRow?.dataset.sha,
+						cursorSelected: cursorRow?.getAttribute('aria-selected'),
+						enteredSha: entered?.dataset.sha,
+					};
+				}, mounted.headSha);
+				expect(unselected, 'Tab must enter the cursor row, not the selected one').toEqual({
+					cursorSha: mounted.headSha,
+					cursorSelected: 'false',
+					enteredSha: mounted.headSha,
+				});
+
+				// KEEP: must refocus the view right before the Tab steps
+				await vscode.gitlens.executeCommand('gitlens.views.graph.focus');
+				await element.evaluate(async (_, sha) => {
+					const second = (globalThis as HostGlobals).__glHostGraph!;
+					// KEEP: the cursor row must also be the selected row during the Tab steps
+					second.selectedRows = { [sha]: true };
+					await second.updateComplete;
 					second.querySelector<HTMLElement>('[role="tree"]')!.focus();
 					second.focusRow(sha);
 				}, mounted.headSha);
