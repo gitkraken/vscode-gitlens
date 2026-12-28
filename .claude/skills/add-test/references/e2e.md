@@ -1,6 +1,6 @@
 # E2E Tests
 
-Create `tests/e2e/specs/<feature>.test.ts`. Don't guess at selectors: find them in a running editor with `/live-inspect`, and look for an existing page object method in [tests/e2e/pageObjects/](../../../../tests/e2e/pageObjects/) first.
+Create `tests/e2e/specs/<feature>.test.ts`. Don't guess at selectors. Look first for an existing method in [tests/e2e/pageObjects/](../../../../tests/e2e/pageObjects/): `vscodePage.ts` covers the editor (tabs, text, selection, settings, clipboard), `gitLensPage.ts` the GitLens views and webviews. Find the rest in a running editor with `/live-inspect`. Command ids and labels are in `contributions.json`.
 
 ## Template
 
@@ -48,13 +48,13 @@ test.describe('Branches view', () => {
 });
 ```
 
-`git.init()` already makes the first commit. Other fixture methods: [tests/e2e/fixtures/git.ts](../../../../tests/e2e/fixtures/git.ts).
+`git.init()` already makes the first commit. Other fixture methods: [tests/e2e/fixtures/git.ts](../../../../tests/e2e/fixtures/git.ts). In a test, the repository path is `vscode.electron.workspacePath`; to use another value from `setup`, such as a commit SHA, assign it there to a module-level variable.
 
 ## Rules
 
 - **Mode:** `default` for independent tests, `serial` only when a test needs what an earlier one left. Why, and what a shared editor carries over: [Shared VS Code instances and `serial` mode](../../../../docs/testing.md#shared-vs-code-instances-and-serial-mode).
 - **Clean up:** `resetUI()` only closes UI. Restore settings, git state and anything else the test changes in `afterEach`, which also runs after a failure.
-- **Preconditions:** when the editor or the setup should provide something, use `requirePrecondition(met, reason)`, not `test.skip` or an `if` around the assertions: [Skips for a missing precondition](../../../../docs/testing.md#skips-for-a-missing-precondition-requireprecondition).
+- **Preconditions:** when the editor or the setup should provide something, use `requirePrecondition(met, reason)`, not `test.skip` or an `if` around the assertions: [Skips for a missing precondition](../../../../docs/testing.md#skips-for-a-missing-precondition-requireprecondition). Drop the template's activity bar check when the test doesn't use the activity bar or a side bar view.
 - **Titles** are the test's identity in the reports: keep them stable, without line numbers or editor names.
 
 ## Instead of pauses, `force` and `.first()`
