@@ -38,7 +38,6 @@ const test = base.extend({
 
 				const first = await commit('Add file', oldFile, contents.first);
 				const second = await commit('Change line 2', oldFile, contents.second);
-				// KEEP: unrelated commits between the file's revisions
 				await commit('Add unrelated file', 'unrelated.txt', 'one');
 				await git.move(oldFile, newFile);
 				const renamed = await commit('Rename file and change line 4', newFile, contents.renamed);
@@ -65,7 +64,6 @@ async function getOpenDiff(vscode: VSCodeInstance) {
 		right: {
 			file: file,
 			sha: refs?.modified ?? 'working file',
-			// KEEP: check the active text editor too, not only the tab
 			text: await vscode.gitlens.getActiveEditorText(),
 		},
 	};
