@@ -177,6 +177,12 @@ import type {
 	IssueCommentsResult,
 	IssueCommentWriteOptions,
 	IssueCommentWriteResult,
+	IssueConversationOptions,
+	IssueConversationPrepareOptions,
+	IssueConversationPrepareResult,
+	IssueConversationResult,
+	IssueConversationWriteOptions,
+	IssueConversationWriteResult,
 	IssueLinksOptions,
 	IssueLinksResult,
 	IssueLinkWriteOptions,
@@ -1718,6 +1724,25 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueNotificationWriteResult>;
+
+	getIssueConversation(
+		options: IssueConversationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueConversationResult>;
+
+	prepareIssueConversation(
+		options: IssueConversationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueConversationPrepareResult>;
+
+	writeIssueConversation(
+		options: IssueConversationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueConversationWriteResult>;
 
 	getIssueSubscription(
 		options: IssueSubscriptionOptions,

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue conversation state and verified lock, unlock, pin and unpin actions for a selected account ([#6303](https://github.com/gitkraken/vscode-gitlens/issues/6303))
+
 ## [0.104.1] - 2026-12-27
 
 ### Fixed

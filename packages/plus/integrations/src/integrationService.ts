@@ -240,6 +240,12 @@ import type {
 	IssueCommentsResult,
 	IssueCommentWriteOptions,
 	IssueCommentWriteResult,
+	IssueConversationOptions,
+	IssueConversationPrepareOptions,
+	IssueConversationPrepareResult,
+	IssueConversationResult,
+	IssueConversationWriteOptions,
+	IssueConversationWriteResult,
 	IssueLinksOptions,
 	IssueLinksResult,
 	IssueLinkWriteOptions,
@@ -363,6 +369,11 @@ import {
 	invalidIssueCommentRead,
 	invalidIssueCommentWrite,
 } from './providers/github/issueComments.js';
+import {
+	isIssueConversationPrepare,
+	isIssueConversationRead,
+	isIssueConversationWrite,
+} from './providers/github/issueConversation.js';
 import { cloneIssueInput, isIssueActivityPage, isIssuePage } from './providers/github/issueInput.js';
 import { isIssueNotificationChange, isIssueNotificationsPage } from './providers/github/issueNotifications.js';
 import {
@@ -2894,147 +2905,191 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			: { ...target, ...notSent };
 	}
 
-	async getIssueReactions(
+	getIssueReactions(
 		options: IssueReactionsOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueReactionsResult> {
-		const input = cloneIssueInput(options);
-		if (input == null || !isIssueReactionsRead(input)) return { ok: false, reason: 'invalid-input' };
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok ? target.integration.getIssueReactions(input, target.isCurrent, captureCurrency) : target;
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueReactionsRead,
+			(integration, input, isCurrent) => integration.getIssueReactions(input, isCurrent, captureCurrency),
+		);
 	}
 
-	async prepareIssueReaction(
+	prepareIssueReaction(
 		options: IssueReactionPrepareOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 		captureConnectionProof?: (proof: string) => void,
 	): Promise<IssueReactionPrepareResult> {
-		const input = cloneIssueInput(options);
-		if (input == null || !isIssueReactionPrepare(input)) return { ok: false, reason: 'invalid-input' };
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok
-			? target.integration.prepareIssueReaction(input, target.isCurrent, captureCurrency, captureConnectionProof)
-			: target;
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueReactionPrepare,
+			(integration, input, isCurrent) =>
+				integration.prepareIssueReaction(input, isCurrent, captureCurrency, captureConnectionProof),
+		);
 	}
 
-	async writeIssueReaction(
+	writeIssueReaction(
 		options: IssueReactionWriteOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueReactionWriteResult> {
-		const notSent = { mutationDispatched: false, outcome: 'not-sent' } as const;
-		const input = cloneIssueInput(options);
-		if (input == null || !isIssueReactionWrite(input)) return { ok: false, reason: 'invalid-input', ...notSent };
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok
-			? target.integration.writeIssueReaction(input, target.isCurrent, captureCurrency)
-			: { ...target, ...notSent };
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueReactionWrite,
+			(integration, input, isCurrent) => integration.writeIssueReaction(input, isCurrent, captureCurrency),
+			true,
+		);
 	}
 
-	async getIssueNotifications(
+	getIssueNotifications(
 		options: IssueNotificationsOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 		captureConnectionProof?: (proof: string) => void,
 	): Promise<IssueNotificationsResult> {
-		const input = cloneIssueInput(options);
-		if (input == null || !isIssueNotificationsPage(input)) return { ok: false, reason: 'invalid-input' };
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok
-			? target.integration.getIssueNotifications(input, target.isCurrent, captureCurrency, captureConnectionProof)
-			: target;
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueNotificationsPage,
+			(integration, input, isCurrent) =>
+				integration.getIssueNotifications(input, isCurrent, captureCurrency, captureConnectionProof),
+		);
 	}
 
-	async prepareIssueNotification(
+	prepareIssueNotification(
 		options: IssueNotificationPrepareOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 		captureConnectionProof?: (proof: string) => void,
 	): Promise<IssueNotificationPrepareResult> {
-		const input = cloneIssueInput(options);
-		if (input == null || !isIssueNotificationChange(input, false)) return { ok: false, reason: 'invalid-input' };
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok
-			? target.integration.prepareIssueNotification(
-					input,
-					target.isCurrent,
-					captureCurrency,
-					captureConnectionProof,
-				)
-			: target;
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			input => isIssueNotificationChange(input, false),
+			(integration, input, isCurrent) =>
+				integration.prepareIssueNotification(input, isCurrent, captureCurrency, captureConnectionProof),
+		);
 	}
 
-	async writeIssueNotification(
+	writeIssueNotification(
 		options: IssueNotificationWriteOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueNotificationWriteResult> {
-		const notSent = { mutationDispatched: false, outcome: 'not-sent' } as const;
-		const input = cloneIssueInput(options);
-		if (input == null || !isIssueNotificationChange(input, true)) {
-			return { ok: false, reason: 'invalid-input', ...notSent };
-		}
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok
-			? target.integration.writeIssueNotification(input, target.isCurrent, captureCurrency)
-			: { ...target, ...notSent };
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			input => isIssueNotificationChange(input, true),
+			(integration, input, isCurrent) => integration.writeIssueNotification(input, isCurrent, captureCurrency),
+			true,
+		);
 	}
 
-	async getIssueSubscription(
+	getIssueConversation(
+		options: IssueConversationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueConversationResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueConversationRead,
+			(integration, input, isCurrent) => integration.getIssueConversation(input, isCurrent, captureCurrency),
+		);
+	}
+
+	prepareIssueConversation(
+		options: IssueConversationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueConversationPrepareResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueConversationPrepare,
+			(integration, input, isCurrent) =>
+				integration.prepareIssueConversation(input, isCurrent, captureCurrency, captureConnectionProof),
+		);
+	}
+
+	writeIssueConversation(
+		options: IssueConversationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueConversationWriteResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueConversationWrite,
+			(integration, input, isCurrent) => integration.writeIssueConversation(input, isCurrent, captureCurrency),
+			true,
+		);
+	}
+
+	getIssueSubscription(
 		options: IssueSubscriptionOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueSubscriptionResult> {
-		const input = cloneIssueInput(options);
-		if (input == null || !isIssueSubscriptionRead(input)) return { ok: false, reason: 'invalid-input' };
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok ? target.integration.getIssueSubscription(input, target.isCurrent, captureCurrency) : target;
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueSubscriptionRead,
+			(integration, input, isCurrent) => integration.getIssueSubscription(input, isCurrent, captureCurrency),
+		);
 	}
 
-	async prepareIssueSubscription(
+	prepareIssueSubscription(
 		options: IssueSubscriptionPrepareOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 		captureConnectionProof?: (proof: string) => void,
 	): Promise<IssueSubscriptionPrepareResult> {
-		const input = cloneIssueInput(options);
-		if (input == null || !isIssueSubscriptionPrepare(input)) return { ok: false, reason: 'invalid-input' };
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok
-			? target.integration.prepareIssueSubscription(
-					input,
-					target.isCurrent,
-					captureCurrency,
-					captureConnectionProof,
-				)
-			: target;
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueSubscriptionPrepare,
+			(integration, input, isCurrent) =>
+				integration.prepareIssueSubscription(input, isCurrent, captureCurrency, captureConnectionProof),
+		);
 	}
 
-	async writeIssueSubscription(
+	writeIssueSubscription(
 		options: IssueSubscriptionWriteOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueSubscriptionWriteResult> {
-		const notSent = { mutationDispatched: false, outcome: 'not-sent' } as const;
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueSubscriptionWrite,
+			(integration, input, isCurrent) => integration.writeIssueSubscription(input, isCurrent, captureCurrency),
+			true,
+		);
+	}
+
+	private async runIssueOperation<T extends IssueRelationshipConnection, R extends { ok: boolean }>(
+		options: T,
+		isHostSessionCurrent: (() => boolean) | undefined,
+		validate: (input: T) => boolean,
+		run: (integration: GitHubIntegration, input: T, isCurrent: () => boolean) => Promise<R>,
+		write = false,
+	): Promise<R | IssueRelationshipFailure> {
 		const input = cloneIssueInput(options);
-		if (input == null || !isIssueSubscriptionWrite(input)) {
-			return { ok: false, reason: 'invalid-input', ...notSent };
-		}
+		const notSent = write ? ({ mutationDispatched: false, outcome: 'not-sent' } as const) : {};
+		if (input == null || !validate(input)) return { ok: false, reason: 'invalid-input', ...notSent };
 
 		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok
-			? target.integration.writeIssueSubscription(input, target.isCurrent, captureCurrency)
-			: { ...target, ...notSent };
+		if (!target.ok) return write ? { ...target, ...notSent } : target;
+
+		return run(target.integration, input, target.isCurrent);
 	}
 
 	private async getGitHubIssueConnection(

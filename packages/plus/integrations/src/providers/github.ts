@@ -107,6 +107,12 @@ import type {
 	IssueCommentsResult,
 	IssueCommentWriteOptions,
 	IssueCommentWriteResult,
+	IssueConversationOptions,
+	IssueConversationPrepareOptions,
+	IssueConversationPrepareResult,
+	IssueConversationResult,
+	IssueConversationWriteOptions,
+	IssueConversationWriteResult,
 	IssueLinksOptions,
 	IssueLinksResult,
 	IssueLinkWriteOptions,
@@ -181,10 +187,13 @@ import type { ProvidersApi } from './providersApi.js';
 import { providerFanOutConcurrency, resolveBranchPullRequests } from './utils/providerPaging.js';
 
 type GitHubPullRequestFacetCursor = Record<string, string>;
-type PersonalIssueResult =
+type ViewerIssueResult =
 	| IssueNotificationsResult
 	| IssueNotificationPrepareResult
 	| IssueNotificationWriteResult
+	| IssueConversationResult
+	| IssueConversationPrepareResult
+	| IssueConversationWriteResult
 	| IssueSubscriptionResult
 	| IssueSubscriptionPrepareResult
 	| IssueSubscriptionWriteResult;
@@ -2385,7 +2394,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		captureCurrency?: CaptureRelationshipCurrency,
 		captureConnectionProof?: (proof: string) => void,
 	): Promise<IssueNotificationsResult> {
-		return this.withPersonalIssueSession(
+		return this.withViewerIssueSession(
 			options,
 			false,
 			isHostSessionCurrent,
@@ -2401,7 +2410,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		captureCurrency?: CaptureRelationshipCurrency,
 		captureConnectionProof?: (proof: string) => void,
 	): Promise<IssueNotificationPrepareResult> {
-		return this.withPersonalIssueSession(
+		return this.withViewerIssueSession(
 			options,
 			false,
 			isHostSessionCurrent,
@@ -2416,8 +2425,44 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueNotificationWriteResult> {
-		return this.withPersonalIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+		return this.withViewerIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
 			api.writeIssueNotification(options, credentials),
+		);
+	}
+
+	getIssueConversation(
+		options: IssueConversationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueConversationResult> {
+		return this.withViewerIssueSession(options, false, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.getIssueConversation(options, credentials),
+		);
+	}
+
+	prepareIssueConversation(
+		options: IssueConversationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueConversationPrepareResult> {
+		return this.withViewerIssueSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => api.prepareIssueConversation(options, credentials),
+			captureConnectionProof,
+		);
+	}
+
+	writeIssueConversation(
+		options: IssueConversationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueConversationWriteResult> {
+		return this.withViewerIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writeIssueConversation(options, credentials),
 		);
 	}
 
@@ -2426,12 +2471,8 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueSubscriptionResult> {
-		return this.withPersonalIssueSession(
-			options,
-			false,
-			isHostSessionCurrent,
-			captureCurrency,
-			(api, credentials) => api.getIssueSubscription(options, credentials),
+		return this.withViewerIssueSession(options, false, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.getIssueSubscription(options, credentials),
 		);
 	}
 
@@ -2441,7 +2482,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		captureCurrency?: CaptureRelationshipCurrency,
 		captureConnectionProof?: (proof: string) => void,
 	): Promise<IssueSubscriptionPrepareResult> {
-		return this.withPersonalIssueSession(
+		return this.withViewerIssueSession(
 			options,
 			false,
 			isHostSessionCurrent,
@@ -2456,12 +2497,12 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueSubscriptionWriteResult> {
-		return this.withPersonalIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+		return this.withViewerIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
 			api.writeIssueSubscription(options, credentials),
 		);
 	}
 
-	private async withPersonalIssueSession<T extends PersonalIssueResult>(
+	private async withViewerIssueSession<T extends ViewerIssueResult>(
 		options: IssueRelationshipConnection & { expectedViewerId?: string },
 		write: boolean,
 		isHostSessionCurrent: (() => boolean) | undefined,
@@ -2685,7 +2726,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			| IssueReactionsResult
 			| IssueReactionPrepareResult
 			| IssueReactionWriteResult
-			| PersonalIssueResult,
+			| ViewerIssueResult,
 	>(
 		options: IssueRelationshipConnection,
 		write: boolean,

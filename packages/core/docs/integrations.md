@@ -1135,6 +1135,22 @@ Core then checks the thread again for changes to its identity, timestamp or unre
 updates within one second can share a timestamp. Ambiguous results block dispatch or return
 `unconfirmed` after dispatch. Reconcile against fresh lists without replaying the write.
 
+### GitHub.com issue conversations
+
+- `getIssueConversation` takes a GitHub.com `connectionId` and an `issue` with `owner`, `repo`, `number` and
+  optional `expectedNodeId`. It returns the canonical issue and viewer, repository ID, lock and reason,
+  repository pin membership, pin count and separate capabilities. Pull requests are excluded.
+- `prepareIssueConversation` requires `expectedLogin` and an explicit `action`. Use `lock`, `unlock`, `pin` or
+  `unpin`. Only `lock` accepts `lockReason` (`off-topic`, `too heated`, `resolved` or `spam`). Omitting it accepts
+  any existing lock. A different reason conflicts. No action closes or reopens the issue or replaces another pin.
+  An `unchanged` result is final. Otherwise keep the plan and capture the fourth argument's connection proof
+  privately for approval. Never include the proof in output, receipts or logs.
+- `writeIssueConversation` takes the plan, original connection and login, and `expectedConnectionProof`.
+  It revalidates the session and target, sends at most one mutation and verifies against a fresh read.
+  A lock requires moderate access or above. Pinning requires write access and room in the repository's three
+  slots. An unverifiable OAuth scope blocks changes. Show the canonical issue URL for unavailable actions.
+  Reconcile an `unconfirmed` outcome with a new read. Never replay a write automatically.
+
 ### GitHub.com issue subscriptions
 
 Use an explicit GitHub.com `connectionId` and an `issue` with `owner`, `repo` and `number`. These calls read and

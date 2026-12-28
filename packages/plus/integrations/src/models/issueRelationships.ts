@@ -4,6 +4,7 @@ import type {
 	GitHubGetClosingReferencesInput,
 	GitHubGetIssueActivityInput,
 	GitHubGetIssueCommentInput,
+	GitHubGetIssueConversationInput,
 	GitHubGetIssueLinksInput,
 	GitHubGetIssueNotificationsInput,
 	GitHubGetIssueReactionsInput,
@@ -16,8 +17,11 @@ import type {
 	GitHubIssueCommentReceipt,
 	GitHubIssueCommentResult,
 	GitHubIssueCommentsResult,
+	GitHubIssueConversationFailure,
+	GitHubIssueConversationResult,
 	GitHubIssueLinkRelation,
 	GitHubIssueLinksResult,
+	GitHubIssueLockReason,
 	GitHubIssueNotification,
 	GitHubIssueNotificationsResult,
 	GitHubIssueParticipant,
@@ -35,6 +39,8 @@ import type {
 	GitHubLinkedBranchesResult,
 	GitHubPrepareIssueCommentInput,
 	GitHubPrepareIssueCommentResult,
+	GitHubPrepareIssueConversationInput,
+	GitHubPrepareIssueConversationResult,
 	GitHubPrepareIssueNotificationResult,
 	GitHubPrepareIssueReactionInput,
 	GitHubPrepareIssueReactionResult,
@@ -47,6 +53,8 @@ import type {
 	GitHubWriteClosingReferenceResult,
 	GitHubWriteIssueCommentInput,
 	GitHubWriteIssueCommentResult,
+	GitHubWriteIssueConversationInput,
+	GitHubWriteIssueConversationResult,
 	GitHubWriteIssueLinkInput,
 	GitHubWriteIssueLinkResult,
 	GitHubWriteIssueNotificationInput,
@@ -181,6 +189,17 @@ export type IssueReactionPrepareResult = GitHubPrepareIssueReactionResult;
 export type IssueReactionWriteOptions = IssueRelationshipConnection &
 	GitHubWriteIssueReactionInput & { expectedLogin: string; expectedConnectionProof: string };
 export type IssueReactionWriteResult = GitHubWriteIssueReactionResult;
+
+export type IssueLockReason = GitHubIssueLockReason;
+export type IssueConversationFailure = GitHubIssueConversationFailure;
+export type IssueConversationOptions = IssueRelationshipConnection & GitHubGetIssueConversationInput;
+export type IssueConversationResult = GitHubIssueConversationResult;
+export type IssueConversationPrepareOptions = IssueRelationshipConnection &
+	GitHubPrepareIssueConversationInput & { expectedLogin: string };
+export type IssueConversationPrepareResult = GitHubPrepareIssueConversationResult;
+export type IssueConversationWriteOptions = IssueRelationshipConnection &
+	GitHubWriteIssueConversationInput & { expectedLogin: string; expectedConnectionProof: string };
+export type IssueConversationWriteResult = GitHubWriteIssueConversationResult;
 
 export type IssueSubscription = GitHubIssueSubscription;
 export type IssueSubscriptionFailure = GitHubIssueSubscriptionFailure;

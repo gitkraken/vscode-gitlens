@@ -13,8 +13,8 @@ catalogs:
       specifier: 1.8.0
       version: 1.8.0
     '@gitkraken/provider-apis':
-      specifier: 0.94.2
-      version: 0.94.2
+      specifier: 0.95.0
+      version: 0.95.0
     '@lit-labs/virtualizer':
       specifier: 2.1.1
       version: 2.1.1
@@ -492,7 +492,7 @@ importers:
     dependencies:
       '@gitkraken/provider-apis':
         specifier: 'catalog:'
-        version: 0.94.2
+        version: 0.95.0
       '@octokit/graphql':
         specifier: 'catalog:'
         version: 9.0.4
@@ -749,7 +749,7 @@ importers:
     dependencies:
       '@gitkraken/provider-apis':
         specifier: 'catalog:'
-        version: 0.94.2
+        version: 0.95.0
       '@gitlens/git':
         specifier: workspace:*
         version: link:../../git
@@ -789,7 +789,7 @@ importers:
     dependencies:
       '@gitkraken/provider-apis':
         specifier: 'catalog:'
-        version: 0.94.2
+        version: 0.95.0
       '@gitlens/git':
         specifier: workspace:*
         version: link:../../git
@@ -1331,8 +1331,8 @@ packages:
     resolution: {integrity: sha512-Up/vFkYsYPE8uJYpTcoSbrs9Tdv49z44lsb+LVTDjqozoQ5vd5jbcXR6Pi0L1u451RKk4cS/fhrfG9s9ZpRULg==}
     engines: {node: '>= 22'}
 
-  '@gitkraken/provider-apis@0.94.2':
-    resolution: {integrity: sha512-FgLtZX0JtwX6D4juy4xXohmaLcFktd+KYDsxBiXgazz+JN9AaUzsi5uGqMs29Gu6+WMpMo1c5Q5TVbvlRlyvcQ==}
+  '@gitkraken/provider-apis@0.95.0':
+    resolution: {integrity: sha512-DXryNCjGJr0NreN3MfL7coZUZDkswE+8gi10ImawCXwmQmKdNwYMoXSe7ooo8g/1TK4UtX7PVkU+BiQ59yYs1g==}
     engines: {node: '>= 20'}
 
   '@gitkraken/shared-tools@0.2.0':
@@ -8834,7 +8834,7 @@ snapshots:
       '@gitkraken/shared-tools': 0.2.0
       picomatch: 4.0.7
 
-  '@gitkraken/provider-apis@0.94.2':
+  '@gitkraken/provider-apis@0.95.0':
     dependencies:
       diff: 8.0.4
       js-base64: 3.7.5
