@@ -28,6 +28,8 @@ import {
 import { comparisonFileLimit, parseReviewFile, reviewComparison, validateReviewAnchors } from './reviewAnchors.js';
 import { savePendingReview } from './savePendingReview.js';
 
+const fullShaRegex = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+
 export type PullRequestReviewFileComment = {
 	subjectType: 'FILE';
 	path: string;
@@ -667,7 +669,7 @@ export async function getGitHubPullRequestDiff(
 		!Number.isInteger(perPage) ||
 		perPage < 1 ||
 		perPage > 100 ||
-		![baseSha, headSha].every(sha => typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha))
+		![baseSha, headSha].every(sha => typeof sha === 'string' && fullShaRegex.test(sha))
 	) {
 		return { ok: false, reason: 'invalid-input' };
 	}
@@ -866,7 +868,7 @@ function validPendingWrite(input: PendingWrite): boolean {
 		!Array.isArray(review.comments) ||
 		!review.comments.every(c => nonempty(c?.id) && nonempty(c.body)) ||
 		!nonempty(input.expectedHeadSha) ||
-		!/^[a-f0-9]{40}$/.test(input.expectedHeadSha)
+		!fullShaRegex.test(input.expectedHeadSha)
 	) {
 		return false;
 	}
@@ -904,7 +906,7 @@ function validWrite(input: GitHubPullRequestReviewWrite): boolean {
 		case 'start-pending':
 			return (
 				nonempty(input.expectedHeadSha) &&
-				/^[a-f0-9]{40}$/.test(input.expectedHeadSha) &&
+				fullShaRegex.test(input.expectedHeadSha) &&
 				(input.body === undefined || typeof input.body === 'string')
 			);
 		case 'submit':
@@ -912,7 +914,7 @@ function validWrite(input: GitHubPullRequestReviewWrite): boolean {
 				typeof input.event === 'string' &&
 				Object.hasOwn(events, input.event) &&
 				typeof input.expectedHeadSha === 'string' &&
-				/^[a-f0-9]{40}$/.test(input.expectedHeadSha) &&
+				fullShaRegex.test(input.expectedHeadSha) &&
 				(input.body === undefined || nonempty(input.body)) &&
 				(input.comments === undefined ||
 					(Array.isArray(input.comments) && input.comments.every(comment => nonempty(comment?.body)))) &&

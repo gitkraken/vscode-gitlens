@@ -451,9 +451,7 @@ export class RevisionGitSubProvider implements GitRevisionSubProvider {
 		const prefixes: string[] = [];
 
 		for (const value of shas) {
-			// Pure hex 4-40 chars: resolve to full commit SHA(s) via disambiguation. Everything else
-			// (refs, suffixed SHAs like `^`/`~1`/`:path`, non-hex, <4 hex) passes through unchanged.
-			if (/^[0-9a-f]{4,40}$/i.test(value)) {
+			if (/^[0-9a-f]{4,64}$/i.test(value)) {
 				prefixes.push(value);
 			} else {
 				resolved.add(value);

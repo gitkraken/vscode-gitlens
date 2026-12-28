@@ -6,14 +6,14 @@ const rangeRegex = /^([\w\-/]+(?:\.[\w\-/]+)*)?(\.\.\.?)([\w\-/]+(?:\.[\w\-/]+)*
 const qualifiedRangeRegex = /^([\w\-/]+(?:\.[\w\-/]+)*)(\.\.\.?)([\w\-/]+(?:\.[\w\-/]+)*)$/;
 const qualifiedDoubleDotRange = /^([\w\-/]+(?:\.[\w\-/]+)*)(\.\.)([\w\-/]+(?:\.[\w\-/]+)*)$/;
 const qualifiedTripleDotRange = /^([\w\-/]+(?:\.[\w\-/]+)*)(\.\.\.)([\w\-/]+(?:\.[\w\-/]+)*)$/;
-const shaWithOptionalRevisionSuffixRegex = /(^[0-9a-f]{40}([\^@~:]\S*)?$)|(^[0]{40}(:|-)$)/;
+const shaWithOptionalRevisionSuffixRegex = /(^(?:[0-9a-f]{40}|[0-9a-f]{64})([\^@~:]\S*)?$)|(^[0]{40}(:|-)$)/;
 const revisionWithSuffixRegex = /^\S+[\^@~:]\S*$/;
-const shaRegex = /(^[0-9a-f]{40}$)|(^[0]{40}(:|-)$)/;
-const shaShortRegex = /(^[0-9a-f]{7,40}$)|(^[0]{40}(:|-)$)/;
-const shaParentRegex = /(^[0-9a-f]{40})\^[0-3]?$/;
+const shaRegex = /(^(?:[0-9a-f]{40}|[0-9a-f]{64})$)|(^[0]{40}(:|-)$)/;
+const shaShortRegex = /(^[0-9a-f]{7,64}$)|(^[0]{40}(:|-)$)/;
+const shaParentRegex = /(^(?:[0-9a-f]{40}|[0-9a-f]{64}))\^[0-3]?$/;
 const shaShortenRegex = /^(.*?)([\^@~:].*)?$/;
-const uncommittedRegex = /^[0]{40}(?:[\^@~:]\S*)?:?$/;
-const uncommittedStagedRegex = /^[0]{40}([\^@~]\S*)?:$/;
+const uncommittedRegex = /^(?:0{40}|0{64})(?:[\^@~:]\S*)?:?$/;
+const uncommittedStagedRegex = /^(?:0{40}|0{64})([\^@~]\S*)?:$/;
 
 function isMatch(regex: RegExp, rev: string | undefined) {
 	return !rev ? false : regex.test(rev);
@@ -24,19 +24,19 @@ export function isRevisionWithSuffix(rev: string): boolean {
 	return isMatch(revisionWithSuffixRegex, rev) && rev.length > 40;
 }
 
-/** Checks if the rev looks like a SHA-1 hash
- * @param allowShort If true, allows short SHAs (7-40 characters)
+/** Checks if the rev looks like a full SHA-1 or SHA-256 hash
+ * @param allowShort If true, allows short SHAs (7 or more characters)
  */
 export function isSha(rev: string, allowShort: boolean = false): boolean {
 	return isMatch(allowShort ? shaShortRegex : shaRegex, rev);
 }
 
-/** Checks if the rev looks like a SHA-1 hash with an optional revision navigation suffixes (like ^, @, ~, or :) */
+/** Checks if the rev looks like a SHA-1 or SHA-256 hash with an optional revision navigation suffixes (like ^, @, ~, or :) */
 export function isShaWithOptionalRevisionSuffix(rev: string): boolean {
 	return isMatch(shaWithOptionalRevisionSuffixRegex, rev);
 }
 
-/** Checks if the rev looks like a SHA-1 hash with a ^ parent suffix */
+/** Checks if the rev looks like a SHA-1 or SHA-256 hash with a ^ parent suffix */
 export function isShaWithParentSuffix(rev: string): boolean {
 	return isMatch(shaParentRegex, rev);
 }

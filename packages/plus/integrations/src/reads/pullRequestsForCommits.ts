@@ -152,12 +152,12 @@ function findInvalidRepository(
 	return undefined;
 }
 
-const fullShaRegex = /^[0-9a-f]{40}$/i;
+const fullShaRegex = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 
 function findInvalidSha(shas: readonly string[]): string | undefined {
 	for (const sha of shas) {
 		if (!fullShaRegex.test(sha.trim())) {
-			return `Pull requests by commit got '${sha}'; pass each commit as its full 40-character SHA.`;
+			return `Pull requests by commit got '${sha}'; pass each commit as its full 40- or 64-character SHA.`;
 		}
 	}
 	return undefined;

@@ -148,7 +148,8 @@ export async function reviewComparison(
 	head: string,
 	transport: ReviewRequestTransport,
 ): Promise<ComparisonFile[] | undefined> {
-	if (!/^[1-9]\d*$/.test(repositoryId) || ![base, head].every(sha => /^[a-f0-9]{40}$/i.test(sha))) return undefined;
+	const areFullShas = [base, head].every(sha => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha));
+	if (!/^[1-9]\d*$/.test(repositoryId) || !areFullShas) return undefined;
 
 	const { data } = await transport.rest<{
 		files: ComparisonFile[];

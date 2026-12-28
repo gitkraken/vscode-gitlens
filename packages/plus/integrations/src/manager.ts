@@ -1389,7 +1389,7 @@ export interface IntegrationManager {
 		repo: string;
 		/** Azure DevOps project. Required there, ignored elsewhere. */
 		project?: string;
-		/** The commits, as full 40-character SHAs; see above. */
+		/** The commits, as full 40- or 64-character SHAs; see above. */
 		shas: readonly string[];
 		connectionId?: string;
 		/** Self-managed host domain fallback; see {@link ProviderSweepTarget.domain}. */

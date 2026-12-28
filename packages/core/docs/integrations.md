@@ -502,9 +502,9 @@ repository answered, in the same call, whatever settled first, or in an earlier 
 until then the SHA fails on its own, and a `404` never stops the call. So on Bitbucket Cloud a caller shouldn't pass
 commits the remote doesn't have (unpushed ones): a window made only of those can't resolve. An answer without a list,
 or with `repo_indexed: false`, means the repository's pull request links aren't indexed yet: it fails the SHA, never
-as a none, and stops the call as the missing commit links app does. Every SHA must be a full 40-character commit SHA
-in either letter case: anything else, a branch name or a short SHA included, refuses the whole call with a warning,
-since a ref the host can't resolve as a commit would otherwise come back as a cacheable none. It takes
+as a none, and stops the call as the missing commit links app does. Every SHA must be a full 40- or
+64-character commit SHA in either letter case: anything else, a branch name or a short SHA included, refuses the whole
+call with a warning, since a ref the host can't resolve as a commit would otherwise come back as a cacheable none. It takes
 `cancellation`, with `searchPullRequestsPage`'s contract: an aborted read sends nothing more and rejects with a
 `CancellationError`.
 
