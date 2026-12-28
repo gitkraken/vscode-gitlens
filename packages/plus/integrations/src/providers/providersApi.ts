@@ -428,6 +428,9 @@ export class ProvidersApi implements Disposable {
 		| 'getIssueNotifications'
 		| 'prepareIssueNotification'
 		| 'writeIssueNotification'
+		| 'getIssueConversation'
+		| 'prepareIssueConversation'
+		| 'writeIssueConversation'
 		| 'getIssueSubscription'
 		| 'prepareIssueSubscription'
 		| 'writeIssueSubscription'
@@ -491,6 +494,13 @@ export class ProvidersApi implements Disposable {
 			prepareIssueNotification: (input, options) => providerApis.github.prepareIssueNotification(input, options),
 			writeIssueNotification: (input, options) =>
 				providerApis.github.writeIssueNotification(
+					input,
+					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
+				),
+			getIssueConversation: (input, options) => providerApis.github.getIssueConversation(input, options),
+			prepareIssueConversation: (input, options) => providerApis.github.prepareIssueConversation(input, options),
+			writeIssueConversation: (input, options) =>
+				providerApis.github.writeIssueConversation(
 					input,
 					http.fetchMutation == null ? options : { ...options, requestMutation: this.request },
 				),
