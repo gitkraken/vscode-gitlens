@@ -318,10 +318,6 @@ function redactLog(lines: string[]): string[] {
 	return kept;
 }
 
-/**
- * On failure, the GitLens log lines that explain a wizard's decision (issue / PR lookup, launchpad, viewer
- * accounts, integrations) from this worker's profile, masked by {@link redactLog}.
- */
 export function gitlensLogDiagnosis(electronArgs: string[]): string[] {
 	const files = gitlensLogFiles(electronArgs);
 	if (files == null) return ['<no --user-data-dir>'];
@@ -329,11 +325,31 @@ export function gitlensLogDiagnosis(electronArgs: string[]): string[] {
 
 	const relevant =
 		/launchpad|pullrequest|pull request|mergerequest|merge request|gitlab|bitbucket|azure|no current user|unsupported provider|startreview|startwork|start work|review|issue|viewer|integration|error|warn/i;
-	return files
-		.flatMap(f => redactLog(readFileSync(f, 'utf8').split('\n')))
-		.filter(l => relevant.test(l))
-		.map(l => l.slice(0, 400))
-		.slice(-80);
+	const worktreeAdd = /\[GIT\b.*\] git worktree add\b/;
+	const worktreeRead = /\[GIT\b.*\] git (?:worktree list\b|diff --quiet HEAD --)/;
+	const logs = files.map(f => ({
+		window: /[\\/](window\d+)[\\/]/.exec(f)?.[1] ?? path.basename(f),
+		lines: redactLog(readFileSync(f, 'utf8').split('\n')),
+	}));
+	const worktreeLines = logs.flatMap(({ window, lines }) => {
+		const omitted = lines.filter(l => worktreeRead.test(l)).slice(0, -40);
+		const kept = lines.filter(l => worktreeAdd.test(l) || (worktreeRead.test(l) && !omitted.includes(l)));
+		return [
+			...(omitted.length ? [`<${omitted.length} earlier list and diff lines omitted>`] : []),
+			...kept.map(l => l.slice(0, 400)),
+		].map(l => `${window}: ${l}`);
+	});
+
+	return [
+		'-- git worktree add, worktree list and diff --quiet HEAD, by window:',
+		...(worktreeLines.length ? worktreeLines : ['<none in the GitLens log>']),
+		'-- other relevant lines:',
+		...logs
+			.flatMap(({ lines }) => lines)
+			.filter(l => relevant.test(l))
+			.map(l => l.slice(0, 400))
+			.slice(-80),
+	];
 }
 
 export function gitlensLogFiles(electronArgs: string[]): string[] | undefined {
