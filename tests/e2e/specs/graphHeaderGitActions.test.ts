@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises';
 import * as path from 'node:path';
 import * as process from 'node:process';
 import type { FrameLocator, Locator } from '@playwright/test';
@@ -15,6 +16,8 @@ const repoFolders = {
 	'feature-diverged': 'diverged',
 } as const;
 type Branch = keyof typeof repoFolders;
+
+const createdDirs: string[] = [];
 
 function fetchLink(webview: FrameLocator): Locator {
 	return webview.locator('gl-git-actions-buttons a.icon-action--fetch');
@@ -61,7 +64,18 @@ async function openActionsMenu(webview: FrameLocator): Promise<Locator> {
 	return menu;
 }
 
-const test = base.extend({
+const test = base.extend<object, { removeCreatedDirs: void }>({
+	removeCreatedDirs: [
+		// oxlint-disable-next-line no-empty-pattern -- Playwright fixtures declare their dependencies by destructuring
+		async ({}, use) => {
+			await use();
+			for (const dir of createdDirs.splice(0)) {
+				await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {});
+			}
+		},
+		// KEEP: auto worker fixtures are torn down after `vscode`, so the folders are removed once the editor has exited
+		{ scope: 'worker', auto: true },
+	],
 	vscodeOptions: [
 		{
 			vscodeVersion: process.env.VSCODE_VERSION ?? 'stable',
@@ -70,6 +84,7 @@ const test = base.extend({
 			setup: async () => {
 				// KEEP: every repository is ready before the editor launches; don't change them in the tests
 				const parentDir = await createTmpDir();
+				createdDirs.push(parentDir);
 
 				await createRepoOnBranch(parentDir, 'main');
 
