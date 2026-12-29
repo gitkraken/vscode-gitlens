@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-29
+
 ### Added
 
 - Adds GitHub.com issue comment moderation state, per-action permissions and verified minimize, unminimize, pin and unpin actions ([#6304](https://github.com/gitkraken/vscode-gitlens/issues/6304))
@@ -2043,7 +2045,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.105.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.106.0...core
+[0.106.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.105.0..releases/core/v0.106.0
 [0.105.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.104.1..releases/core/v0.105.0
 [0.104.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.104.0..releases/core/v0.104.1
 [0.104.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.103.0..releases/core/v0.104.0
