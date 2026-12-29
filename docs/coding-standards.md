@@ -124,7 +124,7 @@ A hook (`.claude/hooks/comment-guard.mjs`) reports an added comment that has no 
 
 - Lint and compiler directives (`oxlint-disable`, `@ts-expect-error`, `stylelint-disable`, `/// <reference>`). A disable carries its reason.
 - Bundler annotations (`/* webpackChunkName */`, `/* @__PURE__ */`)
-- Doc tags that feed generated output or the type checker: the custom-elements tags (`@tag`, `@fires`, `@slot`, `@cssprop`, `@csspart`) with their descriptions, which `cem analyze` writes into `custom-elements.json`, `@deprecated`, `@internal`, and JSDoc types in `.js`/`.mjs` files
+- Doc tags that feed generated output or the type checker: the custom-elements tags (`@tag`, `@fires`, `@slot`, `@cssprop`, `@csspart`) with their descriptions, which `cem generate` writes into `custom-elements.json`, `@deprecated`, `@internal`, and JSDoc types in `.js`/`.mjs` files
 - Doc comments on the exported API of the published `@gitkraken/*` packages — consumers outside this repo can't read the source. State the contract, not the implementation.
 - License headers
 - The `comment` field of an `l10n.t()` message, which is a note to translators

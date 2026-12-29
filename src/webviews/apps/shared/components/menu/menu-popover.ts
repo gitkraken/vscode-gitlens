@@ -18,8 +18,6 @@ export interface GlMenuPopoverItem {
 }
 
 /**
- * @tag gl-menu-popover
- *
  * A menu rendered inside a `gl-popover` (menu appearance). Consumers supply the trigger via the
  * `anchor` slot and the menu options via the `items` property — this component owns the popover
  * wiring, the dismiss-on-select behavior, and keyboard navigation.
@@ -29,6 +27,8 @@ export interface GlMenuPopoverItem {
  * into `gl-popover`'s top-layer popup breaks pointer hit-testing — clicks fall through to the
  * content behind the menu. Rendering them here keeps the same slot depth as a plain `gl-popover`
  * usage, which hit-tests correctly.
+ *
+ * @tag gl-menu-popover
  *
  * @slot anchor - The element that triggers the menu
  * @fires gl-menu-select - Fired with `{ value }` when an item is chosen (click or Enter/Space)

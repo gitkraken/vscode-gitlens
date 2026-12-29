@@ -31667,7 +31667,7 @@
 		"generate:contributions": "node ./scripts/generateContributions.mts",
 		"// Generates command types from contributions.json into src/constants.commands.generated.ts": "//",
 		"generate:commandTypes": "node ./scripts/generateCommandTypes.mts",
-		"generate:customElements": "cem analyze",
+		"generate:customElements": "cem generate --tsconfig tsconfig.cem.json",
 		"// Generates docs/telemetry-events.md": "//",
 		"generate:docs:telemetry": "node ./scripts/generateTelemetryDocs.mjs",
 		"generate:emoji": "node ./scripts/generateEmojiShortcodeMap.mjs",
@@ -31767,7 +31767,6 @@
 		"vscode-uri": "catalog:"
 	},
 	"devDependencies": {
-		"@custom-elements-manifest/analyzer": "0.11.0",
 		"@e18e/eslint-plugin": "0.8.0",
 		"@modelcontextprotocol/sdk": "1.32.1",
 		"@octokit/request-error": "catalog:",
@@ -31786,7 +31785,9 @@
 		"@vscode/test-electron": "3.1.0",
 		"@vscode/test-web": "0.0.81",
 		"@vscode/vsce": "3.9.2",
-		"@wc-toolkit/cem-sorter": "1.0.1",
+		"@wc-toolkit/cem-generator": "1.2.1",
+		"@wc-toolkit/cem-generator-cli": "1.0.5",
+		"@wc-toolkit/cem-generator-lit": "2.0.1",
 		"circular-dependency-plugin": "5.2.2",
 		"copy-webpack-plugin": "14.0.0",
 		"css-loader": "7.1.5",
