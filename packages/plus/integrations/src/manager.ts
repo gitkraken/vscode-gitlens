@@ -1780,7 +1780,8 @@ export interface IntegrationManager {
 	/**
 	 * Transfers the planned issue once. The transferred issue has a new node ID, number and URL; GitHub fills its
 	 * metadata asynchronously. Within one manager a second transfer of the same source node, in flight or recently
-	 * confirmed, returns `conflict` with `already-transferred` without dispatch.
+	 * confirmed, returns `conflict` with `already-transferred` without dispatch, once the request has passed the
+	 * same connection, account and viewer checks as a dispatch.
 	 */
 	writeIssueTransfer(
 		options: IssueTransferWriteOptions,

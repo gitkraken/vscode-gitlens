@@ -3116,33 +3116,56 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			isIssueTransferWrite,
 			async (integration, input, isCurrent) => {
 				const key = input.issue.expectedNodeId;
-				const held = this.transferredIssues.get(key);
-				if (held != null && Date.now() - held.at < transferGuardMs) {
-					const refused = {
-						ok: false,
-						reason: 'conflict',
-						mutationDispatched: false,
-						outcome: 'not-sent',
-					} as const;
-					if (held.verified && held.issue != null) {
-						return { ...refused, detail: 'already-transferred', url: held.issue.url };
+				let refusal: IssueTransferWriteResult | undefined;
+				let claimed = false;
+				const claim = () => {
+					const held = this.transferredIssues.get(key);
+					if (held != null && Date.now() - held.at < transferGuardMs) {
+						const refused = {
+							ok: false,
+							reason: 'conflict',
+							mutationDispatched: false,
+							outcome: 'not-sent',
+						} as const;
+						refusal =
+							held.verified && held.issue != null
+								? { ...refused, detail: 'already-transferred', url: held.issue.url }
+								: {
+										...refused,
+										detail: 'transfer-suspected',
+										...(held.issue != null && { candidate: held.issue }),
+									};
+						return refusal;
 					}
 
-					return {
-						...refused,
-						detail: 'transfer-suspected',
-						...(held.issue != null && { candidate: held.issue }),
-					};
-				}
+					claimed = true;
+					this.transferredIssues.set(key, {
+						issue: undefined,
+						verified: false,
+						at: Number.POSITIVE_INFINITY,
+					});
+					return undefined;
+				};
 
-				this.transferredIssues.set(key, { issue: undefined, verified: false, at: Number.POSITIVE_INFINITY });
 				let result;
 				try {
-					result = await integration.writeIssueTransfer(input, isCurrent, captureCurrency);
+					result = await integration.writeIssueTransfer(input, isCurrent, captureCurrency, claim);
 				} catch (ex) {
-					this.transferredIssues.delete(key);
+					if (claimed) {
+						this.transferredIssues.delete(key);
+					}
 					throw ex;
 				}
+
+				if (refusal != null && result !== refusal) {
+					return {
+						ok: false,
+						reason: result.ok ? 'unknown' : result.reason,
+						mutationDispatched: false,
+						outcome: 'not-sent',
+					};
+				}
+				if (!claimed) return result;
 
 				if (result.ok || result.outcome === 'unconfirmed') {
 					this.transferredIssues.set(key, {

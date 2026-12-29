@@ -1182,7 +1182,9 @@ updates within one second can share a timestamp. Ambiguous results block dispatc
   due date a few seconds later; repository pins and labels missing in the destination are dropped. Within one
   manager a second transfer of the same source node, in flight or confirmed in the last ten minutes, returns
   `conflict` without dispatch: `already-transferred` after a verified transfer, `transfer-suspected` with the
-  `candidate` after an unconfirmed one. A lost answer is recovered only once the source address redirects to the
+  `candidate` after an unconfirmed one. That refusal names the twin only to a request that passes the same
+  connection, proof, account, viewer and host currency checks as a dispatch; any other request gets the plain
+  failure without `url` or `candidate`. A lost answer is recovered only once the source address redirects to the
   twin; otherwise the result is `unconfirmed` with the twin in `candidate`. Never retry an `unconfirmed`
   transfer: reconcile it with `resolveTransferredIssue`.
 - `resolveTransferredIssue` takes the connection and the old `issue` address and follows the single redirect GitHub

@@ -264,7 +264,7 @@ suite('IntegrationManager GitHub issue transfers', () => {
 				detail: 'already-transferred',
 				url: movedUrl,
 			});
-			assert.equal(ctx.state.calls, calls);
+			assert.equal(ctx.state.calls, calls + 1);
 			ctx.state.missing = true;
 			assert.deepEqual(await ctx.manager.prepareIssueTransfer(target), { ok: false, reason: 'not-found' });
 			assert.equal(ctx.writes.length, 1);
@@ -363,6 +363,70 @@ suite('IntegrationManager GitHub issue transfers', () => {
 				candidate: receipt,
 			});
 			assert.equal(suspected.writes.length, 1);
+			assert.deepEqual(await suspected.manager.writeIssueTransfer(plan), {
+				...notSent,
+				reason: 'conflict',
+				detail: 'transfer-suspected',
+				candidate: receipt,
+			});
+			assert.equal(suspected.writes.length, 1);
+		} finally {
+			suspected.dispose();
+		}
+	});
+
+	test('names the held twin only to a request that passes the dispatch checks', async () => {
+		const verified = await setup();
+		try {
+			const plan = await verified.prepare();
+			assert.ok((await verified.manager.writeIssueTransfer(plan)).ok);
+			const calls = verified.state.calls;
+			for (const change of [
+				{ expectedConnectionProof: 'stale' },
+				{ connectionId: 'primary' },
+				{ expectedLogin: 'other' },
+			] as const) {
+				assert.deepEqual(
+					await verified.manager.writeIssueTransfer({ ...plan, ...change }),
+					{ ...notSent, reason: 'no-connection' },
+					JSON.stringify(change),
+				);
+			}
+			assert.deepEqual(await verified.manager.writeIssueTransfer(plan, () => false), {
+				...notSent,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await verified.manager.writeIssueTransfer(plan), {
+				...notSent,
+				reason: 'conflict',
+				detail: 'already-transferred',
+				url: movedUrl,
+			});
+			assert.equal(verified.writes.length, 1);
+			assert.ok(verified.state.calls > calls);
+		} finally {
+			verified.dispose();
+		}
+
+		const suspected = await setup();
+		try {
+			suspected.state.failMutation = true;
+			suspected.state.orphan = true;
+			const plan = await suspected.prepare();
+			suspected.settle(false);
+			const lost = await suspected.manager.writeIssueTransfer(plan);
+			assert.ok(!lost.ok && lost.outcome === 'unconfirmed');
+			assert.deepEqual(
+				await suspected.manager.writeIssueTransfer({ ...plan, expectedConnectionProof: 'stale' }),
+				{
+					...notSent,
+					reason: 'no-connection',
+				},
+			);
+			assert.deepEqual(await suspected.manager.writeIssueTransfer(plan, () => false), {
+				...notSent,
+				reason: 'no-connection',
+			});
 			assert.deepEqual(await suspected.manager.writeIssueTransfer(plan), {
 				...notSent,
 				reason: 'conflict',
