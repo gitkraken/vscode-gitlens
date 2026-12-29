@@ -70,7 +70,9 @@ const test = base.extend<object, { removeCreatedDirs: void }>({
 		async ({}, use) => {
 			await use();
 			for (const dir of createdDirs.splice(0)) {
-				await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {});
+				await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch((ex: unknown) => {
+					console.warn(`[e2e] could not remove the test repositories ${dir}: ${String(ex)}`);
+				});
 			}
 		},
 		// KEEP: auto worker fixtures are torn down after `vscode`, so the folders are removed once the editor has exited
