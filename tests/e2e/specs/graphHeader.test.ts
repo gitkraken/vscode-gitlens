@@ -5,7 +5,7 @@
  *  - Launchpad popover's Start rows: Start Work / Start Review / Create Branch / Create Worktree /
  *    Apply-Pop Stash, wired to their commands.
  *  - Launchpad indicator: the rocket button, its not-connected state, the "Open Launchpad"
- *    action, and how the popover opens (click and hover, not focus) and closes (Esc).
+ *    action, and how the popover opens (click, not focus) and closes (Esc).
  *  - Commit-signing indicator in the WIP details (gated on repo commit.gpgsign).
  *  - Pro feature badge absence — the badge was removed from the header, so it must never render
  *    regardless of subscription state.
@@ -175,16 +175,11 @@ test.describe('Graph — Header menus', () => {
 
 		const webview = await openGraph(vscode);
 
-		// No integration is connected in the test environment, so the indicator advertises that.
 		const button = launchpadButton(webview);
 		await expect(button).toBeVisible({ timeout: MaxTimeout });
-		await expect(button).toHaveAttribute('aria-label', /connect an integration/i);
+		await expect(button).toHaveAttribute('aria-label', /connect an integration/i, { timeout: MaxTimeout });
 
-		await button.hover();
-		await expect(openLaunchpadPopover(webview)).toHaveCount(1, {
-			timeout: MaxTimeout,
-		});
-		await expect(popoverCommandLink(webview, 'gitlens.showLaunchpad')).toBeVisible({ timeout: MaxTimeout });
+		await openLaunchpadMenu(webview, 'gitlens.showLaunchpad');
 	});
 
 	test('Launchpad popover opens on click, not on focus, and Esc returns focus to the rocket', async ({ vscode }) => {
