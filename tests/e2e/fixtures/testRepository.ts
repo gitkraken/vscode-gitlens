@@ -332,10 +332,11 @@ export function gitlensLogDiagnosis(electronArgs: string[]): string[] {
 		lines: redactLog(readFileSync(f, 'utf8').split('\n')),
 	}));
 	const worktreeLines = logs.flatMap(({ window, lines }) => {
-		const omitted = lines.filter(l => worktreeRead.test(l)).slice(0, -40);
-		const kept = lines.filter(l => worktreeAdd.test(l) || (worktreeRead.test(l) && !omitted.includes(l)));
+		const omitted = Math.max(0, lines.filter(l => worktreeRead.test(l)).length - 40);
+		let reads = 0;
+		const kept = lines.filter(l => worktreeAdd.test(l) || (worktreeRead.test(l) && ++reads > omitted));
 		return [
-			...(omitted.length ? [`<${omitted.length} earlier list and diff lines omitted>`] : []),
+			...(omitted ? [`<${omitted} earlier list and diff lines omitted>`] : []),
 			...kept.map(l => l.slice(0, 400)),
 		].map(l => `${window}: ${l}`);
 	});
