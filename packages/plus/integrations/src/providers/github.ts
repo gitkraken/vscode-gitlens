@@ -100,6 +100,12 @@ import type {
 	ClosingReferenceWriteResult,
 	IssueActivityOptions,
 	IssueActivityResult,
+	IssueCommentModerationOptions,
+	IssueCommentModerationPrepareOptions,
+	IssueCommentModerationPrepareResult,
+	IssueCommentModerationResult,
+	IssueCommentModerationWriteOptions,
+	IssueCommentModerationWriteResult,
 	IssueCommentOptions,
 	IssueCommentPrepareOptions,
 	IssueCommentPrepareResult,
@@ -191,6 +197,9 @@ type ViewerIssueResult =
 	| IssueNotificationsResult
 	| IssueNotificationPrepareResult
 	| IssueNotificationWriteResult
+	| IssueCommentModerationResult
+	| IssueCommentModerationPrepareResult
+	| IssueCommentModerationWriteResult
 	| IssueConversationResult
 	| IssueConversationPrepareResult
 	| IssueConversationWriteResult
@@ -2427,6 +2436,42 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 	): Promise<IssueNotificationWriteResult> {
 		return this.withViewerIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
 			api.writeIssueNotification(options, credentials),
+		);
+	}
+
+	getIssueCommentModeration(
+		options: IssueCommentModerationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentModerationResult> {
+		return this.withViewerIssueSession(options, false, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.getIssueCommentModeration(options, credentials),
+		);
+	}
+
+	prepareIssueCommentModeration(
+		options: IssueCommentModerationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueCommentModerationPrepareResult> {
+		return this.withViewerIssueSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => api.prepareIssueCommentModeration(options, credentials),
+			captureConnectionProof,
+		);
+	}
+
+	writeIssueCommentModeration(
+		options: IssueCommentModerationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentModerationWriteResult> {
+		return this.withViewerIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writeIssueCommentModeration(options, credentials),
 		);
 	}
 

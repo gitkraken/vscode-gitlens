@@ -233,6 +233,12 @@ import type {
 	ClosingReferenceWriteResult,
 	IssueActivityOptions,
 	IssueActivityResult,
+	IssueCommentModerationOptions,
+	IssueCommentModerationPrepareOptions,
+	IssueCommentModerationPrepareResult,
+	IssueCommentModerationResult,
+	IssueCommentModerationWriteOptions,
+	IssueCommentModerationWriteResult,
 	IssueCommentOptions,
 	IssueCommentPrepareOptions,
 	IssueCommentPrepareResult,
@@ -364,6 +370,11 @@ import {
 	isBitbucketServerPullRequestWrite,
 } from './providers/bitbucketServerPullRequestWrites.js';
 import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
+import {
+	isIssueCommentModerationPrepare,
+	isIssueCommentModerationRead,
+	isIssueCommentModerationWrite,
+} from './providers/github/issueCommentModeration.js';
 import {
 	invalidIssueCommentPrepare,
 	invalidIssueCommentRead,
@@ -2987,6 +2998,68 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			isHostSessionCurrent,
 			input => isIssueNotificationChange(input, true),
 			(integration, input, isCurrent) => integration.writeIssueNotification(input, isCurrent, captureCurrency),
+			true,
+		);
+	}
+
+	getIssueCommentModeration(
+		options: IssueCommentModerationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentModerationResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueCommentModerationRead,
+			(integration, input, isCurrent) => integration.getIssueCommentModeration(input, isCurrent, captureCurrency),
+		);
+	}
+
+	prepareIssueCommentModeration(
+		options: IssueCommentModerationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueCommentModerationPrepareResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueCommentModerationPrepare,
+			(integration, input, isCurrent) =>
+				integration.prepareIssueCommentModeration(input, isCurrent, captureCurrency, captureConnectionProof),
+		);
+	}
+
+	private readonly commentPinsInFlight = new Set<string>();
+
+	writeIssueCommentModeration(
+		options: IssueCommentModerationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentModerationWriteResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueCommentModerationWrite,
+			async (integration, input, isCurrent) => {
+				const pin = input.action === 'pin' || input.action === 'unpin';
+				const key = input.issue.expectedNodeId;
+				if (pin && this.commentPinsInFlight.has(key)) {
+					return { ok: false, reason: 'conflict', mutationDispatched: false, outcome: 'not-sent' } as const;
+				}
+
+				if (pin) {
+					this.commentPinsInFlight.add(key);
+				}
+
+				try {
+					return await integration.writeIssueCommentModeration(input, isCurrent, captureCurrency);
+				} finally {
+					if (pin) {
+						this.commentPinsInFlight.delete(key);
+					}
+				}
+			},
 			true,
 		);
 	}

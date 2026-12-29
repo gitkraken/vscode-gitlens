@@ -11,7 +11,7 @@ function invalid(detail?: IssueCommentFailure['detail']): IssueCommentFailure {
 		: { ok: false, reason: 'invalid-input', detail: detail };
 }
 
-function isCommentPin(comment: unknown): boolean {
+export function isCommentPin(comment: unknown): boolean {
 	if (!isObject(comment)) return false;
 
 	const { nodeId, databaseId, body, lastEditedAt } = comment;

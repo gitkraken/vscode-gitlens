@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue comment moderation state, per-action permissions and verified minimize, unminimize, pin and unpin actions ([#6304](https://github.com/gitkraken/vscode-gitlens/issues/6304))
+
 ## [0.105.0] - 2026-12-28
 
 ### Added

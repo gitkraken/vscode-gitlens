@@ -429,6 +429,9 @@ export class ProvidersApi implements Disposable {
 		| 'getIssueNotifications'
 		| 'prepareIssueNotification'
 		| 'writeIssueNotification'
+		| 'getIssueCommentModeration'
+		| 'prepareIssueCommentModeration'
+		| 'writeIssueCommentModeration'
 		| 'getIssueConversation'
 		| 'prepareIssueConversation'
 		| 'writeIssueConversation'
@@ -478,6 +481,12 @@ export class ProvidersApi implements Disposable {
 			prepareIssueNotification: (input, options) => providerApis.github.prepareIssueNotification(input, options),
 			writeIssueNotification: (input, options) =>
 				providerApis.github.writeIssueNotification(input, mutationOptions(options)),
+			getIssueCommentModeration: (input, options) =>
+				providerApis.github.getIssueCommentModeration(input, options),
+			prepareIssueCommentModeration: (input, options) =>
+				providerApis.github.prepareIssueCommentModeration(input, options),
+			writeIssueCommentModeration: (input, options) =>
+				providerApis.github.writeIssueCommentModeration(input, mutationOptions(options)),
 			getIssueConversation: (input, options) => providerApis.github.getIssueConversation(input, options),
 			prepareIssueConversation: (input, options) => providerApis.github.prepareIssueConversation(input, options),
 			writeIssueConversation: (input, options) =>

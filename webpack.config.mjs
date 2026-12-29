@@ -228,6 +228,7 @@ function getCommonConfig(mode, env) {
  * @returns { WebpackConfig }
  */
 function getExtensionConfig(target, mode, env) {
+	const compactWorker = target === 'webworker' && mode === 'production';
 	const tsConfigPath = path.join(__dirname, `tsconfig.${target === 'webworker' ? 'browser' : 'node'}.json`);
 
 	/**
@@ -351,16 +352,16 @@ function getExtensionConfig(target, mode, env) {
 					parallel: true,
 					terserOptions: {
 						compress: {
+							passes: compactWorker ? 3 : undefined,
 							drop_debugger: true,
 							drop_console: true,
 							ecma: 2020,
-							// Keep the class names otherwise @log won't provide a useful name
+							// KEEP: @log needs class names in production.
 							keep_classnames: true,
 							module: true,
 						},
 						format: { comments: false, ecma: 2020 },
 						mangle: {
-							// Keep the class names otherwise @log won't provide a useful name
 							keep_classnames: true,
 						},
 					},
@@ -406,6 +407,7 @@ function getExtensionConfig(target, mode, env) {
 						options: {
 							format: 'esm',
 							implementation: esbuild,
+							minifySyntax: compactWorker,
 							target: ['es2023', 'chrome134', 'node22.15.1'],
 							tsconfig: tsConfigPath,
 						},

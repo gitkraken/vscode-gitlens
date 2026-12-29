@@ -170,6 +170,12 @@ import type {
 	ClosingReferenceWriteResult,
 	IssueActivityOptions,
 	IssueActivityResult,
+	IssueCommentModerationOptions,
+	IssueCommentModerationPrepareOptions,
+	IssueCommentModerationPrepareResult,
+	IssueCommentModerationResult,
+	IssueCommentModerationWriteOptions,
+	IssueCommentModerationWriteResult,
 	IssueCommentOptions,
 	IssueCommentPrepareOptions,
 	IssueCommentPrepareResult,
@@ -1724,6 +1730,25 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueNotificationWriteResult>;
+
+	getIssueCommentModeration(
+		options: IssueCommentModerationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentModerationResult>;
+
+	prepareIssueCommentModeration(
+		options: IssueCommentModerationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueCommentModerationPrepareResult>;
+
+	writeIssueCommentModeration(
+		options: IssueCommentModerationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentModerationWriteResult>;
 
 	getIssueConversation(
 		options: IssueConversationOptions,
