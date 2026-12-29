@@ -287,6 +287,35 @@ suite('IntegrationManager GitHub issue comment moderation', () => {
 		}
 	});
 
+	test('protects the first minimize reason until verification and rechecks it on the next request', async () => {
+		const ctx = await setup();
+		const entered = defer<void>();
+		const release = defer<void>();
+		try {
+			const first = await ctx.prepare(minimize);
+			const other = await ctx.prepare({ ...minimize, reason: 'spam' });
+			ctx.state.onWrite = async () => {
+				if (ctx.writes.length !== 1) return;
+
+				entered.fulfill();
+				await release.promise;
+			};
+			const pending = ctx.manager.writeIssueCommentModeration(first);
+			await entered.promise;
+			const concurrent = await ctx.manager.writeIssueCommentModeration(other);
+			release.fulfill();
+			const result = await pending;
+			assert.deepEqual(concurrent, { ...notSent, reason: 'conflict' });
+			assert.ok(result.ok && result.minimizedReason === 'off-topic');
+			const later = await ctx.manager.writeIssueCommentModeration(other);
+			assert.ok(!later.ok && later.outcome === 'not-sent' && later.detail === 'reason-conflict');
+			assert.deepEqual(ctx.writes, [{ subjectId: 'IC1', classifier: 'OFF_TOPIC' }]);
+		} finally {
+			release.fulfill();
+			ctx.dispose();
+		}
+	});
+
 	test('rejects invalid reasons, comment references, PR comments and missing targets', async () => {
 		const ctx = await setup();
 		try {

@@ -3030,7 +3030,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		);
 	}
 
-	private readonly commentPinsInFlight = new Set<string>();
+	private readonly issuesUnderModeration = new Set<string>();
 
 	writeIssueCommentModeration(
 		options: IssueCommentModerationWriteOptions,
@@ -3042,22 +3042,16 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			isHostSessionCurrent,
 			isIssueCommentModerationWrite,
 			async (integration, input, isCurrent) => {
-				const pin = input.action === 'pin' || input.action === 'unpin';
 				const key = input.issue.expectedNodeId;
-				if (pin && this.commentPinsInFlight.has(key)) {
+				if (this.issuesUnderModeration.has(key)) {
 					return { ok: false, reason: 'conflict', mutationDispatched: false, outcome: 'not-sent' } as const;
 				}
 
-				if (pin) {
-					this.commentPinsInFlight.add(key);
-				}
-
+				this.issuesUnderModeration.add(key);
 				try {
 					return await integration.writeIssueCommentModeration(input, isCurrent, captureCurrency);
 				} finally {
-					if (pin) {
-						this.commentPinsInFlight.delete(key);
-					}
+					this.issuesUnderModeration.delete(key);
 				}
 			},
 			true,

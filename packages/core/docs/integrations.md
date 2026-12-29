@@ -1149,9 +1149,10 @@ updates within one second can share a timestamp. Ambiguous results block dispatc
 - Keep the plan and the fourth argument's connection proof private through approval. Pass the original
   connection and login, `expectedConnectionProof` and the plan to `writeIssueCommentModeration`. Core
   rechecks the account, target, revision and permissions before one mutation and verifies with a fresh read.
-  Concurrent pin changes on the same issue conflict within a manager. GitHub has no conditional pin, so an
-  external change can race the last read. Refresh the conversation after a write. Reconcile `unconfirmed`
-  with a read and never retry automatically.
+  Within a manager, a second moderation write on the same issue returns `conflict` without dispatch while
+  the first is running. GitHub can replace a pin or change a minimization reason without a precondition,
+  so another client can race the final read. Refresh the conversation after a write. Reconcile
+  `unconfirmed` with a read and never retry automatically.
 
 ### GitHub.com issue conversations
 
