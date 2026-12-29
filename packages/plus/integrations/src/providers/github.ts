@@ -149,6 +149,14 @@ import type {
 	IssueSubscriptionResult,
 	IssueSubscriptionWriteOptions,
 	IssueSubscriptionWriteResult,
+	IssueTransferOptions,
+	IssueTransferPrepareOptions,
+	IssueTransferPrepareResult,
+	IssueTransferResolveOptions,
+	IssueTransferResolveResult,
+	IssueTransferResult,
+	IssueTransferWriteOptions,
+	IssueTransferWriteResult,
 	LinkedBranchesResult,
 	LinkedBranchPrepareOptions,
 	LinkedBranchPrepareResult,
@@ -203,6 +211,9 @@ type ViewerIssueResult =
 	| IssueConversationResult
 	| IssueConversationPrepareResult
 	| IssueConversationWriteResult
+	| IssueTransferResult
+	| IssueTransferPrepareResult
+	| IssueTransferWriteResult
 	| IssueSubscriptionResult
 	| IssueSubscriptionPrepareResult
 	| IssueSubscriptionWriteResult;
@@ -2475,6 +2486,52 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
+	getIssueTransfer(
+		options: IssueTransferOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferResult> {
+		return this.withViewerIssueSession(options, false, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.getIssueTransfer(options, credentials),
+		);
+	}
+
+	prepareIssueTransfer(
+		options: IssueTransferPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueTransferPrepareResult> {
+		return this.withViewerIssueSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => api.prepareIssueTransfer(options, credentials),
+			captureConnectionProof,
+		);
+	}
+
+	writeIssueTransfer(
+		options: IssueTransferWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferWriteResult> {
+		return this.withViewerIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writeIssueTransfer(options, credentials),
+		);
+	}
+
+	resolveTransferredIssue(
+		options: IssueTransferResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferResolveResult> {
+		return this.withRelationshipSession(options, false, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.resolveTransferredIssue(options, credentials),
+		);
+	}
+
 	getIssueConversation(
 		options: IssueConversationOptions,
 		isHostSessionCurrent?: () => boolean,
@@ -2771,6 +2828,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			| IssueReactionsResult
 			| IssueReactionPrepareResult
 			| IssueReactionWriteResult
+			| IssueTransferResolveResult
 			| ViewerIssueResult,
 	>(
 		options: IssueRelationshipConnection,

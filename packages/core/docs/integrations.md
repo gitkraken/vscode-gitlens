@@ -1154,6 +1154,43 @@ updates within one second can share a timestamp. Ambiguous results block dispatc
   so another client can race the final read. Refresh the conversation after a write. Reconcile
   `unconfirmed` with a read and never retry automatically.
 
+### GitHub.com issue transfers
+
+- `getIssueTransfer` takes a GitHub.com `connectionId`, the source `issue` (`owner`, `repo`, `number`, optional
+  `expectedNodeId`) and a `destination` repository (`owner`, `repo`, optional `expectedNodeId`). It returns the
+  canonical issue, viewer, both repositories (node ID, owner ID, visibility, issues enabled, archived, locked), the
+  GitHub rules a transfer would break in `blockers` (same repository, different owner, private to public, issues
+  disabled, archived or locked repositories) and a `transfer` capability that is `allowed` only for a verified
+  write role and `repo` scope on both repositories. A destination name that resolves to another canonical
+  repository is `conflict` with `destination-moved`; a missing one is `not-found` with `destination-not-found`.
+  Pull requests are excluded.
+- `transferredTo` names an issue the destination already holds for this one, matched by title and creation time
+  among the destination issues updated in the last fifteen minutes; its `origin` is `verified` when the source
+  address already redirects to that issue and `suspected` otherwise. GitHub completes a transfer asynchronously
+  and accepts a repeat meanwhile, which leaves an orphan copy, so `prepareIssueTransfer` and
+  `writeIssueTransfer` refuse a repeat with `conflict`: `already-transferred` with the twin's `url` when it is
+  verified, `transfer-suspected` with the twin in `candidate` otherwise. Wait for `resolveTransferredIssue` to
+  confirm a suspected twin before relinking. Rows that could be the issue without matching it (a renamed copy,
+  several matches, a row carrying the source node) and an incomplete read of the destination's recent issues fail
+  closed with `unknown`.
+- `prepareIssueTransfer` requires `expectedLogin` and returns a plan pinning the issue node, source repository,
+  destination node and viewer. Keep the plan and the fourth argument's connection proof private through approval.
+- `writeIssueTransfer` rechecks the account, both repositories, eligibility and permissions, dispatches one
+  `transferIssue` with `createLabelsIfMissing: false` and verifies the result with a fresh read of the new node.
+  The transferred issue has a **new node ID, number and URL**; `previous` keeps the source receipt. GitHub copies
+  comments, assignees, reactions, labels present in the destination by name and a milestone matching by name and
+  due date a few seconds later; repository pins and labels missing in the destination are dropped. Within one
+  manager a second transfer of the same source node, in flight or confirmed in the last ten minutes, returns
+  `conflict` without dispatch: `already-transferred` after a verified transfer, `transfer-suspected` with the
+  `candidate` after an unconfirmed one. A lost answer is recovered only once the source address redirects to the
+  twin; otherwise the result is `unconfirmed` with the twin in `candidate`. Never retry an `unconfirmed`
+  transfer: reconcile it with `resolveTransferredIssue`.
+- `resolveTransferredIssue` takes the connection and the old `issue` address and follows the single redirect GitHub
+  keeps from a transferred issue, on the REST issue path of the same origin only. It returns `moved: true` with the
+  issue's current receipt once GitHub has settled the transfer, `moved: false` with the issue itself while it still
+  lives at that address (or was never transferred) and `not-found` when the address is gone. Use it to reconcile an
+  `unconfirmed` transfer or a stale link without reading the destination.
+
 ### GitHub.com issue conversations
 
 - `getIssueConversation` takes a GitHub.com `connectionId` and an `issue` with `owner`, `repo`, `number` and

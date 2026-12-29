@@ -217,6 +217,14 @@ import type {
 	IssueSubscriptionResult,
 	IssueSubscriptionWriteOptions,
 	IssueSubscriptionWriteResult,
+	IssueTransferOptions,
+	IssueTransferPrepareOptions,
+	IssueTransferPrepareResult,
+	IssueTransferResolveOptions,
+	IssueTransferResolveResult,
+	IssueTransferResult,
+	IssueTransferWriteOptions,
+	IssueTransferWriteResult,
 	LinkedBranchesResult,
 	LinkedBranchPrepareOptions,
 	LinkedBranchPrepareResult,
@@ -1755,6 +1763,40 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueConversationResult>;
+
+	getIssueTransfer(
+		options: IssueTransferOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferResult>;
+
+	prepareIssueTransfer(
+		options: IssueTransferPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueTransferPrepareResult>;
+
+	/**
+	 * Transfers the planned issue once. The transferred issue has a new node ID, number and URL; GitHub fills its
+	 * metadata asynchronously. Within one manager a second transfer of the same source node, in flight or recently
+	 * confirmed, returns `conflict` with `already-transferred` without dispatch.
+	 */
+	writeIssueTransfer(
+		options: IssueTransferWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferWriteResult>;
+
+	/**
+	 * Follows the redirect GitHub keeps from a transferred issue's old address and reports where the issue lives
+	 * now, for reconciling an `unconfirmed` transfer or a stale link without reading the destination.
+	 */
+	resolveTransferredIssue(
+		options: IssueTransferResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferResolveResult>;
 
 	prepareIssueConversation(
 		options: IssueConversationPrepareOptions,

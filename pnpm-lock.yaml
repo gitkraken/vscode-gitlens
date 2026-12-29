@@ -13,8 +13,8 @@ catalogs:
       specifier: 1.8.0
       version: 1.8.0
     '@gitkraken/provider-apis':
-      specifier: 0.96.0
-      version: 0.96.0
+      specifier: 0.97.0
+      version: 0.97.0
     '@lit-labs/virtualizer':
       specifier: 2.1.1
       version: 2.1.1
@@ -492,7 +492,7 @@ importers:
     dependencies:
       '@gitkraken/provider-apis':
         specifier: 'catalog:'
-        version: 0.96.0
+        version: 0.97.0
       '@octokit/graphql':
         specifier: 'catalog:'
         version: 9.0.4
@@ -749,7 +749,7 @@ importers:
     dependencies:
       '@gitkraken/provider-apis':
         specifier: 'catalog:'
-        version: 0.96.0
+        version: 0.97.0
       '@gitlens/git':
         specifier: workspace:*
         version: link:../../git
@@ -789,7 +789,7 @@ importers:
     dependencies:
       '@gitkraken/provider-apis':
         specifier: 'catalog:'
-        version: 0.96.0
+        version: 0.97.0
       '@gitlens/git':
         specifier: workspace:*
         version: link:../../git
@@ -1331,8 +1331,8 @@ packages:
     resolution: {integrity: sha512-Up/vFkYsYPE8uJYpTcoSbrs9Tdv49z44lsb+LVTDjqozoQ5vd5jbcXR6Pi0L1u451RKk4cS/fhrfG9s9ZpRULg==}
     engines: {node: '>= 22'}
 
-  '@gitkraken/provider-apis@0.96.0':
-    resolution: {integrity: sha512-yUiAsbSWxcVma+XBkLTrADglFeTn4vTSQC/IjBO1nIn0hZSu21hYZkK+8Zf4JsPss/fy8sz+yhWPDz8WUMdHxw==}
+  '@gitkraken/provider-apis@0.97.0':
+    resolution: {integrity: sha512-f0gDNaRj3DMNNxTxc+vOPMG9JBUBYWXPVijhgNDqdI9infqbm6234IeaQAMDHOyPHtNdm627g4yAc12P7TmWLA==}
     engines: {node: '>= 20'}
 
   '@gitkraken/shared-tools@0.2.0':
@@ -4612,6 +4612,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -5844,6 +5845,7 @@ packages:
   marked-terminal@7.3.0:
     resolution: {integrity: sha512-t4rBvPsHc57uE/2nJOLmMbZCQ4tgAccAED3ngXQqW6g+TxA488JzJ+FK3lQkzBQOI1mRV/r/Kq+1ZlJ4D0owQw==}
     engines: {node: '>=16.0.0'}
+    deprecated: Contains a bug, please upgrade to 7.3.1
     peerDependencies:
       marked: '>=1 <16'
 
@@ -8834,7 +8836,7 @@ snapshots:
       '@gitkraken/shared-tools': 0.2.0
       picomatch: 4.0.7
 
-  '@gitkraken/provider-apis@0.96.0':
+  '@gitkraken/provider-apis@0.97.0':
     dependencies:
       diff: 8.0.4
       js-base64: 3.7.5
