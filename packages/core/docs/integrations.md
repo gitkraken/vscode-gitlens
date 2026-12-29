@@ -1135,6 +1135,25 @@ Core then checks the thread again for changes to its identity, timestamp or unre
 updates within one second can share a timestamp. Ambiguous results block dispatch or return
 `unconfirmed` after dispatch. Reconcile against fresh lists without replaying the write.
 
+### GitHub.com issue comment moderation
+
+- `getIssueCommentModeration` takes the same GitHub.com connection, issue and comment reference as
+  `getIssueComment`. Supply either `commentId` (node ID) or `databaseId` (decimal string). It returns the
+  canonical issue and comment, viewer, repository ID, minimization reason, single comment pin and per-action
+  capabilities. A missing scope header means unverified access. Authorship and edit or delete rights do
+  not establish moderation permissions. Pull request conversations and review comments are excluded.
+- `prepareIssueCommentModeration` requires `expectedLogin` and an action. Only `minimize` accepts a
+  required `reason` from `supportedReasons`. A different existing reason conflicts. Use `unminimize` to
+  restore visibility. Use `pin` and `unpin` for the comment. If another comment occupies the slot, an
+  otherwise eligible pin returns `pin-limit`. A matching state returns `unchanged` and needs no write.
+- Keep the plan and the fourth argument's connection proof private through approval. Pass the original
+  connection and login, `expectedConnectionProof` and the plan to `writeIssueCommentModeration`. Core
+  rechecks the account, target, revision and permissions before one mutation and verifies with a fresh read.
+  Within a manager, a second moderation write on the same issue returns `conflict` without dispatch while
+  the first is running. GitHub can replace a pin or change a minimization reason without a precondition,
+  so another client can race the final read. Refresh the conversation after a write. Reconcile
+  `unconfirmed` with a read and never retry automatically.
+
 ### GitHub.com issue conversations
 
 - `getIssueConversation` takes a GitHub.com `connectionId` and an `issue` with `owner`, `repo`, `number` and

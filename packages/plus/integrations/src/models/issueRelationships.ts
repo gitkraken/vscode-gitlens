@@ -13,6 +13,9 @@ import type {
 	GitHubIssueActivity,
 	GitHubIssueActivityResult,
 	GitHubIssueCommentFailure,
+	GitHubIssueCommentMinimizeReason,
+	GitHubIssueCommentModerationFailure,
+	GitHubIssueCommentModerationResult,
 	GitHubIssueCommentPin,
 	GitHubIssueCommentReceipt,
 	GitHubIssueCommentResult,
@@ -38,6 +41,8 @@ import type {
 	GitHubIssueSubscriptionResult,
 	GitHubLinkedBranchesResult,
 	GitHubPrepareIssueCommentInput,
+	GitHubPrepareIssueCommentModerationInput,
+	GitHubPrepareIssueCommentModerationResult,
 	GitHubPrepareIssueCommentResult,
 	GitHubPrepareIssueConversationInput,
 	GitHubPrepareIssueConversationResult,
@@ -52,6 +57,8 @@ import type {
 	GitHubWriteClosingReferenceInput,
 	GitHubWriteClosingReferenceResult,
 	GitHubWriteIssueCommentInput,
+	GitHubWriteIssueCommentModerationInput,
+	GitHubWriteIssueCommentModerationResult,
 	GitHubWriteIssueCommentResult,
 	GitHubWriteIssueConversationInput,
 	GitHubWriteIssueConversationResult,
@@ -189,6 +196,17 @@ export type IssueReactionPrepareResult = GitHubPrepareIssueReactionResult;
 export type IssueReactionWriteOptions = IssueRelationshipConnection &
 	GitHubWriteIssueReactionInput & { expectedLogin: string; expectedConnectionProof: string };
 export type IssueReactionWriteResult = GitHubWriteIssueReactionResult;
+
+export type IssueCommentMinimizeReason = GitHubIssueCommentMinimizeReason;
+export type IssueCommentModerationFailure = GitHubIssueCommentModerationFailure;
+export type IssueCommentModerationOptions = IssueRelationshipConnection & GitHubGetIssueCommentInput;
+export type IssueCommentModerationResult = GitHubIssueCommentModerationResult;
+export type IssueCommentModerationPrepareOptions = IssueRelationshipConnection &
+	GitHubPrepareIssueCommentModerationInput & { expectedLogin: string };
+export type IssueCommentModerationPrepareResult = GitHubPrepareIssueCommentModerationResult;
+export type IssueCommentModerationWriteOptions = IssueRelationshipConnection &
+	GitHubWriteIssueCommentModerationInput & { expectedLogin: string; expectedConnectionProof: string };
+export type IssueCommentModerationWriteResult = GitHubWriteIssueCommentModerationResult;
 
 export type IssueLockReason = GitHubIssueLockReason;
 export type IssueConversationFailure = GitHubIssueConversationFailure;
