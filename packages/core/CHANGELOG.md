@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue artifact listing, version history, creation, updates and deletion ([#6307](https://github.com/gitkraken/vscode-gitlens/issues/6307))
+
 ## [0.109.0] - 2026-12-30
 
 ### Added

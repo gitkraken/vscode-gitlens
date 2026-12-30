@@ -101,6 +101,14 @@ import type {
 	ClosingReferenceWriteResult,
 	IssueActivityOptions,
 	IssueActivityResult,
+	IssueArtifactOptions,
+	IssueArtifactPrepareOptions,
+	IssueArtifactPrepareResult,
+	IssueArtifactResult,
+	IssueArtifactsOptions,
+	IssueArtifactsResult,
+	IssueArtifactWriteOptions,
+	IssueArtifactWriteResult,
 	IssueCommentModerationOptions,
 	IssueCommentModerationPrepareOptions,
 	IssueCommentModerationPrepareResult,
@@ -2402,6 +2410,67 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
+	getIssueArtifacts(
+		options: IssueArtifactsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactsResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getIssueArtifacts(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	getIssueArtifact(
+		options: IssueArtifactOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getIssueArtifact(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	prepareIssueArtifact(
+		options: IssueArtifactPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactPrepareResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.prepareIssueArtifact(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	writeIssueArtifact(
+		options: IssueArtifactWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactWriteResult> {
+		return this.withRelationshipSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writeIssueArtifact(options, credentials),
+		);
+	}
+
 	getIssueReactions(
 		options: IssueReactionsOptions,
 		isHostSessionCurrent?: () => boolean,
@@ -2874,6 +2943,10 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			| IssueCommentResult
 			| IssueCommentPrepareResult
 			| IssueCommentWriteResult
+			| IssueArtifactsResult
+			| IssueArtifactResult
+			| IssueArtifactPrepareResult
+			| IssueArtifactWriteResult
 			| IssueReactionsResult
 			| IssueReactionPrepareResult
 			| IssueReactionWriteResult
