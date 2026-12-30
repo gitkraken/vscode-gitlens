@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { suite, test } from 'mocha';
+import { RequestRateLimitError } from '@gitlens/git/errors.js';
 import { microhash } from '@gitlens/utils/hash.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { defer } from '@gitlens/utils/promise.js';
@@ -921,10 +922,10 @@ suite('GitHub.com issue templates', () => {
 		issueTemplates: [markdown],
 		directory: {
 			__typename: 'Tree',
-			entries: ['bug.md', 'config.yml', 'web #1.yaml', 'notes.txt'].map(name => ({
+			entries: ['bug.md', 'config.yml', 'web #1.yaml', 'notes.txt', 'symlink.yml'].map(name => ({
 				name: name,
 				type: 'blob',
-				mode: 33188,
+				mode: name === 'symlink.yml' ? 40960 : 33188,
 			})),
 		},
 	};
@@ -1046,6 +1047,41 @@ suite('GitHub.com issue templates', () => {
 		}
 	});
 
+	test('keeps the confirmed issue when the final session check is rate limited', async () => {
+		const withoutTitle = { ...catalog, issueTemplates: [{ ...markdown, title: null }] };
+		let created = false;
+		const { manager, calls } = await setup(query => {
+			if (query.startsWith('query WriteViewer')) return viewer;
+			if (query.startsWith('query IssueTemplates')) return { data: { repository: withoutTitle } };
+
+			created = true;
+			return { data: { change: { issue: issue } } };
+		});
+		try {
+			const result = await manager.listGitHubIssueTemplates(scope);
+			assert.ok(result.ok);
+			const template = result.templates[0];
+			assert.ok(template?.kind === 'markdown');
+			const write = await manager.writeIssue(
+				{
+					...scope,
+					action: 'create',
+					title: 'Example',
+					template: { id: template.id, reviewedTitle: 'Example', reviewedBody: 'Body' },
+				},
+				() => {
+					if (created) throw new RequestRateLimitError(new Error('limited'), undefined, undefined);
+
+					return true;
+				},
+			);
+			assert.deepEqual(write, { ok: true, issue: snapshot });
+			assert.equal(calls.filter(call => call.query.startsWith('mutation')).length, 1);
+		} finally {
+			manager.dispose();
+		}
+	});
+
 	test('treats a receipt for a different repository as unconfirmed', async () => {
 		const { manager, calls } = await setup(query => {
 			if (query.startsWith('query WriteViewer')) return viewer;
@@ -1086,6 +1122,7 @@ suite('GitHub.com issue templates', () => {
 			for (const [data, reason] of [
 				[{ data: { repository: null } }, 'not-found'],
 				[{ data: { repository: { ...catalog, issueTemplates: null } } }, 'unknown'],
+				[{ data: { repository: { ...catalog, issueTemplates: [markdown, markdown] } } }, 'unknown'],
 				[{ data: { repository: { ...catalog, isArchived: true } } }, 'forbidden'],
 				[{ data: { repository: { ...catalog, hasIssuesEnabled: false } } }, 'unsupported'],
 				[

@@ -491,7 +491,12 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			}
 
 			if (result.ok || unauthorized) {
-				if (isSessionCurrent == null || (await isSessionCurrent())) {
+				const current =
+					isSessionCurrent == null ||
+					(input.action === 'resolve'
+						? await isSessionCurrent()
+						: await isSessionCurrent().catch(() => false));
+				if (current) {
 					if (result.ok) {
 						this.resetRequestExceptionCount('mutateIssue', connectionId);
 					} else {
