@@ -174,7 +174,7 @@ async function openDeleteWorktree(vscode: VSCodeInstance, row: Locator): Promise
 		for (let i = 0, count = await items.count(); i < count * 2 && !found; i++) {
 			await vscode.page.keyboard.press('ArrowDown');
 			await expect(focused).toHaveCount(1, { timeout: DefaultTimeout });
-			found = (await focused.innerText()).trim() === 'Delete Worktree...';
+			found = (await focused.innerText({ timeout: DefaultTimeout })).trim() === 'Delete Worktree...';
 		}
 
 		expect(found, 'Delete Worktree... in the worktree menu').toBe(true);

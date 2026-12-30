@@ -192,7 +192,7 @@ async function focusStashInContextMenu(vscode: VSCodeInstance, selection: ScmRow
 		for (let i = 0, count = await items.count(); i < count * 2 && !found; i++) {
 			await page.keyboard.press('ArrowDown');
 			await expect(focused).toHaveCount(1, { timeout: DefaultTimeout });
-			found = (await focused.innerText()).trim() === 'Stash Changes...';
+			found = (await focused.innerText({ timeout: DefaultTimeout })).trim() === 'Stash Changes...';
 		}
 		expect(found, 'Stash Changes... in the context menu').toBe(true);
 	}).toPass({ timeout: MaxTimeout * 3 });
