@@ -314,7 +314,6 @@ test.describe('Editor — Core', () => {
 			await page.keyboard.press('d');
 			await expect(editor.action('Commit D')).toHaveAttribute('value', 'drop', { timeout: MaxTimeout });
 
-			// Fixup "Commit C" - merges into "Commit B"
 			await editor.select('Commit C');
 			await page.keyboard.press('f');
 			await expect(editor.action('Commit C')).toHaveAttribute('value', 'fixup', { timeout: MaxTimeout });
@@ -329,7 +328,6 @@ test.describe('Editor — Core', () => {
 			await rebase.signalEditorDone();
 			await expectRebaseOutcome(rebase, 'completed');
 
-			// Verify HEAD is "Commit B" (which now contains C's changes)
 			expect(await git.getCommitMessage('HEAD')).toBe('Commit B');
 			expect(await git.getCommitMessage('HEAD^')).toBe('Commit A');
 			expect(fs.existsSync(path.join(git.repoPath, 'd.txt'))).toBe(false);
