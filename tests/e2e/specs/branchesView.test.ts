@@ -167,7 +167,7 @@ async function runFromContextMenu(vscode: VSCodeInstance, row: Locator, item: st
 		for (let i = 0, count = await items.count(); i < count * 2 && !found; i++) {
 			await vscode.page.keyboard.press('ArrowDown');
 			await expect(focused).toHaveCount(1, { timeout: DefaultTimeout });
-			found = (await focused.innerText()).trim() === item;
+			found = (await focused.innerText({ timeout: DefaultTimeout })).trim() === item;
 		}
 
 		expect(found, `${item} in the context menu`).toBe(true);
