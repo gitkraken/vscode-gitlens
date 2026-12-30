@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { suite, test } from 'mocha';
+import { RequestRateLimitError } from '@gitlens/git/errors.js';
 import { microhash } from '@gitlens/utils/hash.js';
 import { Logger } from '@gitlens/utils/logger.js';
 import { defer } from '@gitlens/utils/promise.js';
@@ -909,4 +910,249 @@ suite('IntegrationManager GitHub Enterprise issue writes', () => {
 			}
 		});
 	}
+});
+
+suite('GitHub.com issue templates', () => {
+	const scope = { ...selected, expectedLogin: 'Selected' };
+	const markdown = { filename: 'bug.md', name: 'Bug', about: 'Description', title: 'Example', body: 'Body' };
+	const catalog = {
+		...repository,
+		nameWithOwner: 'Org/Repo',
+		defaultBranchRef: { name: 'stable' },
+		issueTemplates: [markdown],
+		directory: {
+			__typename: 'Tree',
+			entries: ['bug.md', 'config.yml', 'web #1.yaml', 'notes.txt', 'symlink.yml'].map(name => ({
+				name: name,
+				type: 'blob',
+				mode: name === 'symlink.yml' ? 40960 : 33188,
+			})),
+		},
+	};
+	const viewer = { data: { viewer: { login: 'selected' } } };
+
+	test('uses only GitHub Markdown defaults and links to web forms on the selected repository', async () => {
+		const { manager, calls, requests } = await setup(query => {
+			if (query.startsWith('query WriteViewer')) return viewer;
+			if (query.startsWith('query IssueTemplates')) return { data: { repository: catalog } };
+
+			return { data: { change: { issue: { ...issue, title: 'Stored by GitHub' } } } };
+		});
+		try {
+			const result = await manager.listGitHubIssueTemplates(scope);
+			assert.ok(result.ok);
+			const template = result.templates[0];
+			assert.ok(template?.kind === 'markdown');
+			assert.match(template.id, /^[a-f0-9]{64}$/);
+			assert.deepEqual(result, {
+				ok: true,
+				defaultBranch: 'stable',
+				hasChooserConfig: true,
+				chooserUrl: 'https://github.com/Org/Repo/issues/new/choose',
+				templates: [
+					{
+						...markdown,
+						kind: 'markdown',
+						id: template.id,
+						url: 'https://github.com/Org/Repo/issues/new?template=bug.md',
+					},
+					{
+						kind: 'web-form',
+						filename: 'web #1.yaml',
+						url: 'https://github.com/Org/Repo/issues/new?template=web%20%231.yaml',
+					},
+				],
+			});
+			assert.match(calls[1].query, /HEAD:\.github\/ISSUE_TEMPLATE/);
+			assert.deepEqual(calls[1].variables, { owner: 'org', repo: 'repo' });
+			const write = await manager.writeIssue({
+				...scope,
+				action: 'create',
+				template: { id: template.id, reviewedTitle: 'Example', reviewedBody: 'Body' },
+			});
+			assert.deepEqual(write, { ok: true, issue: { ...snapshot, title: 'Stored by GitHub' } });
+			assert.ok(calls.every(call => call.authorization === 'token token-selected'));
+			assert.deepEqual(calls.at(-1)?.variables, {
+				input: { repositoryId: 'R_12', title: 'Example', body: 'Body' },
+			});
+			assert.deepEqual(
+				requests.map(call => call.intent),
+				[undefined, undefined, undefined, undefined, 'mutation'],
+			);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('rechecks the reviewed effects and the repository identity and never retries a lost receipt', async () => {
+		let target = catalog;
+		let current = true;
+		let disconnect = false;
+		const { manager, calls } = await setup(query => {
+			if (query.startsWith('query WriteViewer')) return viewer;
+			if (query.startsWith('query IssueTemplates')) {
+				if (disconnect) {
+					current = false;
+				}
+				return { data: { repository: target } };
+			}
+			return Response.json({ message: 'lost' }, { status: 502 });
+		});
+		try {
+			const result = await manager.listGitHubIssueTemplates(scope);
+			assert.ok(result.ok);
+			const template = result.templates[0];
+			assert.ok(template?.kind === 'markdown');
+			const create = {
+				...scope,
+				action: 'create',
+				template: { id: template.id, reviewedTitle: 'Example', reviewedBody: 'Body' },
+			} as const;
+			target = { ...catalog, id: 'replacement' };
+			assert.deepEqual(await manager.writeIssue(create), {
+				ok: false,
+				reason: 'not-found',
+				mutationDispatched: false,
+			});
+			target = { ...catalog, issueTemplates: [] };
+			assert.deepEqual(await manager.writeIssue(create), {
+				ok: false,
+				reason: 'not-found',
+				mutationDispatched: false,
+			});
+			target = { ...catalog, issueTemplates: [{ ...markdown, body: 'Changed', title: 'New' }] };
+			assert.deepEqual(await manager.writeIssue(create), {
+				ok: false,
+				reason: 'invalid-input',
+				mutationDispatched: false,
+			});
+			const override = {
+				...create,
+				title: 'Explicit',
+				body: '',
+				template: { id: template.id, reviewedTitle: 'Explicit', reviewedBody: '' },
+			};
+			disconnect = true;
+			assert.deepEqual(await manager.writeIssue(override, () => current), {
+				ok: false,
+				reason: 'no-connection',
+				mutationDispatched: false,
+			});
+			assert.ok(calls.every(call => call.query.startsWith('query')));
+			assert.deepEqual(await manager.writeIssue(override), { ok: false, reason: 'unknown' });
+			assert.equal(calls.filter(call => call.query.startsWith('mutation')).length, 1);
+			assert.deepEqual(calls.at(-1)?.variables, { input: { repositoryId: 'R_12', title: 'Explicit', body: '' } });
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('keeps the confirmed issue when the final session check is rate limited', async () => {
+		const withoutTitle = { ...catalog, issueTemplates: [{ ...markdown, title: null }] };
+		let created = false;
+		const { manager, calls } = await setup(query => {
+			if (query.startsWith('query WriteViewer')) return viewer;
+			if (query.startsWith('query IssueTemplates')) return { data: { repository: withoutTitle } };
+
+			created = true;
+			return { data: { change: { issue: issue } } };
+		});
+		try {
+			const result = await manager.listGitHubIssueTemplates(scope);
+			assert.ok(result.ok);
+			const template = result.templates[0];
+			assert.ok(template?.kind === 'markdown');
+			const write = await manager.writeIssue(
+				{
+					...scope,
+					action: 'create',
+					title: 'Example',
+					template: { id: template.id, reviewedTitle: 'Example', reviewedBody: 'Body' },
+				},
+				() => {
+					if (created) throw new RequestRateLimitError(new Error('limited'), undefined, undefined);
+
+					return true;
+				},
+			);
+			assert.deepEqual(write, { ok: true, issue: snapshot });
+			assert.equal(calls.filter(call => call.query.startsWith('mutation')).length, 1);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('treats a receipt for a different repository as unconfirmed', async () => {
+		const { manager, calls } = await setup(query => {
+			if (query.startsWith('query WriteViewer')) return viewer;
+			if (query.startsWith('query IssueTemplates')) return { data: { repository: catalog } };
+
+			return { data: { change: { issue: { ...issue, repository: { ...issue.repository, id: 'another' } } } } };
+		});
+		try {
+			const result = await manager.listGitHubIssueTemplates(scope);
+			assert.ok(result.ok);
+			const template = result.templates[0];
+			assert.ok(template?.kind === 'markdown');
+			const create = {
+				...scope,
+				action: 'create',
+				template: { id: template.id, reviewedTitle: 'Example', reviewedBody: 'Body' },
+			} as const;
+			assert.deepEqual(await manager.writeIssue(create), { ok: false, reason: 'unknown' });
+			assert.equal(calls.filter(call => call.query.startsWith('mutation')).length, 1);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('distinguishes no templates from unavailable content, missing repos and denied access', async () => {
+		let response: object = {
+			data: { repository: { ...catalog, directory: null, issueTemplates: [], defaultBranchRef: null } },
+		};
+		const { manager, calls } = await setup(query => (query.startsWith('query WriteViewer') ? viewer : response));
+		try {
+			assert.deepEqual(await manager.listGitHubIssueTemplates(scope), {
+				ok: true,
+				defaultBranch: null,
+				hasChooserConfig: false,
+				chooserUrl: 'https://github.com/Org/Repo/issues/new/choose',
+				templates: [],
+			});
+			for (const [data, reason] of [
+				[{ data: { repository: null } }, 'not-found'],
+				[{ data: { repository: { ...catalog, issueTemplates: null } } }, 'unknown'],
+				[{ data: { repository: { ...catalog, issueTemplates: [markdown, markdown] } } }, 'unknown'],
+				[{ data: { repository: { ...catalog, isArchived: true } } }, 'forbidden'],
+				[{ data: { repository: { ...catalog, hasIssuesEnabled: false } } }, 'unsupported'],
+				[
+					{ data: { repository: catalog }, errors: [{ type: 'FORBIDDEN', message: 'token-selected' }] },
+					'forbidden',
+				],
+				[{ data: null, errors: [{ type: 'RATE_LIMITED', message: 'private' }] }, 'rate-limit'],
+			] as const) {
+				response = data;
+				const result = await manager.listGitHubIssueTemplates(scope);
+				assert.ok(!result.ok);
+				assert.equal(result.reason, reason);
+				assert.ok(!JSON.stringify(result).includes('token-selected'));
+			}
+			const count = calls.length;
+			for (const input of [
+				{ ...scope, connectionId: 'missing' },
+				{ ...scope, owner: 'org/other' },
+				{ ...enterprise, expectedLogin: 'selected' },
+			]) {
+				assert.equal((await manager.listGitHubIssueTemplates(input)).ok, false);
+			}
+			assert.equal(calls.length, count);
+			assert.equal(
+				(await manager.listGitHubIssueTemplates({ ...scope, expectedLogin: 'someone-else' })).ok,
+				false,
+			);
+			assert.equal(calls.length, count + 1);
+		} finally {
+			manager.dispose();
+		}
+	});
 });

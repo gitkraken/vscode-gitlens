@@ -1358,6 +1358,30 @@ An `ok: false` result contains a typed reason. GitHub can report inaccessible pr
 before the response was lost. For an Enterprise failure with `mutationDispatched: false`, Core stopped
 before sending a mutation.
 
+### GitHub.com issue templates
+
+Call `listGitHubIssueTemplates` with `providerId: 'github'`, `connectionId`, `expectedLogin`, `owner` and
+`repo`. The selected account needs read access to repository contents. An empty `templates` array
+means the read succeeded. A failed read must not be presented as an empty list.
+
+- `markdown` entries come from GitHub's [Repository.issueTemplates](https://docs.github.com/en/graphql/reference/objects/repository#fields).
+  Their opaque IDs bind the repository and filename. Treat all template strings as untrusted text.
+- `web-form` entries link to YAML files in the default branch's `.github/ISSUE_TEMPLATE` directory.
+  GitHub handles form validation, required fields and submission. A filename alone cannot establish that
+  GitHub accepts the form. `hasChooserConfig` reports the presence of `config.yml`. Open `chooserUrl`
+  for contact links, chooser settings and any inherited options GitHub offers. Core does not infer a
+  second repository to read or apply chooser settings to API creation.
+- For a blank issue, omit `template` and supply a title as usual. For Markdown, show the effective
+  title and body for review. Each explicit argument replaces its default, including `body: ''`.
+  A missing body defaults to an empty string. A nonblank title is required after applying defaults.
+  Labels, assignees and issue types are never applied by this operation.
+
+Pass the same selection to `writeIssue` with `action: 'create'`, the original explicit arguments and
+`template: { id, reviewedTitle, reviewedBody }`. Both methods accept a second argument that returns
+whether the host selection is current for this template operation. Core reads the template again and
+rejects missing IDs or changed effective content before creating. Use the returned GitHub snapshot.
+If the result is `unknown` without `mutationDispatched: false`, reconcile on GitHub before retrying.
+
 ### GitHub.com issue assignees
 
 Use the selected GitHub.com `providerId`, `connectionId`, `expectedLogin`, `owner`, and `repo` on all three

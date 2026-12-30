@@ -1,4 +1,6 @@
 import type { GitHubApi } from '@gitlens/git-github/api/github.js';
+import type { GitHubIssueTemplatesResult } from '@gitlens/git-github/api/issueTemplates.js';
+import { isGitHubIssueRepository } from '@gitlens/git-github/api/issueWrites.js';
 import type { IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 import type {
 	PullRequestReviewRequestOptionsResult,
@@ -75,6 +77,7 @@ import { toError } from './errors.js';
 import type {
 	ClosedPullRequestSweepOptions,
 	GetAutolinkReferencesOptions,
+	GitHubIssueTemplatesOptions,
 	IntegrationManager,
 	IssueDeleteOptions,
 	IssueWriteOptions,
@@ -3636,9 +3639,29 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		return run(target.integration, input, target.isCurrent);
 	}
 
-	async writeIssue(options: IssueWriteOptions): Promise<IssueWriteResult> {
+	async listGitHubIssueTemplates(
+		options: GitHubIssueTemplatesOptions,
+		isHostSessionCurrent?: () => boolean,
+	): Promise<GitHubIssueTemplatesResult> {
+		if (options == null || !isGitHubIssueRepository(options)) return { ok: false, reason: 'invalid-input' };
+
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, undefined, api => api.templates(input)),
+		);
+	}
+
+	async writeIssue(options: IssueWriteOptions, isHostSessionCurrent?: () => boolean): Promise<IssueWriteResult> {
 		if (options?.action !== 'create' && options?.action !== 'edit' && options?.action !== 'set-state') {
 			return { ok: false, reason: 'invalid-input' };
+		}
+
+		if ('template' in options && options.template !== undefined) {
+			if (options.action !== 'create' || typeof options.expectedLogin !== 'string') {
+				return { ok: false, reason: 'invalid-input', mutationDispatched: false };
+			}
+
+			const input = { ...options, template: { ...options.template } };
+			return this.mutateIssue(input, isHostSessionCurrent);
 		}
 
 		return this.mutateIssue({ ...options });
@@ -3662,18 +3685,24 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			| IssueWriteOptions
 			| (IssueDeleteOptions & { action: 'delete' })
 			| (IssueWriteTargetOptions & { action: 'resolve' }),
+		isHostSessionCurrent?: () => boolean,
 	): Promise<IssueWriteResult> {
-		const connection = await this.getGitHubWriteConnection(options, 'issue');
+		const templated = options.action === 'create' && options.template !== undefined;
+		const connection = templated
+			? await this.getGitHubIssueConnection(options, isHostSessionCurrent)
+			: await this.getGitHubWriteConnection(options, 'issue');
 		if (!connection.ok) {
-			return connection.reason === 'unknown' &&
-				options.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise
+			return templated ||
+				(connection.reason === 'unknown' &&
+					options.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise)
 				? { ...connection, mutationDispatched: false }
 				: connection;
 		}
 
 		return connection.integration.mutateIssue(options.connectionId, options, {
 			expectedLogin: options.expectedLogin,
-			installationOrigin: connection.installationOrigin,
+			installationOrigin: 'installationOrigin' in connection ? connection.installationOrigin : undefined,
+			isCurrent: 'isCurrent' in connection ? connection.isCurrent : undefined,
 		});
 	}
 
