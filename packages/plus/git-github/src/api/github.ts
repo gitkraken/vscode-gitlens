@@ -3997,11 +3997,10 @@ export class GitHubApi {
 		input: { owner: string; repo: string },
 		onUnauthorized: () => void,
 	): Promise<GitHubIssueTemplatesResult> {
-		const result = await readGitHubIssueTemplates(
+		return readGitHubIssueTemplates(
 			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
 			input,
 		);
-		return 'catalog' in result ? result.catalog : result;
 	}
 
 	async mutateIssue(

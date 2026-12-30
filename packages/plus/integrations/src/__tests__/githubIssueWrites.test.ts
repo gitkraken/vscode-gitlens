@@ -929,12 +929,12 @@ suite('GitHub.com issue templates', () => {
 			})),
 		},
 	};
-	const viewer = { data: { viewer: { login: 'selected' } } };
+	const viewer = { data: { viewer: { id: 'U_1', login: 'selected' } } };
 
 	test('uses only GitHub Markdown defaults and links to web forms on the selected repository', async () => {
 		const { manager, calls, requests } = await setup(query => {
 			if (query.startsWith('query WriteViewer')) return viewer;
-			if (query.startsWith('query IssueTemplates')) return { data: { repository: catalog } };
+			if (query.startsWith('query IssueTemplates')) return { data: { ...viewer.data, repository: catalog } };
 
 			return { data: { change: { issue: { ...issue, title: 'Stored by GitHub' } } } };
 		});
@@ -946,6 +946,8 @@ suite('GitHub.com issue templates', () => {
 			assert.match(template.id, /^[a-f0-9]{64}$/);
 			assert.deepEqual(result, {
 				ok: true,
+				viewerId: 'U_1',
+				repositoryId: 'R_12',
 				defaultBranch: 'stable',
 				hasChooserConfig: true,
 				chooserUrl: 'https://github.com/Org/Repo/issues/new/choose',
@@ -968,7 +970,12 @@ suite('GitHub.com issue templates', () => {
 			const write = await manager.writeIssue({
 				...scope,
 				action: 'create',
-				template: { id: template.id, reviewedTitle: 'Example', reviewedBody: 'Body' },
+				template: {
+					id: template.id,
+					expectedViewerId: result.viewerId,
+					reviewedTitle: 'Example',
+					reviewedBody: 'Body',
+				},
 			});
 			assert.deepEqual(write, { ok: true, issue: { ...snapshot, title: 'Stored by GitHub' } });
 			assert.ok(calls.every(call => call.authorization === 'token token-selected'));
@@ -994,7 +1001,7 @@ suite('GitHub.com issue templates', () => {
 				if (disconnect) {
 					current = false;
 				}
-				return { data: { repository: target } };
+				return { data: { ...viewer.data, repository: target } };
 			}
 			return Response.json({ message: 'lost' }, { status: 502 });
 		});
@@ -1008,6 +1015,13 @@ suite('GitHub.com issue templates', () => {
 				action: 'create',
 				template: { id: template.id, reviewedTitle: 'Example', reviewedBody: 'Body' },
 			} as const;
+			assert.deepEqual(
+				await manager.writeIssue({
+					...create,
+					template: { ...create.template, expectedViewerId: 'U_previous' },
+				}),
+				{ ok: false, reason: 'no-connection', mutationDispatched: false },
+			);
 			target = { ...catalog, id: 'replacement' };
 			assert.deepEqual(await manager.writeIssue(create), {
 				ok: false,
@@ -1052,7 +1066,7 @@ suite('GitHub.com issue templates', () => {
 		let created = false;
 		const { manager, calls } = await setup(query => {
 			if (query.startsWith('query WriteViewer')) return viewer;
-			if (query.startsWith('query IssueTemplates')) return { data: { repository: withoutTitle } };
+			if (query.startsWith('query IssueTemplates')) return { data: { ...viewer.data, repository: withoutTitle } };
 
 			created = true;
 			return { data: { change: { issue: issue } } };
@@ -1085,7 +1099,7 @@ suite('GitHub.com issue templates', () => {
 	test('treats a receipt for a different repository as unconfirmed', async () => {
 		const { manager, calls } = await setup(query => {
 			if (query.startsWith('query WriteViewer')) return viewer;
-			if (query.startsWith('query IssueTemplates')) return { data: { repository: catalog } };
+			if (query.startsWith('query IssueTemplates')) return { data: { ...viewer.data, repository: catalog } };
 
 			return { data: { change: { issue: { ...issue, repository: { ...issue.repository, id: 'another' } } } } };
 		});
@@ -1108,25 +1122,38 @@ suite('GitHub.com issue templates', () => {
 
 	test('distinguishes no templates from unavailable content, missing repos and denied access', async () => {
 		let response: object = {
-			data: { repository: { ...catalog, directory: null, issueTemplates: [], defaultBranchRef: null } },
+			data: {
+				...viewer.data,
+				repository: { ...catalog, directory: null, issueTemplates: [], defaultBranchRef: null },
+			},
 		};
 		const { manager, calls } = await setup(query => (query.startsWith('query WriteViewer') ? viewer : response));
 		try {
 			assert.deepEqual(await manager.listGitHubIssueTemplates(scope), {
 				ok: true,
+				viewerId: 'U_1',
+				repositoryId: 'R_12',
 				defaultBranch: null,
 				hasChooserConfig: false,
 				chooserUrl: 'https://github.com/Org/Repo/issues/new/choose',
 				templates: [],
 			});
 			for (const [data, reason] of [
-				[{ data: { repository: null } }, 'not-found'],
-				[{ data: { repository: { ...catalog, issueTemplates: null } } }, 'unknown'],
-				[{ data: { repository: { ...catalog, issueTemplates: [markdown, markdown] } } }, 'unknown'],
-				[{ data: { repository: { ...catalog, isArchived: true } } }, 'forbidden'],
-				[{ data: { repository: { ...catalog, hasIssuesEnabled: false } } }, 'unsupported'],
+				[{ data: { ...viewer.data, repository: null } }, 'not-found'],
+				[{ data: { repository: catalog } }, 'unknown'],
+				[{ data: { viewer: { id: '' }, repository: catalog } }, 'unknown'],
+				[{ data: { ...viewer.data, repository: { ...catalog, issueTemplates: null } } }, 'unknown'],
 				[
-					{ data: { repository: catalog }, errors: [{ type: 'FORBIDDEN', message: 'token-selected' }] },
+					{ data: { ...viewer.data, repository: { ...catalog, issueTemplates: [markdown, markdown] } } },
+					'unknown',
+				],
+				[{ data: { ...viewer.data, repository: { ...catalog, isArchived: true } } }, 'forbidden'],
+				[{ data: { ...viewer.data, repository: { ...catalog, hasIssuesEnabled: false } } }, 'unsupported'],
+				[
+					{
+						data: { ...viewer.data, repository: catalog },
+						errors: [{ type: 'FORBIDDEN', message: 'token-selected' }],
+					},
 					'forbidden',
 				],
 				[{ data: null, errors: [{ type: 'RATE_LIMITED', message: 'private' }] }, 'rate-limit'],

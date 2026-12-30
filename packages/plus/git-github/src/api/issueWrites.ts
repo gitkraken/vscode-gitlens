@@ -365,9 +365,12 @@ async function resolveCreateTarget(graphql: GraphqlRequest, input: Extract<GitHu
 	}
 
 	const result = await readGitHubIssueTemplates(graphql, input);
-	if (!('catalog' in result)) return { ...result, mutationDispatched: false as const };
+	if (!result.ok) return { ...result, mutationDispatched: false as const };
+	if (template.expectedViewerId !== undefined && template.expectedViewerId !== result.viewerId) {
+		return { ok: false, reason: 'no-connection', mutationDispatched: false } as const;
+	}
 
-	const current = result.catalog.templates.find(t => t.kind === 'markdown' && t.id === template.id);
+	const current = result.templates.find(t => t.kind === 'markdown' && t.id === template.id);
 	if (current?.kind !== 'markdown') return { ok: false, reason: 'not-found', mutationDispatched: false } as const;
 
 	const title = input.title ?? current.title;
