@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.110.0] - 2026-12-30
+
 ### Added
 
 - Adds GitHub.com issue artifact listing, version history, creation, updates and deletion ([#6307](https://github.com/gitkraken/vscode-gitlens/issues/6307))
@@ -2067,7 +2069,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.109.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.110.0...core
+[0.110.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.109.0..releases/core/v0.110.0
 [0.109.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.108.0..releases/core/v0.109.0
 [0.108.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.107.0..releases/core/v0.108.0
 [0.107.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.106.0..releases/core/v0.107.0
