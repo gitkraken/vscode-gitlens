@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { Emitter } from '@gitlens/utils/event.js';
+import type { Deferred } from '@gitlens/utils/promise.js';
 import { defer } from '@gitlens/utils/promise.js';
 import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
 import type { IntegrationAuthenticationProvider } from '../authentication/integrationAuthenticationProvider.js';
@@ -76,6 +77,7 @@ async function setup(host?: IntegrationAuthenticationProvider) {
 		orphan: false,
 		answerMutation: true,
 		release: undefined as Promise<void> | undefined,
+		entered: undefined as Deferred<void> | undefined,
 	};
 	const writes: unknown[] = [];
 	const repository = (id: string, name: string, extra: object) => ({
@@ -140,6 +142,7 @@ async function setup(host?: IntegrationAuthenticationProvider) {
 			assert.equal(init.redirect, 'error');
 			assert.match(query, /updated: transferIssue\(/);
 			writes.push(variables.input);
+			state.entered?.fulfill();
 			await state.release;
 			if (state.failMutation) {
 				if (state.orphan) {
@@ -489,16 +492,17 @@ suite('IntegrationManager GitHub issue transfers', () => {
 		}
 	});
 
-	test('never names the held twin when the host session lookup fails at any step of the repeat', async () => {
+	test('names the held twin only after the explicit session verification succeeds against the host', async () => {
 		for (const verified of [true, false]) {
 			let lookups = 0;
 			let failAt = Number.POSITIVE_INFINITY;
+			let failFrom = Number.POSITIVE_INFINITY;
 			const changes = new Emitter<void>();
 			const host: IntegrationAuthenticationProvider = {
 				onDidChange: changes.event,
 				getSession: async () => {
 					lookups++;
-					if (lookups === failAt) throw new Error('host lookup failed');
+					if (lookups === failAt || lookups >= failFrom) throw new Error('host lookup failed');
 
 					return {
 						id: 'selected',
@@ -554,8 +558,20 @@ suite('IntegrationManager GitHub issue transfers', () => {
 					[steps - 3],
 					'only the session re-check the explicit verification supersedes',
 				);
-				lookups = 0;
 				failAt = Number.POSITIVE_INFINITY;
+				for (let step = 1; step <= steps; step++) {
+					lookups = 0;
+					failFrom = step;
+					const result = await ctx.manager.writeIssueTransfer(plan);
+					assert.ok(!result.ok && result.outcome === 'not-sent', `lookups failing from ${step} of ${steps}`);
+					assert.deepEqual(
+						Object.keys(result).sort(),
+						['mutationDispatched', 'ok', 'outcome', 'reason'],
+						`lookups failing from ${step} of ${steps}`,
+					);
+				}
+				lookups = 0;
+				failFrom = Number.POSITIVE_INFINITY;
 				assert.deepEqual(await ctx.manager.writeIssueTransfer(plan), refused);
 				assert.equal(ctx.writes.length, 1);
 			} finally {
@@ -569,12 +585,15 @@ suite('IntegrationManager GitHub issue transfers', () => {
 		try {
 			const plan = await ctx.prepare();
 			const release = defer<void>();
+			const entered = defer<void>();
 			ctx.state.release = release.promise;
+			ctx.state.entered = entered;
 			const pending = ctx.manager.writeIssueTransfer(plan);
-			while (ctx.writes.length === 0) {
-				await new Promise(resolve => setImmediate(resolve));
-			}
-
+			await Promise.race([
+				entered.promise,
+				pending.then(result => assert.fail(`write settled before dispatch: ${JSON.stringify(result)}`)),
+			]);
+			assert.equal(ctx.writes.length, 1);
 			const holds = Reflect.get(ctx.manager, 'transferredIssues') as Map<string, unknown>;
 			assert.equal(holds.size, 1);
 			ctx.manager.dispose();

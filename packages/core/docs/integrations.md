@@ -1184,8 +1184,10 @@ updates within one second can share a timestamp. Ambiguous results block dispatc
   `conflict` without dispatch. The connection, credential and viewer that transferred it learn, after passing the
   same connection, proof, account, viewer and host currency checks as a dispatch, `already-transferred` with the
   twin's `url` after a verified transfer and `transfer-suspected` while in flight or after an unconfirmed one,
-  with the `candidate` when one is known; any other request, or one whose session cannot be verified, gets the
-  bare `conflict` or `no-connection` without `url` or `candidate`. A transfer whose host currency callback throws
+  with the `candidate` when one is known. Any other account gets the bare `conflict`; when the explicit session
+  verification right before the answer fails, the result is a bare `no-connection`; a provider lookup error
+  earlier in the request keeps the plain failure it caused, such as `unknown`. None of those carry `url` or
+  `candidate`. A transfer whose host currency callback throws
   after dispatch keeps a receipt-free `transfer-suspected` entry. The hold lives in one manager for ten minutes;
   it is no replay guarantee across managers or restarts. A lost answer is recovered only once the source address
   redirects to the twin; otherwise the result is `unconfirmed`, with the twin in `candidate` when the destination

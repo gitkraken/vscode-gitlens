@@ -1783,8 +1783,9 @@ export interface IntegrationManager {
 	 * in the last ten minutes, returns `conflict` without dispatch. The connection, credential and viewer that
 	 * transferred it learn, after passing the same checks as a dispatch, `already-transferred` with the twin's
 	 * `url` after a verified transfer and `transfer-suspected` (with the `candidate` when one is known) while in
-	 * flight or after an unconfirmed one. Another account gets the bare `conflict`; a request whose session
-	 * cannot be verified gets `no-connection`.
+	 * flight or after an unconfirmed one. Another account gets the bare `conflict`; when the explicit session
+	 * verification before the answer fails, `no-connection`; a provider lookup error earlier in the request keeps
+	 * the plain failure it caused, such as `unknown`.
 	 */
 	writeIssueTransfer(
 		options: IssueTransferWriteOptions,
