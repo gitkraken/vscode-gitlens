@@ -1079,10 +1079,12 @@ Use the GitHub.com provider and an explicit `connectionId` for all four calls. P
 the selected viewer. Both preparation and execution require it. GitHub Enterprise Server is unsupported. An
 artifact is addressed by its `number` inside the issue; its global `id` is a decimal string that addresses
 nothing. The supported types are `generic` (Markdown), `link` (an absolute HTTP or HTTPS URL), `plan` (a
-Markdown task list) and `embedded_html` (HTML source). A malformed request, such as a missing issue, an
-unknown `type`, a `name` outside GitHub's rules, a blank `body`, a `link` body that is not an HTTP(S) URL or an
-update with neither `name` nor `body`, answers `invalid-input` with a `detail` before Core contacts GitHub.
-GitHub answers 503 to out-of-range query values, so Core validates `type`, `page` and `perPage` first.
+Markdown task list) and `embedded_html` (HTML source). A malformed request answers `invalid-input` before Core
+contacts GitHub: a missing issue without a `detail`, and an unknown `type`, a `name` outside GitHub's rules, a
+blank `body`, a `link` body that is not an HTTP(S) URL on a creation or an update with neither `name` nor
+`body` with one. A `link` body on an update of an existing artifact is checked after Core reads the artifact,
+since only the stored type says whether the rule applies. GitHub answers 503 to out-of-range query values, so
+Core validates `type`, `page` and `perPage` first.
 
 - `getIssueArtifacts` takes an `issue` with `owner`, `repo` and `number`, an optional `type` filter, `page`
   (1-based) and `perPage` (1 to 100, default 30). A successful page includes the issue, `issueRepositoryId`,
