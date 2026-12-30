@@ -171,6 +171,14 @@ import type {
 	ClosingReferenceWriteResult,
 	IssueActivityOptions,
 	IssueActivityResult,
+	IssueArtifactOptions,
+	IssueArtifactPrepareOptions,
+	IssueArtifactPrepareResult,
+	IssueArtifactResult,
+	IssueArtifactsOptions,
+	IssueArtifactsResult,
+	IssueArtifactWriteOptions,
+	IssueArtifactWriteResult,
 	IssueCommentModerationOptions,
 	IssueCommentModerationPrepareOptions,
 	IssueCommentModerationPrepareResult,
@@ -1701,6 +1709,38 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentWriteResult>;
+
+	/** List one page of a GitHub.com issue's artifacts by number, with the viewer's write capability. */
+	getIssueArtifacts(
+		options: IssueArtifactsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactsResult>;
+
+	/** Read one artifact by its number inside the issue, with one page of its version history, newest first. */
+	getIssueArtifact(
+		options: IssueArtifactOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactResult>;
+
+	/**
+	 * Resolve the issue, the artifact and the viewer's capability for approval without sending a mutation. A
+	 * creation is validated locally first; an update or a deletion reads the artifact, whose stored type decides the
+	 * link rule.
+	 */
+	prepareIssueArtifact(
+		options: IssueArtifactPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactPrepareResult>;
+
+	/** Revalidate the approved plan and connection before one create, update or permanent delete request. */
+	writeIssueArtifact(
+		options: IssueArtifactWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactWriteResult>;
 
 	getIssueReactions(
 		options: IssueReactionsOptions,

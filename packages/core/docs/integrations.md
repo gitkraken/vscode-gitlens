@@ -1073,6 +1073,64 @@ review comments are out of scope.
 [GitHub REST issue comments](https://docs.github.com/en/rest/issues/comments) and
 [GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)
 
+### GitHub.com issue artifacts
+
+Use the GitHub.com provider and an explicit `connectionId` for all four calls. Pass `expectedLogin` to check
+the selected viewer. Both preparation and execution require it. GitHub Enterprise Server is unsupported. An
+artifact is addressed by its `number` inside the issue; its global `id` is a decimal string that addresses
+nothing. The supported types are `generic` (Markdown), `link` (an absolute HTTP or HTTPS URL), `plan` (a
+Markdown task list) and `embedded_html` (HTML source). A malformed request, such as a missing issue, an
+unknown `type`, a `name` outside GitHub's rules, a blank `body`, a `link` body that is not an HTTP(S) URL or an
+update with neither `name` nor `body`, answers `invalid-input` with a `detail` before Core contacts GitHub.
+GitHub answers 503 to out-of-range query values, so Core validates `type`, `page` and `perPage` first.
+
+- `getIssueArtifacts` takes an `issue` with `owner`, `repo` and `number`, an optional `type` filter, `page`
+  (1-based) and `perPage` (1 to 100, default 30). A successful page includes the issue, `issueRepositoryId`,
+  `repository` (`id`, `nameWithOwner`), `viewer` (`login`, `id`), `artifacts` ordered by number, `page`,
+  `perPage`, `hasNextPage`, `capabilities.write` (`allowed`, `denied` or `unverified`) and an opaque
+  `connectionProof`. `hasNextPage` comes from GitHub's `Link` header; a full page without the header counts as
+  possibly not the last one, so the final page can be empty. For a page after the first, pass the issue's `nodeId` as
+  `issue.expectedNodeId` and the proof as `expectedConnectionProof`. Each artifact carries its `id`, `number`,
+  `type`, `name`, the stored `body`, GitHub's `bodyHtml`, `description`, `url`, `creator`, `updatedBy`,
+  `createdAt` and `updatedAt`. `body`, `bodyHtml`, `description` and `url` are provider data: render them
+  through a sanitizing path and never execute `bodyHtml`.
+- `getIssueArtifact` reads one artifact by `artifactNumber` with one page of its `versions`, newest first,
+  `totalCount` and `hasNextPage` from GitHub's body, paged like the list. A pull request number answers
+  `unsupported` with `pull-request`, a missing artifact `not-found` with `artifact-not-found`, and an issue
+  GitHub redirects elsewhere `not-found` with `issue-moved`. `movedTo` (`owner`, `repo`, `number`,
+  `artifactNumber`) names the destination only when the host transport exposes the redirect's status and
+  `Location`, as the Node and Electron host does. The browser host's native fetch answers the probe with an
+  opaque redirect that hides both, so the host transport must pass the fetch response `type`
+  `'opaqueredirect'` through; Core's transport does, and there `issue-moved` arrives without `movedTo`, which
+  no other call recovers in the browser. A bare status 0 without that marker, such as a failed or refused
+  request, stays `unknown`.
+- `prepareIssueArtifact` sends no mutation. Pass `action: 'create'` with `name`, `body` and an optional `type`
+  (default `generic`), `action: 'update'` with `artifactNumber` and `name` and/or `body`, or `action: 'delete'`
+  with `artifactNumber`. A creation is validated locally before any request; an update or a deletion reads
+  the issue and the artifact, and a `link` body on an update is checked against the stored type after that
+  read, because the request carries no type. The returned `plan` pins the issue, `issueRepositoryId`, `viewerId` and, for an update
+  or a deletion, the artifact's `id`, `number`, `type`, `name`, `body` and `updatedAt`. Show the returned
+  `artifact` and the identities with the plan, and state that a deletion is permanent. `forbidden` means the
+  viewer verifiably lacks a write role or the needed scope, or the repository is archived; an `unverified`
+  capability goes through and GitHub's answer decides.
+- `writeIssueArtifact` takes the fields of the approved plan, the same provider, connection and login, and the
+  preparation's `connectionProof` as `expectedConnectionProof`. Replacing the credential or restarting the
+  manager invalidates the proof. It repeats every read and stops before dispatch with `conflict` and
+  `artifact-changed` when the artifact's identity, type, name, body or update time differs from the approved
+  pin, `repository-changed` when the issue's repository node differs and `viewer-changed` when the token
+  resolves to another account. `action` alone selects the operation, so an update without `name` and `body`
+  is refused and never becomes a deletion. An update never sends `type`, so the artifact keeps it. An update
+  whose fields already match returns `unchanged: true` and sends no request.
+
+Each write sends exactly one `POST`, `PATCH` or `DELETE`, then reads the artifact back independently. A
+creation and an update are confirmed only when the read-back holds the approved type, name and body, and a
+deletion only when GitHub answers 404 for the number. The host's `fetchMutation`, or its `fetch` when it
+provides no `fetchMutation`, must refuse redirects and retries. A 4xx answer is `rejected` and applied
+nothing; anything else is `unconfirmed`, with `artifactNumber` when GitHub answered the request with success.
+`unavailable` reports GitHub's artifact storage answering 502, 503 or 504 and is worth retrying later. Never
+replay the write: a repeated creation adds a second artifact. Uploads, attachments and other web-only artifacts
+are out of scope. [GitHub REST issue artifacts](https://docs.github.com/en/rest/issues/artifacts)
+
 ### GitHub.com issue reactions
 
 Use an explicit GitHub.com `connectionId` and an `issue` with `owner`, `repo` and `number`. Pass `comment: null`

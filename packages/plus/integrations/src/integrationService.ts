@@ -236,6 +236,14 @@ import type {
 	ClosingReferenceWriteResult,
 	IssueActivityOptions,
 	IssueActivityResult,
+	IssueArtifactOptions,
+	IssueArtifactPrepareOptions,
+	IssueArtifactPrepareResult,
+	IssueArtifactResult,
+	IssueArtifactsOptions,
+	IssueArtifactsResult,
+	IssueArtifactWriteOptions,
+	IssueArtifactWriteResult,
 	IssueCommentModerationOptions,
 	IssueCommentModerationPrepareOptions,
 	IssueCommentModerationPrepareResult,
@@ -383,6 +391,12 @@ import {
 	isBitbucketServerPullRequestWrite,
 } from './providers/bitbucketServerPullRequestWrites.js';
 import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
+import {
+	invalidIssueArtifactPrepare,
+	invalidIssueArtifactRead,
+	invalidIssueArtifactsRead,
+	invalidIssueArtifactWrite,
+} from './providers/github/issueArtifacts.js';
 import {
 	isIssueCommentModerationPrepare,
 	isIssueCommentModerationRead,
@@ -2940,6 +2954,61 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		return target.ok
 			? target.integration.writeIssueComment(input, target.isCurrent, captureCurrency)
+			: { ...target, ...notSent };
+	}
+
+	async getIssueArtifacts(
+		options: IssueArtifactsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactsResult> {
+		const input = cloneIssueInput(options);
+		const invalid = invalidIssueArtifactsRead(input);
+		if (input == null || invalid != null) return invalid ?? { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.getIssueArtifacts(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async getIssueArtifact(
+		options: IssueArtifactOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactResult> {
+		const input = cloneIssueInput(options);
+		const invalid = invalidIssueArtifactRead(input);
+		if (input == null || invalid != null) return invalid ?? { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.getIssueArtifact(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async prepareIssueArtifact(
+		options: IssueArtifactPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactPrepareResult> {
+		const input = cloneIssueInput(options);
+		const invalid = invalidIssueArtifactPrepare(input);
+		if (input == null || invalid != null) return invalid ?? { ok: false, reason: 'invalid-input' };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok ? target.integration.prepareIssueArtifact(input, target.isCurrent, captureCurrency) : target;
+	}
+
+	async writeIssueArtifact(
+		options: IssueArtifactWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueArtifactWriteResult> {
+		const notSent = { mutationDispatched: false, outcome: 'not-sent' } as const;
+		const input = cloneIssueInput(options);
+		const invalid = invalidIssueArtifactWrite(input);
+		if (input == null || invalid != null) return { ok: false, reason: 'invalid-input', ...invalid, ...notSent };
+
+		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		return target.ok
+			? target.integration.writeIssueArtifact(input, target.isCurrent, captureCurrency)
 			: { ...target, ...notSent };
 	}
 

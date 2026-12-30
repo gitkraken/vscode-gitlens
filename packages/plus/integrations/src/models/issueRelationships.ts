@@ -3,6 +3,8 @@ import type {
 	GitHubClosingReferencesResult,
 	GitHubGetClosingReferencesInput,
 	GitHubGetIssueActivityInput,
+	GitHubGetIssueArtifactInput,
+	GitHubGetIssueArtifactsInput,
 	GitHubGetIssueCommentInput,
 	GitHubGetIssueConversationInput,
 	GitHubGetIssueLinksInput,
@@ -13,6 +15,14 @@ import type {
 	GitHubGetIssueTransferInput,
 	GitHubIssueActivity,
 	GitHubIssueActivityResult,
+	GitHubIssueArtifactFailure,
+	GitHubIssueArtifactPin,
+	GitHubIssueArtifactReceipt,
+	GitHubIssueArtifactResult,
+	GitHubIssueArtifactScope,
+	GitHubIssueArtifactsResult,
+	GitHubIssueArtifactType,
+	GitHubIssueArtifactVersion,
 	GitHubIssueCommentFailure,
 	GitHubIssueCommentMinimizeReason,
 	GitHubIssueCommentModerationFailure,
@@ -46,6 +56,8 @@ import type {
 	GitHubIssueTransferResult,
 	GitHubIssueTransferTwin,
 	GitHubLinkedBranchesResult,
+	GitHubPrepareIssueArtifactInput,
+	GitHubPrepareIssueArtifactResult,
 	GitHubPrepareIssueCommentInput,
 	GitHubPrepareIssueCommentModerationInput,
 	GitHubPrepareIssueCommentModerationResult,
@@ -66,6 +78,8 @@ import type {
 	GitHubResolveTransferredIssueResult,
 	GitHubWriteClosingReferenceInput,
 	GitHubWriteClosingReferenceResult,
+	GitHubWriteIssueArtifactInput,
+	GitHubWriteIssueArtifactResult,
 	GitHubWriteIssueCommentInput,
 	GitHubWriteIssueCommentModerationInput,
 	GitHubWriteIssueCommentModerationResult,
@@ -187,6 +201,32 @@ export type IssueCommentWriteOptions = IssueRelationshipConnection &
 		expectedConnectionProof: string;
 	};
 export type IssueCommentWriteResult = GitHubWriteIssueCommentResult;
+
+export type IssueArtifactType = GitHubIssueArtifactType;
+export type IssueArtifactReceipt = GitHubIssueArtifactReceipt;
+export type IssueArtifactVersion = GitHubIssueArtifactVersion;
+export type IssueArtifactPin = GitHubIssueArtifactPin;
+export type IssueArtifactScope = GitHubIssueArtifactScope;
+export type IssueArtifactFailure = GitHubIssueArtifactFailure;
+export type IssueArtifactsOptions = IssueRelationshipConnection & GitHubGetIssueArtifactsInput;
+export type IssueArtifactsResult =
+	| (Extract<GitHubIssueArtifactsResult, { ok: true }> & { connectionProof: string })
+	| IssueArtifactFailure;
+export type IssueArtifactOptions = IssueRelationshipConnection & GitHubGetIssueArtifactInput;
+export type IssueArtifactResult =
+	| (Extract<GitHubIssueArtifactResult, { ok: true }> & { connectionProof: string })
+	| IssueArtifactFailure;
+export type IssueArtifactPrepareOptions = IssueRelationshipConnection &
+	GitHubPrepareIssueArtifactInput & { expectedLogin: string };
+export type IssueArtifactPrepareResult =
+	| (Extract<GitHubPrepareIssueArtifactResult, { ok: true }> & { connectionProof: string })
+	| IssueArtifactFailure;
+export type IssueArtifactWriteOptions = IssueRelationshipConnection &
+	GitHubWriteIssueArtifactInput & {
+		expectedLogin: string;
+		expectedConnectionProof: string;
+	};
+export type IssueArtifactWriteResult = GitHubWriteIssueArtifactResult;
 
 export type IssueNotification = GitHubIssueNotification;
 export type IssueNotificationsOptions = IssueRelationshipConnection &

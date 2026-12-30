@@ -119,6 +119,8 @@ export async function parseFetchResponseForApi<T>(
 		headers: headers,
 		status: response.status,
 		statusText: response.statusText,
+		// KEEP: the SDK reads this marker to tell a hidden redirect from a failed request, which also arrives as status 0.
+		...(response.type === 'opaqueredirect' && { type: 'opaqueredirect' as const }),
 	};
 
 	if (response.ok && servedHtml) {

@@ -423,6 +423,10 @@ export class ProvidersApi implements Disposable {
 		| 'getIssueComment'
 		| 'prepareIssueComment'
 		| 'writeIssueComment'
+		| 'getIssueArtifacts'
+		| 'getIssueArtifact'
+		| 'prepareIssueArtifact'
+		| 'writeIssueArtifact'
 		| 'getIssueReactions'
 		| 'prepareIssueReaction'
 		| 'writeIssueReaction'
@@ -477,6 +481,11 @@ export class ProvidersApi implements Disposable {
 			prepareIssueComment: (input, options) => providerApis.github.prepareIssueComment(input, options),
 			writeIssueComment: (input, options) =>
 				providerApis.github.writeIssueComment(input, mutationOptions(options)),
+			getIssueArtifacts: (input, options) => providerApis.github.getIssueArtifacts(input, options),
+			getIssueArtifact: (input, options) => providerApis.github.getIssueArtifact(input, options),
+			prepareIssueArtifact: (input, options) => providerApis.github.prepareIssueArtifact(input, options),
+			writeIssueArtifact: (input, options) =>
+				providerApis.github.writeIssueArtifact(input, mutationOptions(options)),
 			getIssueReactions: (input, options) => providerApis.github.getIssueReactions(input, options),
 			prepareIssueReaction: (input, options) => providerApis.github.prepareIssueReaction(input, options),
 			writeIssueReaction: (input, options) =>
