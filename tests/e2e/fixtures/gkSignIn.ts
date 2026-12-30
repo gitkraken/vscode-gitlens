@@ -252,6 +252,7 @@ async function logSignInDiagnosis(
 			{ label: 'same page before closing it', limit: 3000, run: () => integrationRows(settings) },
 			{
 				label: 'newly opened page',
+				stateful: true,
 				run: signal => reopenedIntegrationRows(evaluate, gitlens, settings, missing, signal),
 			},
 		);
@@ -285,6 +286,7 @@ async function reopenedIntegrationRows(
 	await evaluate(async vscode => {
 		await vscode.commands.executeCommand('gitlens.showSettingsPage!integrations');
 	});
+	signal.throwIfAborted();
 	const reopened = await gitlens.getGitLensWebview('GitLens Settings', 'webviewPanel', 10_000);
 	if (reopened == null) return ['<the page did not open>'];
 

@@ -35,7 +35,7 @@ const failureKinds: [pattern: RegExp, kind: string][] = [
 	[/\brate limit (?:exceeded|reached)|exceeding usage of resource|Too Many Requests/i, 'rate limit'],
 	[/Service Unavailable|Bad Gateway|Gateway Time-?out|Internal Server Error/i, 'server error'],
 	[
-		/\btimed out\b|\b(?:connection|request|connect) timeout\b|ETIMEDOUT|TimeoutError|Timeout \d+ms exceeded/i,
+		/\btimed out\b|\b(?:connection|request|connect) timeout\b|ETIMEDOUT|TimeoutError|Timeout (?:after )?\d+ms/i,
 		'timeout',
 	],
 	[/AbortError|CancellationError|(?:was|been) (?:aborted|cancell?ed)/i, 'cancelled'],
@@ -278,7 +278,7 @@ export function describePullRequestLookup(status: number, body: string): string 
 export type DiagnosisStep = {
 	label: string;
 	limit?: number;
-	// KEEP: set on steps that send requests to GitLens — after one times out it may still be running, so later ones are skipped
+	// KEEP: set on steps that send requests to GitLens — after one times out or fails, GitLens may still be handling it, so later ones are skipped
 	stateful?: boolean;
 	// KEEP: check `signal` before each further request — a step that timed out is abandoned, not stopped
 	run: (signal: AbortSignal) => string | string[] | Promise<string | string[]>;
@@ -290,7 +290,7 @@ const timedOut = Symbol('timedOut');
 export async function runDiagnosis(steps: DiagnosisStep[], budget: number): Promise<string[]> {
 	const deadline = Date.now() + budget;
 	const lines: string[] = [];
-	let abandoned: string | undefined;
+	let unfinished: string | undefined;
 	for (const { label, limit, stateful, run } of steps) {
 		const remaining = Math.min(limit ?? budget, deadline - Date.now());
 		if (remaining <= 0) {
@@ -298,8 +298,8 @@ export async function runDiagnosis(steps: DiagnosisStep[], budget: number): Prom
 			continue;
 		}
 
-		if (stateful && abandoned != null) {
-			lines.push(`${label}: <skipped: "${abandoned}" may still be running>`);
+		if (stateful && unfinished != null) {
+			lines.push(`${label}: <skipped: "${unfinished}" did not complete, so GitLens may still be handling it>`);
 			continue;
 		}
 
@@ -315,7 +315,7 @@ export async function runDiagnosis(steps: DiagnosisStep[], budget: number): Prom
 			if (result === timedOut) {
 				controller.abort();
 				if (stateful) {
-					abandoned = label;
+					unfinished = label;
 				}
 				lines.push(`${label}: <no answer in ${remaining} ms>`);
 			} else if (typeof result === 'string') {
@@ -324,6 +324,9 @@ export async function runDiagnosis(steps: DiagnosisStep[], budget: number): Prom
 				lines.push(`${label}:`, ...result.map(l => `  ${l}`));
 			}
 		} catch (ex) {
+			if (stateful) {
+				unfinished = label;
+			}
 			lines.push(
 				`${label}: <diagnosis failed: ${ex instanceof Error ? failureKind(`${ex.name}: ${ex.message}`) : 'other error'}>`,
 			);
