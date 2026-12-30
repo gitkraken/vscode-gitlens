@@ -272,6 +272,7 @@ import type {
 	IssueReactionWriteResult,
 	IssueRelationshipConnection,
 	IssueRelationshipFailure,
+	IssueRelationshipReceipt,
 	IssueRelationshipsOptions,
 	IssueRelationshipsResult,
 	IssueRelationshipWriteOptions,
@@ -282,6 +283,15 @@ import type {
 	IssueSubscriptionResult,
 	IssueSubscriptionWriteOptions,
 	IssueSubscriptionWriteResult,
+	IssueTransferFailure,
+	IssueTransferOptions,
+	IssueTransferPrepareOptions,
+	IssueTransferPrepareResult,
+	IssueTransferResolveOptions,
+	IssueTransferResolveResult,
+	IssueTransferResult,
+	IssueTransferWriteOptions,
+	IssueTransferWriteResult,
 	LinkedBranchesResult,
 	LinkedBranchPrepareOptions,
 	LinkedBranchPrepareResult,
@@ -397,6 +407,7 @@ import {
 	isIssueSubscriptionRead,
 	isIssueSubscriptionWrite,
 } from './providers/github/issueSubscription.js';
+import { isIssueTransferPrepare, isIssueTransferRead, isIssueTransferWrite } from './providers/github/issueTransfer.js';
 import type { GitLabIntegration, GitLabSelfHostedIntegration } from './providers/gitlab.js';
 import type { GitLabIssueWriter } from './providers/gitlab/issueWrites.js';
 import type { GitLabMergeRequestWriter } from './providers/gitlab/mergeRequestWrites.js';
@@ -523,6 +534,18 @@ type IntegrationWriterFactories = {
 	};
 };
 
+// SEE: GitHub settles a transfer asynchronously (about 20 s observed) and accepts a repeat meanwhile, leaving an
+// orphan copy; see packages/core/docs/integrations.md "GitHub.com issue transfers".
+const transferGuardMs = 10 * 60 * 1000;
+type TransferHold = {
+	connectionId: string;
+	proof: string;
+	login: string;
+	issue: IssueRelationshipReceipt | undefined;
+	verified: boolean;
+	at: number;
+};
+
 export class IntegrationService implements Disposable, IntegrationManager, RepositoryResolutionContext {
 	get onDidChange(): Event<ConfiguredIntegrationsChangeEvent> {
 		return this.configuredIntegrationService.onDidChange;
@@ -602,6 +625,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		this._disposed = true;
 		this._integrations.forEach(i => i.dispose());
 		this._integrations.clear();
+		this.transferredIssues.clear();
 		this._disposable?.dispose();
 		// The facade (`createIntegrationManager`) hands us sole ownership of these, so disposing the manager
 		// must tear them down too — otherwise cached auth providers (+ their host session listeners) and the
@@ -3055,6 +3079,144 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 				}
 			},
 			true,
+		);
+	}
+
+	getIssueTransfer(
+		options: IssueTransferOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueTransferRead,
+			(integration, input, isCurrent) => integration.getIssueTransfer(input, isCurrent, captureCurrency),
+		);
+	}
+
+	prepareIssueTransfer(
+		options: IssueTransferPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueTransferPrepareResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueTransferPrepare,
+			(integration, input, isCurrent) =>
+				integration.prepareIssueTransfer(input, isCurrent, captureCurrency, captureConnectionProof),
+		);
+	}
+
+	private readonly transferredIssues = new Map<string, TransferHold>();
+
+	writeIssueTransfer(
+		options: IssueTransferWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferWriteResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueTransferWrite,
+			async (integration, input, isCurrent) => {
+				const key = input.issue.expectedNodeId;
+				const identity = {
+					connectionId: input.connectionId,
+					proof: input.expectedConnectionProof,
+					login: input.expectedLogin,
+				};
+				const notSent = { ok: false, mutationDispatched: false, outcome: 'not-sent' } as const;
+				let refusal: IssueTransferWriteResult | undefined;
+				let disclosure: Pick<IssueTransferFailure, 'detail' | 'url' | 'candidate'> | undefined;
+				let marker: TransferHold | undefined;
+				const claim = () => {
+					const now = Date.now();
+					for (const [node, entry] of this.transferredIssues) {
+						if (now - entry.at >= transferGuardMs) {
+							this.transferredIssues.delete(node);
+						}
+					}
+
+					const held = this.transferredIssues.get(key);
+					if (held == null) {
+						marker = { ...identity, issue: undefined, verified: false, at: Number.POSITIVE_INFINITY };
+						this.transferredIssues.set(key, marker);
+						return undefined;
+					}
+
+					refusal = { ...notSent, reason: 'conflict' };
+					if (
+						held.connectionId === identity.connectionId &&
+						held.proof === identity.proof &&
+						held.login.toLowerCase() === identity.login.toLowerCase()
+					) {
+						disclosure =
+							held.verified && held.issue != null
+								? { detail: 'already-transferred', url: held.issue.url }
+								: {
+										detail: 'transfer-suspected',
+										...(held.issue != null && { candidate: { ...held.issue } }),
+									};
+					}
+					return refusal;
+				};
+				const claimed = () => marker != null && this.transferredIssues.get(key) === marker;
+
+				let result;
+				try {
+					result = await integration.writeIssueTransfer(input, isCurrent, captureCurrency, claim);
+				} catch (ex) {
+					if (claimed()) {
+						this.transferredIssues.set(key, {
+							...identity,
+							issue: undefined,
+							verified: false,
+							at: Date.now(),
+						});
+					}
+					throw ex;
+				}
+
+				if (refusal != null) {
+					if (result !== refusal) return { ...notSent, reason: result.ok ? 'unknown' : result.reason };
+					if (disclosure == null) return refusal;
+
+					return (await integration.verifyIssueSession(input, isCurrent))
+						? { ...refusal, ...disclosure }
+						: { ...notSent, reason: 'no-connection' };
+				}
+				if (!claimed()) return result;
+
+				if (result.ok || result.outcome === 'unconfirmed') {
+					const issue = result.ok ? result.issue : result.candidate;
+					this.transferredIssues.set(key, {
+						...identity,
+						issue: issue == null ? undefined : { ...issue },
+						verified: result.ok,
+						at: Date.now(),
+					});
+				} else {
+					this.transferredIssues.delete(key);
+				}
+				return result;
+			},
+			true,
+		);
+	}
+
+	resolveTransferredIssue(
+		options: IssueTransferResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferResolveResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isIssueConversationRead,
+			(integration, input, isCurrent) => integration.resolveTransferredIssue(input, isCurrent, captureCurrency),
 		);
 	}
 

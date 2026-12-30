@@ -435,6 +435,10 @@ export class ProvidersApi implements Disposable {
 		| 'getIssueConversation'
 		| 'prepareIssueConversation'
 		| 'writeIssueConversation'
+		| 'getIssueTransfer'
+		| 'prepareIssueTransfer'
+		| 'writeIssueTransfer'
+		| 'resolveTransferredIssue'
 		| 'getIssueSubscription'
 		| 'prepareIssueSubscription'
 		| 'writeIssueSubscription'
@@ -491,6 +495,11 @@ export class ProvidersApi implements Disposable {
 			prepareIssueConversation: (input, options) => providerApis.github.prepareIssueConversation(input, options),
 			writeIssueConversation: (input, options) =>
 				providerApis.github.writeIssueConversation(input, mutationOptions(options)),
+			getIssueTransfer: (input, options) => providerApis.github.getIssueTransfer(input, options),
+			prepareIssueTransfer: (input, options) => providerApis.github.prepareIssueTransfer(input, options),
+			writeIssueTransfer: (input, options) =>
+				providerApis.github.writeIssueTransfer(input, mutationOptions(options)),
+			resolveTransferredIssue: (input, options) => providerApis.github.resolveTransferredIssue(input, options),
 			getIssueSubscription: (input, options) => providerApis.github.getIssueSubscription(input, options),
 			prepareIssueSubscription: (input, options) => providerApis.github.prepareIssueSubscription(input, options),
 			writeIssueSubscription: (input, options) =>

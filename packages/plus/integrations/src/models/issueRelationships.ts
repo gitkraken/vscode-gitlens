@@ -10,6 +10,7 @@ import type {
 	GitHubGetIssueReactionsInput,
 	GitHubGetIssueRelationshipsInput,
 	GitHubGetIssueSubscriptionInput,
+	GitHubGetIssueTransferInput,
 	GitHubIssueActivity,
 	GitHubIssueActivityResult,
 	GitHubIssueCommentFailure,
@@ -39,6 +40,11 @@ import type {
 	GitHubIssueSubscription,
 	GitHubIssueSubscriptionFailure,
 	GitHubIssueSubscriptionResult,
+	GitHubIssueTransferBlocker,
+	GitHubIssueTransferFailure,
+	GitHubIssueTransferRepository,
+	GitHubIssueTransferResult,
+	GitHubIssueTransferTwin,
 	GitHubLinkedBranchesResult,
 	GitHubPrepareIssueCommentInput,
 	GitHubPrepareIssueCommentModerationInput,
@@ -51,9 +57,13 @@ import type {
 	GitHubPrepareIssueReactionResult,
 	GitHubPrepareIssueSubscriptionInput,
 	GitHubPrepareIssueSubscriptionResult,
+	GitHubPrepareIssueTransferInput,
+	GitHubPrepareIssueTransferResult,
 	GitHubPrepareLinkedBranchInput,
 	GitHubPrepareLinkedBranchResult,
 	GitHubPullRequestReferenceReceipt,
+	GitHubResolveTransferredIssueInput,
+	GitHubResolveTransferredIssueResult,
 	GitHubWriteClosingReferenceInput,
 	GitHubWriteClosingReferenceResult,
 	GitHubWriteIssueCommentInput,
@@ -72,6 +82,8 @@ import type {
 	GitHubWriteIssueRelationshipResult,
 	GitHubWriteIssueSubscriptionInput,
 	GitHubWriteIssueSubscriptionResult,
+	GitHubWriteIssueTransferInput,
+	GitHubWriteIssueTransferResult,
 	GitHubWriteLinkedBranchInput,
 	GitHubWriteLinkedBranchResult,
 } from '@gitkraken/provider-apis/providers';
@@ -218,6 +230,21 @@ export type IssueConversationPrepareResult = GitHubPrepareIssueConversationResul
 export type IssueConversationWriteOptions = IssueRelationshipConnection &
 	GitHubWriteIssueConversationInput & { expectedLogin: string; expectedConnectionProof: string };
 export type IssueConversationWriteResult = GitHubWriteIssueConversationResult;
+
+export type IssueTransferBlocker = GitHubIssueTransferBlocker;
+export type IssueTransferFailure = GitHubIssueTransferFailure;
+export type IssueTransferRepository = GitHubIssueTransferRepository;
+export type IssueTransferTwin = GitHubIssueTransferTwin;
+export type IssueTransferOptions = IssueRelationshipConnection & GitHubGetIssueTransferInput;
+export type IssueTransferResult = GitHubIssueTransferResult;
+export type IssueTransferPrepareOptions = IssueRelationshipConnection &
+	GitHubPrepareIssueTransferInput & { expectedLogin: string };
+export type IssueTransferPrepareResult = GitHubPrepareIssueTransferResult;
+export type IssueTransferWriteOptions = IssueRelationshipConnection &
+	GitHubWriteIssueTransferInput & { expectedLogin: string; expectedConnectionProof: string };
+export type IssueTransferWriteResult = GitHubWriteIssueTransferResult;
+export type IssueTransferResolveOptions = IssueRelationshipConnection & GitHubResolveTransferredIssueInput;
+export type IssueTransferResolveResult = GitHubResolveTransferredIssueResult;
 
 export type IssueSubscription = GitHubIssueSubscription;
 export type IssueSubscriptionFailure = GitHubIssueSubscriptionFailure;

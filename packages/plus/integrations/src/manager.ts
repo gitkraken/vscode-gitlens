@@ -217,6 +217,14 @@ import type {
 	IssueSubscriptionResult,
 	IssueSubscriptionWriteOptions,
 	IssueSubscriptionWriteResult,
+	IssueTransferOptions,
+	IssueTransferPrepareOptions,
+	IssueTransferPrepareResult,
+	IssueTransferResolveOptions,
+	IssueTransferResolveResult,
+	IssueTransferResult,
+	IssueTransferWriteOptions,
+	IssueTransferWriteResult,
 	LinkedBranchesResult,
 	LinkedBranchPrepareOptions,
 	LinkedBranchPrepareResult,
@@ -1755,6 +1763,45 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueConversationResult>;
+
+	getIssueTransfer(
+		options: IssueTransferOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferResult>;
+
+	prepareIssueTransfer(
+		options: IssueTransferPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<IssueTransferPrepareResult>;
+
+	/**
+	 * Transfers the planned issue once. The transferred issue has a new node ID, number and URL; GitHub fills its
+	 * metadata asynchronously. Within one manager a second transfer of the same source node, in flight or settled
+	 * in the last ten minutes, returns `conflict` without dispatch. The connection, credential and viewer that
+	 * transferred it learn, after passing the same checks as a dispatch, `already-transferred` with the twin's
+	 * `url` after a verified transfer and `transfer-suspected` (with the `candidate` when one is known) while in
+	 * flight or after an unconfirmed one. Another account gets the bare `conflict`; when the explicit session
+	 * verification before the answer fails, `no-connection`; a provider lookup error earlier in the request keeps
+	 * the plain failure it caused, such as `unknown`.
+	 */
+	writeIssueTransfer(
+		options: IssueTransferWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferWriteResult>;
+
+	/**
+	 * Follows the redirect GitHub keeps from a transferred issue's old address and reports where the issue lives
+	 * now, for reconciling an `unconfirmed` transfer or a stale link without reading the destination.
+	 */
+	resolveTransferredIssue(
+		options: IssueTransferResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueTransferResolveResult>;
 
 	prepareIssueConversation(
 		options: IssueConversationPrepareOptions,

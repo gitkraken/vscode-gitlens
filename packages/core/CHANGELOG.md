@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue transfer eligibility, per-rule blockers, a verified transfer to another repository of the same owner that returns the issue's new canonical node, number and URL, and a resolver that follows the redirect GitHub keeps from a transferred issue's old address ([#6305](https://github.com/gitkraken/vscode-gitlens/issues/6305))
+
 ## [0.106.0] - 2026-12-29
 
 ### Added
