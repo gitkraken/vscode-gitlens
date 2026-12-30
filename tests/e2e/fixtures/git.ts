@@ -73,7 +73,6 @@ export class GitFixture {
 		try {
 			await fs.unlink(path.join(this.repoPath, '.git', 'HEAD.lock'));
 		} catch {}
-		await new Promise(resolve => setTimeout(resolve, 500));
 	}
 
 	async commit(
@@ -364,17 +363,16 @@ export class GitFixture {
 			const maxWait = 10000;
 			const start = Date.now();
 			while (Date.now() - start < maxWait) {
-				try {
-					todoFilePath = (await fs.readFile(readyFile, 'utf-8')).trim();
-					if (!path.isAbsolute(todoFilePath)) {
-						todoFilePath = path.join(this.repoPath, todoFilePath);
-					}
+				const ready = (await fs.readFile(readyFile, 'utf-8').catch(() => '')).trim();
+				// KEEP: the file exists before its content does — an empty path would resolve to the repo folder
+				if (path.basename(ready) === path.basename(expectedTodoPath)) {
+					todoFilePath = path.isAbsolute(ready) ? ready : path.join(this.repoPath, ready);
 					return todoFilePath;
-				} catch {
-					await new Promise(resolve => setTimeout(resolve, 100));
 				}
+
+				await new Promise(resolve => setTimeout(resolve, 100));
 			}
-			throw new Error('Timeout waiting for rebase todo file');
+			throw new Error(`git rebase did not report its todo file in ${readyFile} within ${maxWait}ms`);
 		};
 
 		const signalEditorDone = async (): Promise<void> => {
