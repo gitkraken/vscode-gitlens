@@ -3,9 +3,16 @@ import { expect } from '@playwright/test';
 import type { VSCodeInstance } from '../baseTest.js';
 import { test as base, createTmpDir, GitFixture } from '../baseTest.js';
 import type { McpMessage, McpReadiness } from '../helpers/mcpHelper.js';
-import { findGkCliFromArgs, McpClient, waitForMcpReady } from '../helpers/mcpHelper.js';
+import { findGkCliFromArgs, McpClient, readIpcDiscoveryFile, waitForMcpReady } from '../helpers/mcpHelper.js';
 import { MaxTimeout } from '../timeouts.js';
-import { worktreeBranches } from './testRepository.js';
+import {
+	azureLaunchpadDiagnosis,
+	describeLaunchpadItems,
+	describePullRequestLookup,
+	localTime,
+	runDiagnosis,
+} from './signedInDiagnosis.js';
+import { gitlensLogFiles, worktreeBranches } from './testRepository.js';
 
 export type {
 	IpcDiscoveryData,
@@ -165,4 +172,59 @@ export function decodeLaunchpadItems(response: McpMessage): { items: LaunchpadIt
 	const items = envelope?.data?.items;
 	expect(Array.isArray(items), 'the payload carries an items array').toBe(true);
 	return { items: items as LaunchpadItem[], incomplete: envelope?.data?.warning != null };
+}
+
+export async function missingAzureLaunchpadItemDiagnosis(
+	vscode: VSCodeInstance,
+	mcpClient: McpClient,
+	directory: string,
+	prUrl: string,
+	items: LaunchpadItem[],
+): Promise<string[]> {
+	const failedAt = localTime();
+	const lines = await runDiagnosis(
+		[
+			{ label: 'failed answer', run: () => describeLaunchpadItems(items, prUrl) },
+			{
+				label: 'Launchpad asked again',
+				limit: 40_000,
+				run: async () => {
+					const reloaded = await vscode.gitlens.reloadLaunchpad();
+					const again = decodeLaunchpadItems(
+						await mcpClient.callTool('gitlens_launchpad', { directory: directory }),
+					);
+					return [
+						reloaded
+							? 'after a requested reload'
+							: 'possibly from the cache: the reload command is not registered',
+						describeLaunchpadItems(again.items, prUrl),
+						again.incomplete
+							? 'the answer warns that some integrations failed'
+							: 'the answer has no warning about failed integrations, but the gk CLI can leave it out: see the log',
+					];
+				},
+			},
+			// KEEP: after the second read — a refused lookup makes GitLens renew the session, which could repair that read
+			{ label: 'lookup by URL', run: () => lookUpPullRequest(mcpClient.ipcFilePath, prUrl) },
+			{
+				label: 'Azure DevOps, Launchpad and integration sync in the GitLens log',
+				run: () => azureLaunchpadDiagnosis(gitlensLogFiles(vscode.electron.args)),
+			},
+		],
+		60_000,
+	);
+	return [`failed at ${failedAt}`, ...lines];
+}
+
+async function lookUpPullRequest(ipcFilePath: string | undefined, prUrl: string): Promise<string> {
+	const ipc = ipcFilePath != null ? readIpcDiscoveryFile(ipcFilePath) : undefined;
+	if (ipc == null) return '<no IPC discovery file>';
+
+	const response = await fetch(`${ipc.address}/mcp/launchpad/item`, {
+		method: 'POST',
+		headers: { Authorization: `Bearer ${ipc.token}`, 'Content-Type': 'application/json' },
+		body: JSON.stringify({ args: [prUrl] }),
+		signal: AbortSignal.timeout(15_000),
+	});
+	return describePullRequestLookup(response.status, await response.text());
 }

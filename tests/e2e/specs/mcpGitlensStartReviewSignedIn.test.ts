@@ -6,6 +6,7 @@ import {
 	expect,
 	expectInWorktreesView,
 	mcpTest,
+	missingAzureLaunchpadItemDiagnosis,
 	openWorktreesView,
 	worktreesViewSettings,
 } from '../fixtures/mcp.js';
@@ -152,13 +153,17 @@ for (const { integration, repository, repoUrlVariable, tokenSecret, prPath } of 
 			await expect(vscode.page.locator(quickInputSelector)).toBeHidden({ timeout: MaxTimeout });
 		});
 
-		test(launchpadTitle, async ({ mcpClient }) => {
+		test(launchpadTitle, async ({ mcpClient, vscode }) => {
 			const { items, incomplete } = decodeLaunchpadItems(
 				await mcpClient.callTool('gitlens_launchpad', { directory: clone.path }),
 			);
 
 			// KEEP: booleans only — a failure must not print the account's other items into the public CI log
 			const item = items.find(i => i.url === prUrl);
+			if (item == null && repository === azureDevOpsTestRepository) {
+				const lines = await missingAzureLaunchpadItemDiagnosis(vscode, mcpClient, clone.path!, prUrl, items);
+				console.log(`[5106-${integration}] Launchpad diagnosis:\n${lines.join('\n')}`);
+			}
 			expect(
 				item != null,
 				incomplete

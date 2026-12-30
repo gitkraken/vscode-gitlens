@@ -24,6 +24,8 @@ import { randomUUID } from 'node:crypto';
 import * as process from 'node:process';
 import type { FrameLocator } from '@playwright/test';
 import type { GitLensPage } from '../pageObjects/gitLensPage.js';
+import type { DiagnosisStep } from './signedInDiagnosis.js';
+import { describeIntegrationRows, integrationSyncDiagnosis, localTime, runDiagnosis } from './signedInDiagnosis.js';
 import type { VSCodeEvaluator } from './vscodeEvaluator.js';
 
 export const signInSecretEnv = 'GK_E2E_ACCESS_TOKEN_COOKIE';
@@ -64,6 +66,11 @@ export interface SignInOptions {
 	requiredIntegrations?: string[];
 	/** Simulates Pro when the plan locks a required provider; the spec must end the simulation. */
 	simulateProIfLocked?: boolean;
+}
+
+export interface SignInDiagnosisContext {
+	logFiles: () => string[] | undefined;
+	deadline: number;
 }
 
 /**
@@ -123,6 +130,7 @@ export async function signInToGitKraken(
 	evaluate: VSCodeEvaluator['evaluate'],
 	gitlens: GitLensPage,
 	options?: SignInOptions,
+	diagnosis?: SignInDiagnosisContext,
 ): Promise<void> {
 	// Trimmed: a stored secret often carries a trailing newline, which would break the cookie header
 	const cookie = process.env[signInSecretEnv]?.trim();
@@ -160,6 +168,7 @@ export async function signInToGitKraken(
 
 	// Signing in opens GitLens Settings -> Account by itself
 	const settings = await gitlens.getGitLensWebview('GitLens Settings', 'webviewPanel', 60_000);
+	let missing: string | undefined;
 	try {
 		if (settings == null) throw new Error('GitLens Settings did not open after the sign-in deep link');
 
@@ -189,12 +198,18 @@ export async function signInToGitKraken(
 				await gitlens.startSubscriptionSimulation();
 				connected = await isConnected();
 			}
-			if (!connected) throw new Error(`${name} is not connected on the test account`);
+			if (!connected) {
+				missing = name;
+				throw new Error(`${name} is not connected on the test account`);
+			}
 		}
 		log(`integrations connected after ${Date.now() - delivered} ms: ${required.join(', ')}`);
 	} catch (ex) {
 		const words = settings == null ? ['<no GitLens Settings webview>'] : await settingsStateWords(settings);
 		log(`sign-in FAILED — settings state: ${JSON.stringify(words)}`);
+		if (diagnosis != null) {
+			await logSignInDiagnosis(evaluate, gitlens, settings, missing, diagnosis);
+		}
 		throw ex;
 	}
 
@@ -216,6 +231,72 @@ export async function lockedByPlan(settings: FrameLocator, name: string): Promis
 
 function log(message: string): void {
 	console.log(`[gk-sign-in] ${message}`);
+}
+
+const maxDiagnosisTime = 30_000;
+
+async function logSignInDiagnosis(
+	evaluate: VSCodeEvaluator['evaluate'],
+	gitlens: GitLensPage,
+	settings: FrameLocator | null,
+	missing: string | undefined,
+	{ logFiles, deadline }: SignInDiagnosisContext,
+): Promise<void> {
+	const failedAt = localTime();
+	const steps: DiagnosisStep[] = [
+		{ label: 'integration sync in the GitLens log', run: () => integrationSyncDiagnosis(logFiles()) },
+	];
+	if (settings != null && missing != null) {
+		steps.unshift({ label: 'page when the wait ended', limit: 3000, run: () => integrationRows(settings) });
+		steps.push(
+			{ label: 'same page before closing it', limit: 3000, run: () => integrationRows(settings) },
+			{ label: 'newly opened page', run: () => reopenedIntegrationRows(evaluate, gitlens, settings, missing) },
+		);
+	}
+
+	const lines = await runDiagnosis(steps, Math.min(maxDiagnosisTime, deadline - Date.now()));
+	log(`diagnosis, failed at ${failedAt}:\n${lines.join('\n')}`);
+}
+
+async function integrationRows(settings: FrameLocator): Promise<string> {
+	const rows = await settings.locator('li.row').evaluateAll(elements =>
+		elements.map(el => ({
+			name: el.querySelector('.row__title > span')?.textContent?.trim() ?? '',
+			connected: el.classList.contains('row--connected'),
+			locked: el.textContent?.includes('Unlock with Pro') ?? false,
+		})),
+	);
+	return describeIntegrationRows(rows);
+}
+
+async function reopenedIntegrationRows(
+	evaluate: VSCodeEvaluator['evaluate'],
+	gitlens: GitLensPage,
+	settings: FrameLocator,
+	missing: string,
+): Promise<string[]> {
+	await gitlens.closeAllEditors();
+	await settings.locator('body').waitFor({ state: 'detached', timeout: 5000 });
+	await evaluate(async vscode => {
+		await vscode.commands.executeCommand('gitlens.showSettingsPage!integrations');
+	});
+	const reopened = await gitlens.getGitLensWebview('GitLens Settings', 'webviewPanel', 10_000);
+	if (reopened == null) return ['<the page did not open>'];
+
+	await reopened.locator('li.row').first().waitFor({ state: 'attached', timeout: 10_000 });
+	const first = await integrationRows(reopened);
+	const appeared = await reopened
+		.getByText(`Manage ${missing}`, { exact: true })
+		.first()
+		.waitFor({ state: 'attached', timeout: 3000 })
+		.then(
+			() => true,
+			() => false,
+		);
+	return [
+		`at ${localTime()}: ${first}`,
+		`${missing} ${appeared ? 'is connected on it' : 'did not show as connected on it within 3 s'}`,
+	];
 }
 
 function sessionCookieName(env: GkEnvironment): string {

@@ -425,6 +425,15 @@ export class GitLensPage extends VSCodePage {
 	// Webviews
 	// ============================================================================
 
+	async reloadLaunchpad(): Promise<boolean> {
+		const command = 'gitlens.views.launchpad.refresh';
+		if (!(await this.waitForCommand(command, ShortTimeout))) return false;
+
+		// KEEP: `runCommands` returns nothing — the command itself returns the account's Launchpad items
+		await this.executeCommand('runCommands', { commands: [command] });
+		return true;
+	}
+
 	async getRebaseWebview(): Promise<FrameLocator | null> {
 		return this.getGitLensWebview('Interactive Rebase', 'customEditor');
 	}

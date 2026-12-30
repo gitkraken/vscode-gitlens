@@ -468,6 +468,7 @@ export const test = base.extend<BaseFixtures, WorkerFixtures>({
 	// vscode launches VS Code with GitLens extension (shared per worker)
 	vscode: [
 		async ({ vscodeOptions, editorId, editorExecutablePath }, use) => {
+			const setupStarted = Date.now();
 			// Ensure the E2E runner is built (handles VS Code extension skipping globalSetup)
 			ensureRunnerBuilt();
 
@@ -722,6 +723,11 @@ export const test = base.extend<BaseFixtures, WorkerFixtures>({
 						evaluate,
 						gitlens,
 						vscodeOptions.signIn === true ? undefined : vscodeOptions.signIn,
+						{
+							logFiles: () => gitlensLogFiles(options.args),
+							// KEEP: below this fixture's own timeout, which would replace the sign-in error
+							deadline: setupStarted + 160_000,
+						},
 					);
 				}
 
