@@ -1188,6 +1188,7 @@ export type CoreConfig = {
 		readonly enableCommitSigning: boolean;
 		readonly enableSmartCommit: boolean;
 		readonly fetchOnPull: boolean;
+		readonly ignoredRepositories: string[];
 		readonly path: string | string[] | null;
 		readonly pullTags: boolean;
 		readonly repositoryScanIgnoredFolders: string[];
