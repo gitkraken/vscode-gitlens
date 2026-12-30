@@ -283,6 +283,7 @@ import type {
 	IssueSubscriptionResult,
 	IssueSubscriptionWriteOptions,
 	IssueSubscriptionWriteResult,
+	IssueTransferFailure,
 	IssueTransferOptions,
 	IssueTransferPrepareOptions,
 	IssueTransferPrepareResult,
@@ -536,6 +537,14 @@ type IntegrationWriterFactories = {
 // SEE: GitHub settles a transfer asynchronously (about 20 s observed) and accepts a repeat meanwhile, leaving an
 // orphan copy; see packages/core/docs/integrations.md "GitHub.com issue transfers".
 const transferGuardMs = 10 * 60 * 1000;
+type TransferHold = {
+	connectionId: string;
+	proof: string;
+	login: string;
+	issue: IssueRelationshipReceipt | undefined;
+	verified: boolean;
+	at: number;
+};
 
 export class IntegrationService implements Disposable, IntegrationManager, RepositoryResolutionContext {
 	get onDidChange(): Event<ConfiguredIntegrationsChangeEvent> {
@@ -3101,17 +3110,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		);
 	}
 
-	private readonly transferredIssues = new Map<
-		string,
-		{
-			connectionId: string;
-			proof: string;
-			login: string;
-			issue: IssueRelationshipReceipt | undefined;
-			verified: boolean;
-			at: number;
-		}
-	>();
+	private readonly transferredIssues = new Map<string, TransferHold>();
 
 	writeIssueTransfer(
 		options: IssueTransferWriteOptions,
@@ -3131,8 +3130,9 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 				};
 				const notSent = { ok: false, mutationDispatched: false, outcome: 'not-sent' } as const;
 				let refusal: IssueTransferWriteResult | undefined;
-				let claimed = false;
-				const claim = async (verify: () => Promise<boolean>) => {
+				let disclosure: Pick<IssueTransferFailure, 'detail' | 'url' | 'candidate'> | undefined;
+				let marker: TransferHold | undefined;
+				const claim = () => {
 					const now = Date.now();
 					for (const [node, entry] of this.transferredIssues) {
 						if (now - entry.at >= transferGuardMs) {
@@ -3142,42 +3142,34 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 					const held = this.transferredIssues.get(key);
 					if (held == null) {
-						claimed = true;
-						this.transferredIssues.set(key, {
-							...identity,
-							issue: undefined,
-							verified: false,
-							at: Number.POSITIVE_INFINITY,
-						});
+						marker = { ...identity, issue: undefined, verified: false, at: Number.POSITIVE_INFINITY };
+						this.transferredIssues.set(key, marker);
 						return undefined;
 					}
 
 					refusal = { ...notSent, reason: 'conflict' };
-					const own =
+					if (
 						held.connectionId === identity.connectionId &&
 						held.proof === identity.proof &&
-						held.login.toLowerCase() === identity.login.toLowerCase();
-					if (!own) return refusal;
-
-					if (!(await verify().catch(() => false))) {
-						refusal = { ...notSent, reason: 'no-connection' };
-					} else if (held.verified && held.issue != null) {
-						refusal = { ...refusal, detail: 'already-transferred', url: held.issue.url };
-					} else {
-						refusal = {
-							...refusal,
-							detail: 'transfer-suspected',
-							...(held.issue != null && { candidate: { ...held.issue } }),
-						};
+						held.login.toLowerCase() === identity.login.toLowerCase()
+					) {
+						disclosure =
+							held.verified && held.issue != null
+								? { detail: 'already-transferred', url: held.issue.url }
+								: {
+										detail: 'transfer-suspected',
+										...(held.issue != null && { candidate: { ...held.issue } }),
+									};
 					}
 					return refusal;
 				};
+				const claimed = () => marker != null && this.transferredIssues.get(key) === marker;
 
 				let result;
 				try {
 					result = await integration.writeIssueTransfer(input, isCurrent, captureCurrency, claim);
 				} catch (ex) {
-					if (claimed) {
+					if (claimed()) {
 						this.transferredIssues.set(key, {
 							...identity,
 							issue: undefined,
@@ -3188,10 +3180,15 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 					throw ex;
 				}
 
-				if (refusal != null && result !== refusal) {
-					return { ...notSent, reason: result.ok ? 'unknown' : result.reason };
+				if (refusal != null) {
+					if (result !== refusal) return { ...notSent, reason: result.ok ? 'unknown' : result.reason };
+					if (disclosure == null) return refusal;
+
+					return (await integration.verifyIssueSession(input, isCurrent))
+						? { ...refusal, ...disclosure }
+						: { ...notSent, reason: 'no-connection' };
 				}
-				if (!claimed) return result;
+				if (!claimed()) return result;
 
 				if (result.ok || result.outcome === 'unconfirmed') {
 					const issue = result.ok ? result.issue : result.candidate;

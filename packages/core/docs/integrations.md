@@ -1186,9 +1186,10 @@ updates within one second can share a timestamp. Ambiguous results block dispatc
   twin's `url` after a verified transfer and `transfer-suspected` while in flight or after an unconfirmed one,
   with the `candidate` when one is known; any other request, or one whose session cannot be verified, gets the
   bare `conflict` or `no-connection` without `url` or `candidate`. A transfer whose host currency callback throws
-  after dispatch keeps a receipt-free `transfer-suspected` entry, so it is never replayed. A lost answer is recovered only once the source address redirects to the
-  twin; otherwise the result is `unconfirmed` with the twin in `candidate`. Never retry an `unconfirmed`
-  transfer: reconcile it with `resolveTransferredIssue`.
+  after dispatch keeps a receipt-free `transfer-suspected` entry. The hold lives in one manager for ten minutes;
+  it is no replay guarantee across managers or restarts. A lost answer is recovered only once the source address
+  redirects to the twin; otherwise the result is `unconfirmed`, with the twin in `candidate` when the destination
+  search found one. Never retry an `unconfirmed` transfer: reconcile it with `resolveTransferredIssue`.
 - `resolveTransferredIssue` takes the connection and the old `issue` address and follows the single redirect GitHub
   keeps from a transferred issue, on the REST issue path of the same origin only. It returns `moved: true` with the
   issue's current receipt once GitHub has settled the transfer, `moved: false` with the issue itself while it still
