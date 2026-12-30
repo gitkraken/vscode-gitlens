@@ -616,6 +616,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		this._disposed = true;
 		this._integrations.forEach(i => i.dispose());
 		this._integrations.clear();
+		this.transferredIssues.clear();
 		this._disposable?.dispose();
 		// The facade (`createIntegrationManager`) hands us sole ownership of these, so disposing the manager
 		// must tear them down too — otherwise cached auth providers (+ their host session listeners) and the
@@ -3102,7 +3103,14 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 	private readonly transferredIssues = new Map<
 		string,
-		{ issue: IssueRelationshipReceipt | undefined; verified: boolean; at: number }
+		{
+			connectionId: string;
+			proof: string;
+			login: string;
+			issue: IssueRelationshipReceipt | undefined;
+			verified: boolean;
+			at: number;
+		}
 	>();
 
 	writeIssueTransfer(
@@ -3116,35 +3124,53 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			isIssueTransferWrite,
 			async (integration, input, isCurrent) => {
 				const key = input.issue.expectedNodeId;
+				const identity = {
+					connectionId: input.connectionId,
+					proof: input.expectedConnectionProof,
+					login: input.expectedLogin,
+				};
+				const notSent = { ok: false, mutationDispatched: false, outcome: 'not-sent' } as const;
 				let refusal: IssueTransferWriteResult | undefined;
 				let claimed = false;
-				const claim = () => {
-					const held = this.transferredIssues.get(key);
-					if (held != null && Date.now() - held.at < transferGuardMs) {
-						const refused = {
-							ok: false,
-							reason: 'conflict',
-							mutationDispatched: false,
-							outcome: 'not-sent',
-						} as const;
-						refusal =
-							held.verified && held.issue != null
-								? { ...refused, detail: 'already-transferred', url: held.issue.url }
-								: {
-										...refused,
-										detail: 'transfer-suspected',
-										...(held.issue != null && { candidate: held.issue }),
-									};
-						return refusal;
+				const claim = async (verify: () => Promise<boolean>) => {
+					const now = Date.now();
+					for (const [node, entry] of this.transferredIssues) {
+						if (now - entry.at >= transferGuardMs) {
+							this.transferredIssues.delete(node);
+						}
 					}
 
-					claimed = true;
-					this.transferredIssues.set(key, {
-						issue: undefined,
-						verified: false,
-						at: Number.POSITIVE_INFINITY,
-					});
-					return undefined;
+					const held = this.transferredIssues.get(key);
+					if (held == null) {
+						claimed = true;
+						this.transferredIssues.set(key, {
+							...identity,
+							issue: undefined,
+							verified: false,
+							at: Number.POSITIVE_INFINITY,
+						});
+						return undefined;
+					}
+
+					refusal = { ...notSent, reason: 'conflict' };
+					const own =
+						held.connectionId === identity.connectionId &&
+						held.proof === identity.proof &&
+						held.login.toLowerCase() === identity.login.toLowerCase();
+					if (!own) return refusal;
+
+					if (!(await verify().catch(() => false))) {
+						refusal = { ...notSent, reason: 'no-connection' };
+					} else if (held.verified && held.issue != null) {
+						refusal = { ...refusal, detail: 'already-transferred', url: held.issue.url };
+					} else {
+						refusal = {
+							...refusal,
+							detail: 'transfer-suspected',
+							...(held.issue != null && { candidate: { ...held.issue } }),
+						};
+					}
+					return refusal;
 				};
 
 				let result;
@@ -3152,24 +3178,26 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 					result = await integration.writeIssueTransfer(input, isCurrent, captureCurrency, claim);
 				} catch (ex) {
 					if (claimed) {
-						this.transferredIssues.delete(key);
+						this.transferredIssues.set(key, {
+							...identity,
+							issue: undefined,
+							verified: false,
+							at: Date.now(),
+						});
 					}
 					throw ex;
 				}
 
 				if (refusal != null && result !== refusal) {
-					return {
-						ok: false,
-						reason: result.ok ? 'unknown' : result.reason,
-						mutationDispatched: false,
-						outcome: 'not-sent',
-					};
+					return { ...notSent, reason: result.ok ? 'unknown' : result.reason };
 				}
 				if (!claimed) return result;
 
 				if (result.ok || result.outcome === 'unconfirmed') {
+					const issue = result.ok ? result.issue : result.candidate;
 					this.transferredIssues.set(key, {
-						issue: result.ok ? result.issue : result.candidate,
+						...identity,
+						issue: issue == null ? undefined : { ...issue },
 						verified: result.ok,
 						at: Date.now(),
 					});

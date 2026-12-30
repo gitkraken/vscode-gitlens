@@ -7,6 +7,11 @@ import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
 
 const selected = { providerId: GitCloudHostIntegrationId.GitHub, connectionId: 'selected', expectedLogin: 'viewer' };
+const second = { ...selected, connectionId: 'primary', expectedLogin: 'second' };
+const viewers = new Map([
+	['chosen', { id: 'U1', login: 'viewer' }],
+	['other', { id: 'U2', login: 'second' }],
+]);
 const issue = { owner: 'Corp', repo: 'planning', number: 7 };
 const destination = { owner: 'Corp', repo: 'archive' };
 const target = { ...selected, issue: issue, destination: destination };
@@ -43,7 +48,7 @@ async function setup() {
 	await store('selected', 'chosen');
 	const manager = createIntegrationManager(runtime);
 	const state = {
-		viewer: { id: 'U1', login: 'Viewer' },
+		login: undefined as string | undefined,
 		repoId: 'R1',
 		destinationId: 'R2',
 		issueId: 'I7',
@@ -93,12 +98,18 @@ async function setup() {
 			repository: { id: state.destinationId, name: 'archive', owner: { login: 'Corp' } },
 			timelineItems: transferredFrom(state.repoId),
 		};
+	const viewerOf = (authorization: string | null, scheme: string) => {
+		const token = authorization?.startsWith(`${scheme} `) ? authorization.slice(scheme.length + 1) : undefined;
+		const viewer = token === undefined ? undefined : viewers.get(token);
+		assert.ok(viewer, `unexpected authorization ${authorization}`);
+		return state.login === undefined ? viewer : { ...viewer, login: state.login };
+	};
 	const fetch = async (endpoint: unknown, init: RequestInit | undefined, mutation: boolean) => {
 		state.calls++;
 		const rest = state.rest.get(String(endpoint));
 		if (rest != null) {
 			assert.equal(init?.method, 'GET');
-			assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer chosen');
+			viewerOf(new Headers(init?.headers).get('authorization'), 'Bearer');
 			assert.equal(init?.redirect, rest.redirect);
 			return Response.json(rest.body ?? null, {
 				status: rest.status,
@@ -113,9 +124,9 @@ async function setup() {
 			variables: Record<string, unknown>;
 		};
 		const login = query.startsWith('query WriteViewer');
-		assert.equal(new Headers(init.headers).get('authorization'), login ? 'token chosen' : 'Bearer chosen');
+		const viewer = viewerOf(new Headers(init.headers).get('authorization'), login ? 'token' : 'Bearer');
 		assert.equal(mutation, query.startsWith('mutation'));
-		if (login) return Response.json({ data: { viewer: { login: 'viewer' } } });
+		if (login) return Response.json({ data: { viewer: { login: viewer.login } } });
 
 		if (query.startsWith('mutation')) {
 			assert.equal(init.redirect, 'error');
@@ -136,7 +147,7 @@ async function setup() {
 
 		if (query.startsWith('query VerifyIssueTransfer')) {
 			assert.equal(variables.id, state.moved?.id);
-			return Response.json({ data: { viewer: { id: state.viewer.id }, node: movedNode() } });
+			return Response.json({ data: { viewer: { id: viewer.id }, node: movedNode() } });
 		}
 
 		assert.match(query, /^query GetIssueTransfer/);
@@ -166,7 +177,7 @@ async function setup() {
 		return Response.json(
 			{
 				data: {
-					viewer: state.viewer,
+					viewer: viewer,
 					repository: { ...repository(state.repoId, issue.repo, {}), issue: state.missing ? null : found },
 					destination: {
 						...repository(state.destinationId, 'archive', {
@@ -212,17 +223,25 @@ async function setup() {
 			issue: { ...issue, expectedNodeId: 'I7' },
 			issueRepositoryId: 'R1',
 			destination: { ...destination, expectedNodeId: 'R2' },
-			viewerId: 'U1',
+			viewerId: input.connectionId === 'primary' ? 'U2' : 'U1',
 		});
 		assert.deepEqual(result.blockers, []);
 		assert.deepEqual(result.capabilities, { transfer: 'allowed' });
 		assert.equal(result.transferredTo, null);
 		assert.ok(!JSON.stringify(result).includes(proof));
-		assert.ok(!JSON.stringify(result).includes('selected'));
-		return { ...selected, ...result.plan, expectedConnectionProof: proof };
+		assert.ok(!JSON.stringify(result).includes(input.connectionId));
+		const { providerId, connectionId, expectedLogin } = input;
+		return {
+			providerId: providerId,
+			connectionId: connectionId,
+			expectedLogin: expectedLogin,
+			...result.plan,
+			expectedConnectionProof: proof,
+		};
 	}
 	return {
 		manager: manager,
+		runtime: runtime,
 		prepare: prepare,
 		settle: settle,
 		state: state,
@@ -375,33 +394,45 @@ suite('IntegrationManager GitHub issue transfers', () => {
 		}
 	});
 
-	test('names the held twin only to a request that passes the dispatch checks', async () => {
+	test('names the held twin only to the account that transferred it, after the dispatch checks', async () => {
 		const verified = await setup();
 		try {
 			const plan = await verified.prepare();
-			assert.ok((await verified.manager.writeIssueTransfer(plan)).ok);
+			const other = await verified.prepare({ ...target, ...second });
+			const result = await verified.manager.writeIssueTransfer(plan);
+			assert.ok(result.ok);
 			const calls = verified.state.calls;
 			for (const change of [
 				{ expectedConnectionProof: 'stale' },
 				{ connectionId: 'primary' },
 				{ expectedLogin: 'other' },
+				{
+					expectedLogin: 'second',
+					connectionId: 'primary',
+					expectedConnectionProof: other.expectedConnectionProof,
+				},
 			] as const) {
 				assert.deepEqual(
 					await verified.manager.writeIssueTransfer({ ...plan, ...change }),
-					{ ...notSent, reason: 'no-connection' },
+					{
+						...notSent,
+						reason:
+							'expectedLogin' in change && change.expectedLogin === 'second'
+								? 'conflict'
+								: 'no-connection',
+					},
 					JSON.stringify(change),
 				);
 			}
+			assert.deepEqual(await verified.manager.writeIssueTransfer(other), { ...notSent, reason: 'conflict' });
 			assert.deepEqual(await verified.manager.writeIssueTransfer(plan, () => false), {
 				...notSent,
 				reason: 'no-connection',
 			});
-			assert.deepEqual(await verified.manager.writeIssueTransfer(plan), {
-				...notSent,
-				reason: 'conflict',
-				detail: 'already-transferred',
-				url: movedUrl,
-			});
+			const refused = await verified.manager.writeIssueTransfer(plan);
+			assert.deepEqual(refused, { ...notSent, reason: 'conflict', detail: 'already-transferred', url: movedUrl });
+			result.issue.url = 'https://github.com/Corp/archive/issues/99';
+			assert.deepEqual(await verified.manager.writeIssueTransfer(plan), refused);
 			assert.equal(verified.writes.length, 1);
 			assert.ok(verified.state.calls > calls);
 		} finally {
@@ -413,9 +444,10 @@ suite('IntegrationManager GitHub issue transfers', () => {
 			suspected.state.failMutation = true;
 			suspected.state.orphan = true;
 			const plan = await suspected.prepare();
+			const other = await suspected.prepare({ ...target, ...second });
 			suspected.settle(false);
 			const lost = await suspected.manager.writeIssueTransfer(plan);
-			assert.ok(!lost.ok && lost.outcome === 'unconfirmed');
+			assert.ok(!lost.ok && lost.outcome === 'unconfirmed' && lost.candidate != null);
 			assert.deepEqual(
 				await suspected.manager.writeIssueTransfer({ ...plan, expectedConnectionProof: 'stale' }),
 				{
@@ -423,10 +455,21 @@ suite('IntegrationManager GitHub issue transfers', () => {
 					reason: 'no-connection',
 				},
 			);
+			assert.deepEqual(await suspected.manager.writeIssueTransfer(other), { ...notSent, reason: 'conflict' });
 			assert.deepEqual(await suspected.manager.writeIssueTransfer(plan, () => false), {
 				...notSent,
 				reason: 'no-connection',
 			});
+			const refused = await suspected.manager.writeIssueTransfer(plan);
+			assert.deepEqual(refused, {
+				...notSent,
+				reason: 'conflict',
+				detail: 'transfer-suspected',
+				candidate: receipt,
+			});
+			lost.candidate.title = 'Changed';
+			assert.ok(!refused.ok && refused.candidate != null);
+			refused.candidate.title = 'Changed';
 			assert.deepEqual(await suspected.manager.writeIssueTransfer(plan), {
 				...notSent,
 				reason: 'conflict',
@@ -436,6 +479,95 @@ suite('IntegrationManager GitHub issue transfers', () => {
 			assert.equal(suspected.writes.length, 1);
 		} finally {
 			suspected.dispose();
+		}
+	});
+
+	test('never names the held twin when a session lookup fails at any step of the repeat', async () => {
+		const ctx = await setup();
+		try {
+			const plan = await ctx.prepare();
+			assert.ok((await ctx.manager.writeIssueTransfer(plan)).ok);
+			const storage = ctx.runtime.storage;
+			const getSecret = storage.getSecret;
+			let lookups = 0;
+			let failAt = Number.POSITIVE_INFINITY;
+			storage.getSecret = async key => {
+				lookups++;
+				if (lookups === failAt) throw new Error('lookup failed');
+
+				return getSecret(key);
+			};
+			const refused = await ctx.manager.writeIssueTransfer(plan);
+			assert.deepEqual(refused, { ...notSent, reason: 'conflict', detail: 'already-transferred', url: movedUrl });
+			const steps = lookups;
+			assert.ok(steps > 0);
+			for (let step = 1; step <= steps; step++) {
+				lookups = 0;
+				failAt = step;
+				const result = await ctx.manager.writeIssueTransfer(plan);
+				assert.ok(!result.ok && result.outcome === 'not-sent', `lookup ${step} of ${steps}`);
+				assert.ok(['no-connection', 'unknown'].includes(result.reason), `lookup ${step} of ${steps}`);
+				assert.deepEqual(Object.keys(result).sort(), ['mutationDispatched', 'ok', 'outcome', 'reason']);
+			}
+			lookups = 0;
+			failAt = Number.POSITIVE_INFINITY;
+			assert.deepEqual(await ctx.manager.writeIssueTransfer(plan), refused);
+			assert.equal(ctx.writes.length, 1);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('keeps a receipt-free hold when the host currency callback throws after dispatch', async () => {
+		const ctx = await setup();
+		try {
+			const plan = await ctx.prepare();
+			const host = () => {
+				if (ctx.writes.length > 0) throw new Error('host gone');
+
+				return true;
+			};
+			await assert.rejects(ctx.manager.writeIssueTransfer(plan, host), /host gone/);
+			assert.equal(ctx.writes.length, 1);
+			assert.deepEqual(await ctx.manager.writeIssueTransfer(plan), {
+				...notSent,
+				reason: 'conflict',
+				detail: 'transfer-suspected',
+			});
+			assert.equal(ctx.writes.length, 1);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('releases the hold after ten minutes and answers from GitHub again', async () => {
+		const ctx = await setup();
+		const now = Date.now;
+		try {
+			const plan = await ctx.prepare();
+			assert.ok((await ctx.manager.writeIssueTransfer(plan)).ok);
+			ctx.settle(true);
+			let calls = ctx.state.calls;
+			assert.deepEqual(await ctx.manager.writeIssueTransfer(plan), {
+				...notSent,
+				reason: 'conflict',
+				detail: 'already-transferred',
+				url: movedUrl,
+			});
+			assert.equal(ctx.state.calls, calls + 1);
+			Date.now = () => now() + 10 * 60 * 1000;
+			calls = ctx.state.calls;
+			assert.deepEqual(await ctx.manager.writeIssueTransfer(plan), {
+				...notSent,
+				reason: 'conflict',
+				detail: 'already-transferred',
+				url: movedUrl,
+			});
+			assert.ok(ctx.state.calls > calls + 1);
+			assert.equal(ctx.writes.length, 1);
+		} finally {
+			Date.now = now;
+			ctx.dispose();
 		}
 	});
 
@@ -548,6 +680,33 @@ suite('IntegrationManager GitHub issue transfers', () => {
 		} finally {
 			ctx.dispose();
 		}
+
+		const planned = await setup();
+		try {
+			const plan = await planned.prepare();
+			planned.state.missing = true;
+			assert.deepEqual(await planned.manager.writeIssueTransfer(plan), { ...notSent, reason: 'not-found' });
+			planned.state.missing = false;
+			planned.state.pr = true;
+			const pull = await planned.manager.writeIssueTransfer(plan);
+			assert.ok(!pull.ok && pull.outcome === 'not-sent');
+			planned.state.pr = false;
+			planned.state.destinationId = 'R1';
+			const sameRepo = await planned.manager.writeIssueTransfer({
+				...plan,
+				destination: { ...plan.destination, expectedNodeId: 'R1' },
+			});
+			assert.ok(!sameRepo.ok && sameRepo.outcome === 'not-sent');
+			assert.deepEqual(sameRepo.blockers, ['same-repository']);
+			planned.state.destinationId = 'R2';
+			planned.state.destinationOwner = 'O2';
+			const otherOwner = await planned.manager.writeIssueTransfer(plan);
+			assert.ok(!otherOwner.ok && otherOwner.outcome === 'not-sent');
+			assert.deepEqual(otherOwner.blockers, ['different-owner']);
+			assert.deepEqual(planned.writes, []);
+		} finally {
+			planned.dispose();
+		}
 	});
 
 	test('binds provider, credential, session, viewer, repositories and issue before dispatch', async () => {
@@ -590,7 +749,7 @@ suite('IntegrationManager GitHub issue transfers', () => {
 			assert.ok(result.ok);
 			assert.equal(result.previous.number, 7);
 			assert.deepEqual(ctx.writes, [{ issueId: 'I7', repositoryId: 'R2', createLabelsIfMissing: false }]);
-			ctx.state.viewer.login = 'different';
+			ctx.state.login = 'different';
 			ctx.state.missing = false;
 			ctx.state.moved = null;
 			assert.deepEqual(await ctx.manager.getIssueTransfer(target), { ok: false, reason: 'no-connection' });

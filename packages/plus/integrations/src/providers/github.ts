@@ -2516,14 +2516,19 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		options: IssueTransferWriteOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
-		claim?: () => IssueTransferWriteResult | undefined,
+		claim?: (verify: () => Promise<boolean>) => Promise<IssueTransferWriteResult | undefined>,
 	): Promise<IssueTransferWriteResult> {
 		return this.withViewerIssueSession(
 			options,
 			true,
 			isHostSessionCurrent,
 			captureCurrency,
-			async (api, credentials) => claim?.() ?? api.writeIssueTransfer(options, credentials),
+			async (api, credentials) =>
+				(await claim?.(
+					async () =>
+						(await credentials.isSessionCurrent?.()) === true &&
+						credentials.isSessionCurrentNow?.() === true,
+				)) ?? api.writeIssueTransfer(options, credentials),
 		);
 	}
 

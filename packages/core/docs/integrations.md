@@ -1161,7 +1161,7 @@ updates within one second can share a timestamp. Ambiguous results block dispatc
   canonical issue, viewer, both repositories (node ID, owner ID, visibility, issues enabled, archived, locked), the
   GitHub rules a transfer would break in `blockers` (same repository, different owner, private to public, issues
   disabled, archived or locked repositories) and a `transfer` capability that is `allowed` only for a verified
-  write role and `repo` scope on both repositories. A destination name that resolves to another canonical
+  write role and `repo` scope on both repositories (`public_repo` suffices when both are public). A destination name that resolves to another canonical
   repository is `conflict` with `destination-moved`; a missing one is `not-found` with `destination-not-found`.
   Pull requests are excluded.
 - `transferredTo` names an issue the destination already holds for this one, matched by title and creation time
@@ -1180,11 +1180,13 @@ updates within one second can share a timestamp. Ambiguous results block dispatc
   The transferred issue has a **new node ID, number and URL**; `previous` keeps the source receipt. GitHub copies
   comments, assignees, reactions, labels present in the destination by name and a milestone matching by name and
   due date a few seconds later; repository pins and labels missing in the destination are dropped. Within one
-  manager a second transfer of the same source node, in flight or confirmed in the last ten minutes, returns
-  `conflict` without dispatch: `already-transferred` after a verified transfer, `transfer-suspected` with the
-  `candidate` after an unconfirmed one. That refusal names the twin only to a request that passes the same
-  connection, proof, account, viewer and host currency checks as a dispatch; any other request gets the plain
-  failure without `url` or `candidate`. A lost answer is recovered only once the source address redirects to the
+  manager a second transfer of the same source node, in flight or settled in the last ten minutes, returns
+  `conflict` without dispatch. The connection, credential and viewer that transferred it learn, after passing the
+  same connection, proof, account, viewer and host currency checks as a dispatch, `already-transferred` with the
+  twin's `url` after a verified transfer and `transfer-suspected` while in flight or after an unconfirmed one,
+  with the `candidate` when one is known; any other request, or one whose session cannot be verified, gets the
+  bare `conflict` or `no-connection` without `url` or `candidate`. A transfer whose host currency callback throws
+  after dispatch keeps a receipt-free `transfer-suspected` entry, so it is never replayed. A lost answer is recovered only once the source address redirects to the
   twin; otherwise the result is `unconfirmed` with the twin in `candidate`. Never retry an `unconfirmed`
   transfer: reconcile it with `resolveTransferredIssue`.
 - `resolveTransferredIssue` takes the connection and the old `issue` address and follows the single redirect GitHub
