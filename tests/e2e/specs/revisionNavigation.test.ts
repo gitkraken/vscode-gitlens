@@ -66,6 +66,8 @@ async function getOpenDiff(vscode: VSCodeInstance) {
 			sha: refs?.modified ?? 'working file',
 			text: await vscode.gitlens.getActiveEditorText(),
 		},
+		// KEEP: read last, or the previous diff's value could be paired with the new diff's refs
+		loaded: await vscode.gitlens.isActiveDiffLoaded(),
 	};
 }
 
@@ -128,7 +130,7 @@ test.describe('Revision navigation', () => {
 					timeout: MaxTimeout,
 					message: `Previous Revision, step ${step + 1}`,
 				})
-				.toEqual(expected);
+				.toEqual({ ...expected, loaded: true });
 		}
 
 		for (const [step, expected] of [
@@ -141,7 +143,7 @@ test.describe('Revision navigation', () => {
 			await vscode.gitlens.executeCommand('gitlens.diffWithNext');
 			await expect
 				.poll(() => getOpenDiff(vscode), { timeout: MaxTimeout, message: `Next Revision, step ${step + 1}` })
-				.toEqual(expected);
+				.toEqual({ ...expected, loaded: true });
 		}
 	});
 });
