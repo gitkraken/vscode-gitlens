@@ -11,6 +11,7 @@ import type { ConnectionStateChangeEvent, IntegrationResult } from '@gitlens/int
 import type { Deferred } from '@gitlens/utils/promise.js';
 import { defer } from '@gitlens/utils/promise.js';
 import type { Container } from '../../../container.js';
+import { configuration } from '../../../system/-webview/configuration.js';
 import { LaunchpadIndicator } from '../launchpadIndicator.js';
 import { LaunchpadProvider } from '../launchpadProvider.js';
 
@@ -72,6 +73,12 @@ suite('Launchpad reload on integration connection', () => {
 			toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
 			shouldClearNativeTimers: true,
 		});
+
+		const getConfiguration = sandbox.stub(configuration, 'get') as sinon.SinonStub;
+		getConfiguration.callThrough();
+		getConfiguration.withArgs('launchpad.indicator.polling.enabled').returns(true);
+		getConfiguration.withArgs('launchpad.indicator.polling.interval').returns(30);
+		getConfiguration.withArgs('launchpad.ignoredRepositories').returns([]);
 
 		connected = [];
 		loads = [];
