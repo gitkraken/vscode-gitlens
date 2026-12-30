@@ -140,6 +140,9 @@ export function isValidGitHubIssueMutation(input: GitHubIssueMutation): boolean 
 					? isIssueTitle(input.title)
 					: typeof input.template?.id === 'string' &&
 						/^[a-f0-9]{64}$/.test(input.template.id) &&
+						(input.template.expectedViewerId === undefined ||
+							(typeof input.template.expectedViewerId === 'string' &&
+								input.template.expectedViewerId.trim().length > 0)) &&
 						isIssueTitle(input.template.reviewedTitle) &&
 						typeof input.template.reviewedBody === 'string' &&
 						(input.title === undefined || isIssueTitle(input.title)))

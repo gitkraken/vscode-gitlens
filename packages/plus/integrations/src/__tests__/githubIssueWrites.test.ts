@@ -1015,6 +1015,15 @@ suite('GitHub.com issue templates', () => {
 				action: 'create',
 				template: { id: template.id, reviewedTitle: 'Example', reviewedBody: 'Body' },
 			} as const;
+			const beforeInvalid = calls.length;
+			assert.deepEqual(
+				await manager.writeIssue({
+					...create,
+					template: { ...create.template, expectedViewerId: '  ' },
+				}),
+				{ ok: false, reason: 'invalid-input' },
+			);
+			assert.equal(calls.length, beforeInvalid);
 			assert.deepEqual(
 				await manager.writeIssue({
 					...create,

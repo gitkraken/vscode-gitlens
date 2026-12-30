@@ -1381,7 +1381,9 @@ dispatch. The template ID already binds the repository. Keep both node IDs out o
   Labels, assignees and issue types are never applied by this operation.
 
 Pass the same selection to `writeIssue` with `action: 'create'`, the original explicit arguments and
-`template: { id, reviewedTitle, reviewedBody }`. Both methods accept a second argument that returns
+`template: { id, expectedViewerId: viewerId, reviewedTitle, reviewedBody }`. If the supplied viewer ID
+no longer matches, the write returns `no-connection` with `mutationDispatched: false`.
+Both methods accept a second argument that returns
 whether the host selection is current for this template operation. Core reads the template again and
 rejects missing IDs or changed effective content before creating. Use the returned GitHub snapshot.
 If the result is `unknown` without `mutationDispatched: false`, reconcile on GitHub before retrying.
