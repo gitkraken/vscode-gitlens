@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.107.0] - 2026-12-30
+
 ### Added
 
 - Adds GitHub.com issue transfer eligibility, per-rule blockers, a verified transfer to another repository of the same owner that returns the issue's new canonical node, number and URL, and a resolver that follows the redirect GitHub keeps from a transferred issue's old address ([#6305](https://github.com/gitkraken/vscode-gitlens/issues/6305))
@@ -2049,7 +2051,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.106.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.107.0...core
+[0.107.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.106.0..releases/core/v0.107.0
 [0.106.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.105.0..releases/core/v0.106.0
 [0.105.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.104.1..releases/core/v0.105.0
 [0.104.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.104.0..releases/core/v0.104.1
