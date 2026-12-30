@@ -434,6 +434,21 @@ export class VSCodePage {
 		});
 	}
 
+	// KEEP: require the original side too — while the diff of an open file loads, the active editor can still be the file's own
+	async isActiveDiffLoaded(): Promise<boolean> {
+		return this.evaluate(vscode => {
+			const { activeTextEditor, tabGroups, visibleTextEditors } = vscode.window;
+			const input = tabGroups.activeTabGroup.activeTab?.input as { original?: Uri; modified?: Uri } | undefined;
+			if (input?.original == null || input.modified == null) return false;
+
+			const original = input.original.toString();
+			return (
+				activeTextEditor?.document.uri.toString() === input.modified.toString() &&
+				visibleTextEditors.some(e => e.document.uri.toString() === original)
+			);
+		});
+	}
+
 	async getActiveTabLabel(): Promise<string | undefined> {
 		return this.evaluate(vscode => vscode.window.tabGroups.activeTabGroup.activeTab?.label);
 	}

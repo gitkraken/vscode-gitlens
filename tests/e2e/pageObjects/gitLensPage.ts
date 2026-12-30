@@ -3,6 +3,7 @@ import { expect } from '@playwright/test';
 import type { AccountStatus, SimulationState } from '../../../src/plus/gk/__debug__accountDebug.js';
 import { MaxTimeout, ShortTimeout } from '../timeouts.js';
 import { CommitGraph } from './gitlens/graph.js';
+import { RebaseEditor } from './gitlens/rebaseEditor.js';
 import { VSCodePage } from './vscodePage.js';
 
 export type FileAnnotationGlyph = { lineNumber: number; line: string; decoration: string; fill: string };
@@ -14,6 +15,7 @@ export type GitLensWebviewPurpose = 'webviewView' | 'webviewPanel' | 'customEdit
  */
 export class GitLensPage extends VSCodePage {
 	readonly graph = new CommitGraph(this);
+	readonly rebaseEditor = new RebaseEditor(this);
 
 	async isActivated(): Promise<boolean> {
 		return this.gitlensTab.isVisible();
@@ -433,10 +435,6 @@ export class GitLensPage extends VSCodePage {
 		// KEEP: `runCommands` returns nothing — the command itself returns the account's Launchpad items
 		await this.executeCommand('runCommands', { commands: [command] });
 		return true;
-	}
-
-	async getRebaseWebview(): Promise<FrameLocator | null> {
-		return this.getGitLensWebview('Interactive Rebase', 'customEditor');
 	}
 
 	async showSettingsAccount(timeout = MaxTimeout * 3): Promise<FrameLocator | null> {
