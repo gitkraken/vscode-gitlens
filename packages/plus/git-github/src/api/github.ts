@@ -120,6 +120,8 @@ import {
 	toGitHubIssueSearchSlideQualifier,
 	toGitHubIssueSortQualifier,
 } from './issueSearchQuery.js';
+import type { GitHubIssueTemplatesResult } from './issueTemplates.js';
+import { readGitHubIssueTemplates } from './issueTemplates.js';
 import type {
 	GitHubIssueAddress,
 	GitHubIssueAssigneeTarget,
@@ -3987,6 +3989,19 @@ export class GitHubApi {
 			input,
 			ids,
 		);
+	}
+
+	async getIssueTemplates(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		input: { owner: string; repo: string },
+		onUnauthorized: () => void,
+	): Promise<GitHubIssueTemplatesResult> {
+		const result = await readGitHubIssueTemplates(
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			input,
+		);
+		return 'catalog' in result ? result.catalog : result;
 	}
 
 	async mutateIssue(

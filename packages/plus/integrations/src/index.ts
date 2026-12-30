@@ -39,6 +39,7 @@ export type {
 	GetAutolinkReferencesOptions,
 	IntegrationManager,
 	IssueDeleteOptions,
+	GitHubIssueTemplatesOptions,
 	IssueWriteOptions,
 	IssueWriteTargetOptions,
 	IssueWriteTargetResult,
@@ -405,6 +406,11 @@ export type {
 	IssueSubscriptionWriteOptions,
 	IssueSubscriptionWriteResult,
 } from './models/issueRelationships.js';
+export type {
+	GitHubIssueTemplate,
+	GitHubIssueTemplatesResult,
+	GitHubIssueTemplateSelection,
+} from '@gitlens/git-github/api/issueTemplates.js';
 export type { IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 export type {
 	PullRequestCreateCapabilityResult,

@@ -1,4 +1,5 @@
 import type { GitHubApi } from '@gitlens/git-github/api/github.js';
+import type { GitHubIssueTemplatesResult } from '@gitlens/git-github/api/issueTemplates.js';
 import type { GitHubIssueDelete, GitHubIssueWrite, IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 import type {
 	GitHubPullRequestReviewRequestOptionsQuery,
@@ -322,6 +323,7 @@ type IssueWriteConnection = WriteConnection & {
 	expectedLogin?: string;
 };
 
+export type GitHubIssueTemplatesOptions = WriteConnection & { expectedLogin: string; owner: string; repo: string };
 export type IssueWriteOptions = IssueWriteConnection & GitHubIssueWrite;
 /**
  * `intent: 'delete'` also requires that the connection may delete the issue, so a host can refuse before asking
@@ -1961,7 +1963,11 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueTypeResult>;
-	writeIssue(options: IssueWriteOptions): Promise<IssueWriteResult>;
+	listGitHubIssueTemplates(
+		options: GitHubIssueTemplatesOptions,
+		isHostSessionCurrent?: () => boolean,
+	): Promise<GitHubIssueTemplatesResult>;
+	writeIssue(options: IssueWriteOptions, isHostSessionCurrent?: () => boolean): Promise<IssueWriteResult>;
 	deleteIssue(options: IssueDeleteOptions): Promise<IssueWriteResult>;
 	resolveIssueWriteTarget(options: IssueWriteTargetOptions): Promise<IssueWriteTargetResult>;
 

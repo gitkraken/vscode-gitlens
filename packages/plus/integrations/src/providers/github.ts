@@ -1,6 +1,7 @@
 import type { GitHubIssueRelationshipOptions } from '@gitkraken/provider-apis/providers';
 import { aliasedQueryChunkSize } from '@gitlens/git-github/api/aliasedQuery.js';
 import type { GitHubApi } from '@gitlens/git-github/api/github.js';
+import type { GitHubIssueTemplatesResult } from '@gitlens/git-github/api/issueTemplates.js';
 import type { GitHubIssueMutation, IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 import { issueWriteFailure, isValidGitHubIssueMutation } from '@gitlens/git-github/api/issueWrites.js';
 import type { GitHubPullRequestActivityTarget } from '@gitlens/git-github/api/pullRequestActivity.js';
@@ -417,9 +418,18 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 	async mutateIssue(
 		connectionId: string,
 		input: GitHubIssueMutation,
-		{ expectedLogin, installationOrigin }: { expectedLogin?: string; installationOrigin?: string },
+		{
+			expectedLogin,
+			installationOrigin,
+			isCurrent,
+		}: { expectedLogin?: string; installationOrigin?: string; isCurrent?: () => boolean },
 	): Promise<IssueWriteResult> {
 		if (!isValidGitHubIssueMutation(input)) return { ok: false, reason: 'invalid-input' };
+
+		const templated = input.action === 'create' && input.template !== undefined;
+		if (templated && (this.id !== GitCloudHostIntegrationId.GitHub || !expectedLogin || !isCurrent?.())) {
+			return { ok: false, reason: 'no-connection', mutationDispatched: false };
+		}
 
 		let beforeMutation = true;
 		try {
@@ -435,8 +445,23 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 				return { ok: false, reason: 'no-connection' };
 			}
 
-			const isSessionCurrent =
-				baseUrl == null ? undefined : this.authenticationService.trackStoredSession(this.id, session);
+			if (templated && !isSelectedIssueSession(session, connectionId)) {
+				return { ok: false, reason: 'no-connection', mutationDispatched: false };
+			}
+
+			const isSessionCurrent = templated
+				? async () => {
+						const latest = await this.resolveReadSessionOrThrow(connectionId, undefined);
+						return (
+							isSelectedIssueSession(latest, connectionId) &&
+							isSameAuthenticationSession(session, latest) &&
+							this.isIntegrationAccessEnabled() &&
+							isCurrent?.() === true
+						);
+					}
+				: baseUrl == null
+					? undefined
+					: this.authenticationService.trackStoredSession(this.id, session);
 
 			let unauthorized = false;
 			const onUnauthorized = () => {
@@ -460,7 +485,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			} catch (ex) {
 				const failure = issueWriteFailure(ex);
 				result =
-					beforeMutation && baseUrl != null && failure.reason === 'unknown'
+					beforeMutation && (templated || baseUrl != null) && failure.reason === 'unknown'
 						? { ...failure, mutationDispatched: false }
 						: failure;
 			}
@@ -485,7 +510,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		} catch (ex) {
 			const failure = issueWriteFailure(ex);
 			return beforeMutation &&
-				this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise &&
+				(templated || this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) &&
 				failure.reason === 'unknown'
 				? { ...failure, mutationDispatched: false }
 				: failure;
@@ -2684,6 +2709,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		isHostSessionCurrent: () => boolean,
 		captureCurrency: CaptureRelationshipCurrency | undefined,
 		run: (api: {
+			templates: (input: { owner: string; repo: string }) => Promise<GitHubIssueTemplatesResult>;
 			assignees: GitHubIssueAssignees;
 			labels: GitHubIssueLabels;
 			milestones: GitHubIssueMilestones;
@@ -2730,6 +2756,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 					return true;
 				};
 				result = await run({
+					templates: input => github.getIssueTemplates(this, token, input, onUnauthorized),
 					assignees: new GitHubIssueAssignees(
 						credential.proof,
 						isSessionCurrent,

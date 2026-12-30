@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue template discovery, links to web forms and reviewed Markdown defaults for issue creation ([#6306](https://github.com/gitkraken/vscode-gitlens/issues/6306))
+
 ## [0.107.0] - 2026-12-30
 
 ### Added
