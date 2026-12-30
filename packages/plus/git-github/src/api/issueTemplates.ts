@@ -21,6 +21,8 @@ export type GitHubIssueTemplate =
 export type GitHubIssueTemplatesResult =
 	| {
 			ok: true;
+			viewerId: string;
+			repositoryId: string;
 			defaultBranch: string | null;
 			hasChooserConfig: boolean;
 			chooserUrl: string;
@@ -28,20 +30,25 @@ export type GitHubIssueTemplatesResult =
 	  }
 	| Extract<IssueWriteResult, { ok: false }>;
 
-export type GitHubIssueTemplateSelection = { id: string; reviewedTitle: string; reviewedBody: string };
+export type GitHubIssueTemplateSelection = {
+	id: string;
+	expectedViewerId?: string;
+	reviewedTitle: string;
+	reviewedBody: string;
+};
 
 const invalid = { ok: false, reason: 'unknown', mutationDispatched: false } as const;
 
 export async function readGitHubIssueTemplates(
 	graphql: <T>(query: string, variables: RequestParameters) => Promise<T | undefined>,
 	{ owner, repo }: { owner: string; repo: string },
-): Promise<
-	| { repositoryId: string; catalog: Extract<GitHubIssueTemplatesResult, { ok: true }> }
-	| Extract<IssueWriteResult, { ok: false }>
-> {
-	const data = await graphql<{ repository: Repository | null }>(
+): Promise<GitHubIssueTemplatesResult> {
+	const data = await graphql<{ viewer: { id: string }; repository: Repository | null }>(
 		`
 			query IssueTemplates($owner: String!, $repo: String!) {
+				viewer {
+					id
+				}
 				repository(owner: $owner, name: $repo, followRenames: false) {
 					id
 					nameWithOwner
@@ -75,8 +82,10 @@ export async function readGitHubIssueTemplates(
 	const repository = data?.repository;
 	if (repository === null) return { ok: false, reason: 'not-found' };
 	if (
+		typeof data?.viewer?.id !== 'string' ||
+		!data.viewer.id.trim() ||
 		typeof repository?.id !== 'string' ||
-		!repository.id ||
+		!repository.id.trim() ||
 		repository.nameWithOwner?.toLowerCase() !== `${owner}/${repo}`.toLowerCase()
 	) {
 		return invalid;
@@ -146,13 +155,12 @@ export async function readGitHubIssueTemplates(
 	}
 
 	return {
+		ok: true,
+		viewerId: data.viewer.id,
 		repositoryId: repository.id,
-		catalog: {
-			ok: true,
-			defaultBranch: defaultBranchRef?.name ?? null,
-			hasChooserConfig: hasChooserConfig,
-			chooserUrl: `${base}/choose`,
-			templates: templates,
-		},
+		defaultBranch: defaultBranchRef?.name ?? null,
+		hasChooserConfig: hasChooserConfig,
+		chooserUrl: `${base}/choose`,
+		templates: templates,
 	};
 }
