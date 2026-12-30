@@ -1087,8 +1087,9 @@ GitHub answers 503 to out-of-range query values, so Core validates `type`, `page
 - `getIssueArtifacts` takes an `issue` with `owner`, `repo` and `number`, an optional `type` filter, `page`
   (1-based) and `perPage` (1 to 100, default 30). A successful page includes the issue, `issueRepositoryId`,
   `repository` (`id`, `nameWithOwner`), `viewer` (`login`, `id`), `artifacts` ordered by number, `page`,
-  `perPage`, `hasNextPage` from GitHub's `Link` header, `capabilities.write` (`allowed`, `denied` or
-  `unverified`) and an opaque `connectionProof`. For a page after the first, pass the issue's `nodeId` as
+  `perPage`, `hasNextPage`, `capabilities.write` (`allowed`, `denied` or `unverified`) and an opaque
+  `connectionProof`. `hasNextPage` comes from GitHub's `Link` header; a full page without the header counts as
+  possibly not the last one, so the final page can be empty. For a page after the first, pass the issue's `nodeId` as
   `issue.expectedNodeId` and the proof as `expectedConnectionProof`. Each artifact carries its `id`, `number`,
   `type`, `name`, the stored `body`, GitHub's `bodyHtml`, `description`, `url`, `creator`, `updatedBy`,
   `createdAt` and `updatedAt`. `body`, `bodyHtml`, `description` and `url` are provider data: render them
@@ -1096,11 +1097,18 @@ GitHub answers 503 to out-of-range query values, so Core validates `type`, `page
 - `getIssueArtifact` reads one artifact by `artifactNumber` with one page of its `versions`, newest first,
   `totalCount` and `hasNextPage` from GitHub's body, paged like the list. A pull request number answers
   `unsupported` with `pull-request`, a missing artifact `not-found` with `artifact-not-found`, and an issue
-  GitHub redirects elsewhere `not-found` with `issue-moved` and `movedTo` (`owner`, `repo`, `number`,
-  `artifactNumber`).
-- `prepareIssueArtifact` is read-only. Pass `action: 'create'` with `name`, `body` and an optional `type`
+  GitHub redirects elsewhere `not-found` with `issue-moved`. `movedTo` (`owner`, `repo`, `number`,
+  `artifactNumber`) names the destination only when the host transport exposes the redirect's status and
+  `Location`, as the Node and Electron host does. The browser host's native fetch answers the probe with an
+  opaque redirect that hides both, so the host transport must pass the fetch response `type`
+  `'opaqueredirect'` through; Core's transport does, and there `issue-moved` arrives without `movedTo`, which
+  no other call recovers in the browser. A bare status 0 without that marker, such as a failed or refused
+  request, stays `unknown`.
+- `prepareIssueArtifact` sends no mutation. Pass `action: 'create'` with `name`, `body` and an optional `type`
   (default `generic`), `action: 'update'` with `artifactNumber` and `name` and/or `body`, or `action: 'delete'`
-  with `artifactNumber`. The returned `plan` pins the issue, `issueRepositoryId`, `viewerId` and, for an update
+  with `artifactNumber`. A creation is validated locally before any request; an update or a deletion reads
+  the issue and the artifact, and a `link` body on an update is checked against the stored type after that
+  read, because the request carries no type. The returned `plan` pins the issue, `issueRepositoryId`, `viewerId` and, for an update
   or a deletion, the artifact's `id`, `number`, `type`, `name`, `body` and `updatedAt`. Show the returned
   `artifact` and the identities with the plan, and state that a deletion is permanent. `forbidden` means the
   viewer verifiably lacks a write role or the needed scope, or the repository is archived; an `unverified`

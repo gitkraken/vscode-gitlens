@@ -1724,7 +1724,11 @@ export interface IntegrationManager {
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueArtifactResult>;
 
-	/** Resolve the issue, the artifact and the viewer's capability for approval without sending a request. */
+	/**
+	 * Resolve the issue, the artifact and the viewer's capability for approval without sending a mutation. A
+	 * creation is validated locally first; an update or a deletion reads the artifact, whose stored type decides the
+	 * link rule.
+	 */
 	prepareIssueArtifact(
 		options: IssueArtifactPrepareOptions,
 		isHostSessionCurrent?: () => boolean,

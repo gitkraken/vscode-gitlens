@@ -211,6 +211,13 @@ async function setup() {
 			const page = Number(searchParams.get('page') ?? 1);
 			const single = /\/artifacts\/(\d+)$/.exec(pathname);
 			if (single != null) {
+				if (state.moved === 'error') return Response.error();
+				if (state.moved === 'opaque') {
+					const opaque = Response.error();
+					Object.defineProperty(opaque, 'type', { value: 'opaqueredirect' });
+					return opaque;
+				}
+
 				if (state.moved != null) return new Response(null, { status: 301, headers: { location: state.moved } });
 
 				const artifact = artifacts.get(Number(single[1]));
@@ -596,6 +603,24 @@ suite('IntegrationManager GitHub issue artifacts', () => {
 			);
 			assert.deepEqual(await ctx.manager.writeIssueArtifact(approved), { ...notSent, ...moved });
 			assert.deepEqual(await ctx.manager.getIssueArtifacts(target), { ok: false, reason: 'not-found' });
+			ctx.state.moved = 'opaque';
+			const movedOpaque = { ok: false, reason: 'not-found', detail: 'issue-moved' };
+			assert.deepEqual(await ctx.manager.getIssueArtifact({ ...target, artifactNumber: 1 }), movedOpaque);
+			assert.deepEqual(
+				await ctx.manager.prepareIssueArtifact({ ...target, action: 'delete', artifactNumber: 1 }),
+				movedOpaque,
+			);
+			assert.deepEqual(await ctx.manager.writeIssueArtifact(approved), { ...notSent, ...movedOpaque });
+			assert.deepEqual(await ctx.manager.getIssueArtifacts(target), { ok: false, reason: 'not-found' });
+			ctx.state.moved = 'error';
+			assert.deepEqual(await ctx.manager.getIssueArtifact({ ...target, artifactNumber: 1 }), {
+				ok: false,
+				reason: 'unknown',
+			});
+			assert.deepEqual(
+				await ctx.manager.prepareIssueArtifact({ ...target, action: 'delete', artifactNumber: 1 }),
+				{ ok: false, reason: 'unknown' },
+			);
 			ctx.state.moved = 'https://elsewhere.example/repos/Org/Archive/issues/9/artifacts/1';
 			assert.deepEqual(await ctx.manager.getIssueArtifact({ ...target, artifactNumber: 1 }), {
 				ok: false,
