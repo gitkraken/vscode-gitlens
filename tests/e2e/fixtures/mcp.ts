@@ -188,8 +188,10 @@ export async function missingAzureLaunchpadItemDiagnosis(
 			{
 				label: 'Launchpad asked again',
 				limit: 40_000,
-				run: async () => {
-					const reloaded = await vscode.gitlens.reloadLaunchpad();
+				stateful: true,
+				run: async signal => {
+					const reloaded = await vscode.gitlens.reloadLaunchpad(signal);
+					signal.throwIfAborted();
 					const again = decodeLaunchpadItems(
 						await mcpClient.callTool('gitlens_launchpad', { directory: directory }),
 					);
@@ -205,7 +207,11 @@ export async function missingAzureLaunchpadItemDiagnosis(
 				},
 			},
 			// KEEP: after the second read — a refused lookup makes GitLens renew the session, which could repair that read
-			{ label: 'lookup by URL', run: () => lookUpPullRequest(mcpClient.ipcFilePath, prUrl) },
+			{
+				label: 'lookup by URL',
+				stateful: true,
+				run: signal => lookUpPullRequest(mcpClient.ipcFilePath, prUrl, signal),
+			},
 			{
 				label: 'Azure DevOps, Launchpad and integration sync in the GitLens log',
 				run: () => azureLaunchpadDiagnosis(gitlensLogFiles(vscode.electron.args)),
@@ -216,7 +222,7 @@ export async function missingAzureLaunchpadItemDiagnosis(
 	return [`failed at ${failedAt}`, ...lines];
 }
 
-async function lookUpPullRequest(ipcFilePath: string | undefined, prUrl: string): Promise<string> {
+async function lookUpPullRequest(ipcFilePath: string | undefined, prUrl: string, signal: AbortSignal): Promise<string> {
 	const ipc = ipcFilePath != null ? readIpcDiscoveryFile(ipcFilePath) : undefined;
 	if (ipc == null) return '<no IPC discovery file>';
 
@@ -224,7 +230,7 @@ async function lookUpPullRequest(ipcFilePath: string | undefined, prUrl: string)
 		method: 'POST',
 		headers: { Authorization: `Bearer ${ipc.token}`, 'Content-Type': 'application/json' },
 		body: JSON.stringify({ args: [prUrl] }),
-		signal: AbortSignal.timeout(15_000),
+		signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
 	});
 	return describePullRequestLookup(response.status, await response.text());
 }

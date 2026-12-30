@@ -425,10 +425,11 @@ export class GitLensPage extends VSCodePage {
 	// Webviews
 	// ============================================================================
 
-	async reloadLaunchpad(): Promise<boolean> {
+	async reloadLaunchpad(signal?: AbortSignal): Promise<boolean> {
 		const command = 'gitlens.views.launchpad.refresh';
 		if (!(await this.waitForCommand(command, ShortTimeout))) return false;
 
+		signal?.throwIfAborted();
 		// KEEP: `runCommands` returns nothing — the command itself returns the account's Launchpad items
 		await this.executeCommand('runCommands', { commands: [command] });
 		return true;

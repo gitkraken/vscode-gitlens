@@ -278,7 +278,10 @@ export function describePullRequestLookup(status: number, body: string): string 
 export type DiagnosisStep = {
 	label: string;
 	limit?: number;
-	run: () => string | string[] | Promise<string | string[]>;
+	// KEEP: set on steps that send requests to GitLens — after one times out it may still be running, so later ones are skipped
+	stateful?: boolean;
+	// KEEP: check `signal` before each further request — a step that timed out is abandoned, not stopped
+	run: (signal: AbortSignal) => string | string[] | Promise<string | string[]>;
 };
 
 const timedOut = Symbol('timedOut');
@@ -287,22 +290,33 @@ const timedOut = Symbol('timedOut');
 export async function runDiagnosis(steps: DiagnosisStep[], budget: number): Promise<string[]> {
 	const deadline = Date.now() + budget;
 	const lines: string[] = [];
-	for (const { label, limit, run } of steps) {
+	let abandoned: string | undefined;
+	for (const { label, limit, stateful, run } of steps) {
 		const remaining = Math.min(limit ?? budget, deadline - Date.now());
 		if (remaining <= 0) {
 			lines.push(`${label}: <skipped: out of time>`);
 			continue;
 		}
 
+		if (stateful && abandoned != null) {
+			lines.push(`${label}: <skipped: "${abandoned}" may still be running>`);
+			continue;
+		}
+
+		const controller = new AbortController();
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
 			const result = await Promise.race([
-				(async () => run())(),
+				(async () => run(controller.signal))(),
 				new Promise<typeof timedOut>(resolve => {
 					timer = setTimeout(resolve, remaining, timedOut);
 				}),
 			]);
 			if (result === timedOut) {
+				controller.abort();
+				if (stateful) {
+					abandoned = label;
+				}
 				lines.push(`${label}: <no answer in ${remaining} ms>`);
 			} else if (typeof result === 'string') {
 				lines.push(`${label}: ${result}`);

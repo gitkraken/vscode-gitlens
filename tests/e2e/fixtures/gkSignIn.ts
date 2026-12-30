@@ -250,7 +250,10 @@ async function logSignInDiagnosis(
 		steps.unshift({ label: 'page when the wait ended', limit: 3000, run: () => integrationRows(settings) });
 		steps.push(
 			{ label: 'same page before closing it', limit: 3000, run: () => integrationRows(settings) },
-			{ label: 'newly opened page', run: () => reopenedIntegrationRows(evaluate, gitlens, settings, missing) },
+			{
+				label: 'newly opened page',
+				run: signal => reopenedIntegrationRows(evaluate, gitlens, settings, missing, signal),
+			},
 		);
 	}
 
@@ -274,9 +277,11 @@ async function reopenedIntegrationRows(
 	gitlens: GitLensPage,
 	settings: FrameLocator,
 	missing: string,
+	signal: AbortSignal,
 ): Promise<string[]> {
 	await gitlens.closeAllEditors();
 	await settings.locator('body').waitFor({ state: 'detached', timeout: 5000 });
+	signal.throwIfAborted();
 	await evaluate(async vscode => {
 		await vscode.commands.executeCommand('gitlens.showSettingsPage!integrations');
 	});
