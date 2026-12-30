@@ -1,6 +1,7 @@
 import type { GitHubIssueRelationshipOptions } from '@gitkraken/provider-apis/providers';
 import { aliasedQueryChunkSize } from '@gitlens/git-github/api/aliasedQuery.js';
 import type { GitHubApi } from '@gitlens/git-github/api/github.js';
+import type { ReadIssueClone } from '@gitlens/git-github/api/issueClone.js';
 import type { GitHubIssueTemplatesResult } from '@gitlens/git-github/api/issueTemplates.js';
 import type { GitHubIssueMutation, IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 import { issueWriteFailure, isValidGitHubIssueMutation } from '@gitlens/git-github/api/issueWrites.js';
@@ -432,10 +433,11 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			isCurrent,
 		}: { expectedLogin?: string; installationOrigin?: string; isCurrent?: () => boolean },
 	): Promise<IssueWriteResult> {
-		if (!isValidGitHubIssueMutation(input)) return { ok: false, reason: 'invalid-input' };
+		const notSent = input.action === 'create' && input.clone ? { mutationDispatched: false as const } : {};
+		if (!isValidGitHubIssueMutation(input)) return { ok: false, reason: 'invalid-input', ...notSent };
 
-		const templated = input.action === 'create' && input.template !== undefined;
-		if (templated && (this.id !== GitCloudHostIntegrationId.GitHub || !expectedLogin || !isCurrent?.())) {
+		const prefilled = input.action === 'create' && (input.template !== undefined || input.clone !== undefined);
+		if (prefilled && (this.id !== GitCloudHostIntegrationId.GitHub || !expectedLogin || !isCurrent?.())) {
 			return { ok: false, reason: 'no-connection', mutationDispatched: false };
 		}
 
@@ -444,20 +446,22 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			const api = await this.authenticationService.apis.github;
 
 			const session = await this.resolveReadSessionOrThrow(connectionId, undefined);
-			if (session?.id !== connectionId || !session.accessToken) return { ok: false, reason: 'no-connection' };
-			if (api == null) return { ok: false, reason: 'unsupported' };
+			if (session?.id !== connectionId || !session.accessToken) {
+				return { ok: false, reason: 'no-connection', ...notSent };
+			}
+			if (api == null) return { ok: false, reason: 'unsupported', ...notSent };
 
 			const token = toTokenWithInfo(this.id, session);
 			const baseUrl = this.apiBaseUrlFor(session);
 			if (baseUrl != null && new URL(baseUrl).origin !== installationOrigin) {
-				return { ok: false, reason: 'no-connection' };
+				return { ok: false, reason: 'no-connection', ...notSent };
 			}
 
-			if (templated && !isSelectedIssueSession(session, connectionId)) {
+			if (prefilled && !isSelectedIssueSession(session, connectionId)) {
 				return { ok: false, reason: 'no-connection', mutationDispatched: false };
 			}
 
-			const isSessionCurrent = templated
+			const isSessionCurrent = prefilled
 				? async () => {
 						const latest = await this.resolveReadSessionOrThrow(connectionId, undefined);
 						return (
@@ -480,12 +484,25 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 				if (expectedLogin !== undefined) {
 					const login = await api.getWriteViewer(this, token, baseUrl, onUnauthorized);
 					if (login?.toLowerCase() !== expectedLogin.toLowerCase()) {
-						return { ok: false, reason: 'no-connection' };
+						return { ok: false, reason: 'no-connection', ...notSent };
 					}
+				}
+
+				let readClone: ReadIssueClone | undefined;
+				if (input.action === 'create' && input.clone && expectedLogin) {
+					const providers = await this.getProvidersApi();
+					readClone = request =>
+						providers.getIssueClonePrefill(request, expectedLogin, {
+							token: token.accessToken,
+							isSessionCurrent: isSessionCurrent,
+							isSessionCurrentNow: isCurrent,
+							onUnauthorized: onUnauthorized,
+						});
 				}
 
 				beforeMutation = false;
 				result = await api.mutateIssue(this, token, input, {
+					readClone: readClone,
 					baseUrl: baseUrl,
 					isSessionCurrent: isSessionCurrent,
 					onUnauthorized: onUnauthorized,
@@ -493,7 +510,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			} catch (ex) {
 				const failure = issueWriteFailure(ex);
 				result =
-					beforeMutation && (templated || baseUrl != null) && failure.reason === 'unknown'
+					beforeMutation && (prefilled || baseUrl != null) && failure.reason === 'unknown'
 						? { ...failure, mutationDispatched: false }
 						: failure;
 			}
@@ -523,7 +540,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		} catch (ex) {
 			const failure = issueWriteFailure(ex);
 			return beforeMutation &&
-				(templated || this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) &&
+				(prefilled || this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) &&
 				failure.reason === 'unknown'
 				? { ...failure, mutationDispatched: false }
 				: failure;
@@ -2783,6 +2800,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		isHostSessionCurrent: () => boolean,
 		captureCurrency: CaptureRelationshipCurrency | undefined,
 		run: (api: {
+			clonePrefill: ReadIssueClone;
 			templates: (input: { owner: string; repo: string }) => Promise<GitHubIssueTemplatesResult>;
 			assignees: GitHubIssueAssignees;
 			labels: GitHubIssueLabels;
@@ -2830,6 +2848,13 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 					return true;
 				};
 				result = await run({
+					clonePrefill: input =>
+						providers.getIssueClonePrefill(input, options.expectedLogin, {
+							token: token.accessToken,
+							isSessionCurrent: isSessionCurrent,
+							isSessionCurrentNow: isCurrent,
+							onUnauthorized: onUnauthorized,
+						}),
 					templates: input => github.getIssueTemplates(this, token, input, onUnauthorized),
 					assignees: new GitHubIssueAssignees(
 						credential.proof,

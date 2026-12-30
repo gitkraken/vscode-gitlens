@@ -113,6 +113,7 @@ import type { GitHubApiConfig } from './config.js';
 import { githubSearchResultLimit } from './config.js';
 import { readEnterpriseDraftSchema } from './enterprisePullRequestDraftSchema.js';
 import type { EnterprisePullRequestWriteOptions } from './enterprisePullRequestMergePolicy.js';
+import type { ReadIssueClone } from './issueClone.js';
 import {
 	gitHubIssueSearchRelationships,
 	toGitHubIssueSearchQualifiers,
@@ -4008,17 +4009,22 @@ export class GitHubApi {
 		token: GitHubTokenInfo,
 		input: GitHubIssueMutation,
 		options: {
+			readClone?: ReadIssueClone;
 			baseUrl?: string;
 			isSessionCurrent?: () => Promise<boolean>;
 			onUnauthorized?: () => void;
 		},
 	): Promise<IssueWriteResult> {
-		const { baseUrl, isSessionCurrent, onUnauthorized } = options;
+		const { baseUrl, isSessionCurrent, onUnauthorized, readClone } = options;
 		return mutateGitHubIssue(
 			input,
 			(query, variables, intent) =>
 				this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl, intent),
-			{ origin: baseUrl == null ? undefined : new URL(baseUrl).origin, isSessionCurrent: isSessionCurrent },
+			{
+				origin: baseUrl == null ? undefined : new URL(baseUrl).origin,
+				isSessionCurrent: isSessionCurrent,
+				readClone: readClone,
+			},
 		);
 	}
 

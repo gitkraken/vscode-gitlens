@@ -1,3 +1,7 @@
+import type {
+	GitHubGetIssueClonePrefillInput,
+	GitHubIssueClonePrefillResult,
+} from '@gitkraken/provider-apis/providers';
 import type { GitHubApi } from '@gitlens/git-github/api/github.js';
 import type { GitHubIssueTemplatesResult } from '@gitlens/git-github/api/issueTemplates.js';
 import type { GitHubIssueDelete, GitHubIssueWrite, IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
@@ -331,6 +335,9 @@ type IssueWriteConnection = WriteConnection & {
 	expectedLogin?: string;
 };
 
+export type GitHubIssueClonePrefillOptions = WriteConnection & {
+	expectedLogin: string;
+} & GitHubGetIssueClonePrefillInput;
 export type GitHubIssueTemplatesOptions = WriteConnection & { expectedLogin: string; owner: string; repo: string };
 export type IssueWriteOptions = IssueWriteConnection & GitHubIssueWrite;
 /**
@@ -2003,6 +2010,11 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueTypeResult>;
+	getGitHubIssueClonePrefill(
+		options: GitHubIssueClonePrefillOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueClonePrefillResult>;
 	listGitHubIssueTemplates(
 		options: GitHubIssueTemplatesOptions,
 		isHostSessionCurrent?: () => boolean,

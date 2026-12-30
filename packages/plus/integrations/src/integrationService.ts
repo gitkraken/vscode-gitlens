@@ -1,3 +1,4 @@
+import type { GitHubIssueClonePrefillResult } from '@gitkraken/provider-apis/providers';
 import type { GitHubApi } from '@gitlens/git-github/api/github.js';
 import type { GitHubIssueTemplatesResult } from '@gitlens/git-github/api/issueTemplates.js';
 import { isGitHubIssueRepository } from '@gitlens/git-github/api/issueWrites.js';
@@ -77,6 +78,7 @@ import { toError } from './errors.js';
 import type {
 	ClosedPullRequestSweepOptions,
 	GetAutolinkReferencesOptions,
+	GitHubIssueClonePrefillOptions,
 	GitHubIssueTemplatesOptions,
 	IntegrationManager,
 	IssueDeleteOptions,
@@ -412,7 +414,7 @@ import {
 	isIssueConversationRead,
 	isIssueConversationWrite,
 } from './providers/github/issueConversation.js';
-import { cloneIssueInput, isIssueActivityPage, isIssuePage } from './providers/github/issueInput.js';
+import { cloneIssueInput, isIssueActivityPage, isIssuePage, isIssuePin } from './providers/github/issueInput.js';
 import { isIssueNotificationChange, isIssueNotificationsPage } from './providers/github/issueNotifications.js';
 import {
 	isIssueReactionPrepare,
@@ -3708,6 +3710,24 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		return run(target.integration, input, target.isCurrent);
 	}
 
+	async getGitHubIssueClonePrefill(
+		options: GitHubIssueClonePrefillOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubIssueClonePrefillResult> {
+		if (
+			!isIssuePin(options?.source, false) ||
+			!options?.destination ||
+			!isGitHubIssueRepository(options.destination)
+		) {
+			return { ok: false, reason: 'invalid-input' };
+		}
+
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.clonePrefill(input)),
+		);
+	}
+
 	async listGitHubIssueTemplates(
 		options: GitHubIssueTemplatesOptions,
 		isHostSessionCurrent?: () => boolean,
@@ -3722,6 +3742,20 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	async writeIssue(options: IssueWriteOptions, isHostSessionCurrent?: () => boolean): Promise<IssueWriteResult> {
 		if (options?.action !== 'create' && options?.action !== 'edit' && options?.action !== 'set-state') {
 			return { ok: false, reason: 'invalid-input' };
+		}
+
+		if ('clone' in options && options.clone !== undefined) {
+			const input = cloneIssueInput(options);
+			if (
+				input?.action !== 'create' ||
+				!input.clone ||
+				input.template !== undefined ||
+				typeof input.expectedLogin !== 'string'
+			) {
+				return { ok: false, reason: 'invalid-input', mutationDispatched: false };
+			}
+
+			return this.mutateIssue(input, isHostSessionCurrent);
 		}
 
 		if ('template' in options && options.template !== undefined) {
@@ -3756,12 +3790,13 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			| (IssueWriteTargetOptions & { action: 'resolve' }),
 		isHostSessionCurrent?: () => boolean,
 	): Promise<IssueWriteResult> {
-		const templated = options.action === 'create' && options.template !== undefined;
-		const connection = templated
+		const prefilled =
+			options.action === 'create' && (options.template !== undefined || options.clone !== undefined);
+		const connection = prefilled
 			? await this.getGitHubIssueConnection(options, isHostSessionCurrent)
 			: await this.getGitHubWriteConnection(options, 'issue');
 		if (!connection.ok) {
-			return templated ||
+			return prefilled ||
 				(connection.reason === 'unknown' &&
 					options.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise)
 				? { ...connection, mutationDispatched: false }
