@@ -135,14 +135,25 @@ export const treeItemStyles = [
 			);
 		}
 
-		/* Focus outline on the cursor row; fades out with the var when focus leaves the tree. */
+		/* KEEP: no fallback on contrastActiveBorder, which only high contrast sets; hover must follow selection */
+		:host([aria-selected='true']) {
+			outline: var(--gl-border-width) dotted var(--vscode-contrastActiveBorder);
+			outline-offset: -0.1rem;
+		}
+
+		/* KEEP: :where() keeps this at :host([focused])'s specificity, so the cursor outline still wins */
+		:host(:hover:where(:not([disable-check]))) {
+			outline: var(--gl-border-width) dashed var(--vscode-contrastActiveBorder);
+			outline-offset: -0.1rem;
+		}
+
 		:host([focused]) {
 			z-index: 1;
-			outline: var(--gl-border-width) solid
+			outline: var(--gl-border-width) var(--gl-tree-focus-outline-style, dotted)
 				color-mix(
 					in srgb,
 					var(--vscode-list-focusOutline) calc(var(--gl-tree-focus-within, 0) * 100%),
-					transparent
+					var(--vscode-contrastActiveBorder, transparent)
 				);
 			outline-offset: -0.1rem;
 		}

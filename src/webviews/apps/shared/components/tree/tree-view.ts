@@ -63,11 +63,10 @@ export class GlTreeView extends GlElement {
 				overflow: hidden;
 			}
 
-			/* Signals "the tree has focus" to descendant gl-tree-item rows (inherits across the shadow
-boundary). Drives the active-vs-inactive selection background on every selected row —
-reliable for click-focus, which doesn't surface as a focusin on this host. */
+			/* KEEP: CSS-only, since click focus doesn't surface as a focusin on this host */
 			:host(:focus-within) {
 				--gl-tree-focus-within: 1;
+				--gl-tree-focus-outline-style: solid;
 			}
 
 			/* Document flow: the tree is as tall as its rows and the nearest scrolling ancestor scrolls it
