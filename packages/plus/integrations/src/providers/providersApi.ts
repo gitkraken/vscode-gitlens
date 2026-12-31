@@ -5,6 +5,8 @@ import type {
 	AzureWorkItemHtmlField,
 	AzureWorkItemTypeStates,
 	CollectionMetadata,
+	GitHubGetIssueClonePrefillInput,
+	GitHubIssueClonePrefillResult,
 	GitHubIssueRelationshipOptions,
 	GitHubIssueStatusContext,
 	GitHubIssueStatusMutation,
@@ -732,6 +734,37 @@ export class ProvidersApi implements Disposable {
 
 	dispose(): void {
 		this.disposable?.dispose();
+	}
+
+	async getIssueClonePrefill(
+		input: GitHubGetIssueClonePrefillInput,
+		expectedLogin: string,
+		options: GitHubIssueRelationshipOptions,
+	): Promise<GitHubIssueClonePrefillResult> {
+		const result = await this.github.getIssueClonePrefill(
+			{ source: input.source, destination: input.destination },
+			options,
+		);
+		if (!result.ok) return result;
+
+		const { source, destination, viewer } = result;
+		const sameRepository =
+			source.owner.toLowerCase() === destination.owner.toLowerCase() &&
+			source.repo.toLowerCase() === destination.repo.toLowerCase();
+		if (
+			sameRepository !== (source.repositoryId === destination.repositoryId) ||
+			source.owner.toLowerCase() !== input.source.owner.toLowerCase() ||
+			source.repo.toLowerCase() !== input.source.repo.toLowerCase() ||
+			source.url !== `https://github.com/${source.owner}/${source.repo}/issues/${source.number}`
+		) {
+			return { ok: false, reason: 'conflict' };
+		}
+
+		if (!viewer.id || viewer.login?.toLowerCase() !== expectedLogin.toLowerCase()) {
+			return { ok: false, reason: 'no-connection' };
+		}
+
+		return result;
 	}
 
 	async getGitHubIssueAssignableUsers(

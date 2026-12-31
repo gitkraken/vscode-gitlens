@@ -2,6 +2,8 @@ import { GraphqlResponseError } from '@octokit/graphql';
 import { RequestError } from '@octokit/request-error';
 import type { RequestParameters } from '@octokit/types';
 import { RequestRateLimitError } from '@gitlens/git/errors.js';
+import type { GitHubIssueCloneMetadata, GitHubIssueCloneSelection, ReadIssueClone } from './issueClone.js';
+import { resolveIssueClone, verifyCloneMetadata } from './issueClone.js';
 import type { GitHubIssueTemplateSelection } from './issueTemplates.js';
 import { readGitHubIssueTemplates } from './issueTemplates.js';
 
@@ -12,8 +14,9 @@ export type GitHubIssueDelete = GitHubIssueAddress & { expectedNodeId: string };
 
 export type GitHubIssueWrite =
 	| (GitHubIssueWriteTarget & { action: 'create'; body?: string } & (
-				| { title: string; template?: undefined }
-				| { title?: string; template: GitHubIssueTemplateSelection }
+				| { title: string; template?: undefined; clone?: undefined }
+				| { title?: string; template: GitHubIssueTemplateSelection; clone?: undefined }
+				| { title?: string; template?: undefined; clone: GitHubIssueCloneSelection }
 			))
 	| (GitHubIssueDelete &
 			(
@@ -35,6 +38,7 @@ export type IssueWriteResult =
 				body: string;
 				state: 'open' | 'closed';
 			};
+			metadata?: GitHubIssueCloneMetadata[];
 			deletedFromDifferentRepository?: true;
 	  }
 	| {
@@ -134,6 +138,16 @@ export function isValidGitHubIssueMutation(input: GitHubIssueMutation): boolean 
 
 	switch (input.action) {
 		case 'create':
+			if (input.clone !== undefined) {
+				return (
+					input.template === undefined &&
+					input.clone?.prefill?.ok === true &&
+					isIssueTitle(input.title ?? input.clone.prefill.source?.title) &&
+					(input.title === undefined || isIssueTitle(input.title)) &&
+					(input.body === undefined || typeof input.body === 'string')
+				);
+			}
+
 			return (
 				(input.body === undefined || typeof input.body === 'string') &&
 				(input.template === undefined
@@ -388,7 +402,11 @@ async function resolveCreateTarget(graphql: GraphqlRequest, input: Extract<GitHu
 export async function mutateGitHubIssue(
 	input: GitHubIssueMutation,
 	graphql: GraphqlRequest,
-	{ origin, isSessionCurrent }: { origin?: string; isSessionCurrent?: () => Promise<boolean> },
+	{
+		origin,
+		isSessionCurrent,
+		readClone,
+	}: { origin?: string; isSessionCurrent?: () => Promise<boolean>; readClone?: ReadIssueClone },
 ): Promise<IssueWriteResult> {
 	let dispatched = false;
 	const mutate: GraphqlRequest = (query, variables) => {
@@ -397,25 +415,39 @@ export async function mutateGitHubIssue(
 	};
 	try {
 		if (input.action === 'create') {
-			const target = await resolveCreateTarget(graphql, input);
+			const target =
+				input.clone !== undefined
+					? await resolveIssueClone(input, readClone)
+					: await resolveCreateTarget(graphql, input);
 			if (!target.ok) return target;
 
 			if (isSessionCurrent != null && !(await isSessionCurrent())) {
 				return {
 					ok: false,
 					reason: 'no-connection',
-					...(input.template && { mutationDispatched: false as const }),
+					...((input.template ?? input.clone) && { mutationDispatched: false as const }),
 				};
 			}
 
-			return await writeIssue(
+			const result = await writeIssue(
 				mutate,
 				'createIssue',
 				'CreateIssueInput',
 				target.variables,
 				origin,
-				input.template === undefined ? undefined : input,
+				(input.template ?? input.clone) ? input : undefined,
 			);
+			if (!result.ok || !input.clone) return result;
+
+			const source = input.clone.prefill.source;
+			if (result.issue.nodeId === source.nodeId || result.issue.url.toLowerCase() === source.url.toLowerCase()) {
+				return { ok: false, reason: 'unknown' };
+			}
+
+			return {
+				...result,
+				metadata: await verifyCloneMetadata(input.clone, result.issue, graphql, isSessionCurrent),
+			};
 		}
 
 		const checkDelete = input.action === 'delete' || (input.action === 'resolve' && input.intent === 'delete');
@@ -507,7 +539,7 @@ export async function mutateGitHubIssue(
 		const failure = issueWriteFailure(ex);
 		return !dispatched &&
 			((origin != null && failure.reason === 'unknown') ||
-				(input.action === 'create' && input.template !== undefined))
+				(input.action === 'create' && (input.template !== undefined || input.clone !== undefined)))
 			? { ...failure, mutationDispatched: false }
 			: failure;
 	}
@@ -517,9 +549,9 @@ async function writeIssue(
 	graphql: GraphqlRequest,
 	mutation: 'createIssue' | 'updateIssue' | 'closeIssue' | 'reopenIssue',
 	inputType: string,
-	input: Record<string, string | undefined>,
+	input: Record<string, string | string[] | undefined>,
 	origin: string | undefined,
-	templateTarget?: GitHubIssueWriteTarget,
+	createTarget?: GitHubIssueWriteTarget,
 ): Promise<IssueWriteResult> {
 	const result = await graphql<{ change: { issue: IssueNode | null } | null }>(
 		`mutation WriteIssue($input: ${inputType}!) {
@@ -529,12 +561,13 @@ async function writeIssue(
 	);
 	const issue = result?.change?.issue;
 	if (
-		templateTarget !== undefined &&
+		createTarget !== undefined &&
 		(issue?.repository?.id !== input.repositoryId ||
-			issue?.repository?.owner?.login?.toLowerCase() !== templateTarget.owner.toLowerCase() ||
-			issue.repository.name?.toLowerCase() !== templateTarget.repo.toLowerCase() ||
-			!issue?.id ||
-			!Number.isInteger(issue.number) ||
+			issue?.repository?.owner?.login?.toLowerCase() !== createTarget.owner.toLowerCase() ||
+			issue.repository.name?.toLowerCase() !== createTarget.repo.toLowerCase() ||
+			typeof issue?.id !== 'string' ||
+			!issue.id.trim() ||
+			!Number.isSafeInteger(issue.number) ||
 			issue.number <= 0 ||
 			typeof issue.title !== 'string' ||
 			typeof issue.body !== 'string' ||

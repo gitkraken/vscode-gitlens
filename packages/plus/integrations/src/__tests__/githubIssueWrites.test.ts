@@ -1192,3 +1192,399 @@ suite('GitHub.com issue templates', () => {
 		}
 	});
 });
+
+suite('GitHub.com issue clones', () => {
+	const scope = { ...selected, expectedLogin: 'Selected' };
+	const request = {
+		...scope,
+		source: { owner: 'Org', repo: 'Source', number: 7 },
+		destination: { owner: 'Org', repo: 'Repo' },
+	};
+	const viewer = { id: 'U1', login: 'selected' };
+	const destination = {
+		...repository,
+		owner: { id: 'O1', login: 'Org' },
+		name: 'Repo',
+		nameWithOwner: 'Org/Repo',
+		url: 'https://github.com/Org/Repo',
+		visibility: 'PRIVATE',
+		viewerPermission: 'WRITE',
+		viewerCanCreateIssues: true,
+		isLocked: false,
+	};
+	const source = {
+		...destination,
+		id: 'R7',
+		name: 'Source',
+		nameWithOwner: 'Org/Source',
+		url: 'https://github.com/Org/Source',
+	};
+	const pageInfo = { hasNextPage: false };
+	const original = {
+		...issue,
+		id: 'I7',
+		number: 7,
+		url: 'https://github.com/Org/Source/issues/7',
+		repository: source,
+		labels: { nodes: [{ name: 'bug', id: 'L7' }], pageInfo: pageInfo },
+		assignees: { nodes: [{ id: 'U1', name: 'selected', __typename: 'User' }], pageInfo: pageInfo },
+		types: { id: 'T7', name: 'Bug' },
+		milestones: { name: 'Next', id: 'M7' },
+		projects: { totalCount: 1 },
+	};
+
+	async function cloneSetup() {
+		const state = {
+			source: { ...original },
+			destination: { ...destination },
+			viewer: { ...viewer },
+			labelId: 'L12',
+			receipt: issue,
+			readback: true,
+			projectStatus: 200,
+			viewerStatus: 200,
+			labelReadback: ['L12'] as unknown[],
+			typeReadback: 'T12' as unknown,
+			current: true,
+			revoke: false,
+			loseReceipt: false,
+		};
+		const context = await setup(query => {
+			if (query.startsWith('query WriteViewer')) {
+				return state.viewerStatus === 200
+					? { data: { viewer: viewer } }
+					: Response.json({ message: 'refused' }, { status: state.viewerStatus });
+			}
+			if (query.startsWith('query GetIssueClonePrefill')) {
+				return {
+					data: {
+						viewer: state.viewer,
+						repository: { ...source, issue: state.source },
+						destination: state.destination,
+					},
+				};
+			}
+			if (query.startsWith('query GetIssueCloneMatches')) {
+				if (state.revoke) {
+					state.current = false;
+				}
+				return {
+					data: {
+						viewer: viewer,
+						node: {
+							id: 'R_12',
+							m0: { nodes: [{ name: 'bugfix', id: 'L13' }], pageInfo: { hasNextPage: true } },
+							m0Exact: query.includes('m0Exact: label(') ? { name: 'bug', id: state.labelId } : null,
+							m1: original.assignees,
+							m2: { id: 'T12', name: 'Bug', isEnabled: true },
+							m3: { nodes: [{ name: 'Next', id: 'M12', state: 'OPEN' }], pageInfo: pageInfo },
+						},
+					},
+				};
+			}
+			if (query.startsWith('query GetIssueCloneProjects')) {
+				if (state.projectStatus !== 200) {
+					return Response.json({ message: 'refused' }, { status: state.projectStatus });
+				}
+
+				const project = {
+					id: 'P12',
+					title: 'Board',
+					number: 1,
+					url: 'https://github.com/orgs/Org/projects/1',
+					closed: false,
+					viewerCanUpdate: true,
+					owner: destination.owner,
+				};
+				return Response.json(
+					{
+						data: {
+							viewer: viewer,
+							node: {
+								id: original.id,
+								repository: { id: source.id },
+								projectItems: {
+									totalCount: 1,
+									nodes: [{ id: 'Item', isArchived: false, project: project }],
+									pageInfo: pageInfo,
+								},
+							},
+						},
+					},
+					{ headers: { 'x-oauth-scopes': 'repo, project' } },
+				);
+			}
+			if (query.startsWith('query VerifyIssueClone')) {
+				return state.readback
+					? {
+							data: {
+								node: {
+									...issue,
+									labels: {
+										nodes: state.labelReadback.map(id => ({ id: id })),
+										totalCount: state.labelReadback.length,
+									},
+									milestone: null,
+									issueType: { id: state.typeReadback },
+									assignees: { totalCount: 1, nodes: [{ id: 'U1' }] },
+									projectItems: { totalCount: 1, nodes: [{ project: { id: 'P12' } }] },
+								},
+							},
+						}
+					: new Response('denied', { status: 403 });
+			}
+			if (query.startsWith('mutation WriteIssue')) {
+				if (state.loseReceipt) throw new Error('lost');
+				return { data: { change: { issue: state.receipt } } };
+			}
+
+			throw new Error('Unexpected request');
+		});
+		return { ...context, state: state };
+	}
+
+	test('creates only reviewed destination IDs and reports GitHub omissions separately from the canonical issue', async () => {
+		const { manager, calls, requests } = await cloneSetup();
+		try {
+			let current: (() => boolean) | undefined;
+			const prefill = await manager.getGitHubIssueClonePrefill(request, undefined, check => {
+				current = check;
+			});
+			assert.ok(prefill.ok);
+			assert.equal(current?.(), true);
+			assert.equal(prefill.source.nodeId, 'I7');
+			assert.deepEqual(prefill.eligible.labels, [{ name: 'bug', nodeId: 'L12' }]);
+			assert.ok(requests.every(call => !call.intent));
+			const result = await manager.writeIssue(
+				{
+					...scope,
+					action: 'create',
+					clone: {
+						prefill: prefill,
+						labelIds: ['L12'],
+						milestoneId: 'M12',
+						assigneeIds: ['U1'],
+						issueTypeId: 'T12',
+						projectV2Ids: ['P12'],
+					},
+				},
+				current,
+			);
+			assert.deepEqual(result, {
+				ok: true,
+				issue: snapshot,
+				metadata: [
+					{ field: 'labels', nodeId: 'L12', status: 'applied' },
+					{ field: 'assignees', nodeId: 'U1', status: 'applied' },
+					{ field: 'types', nodeId: 'T12', status: 'applied' },
+					{ field: 'milestones', nodeId: 'M12', status: 'omitted' },
+					{ field: 'projects', nodeId: 'P12', status: 'applied' },
+				],
+			});
+			assert.deepEqual(
+				calls.filter(call => call.query.startsWith('mutation')).map(call => call.variables),
+				[
+					{
+						input: {
+							repositoryId: 'R_12',
+							title: 'Example',
+							body: 'Body',
+							labelIds: ['L12'],
+							milestoneId: 'M12',
+							assigneeIds: ['U1'],
+							issueTypeId: 'T12',
+							projectV2Ids: ['P12'],
+						},
+					},
+				],
+			);
+			assert.deepEqual(calls.at(-1)?.variables, { id: 'I_42' });
+			assert.equal(requests.filter(call => call.intent === 'mutation').length, 1);
+			assert.ok(calls.every(call => call.authorization?.endsWith('token-selected')));
+			assert.doesNotMatch(JSON.stringify({ prefill: prefill, result: result }), /token-selected|connectionProof/);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('keeps explicit overrides and a confirmed receipt even if metadata verification fails', async () => {
+		const { manager, state, calls } = await cloneSetup();
+		try {
+			const prefill = await manager.getGitHubIssueClonePrefill(request);
+			assert.ok(prefill.ok);
+			state.readback = false;
+			const result = await manager.writeIssue({
+				...scope,
+				action: 'create',
+				title: 'Override',
+				body: '',
+				clone: { prefill: prefill, labelIds: ['L12'] },
+			});
+			assert.deepEqual(result, {
+				ok: true,
+				issue: snapshot,
+				metadata: [{ field: 'labels', nodeId: 'L12', status: 'unverified' }],
+			});
+			assert.deepEqual(
+				calls.filter(call => call.query.startsWith('mutation')).map(call => call.variables),
+				[{ input: { repositoryId: 'R_12', title: 'Override', body: '', labelIds: ['L12'] } }],
+			);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('withholds private content on visibility or account mismatch and rechecks approval, identity and catalog before dispatch', async () => {
+		const { manager, state, calls } = await cloneSetup();
+		try {
+			state.destination.id = source.id;
+			assert.equal((await manager.getGitHubIssueClonePrefill(request)).ok, false);
+			state.destination.id = destination.id;
+			state.destination.visibility = 'PUBLIC';
+			assert.equal((await manager.getGitHubIssueClonePrefill(request)).ok, false);
+			state.destination.visibility = 'PRIVATE';
+			state.viewer.login = 'different';
+			assert.equal((await manager.getGitHubIssueClonePrefill(request)).ok, false);
+			state.viewer.login = 'selected';
+			const prefill = await manager.getGitHubIssueClonePrefill(request);
+			assert.ok(prefill.ok);
+			const create = { ...scope, action: 'create' as const, clone: { prefill: prefill, labelIds: ['L12'] } };
+			const refuse = async (input: IssueWriteOptions) => {
+				const result = await manager.writeIssue(input, () => state.current);
+				assert.ok(!result.ok && result.mutationDispatched === false);
+			};
+			await refuse({ ...create, clone: { prefill: prefill, labelIds: ['L7'] } });
+			await refuse({ ...create, clone: { prefill: prefill, projectV2Ids: ['P1'] } });
+			state.source.body = 'Changed';
+			await refuse(create);
+			state.source.body = original.body;
+			state.labelId = 'replacement';
+			await refuse(create);
+			state.labelId = 'L12';
+			state.viewer.id = 'different';
+			await refuse(create);
+			state.viewer.id = viewer.id;
+			state.destination.id = 'replacement';
+			await refuse(create);
+			state.destination.id = destination.id;
+			state.revoke = true;
+			await refuse(create);
+			assert.equal(state.current, false);
+			assert.ok(calls.every(call => !call.query.startsWith('mutation')));
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('keeps malformed or duplicate metadata IDs unverified without losing other verified fields', async () => {
+		const { manager, state } = await cloneSetup();
+		try {
+			const prefill = await manager.getGitHubIssueClonePrefill(request);
+			assert.ok(prefill.ok);
+			state.typeReadback = ' ';
+			for (const ids of [[42], ['L13', 'L13']]) {
+				state.labelReadback = ids;
+				const result = await manager.writeIssue({
+					...scope,
+					action: 'create',
+					clone: { prefill: prefill, labelIds: ['L12'], assigneeIds: ['U1'], issueTypeId: 'T12' },
+				});
+				assert.deepEqual(result, {
+					ok: true,
+					issue: snapshot,
+					metadata: [
+						{ field: 'labels', nodeId: 'L12', status: 'unverified' },
+						{ field: 'assignees', nodeId: 'U1', status: 'applied' },
+						{ field: 'types', nodeId: 'T12', status: 'unverified' },
+					],
+				});
+			}
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	test('allows a text-only clone when access to Projects cannot be verified', async () => {
+		const { manager, state, calls } = await cloneSetup();
+		try {
+			state.projectStatus = 403;
+			const prefill = await manager.getGitHubIssueClonePrefill(request);
+			assert.ok(prefill.ok);
+			assert.deepEqual(prefill.eligible.projects, []);
+			assert.deepEqual(prefill.skipped, [{ field: 'projects', reason: 'unverified' }]);
+			const result = await manager.writeIssue({ ...scope, action: 'create', clone: { prefill: prefill } });
+			assert.deepEqual(result, { ok: true, issue: snapshot, metadata: [] });
+			assert.deepEqual(
+				calls.filter(call => call.query.startsWith('mutation')).map(call => call.variables),
+				[{ input: { repositoryId: 'R_12', title: 'Example', body: 'Body' } }],
+			);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	for (const [status, reason] of [
+		[401, 'no-connection'],
+		[429, 'rate-limit'],
+	] as const) {
+		test(`reports a viewer HTTP ${status} before dispatching a clone`, async () => {
+			const { manager, state, calls } = await cloneSetup();
+			try {
+				const prefill = await manager.getGitHubIssueClonePrefill(request);
+				assert.ok(prefill.ok);
+				state.viewerStatus = status;
+				const result = await manager.writeIssue({ ...scope, action: 'create', clone: { prefill: prefill } });
+				assert.deepEqual(result, { ok: false, reason: reason, mutationDispatched: false });
+				assert.ok(calls.every(call => !call.query.startsWith('mutation')));
+			} finally {
+				manager.dispose();
+			}
+		});
+
+		test(`rejects a Projects HTTP ${status} during preview and before sending a clone`, async () => {
+			const { manager, state, calls } = await cloneSetup();
+			try {
+				const prefill = await manager.getGitHubIssueClonePrefill(request);
+				assert.ok(prefill.ok);
+				state.projectStatus = status;
+				const result = await manager.writeIssue({ ...scope, action: 'create', clone: { prefill: prefill } });
+				assert.deepEqual(result, { ok: false, reason: reason, mutationDispatched: false });
+				const preview = await manager.getGitHubIssueClonePrefill(request);
+				assert.ok(!preview.ok);
+				assert.equal(preview.reason, reason);
+				assert.ok(calls.every(call => !call.query.startsWith('mutation')));
+			} finally {
+				manager.dispose();
+			}
+		});
+	}
+
+	test('does not reissue create or verify metadata on an unconfirmed or aliased receipt', async () => {
+		const { manager, state, calls } = await cloneSetup();
+		try {
+			const prefill = await manager.getGitHubIssueClonePrefill(request);
+			assert.ok(prefill.ok);
+			const create = { ...scope, action: 'create' as const, clone: { prefill: prefill } };
+			for (const receipt of [
+				{ ...issue, id: original.id },
+				{ ...issue, url: original.url },
+				{ ...issue, repository: { ...issue.repository, id: 'wrong' } },
+				issue,
+			]) {
+				state.receipt = receipt;
+				state.loseReceipt = receipt === issue;
+				const start = calls.length;
+				assert.deepEqual(await manager.writeIssue(create), { ok: false, reason: 'unknown' });
+				assert.deepEqual(
+					calls
+						.slice(start)
+						.filter(call => call.query.startsWith('mutation'))
+						.map(call => call.variables),
+					[{ input: { repositoryId: 'R_12', title: 'Example', body: 'Body' } }],
+				);
+			}
+		} finally {
+			manager.dispose();
+		}
+	});
+});

@@ -39,6 +39,7 @@ export type {
 	GetAutolinkReferencesOptions,
 	IntegrationManager,
 	IssueDeleteOptions,
+	GitHubIssueClonePrefillOptions,
 	GitHubIssueTemplatesOptions,
 	IssueWriteOptions,
 	IssueWriteTargetOptions,
@@ -425,6 +426,8 @@ export type {
 	GitHubIssueTemplatesResult,
 	GitHubIssueTemplateSelection,
 } from '@gitlens/git-github/api/issueTemplates.js';
+export type { GitHubIssueClonePrefillResult } from '@gitkraken/provider-apis/providers';
+export type { GitHubIssueCloneMetadata, GitHubIssueCloneSelection } from '@gitlens/git-github/api/issueClone.js';
 export type { IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 export type {
 	PullRequestCreateCapabilityResult,

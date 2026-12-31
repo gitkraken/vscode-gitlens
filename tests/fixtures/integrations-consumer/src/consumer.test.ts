@@ -32,6 +32,7 @@ import {
 	type ConfigChangeEvent,
 	type GetAutolinkReferencesOptions,
 	GitCloudHostIntegrationId,
+	type GitHubIssueCloneSelection,
 	type GitLabIssueWriteOptions,
 	type GitLabIssueWriteScope,
 	type GitLabMergeRequestWriteOptions,
@@ -45,6 +46,7 @@ import {
 	type IntegrationManagerCacheProvider,
 	type IntegrationManagerContext,
 	type IntegrationStorageProvider,
+	type IssueWriteOptions,
 	type ListOrgsOptions,
 	type ListProjectsOptions,
 	type PullRequestDiffFile,
@@ -85,6 +87,21 @@ function reviewedCommitOids(pr: PullRequestShape): (string | undefined)[] {
 	return pr.latestReviews?.map(review => review.commitOid) ?? [];
 }
 void reviewedCommitOids;
+
+function cloneWrite(clone: GitHubIssueCloneSelection): IssueWriteOptions {
+	const write = {
+		providerId: GitCloudHostIntegrationId.GitHub,
+		connectionId: 'selected',
+		owner: 'org',
+		repo: 'target',
+		action: 'create',
+		clone: clone,
+	} as const;
+	// @ts-expect-error A clone requires the login from the preview.
+	void (write satisfies IssueWriteOptions);
+	return { ...write, expectedLogin: 'selected' };
+}
+void cloneWrite;
 
 const internalContextStaysPrivate:
 	// @ts-expect-error The extension-host context is deliberately not exported by the consumer facade.

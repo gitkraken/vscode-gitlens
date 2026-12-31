@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com issue clone previews with destination metadata choices and verifies the new issue and selected metadata after creation ([#6308](https://github.com/gitkraken/vscode-gitlens/issues/6308))
+
 ## [0.110.0] - 2026-12-30
 
 ### Added

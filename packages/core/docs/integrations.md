@@ -1448,6 +1448,35 @@ whether the host selection is current for this template operation. Core reads th
 rejects missing IDs or changed effective content before creating. Use the returned GitHub snapshot.
 If the result is `unknown` without `mutationDispatched: false`, reconcile on GitHub before retrying.
 
+### GitHub.com issue clones
+
+Call `getGitHubIssueClonePrefill` with `providerId: 'github'`, `connectionId`, `expectedLogin`,
+`source: { owner, repo, number, expectedNodeId? }` and `destination: { owner, repo, expectedNodeId? }`.
+The optional source ID pins the issue. The optional destination ID pins the repository. A private or
+internal issue cannot be cloned into a more visible repository. Repositories at the same visibility
+can still have different audiences. Show both canonical repository names before requesting approval.
+
+The read returns the verified viewer, source, destination, eligible destination choices and reasons
+for skipped metadata. Treat every title, body and name as untrusted text. The body retains Markdown
+links. Core never downloads or uploads attachments, copies discussions or creates catalog entries.
+Keep the successful result as `prefill`. The optional second argument checks the host selection.
+The third receives a function that checks whether the selected connection is still current.
+Keep that function in memory and include it in the approval and write checks.
+
+After approval call `writeIssue` with the same account, destination `owner` and `repo`,
+`action: 'create'`, `clone: { prefill }` and the host check as the second argument. Optional top-level
+`title` and `body` replace source values, including an explicit empty body. Omit `template`.
+Include only approved IDs from `prefill.eligible` in `clone` as `labelIds`, `assigneeIds`, `issueTypeId`,
+`milestoneId` or `projectV2Ids`. Core reads the prefill again, rejects changes and sends a single
+`createIssue` mutation. To create a blank issue, omit both `clone` and `template` and provide a title.
+
+Use the returned issue identity and URL to refresh the destination. Each requested ID has a
+`metadata` result of `applied`, `omitted` or `unverified` from a separate read of the new issue.
+[GitHub can omit metadata when permissions are limited](https://docs.github.com/en/rest/issues/issues#create-an-issue).
+A failed verification leaves the confirmed issue intact. Reconcile any missing fields against that
+issue and approve any further changes separately. If the creation result is `unknown` without
+`mutationDispatched: false`, check the destination for the new issue before doing anything else.
+
 ### GitHub.com issue assignees
 
 Use the selected GitHub.com `providerId`, `connectionId`, `expectedLogin`, `owner`, and `repo` on all three
