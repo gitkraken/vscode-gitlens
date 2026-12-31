@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes stashing selected staged files from the _Source Control_ view also stashing every other staged file and reverting it in the working tree, or not stashing anything at all ([#6700](https://github.com/gitkraken/vscode-gitlens/issues/6700))
 - Fixes stashing a file whose path holds square brackets, such as `app/[id]/page.tsx`, also stashing and reverting other files the brackets match as a pattern ([#6744](https://github.com/gitkraken/vscode-gitlens/issues/6744))
 - Fixes stashing a file from the _Commit Graph_'s WIP details or a GitLens view also recording every other staged file in the stash ([#6744](https://github.com/gitkraken/vscode-gitlens/issues/6744))
+- Fixes branch data that GitLens stores, such as merge targets, getting lost in worktrees of a bare repository, or of one whose Git directory isn't named `.git` ([#6748](https://github.com/gitkraken/vscode-gitlens/issues/6748))
 
 ## [19.8.0] - 2026-12-15
 
