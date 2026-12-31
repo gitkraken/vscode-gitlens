@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Fixes the _Commit Graph_'s _Worktrees_ panel marking every worktree nested inside an open folder as active, which also kept them from being grouped in tree layout ([#6670](https://github.com/gitkraken/vscode-gitlens/issues/6670))
 - Fixes stashing a staged renamed file from the _Commit Graph_'s WIP details, _Inspect_, a file in the GitLens views, or its unstaged changes in _Source Control_ stashing only the new path, which left the original file's deletion staged &mdash; the rename is now stashed whole
 - Fixes stashing a staged rename or deletion together with other files failing with an error about staged and unstaged changes on the same line(s), while still adding a stash entry and leaving the changes in place ([#6743](https://github.com/gitkraken/vscode-gitlens/issues/6743))
 - Fixes a stash that git saved but could not finish being reported as staged and unstaged changes on the same line(s), whatever the cause &mdash; now only a real same-line conflict says so ([#6743](https://github.com/gitkraken/vscode-gitlens/issues/6743))
