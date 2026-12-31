@@ -70,6 +70,43 @@ suite('RemotesSubProvider', () => {
 		}
 	});
 
+	test('changing a remote URL refreshes cached remotes and preserves remote configuration', async () => {
+		const testRepo = createTestRepo();
+		try {
+			const { path, provider } = testRepo;
+			await provider.remotes.addRemote(path, 'origin', 'https://example.com/old.git');
+			execSync('git config remote.origin.pushurl git@example.com:push.git', { cwd: path, stdio: 'pipe' });
+			execSync('git config branch.main.remote origin', { cwd: path, stdio: 'pipe' });
+			const before = await provider.remotes.getRemotes(path);
+			assert.strictEqual(before[0].urls.find(u => u.type === 'fetch')?.url, 'https://example.com/old.git');
+
+			await provider.remotes.setRemoteUrl(path, 'origin', 'git@example.com:new.git');
+
+			const after = await provider.remotes.getRemotes(path);
+			assert.strictEqual(after[0].urls.find(u => u.type === 'fetch')?.url, 'git@example.com:new.git');
+			assert.strictEqual(
+				execSync('git config remote.origin.pushurl', { cwd: path, encoding: 'utf8' }).trim(),
+				'git@example.com:push.git',
+			);
+			assert.strictEqual(
+				execSync('git config branch.main.remote', { cwd: path, encoding: 'utf8' }).trim(),
+				'origin',
+			);
+		} finally {
+			testRepo.cleanup();
+		}
+	});
+
+	test('changing a missing remote fails without creating one', async () => {
+		const testRepo = createTestRepo();
+		try {
+			await assert.rejects(testRepo.provider.remotes.setRemoteUrl(testRepo.path, 'missing', '/new/path'));
+			assert.deepStrictEqual(await testRepo.provider.remotes.getRemotes(testRepo.path), []);
+		} finally {
+			testRepo.cleanup();
+		}
+	});
+
 	test('getRemotes returns empty for repo without remotes', async () => {
 		// Use a separate repo to avoid cache issues
 		const { path: emptyPath, provider: emptyProvider, cleanup } = (await import('./helpers.js')).createTestRepo();

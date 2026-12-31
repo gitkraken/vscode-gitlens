@@ -249,4 +249,12 @@ export class RemotesGitSubProvider extends RemotesGitProviderBase implements Git
 			this.context.hooks?.repository?.onChanged?.(repoPath, ['config', 'remotes']);
 		}
 	}
+
+	@gate()
+	@debug({ args: repoPath => ({ repoPath: repoPath }) })
+	async setRemoteUrl(repoPath: string, name: string, url: string): Promise<void> {
+		await this.git.run({ cwd: repoPath }, 'remote', 'set-url', '--', name, url);
+		this.context.hooks?.cache?.onReset?.(repoPath, 'remotes');
+		this.context.hooks?.repository?.onChanged?.(repoPath, ['config', 'remotes']);
+	}
 }

@@ -51,5 +51,6 @@ export interface GitRemotesSubProvider {
 	probeRemote?(repoPath: string, url: string, cancellation?: AbortSignal): Promise<GitRemoteProbeResult>;
 	pruneRemote?(repoPath: string, name: string): Promise<void>;
 	removeRemote?(repoPath: string, name: string): Promise<void>;
+	setRemoteUrl?(repoPath: string, name: string, url: string): Promise<void>;
 	setRemoteAsDefault(repoPath: string, name: string, value?: boolean): Promise<void>;
 }
