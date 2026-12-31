@@ -72,6 +72,7 @@ async function fixture(contentType: ContentType) {
 		},
 		scope: 'repo, project',
 		membershipReadError: '',
+		membershipScopeErrorPath: [] as string[],
 		afterMembershipWrite: () => {},
 		lose: false,
 		ignore: false,
@@ -274,6 +275,12 @@ async function fixture(contentType: ContentType) {
 			return respond({ result: { projectV2Item: { id: 'T1', project: { id: 'P1' } } } });
 		}
 
+		if (state.membershipScopeErrorPath.length) {
+			return Response.json({
+				errors: [{ type: 'INSUFFICIENT_SCOPES', message: 'project', path: state.membershipScopeErrorPath }],
+			});
+		}
+
 		if (query.includes('mutation AddProjectV2ItemById')) {
 			assert.equal(variables.input.contentId, target.expectedNodeId);
 			if (!state.ignore) {
@@ -393,6 +400,27 @@ projectSuite('memberships', contentType => {
 		await check('forbidden');
 		assert.equal(ctx.mutations().length, 0);
 	});
+	for (const action of ['add', 'remove', 'archive', 'restore'] as const) {
+		for (const reason of ['project-scope', 'unknown'] as const) {
+			test(`reports ${reason} after one ${action} dispatch with a scope error`, async () => {
+				const item = { id: 'T1', isArchived: action === 'restore' };
+				if (action !== 'add') {
+					ctx.items.push({ ...item, project: ctx.project });
+				}
+
+				const receiptField = action === 'remove' ? 'deletedItemId' : 'item';
+				ctx.state.membershipScopeErrorPath = reason === 'project-scope' ? ['result'] : ['result', receiptField];
+				assert.deepEqual(
+					await ctx.write({ ...write, action: action, expectedItem: action === 'add' ? null : item }),
+					{
+						ok: false,
+						reason: reason,
+					},
+				);
+				assert.equal(ctx.mutations().length, 1);
+			});
+		}
+	}
 	test('finds later projects and rejects a different viewer between pages', async () => {
 		ctx.state.paginate = true;
 		const result = await ctx.list({ ...ctx.target, projectOwner: 'org' });

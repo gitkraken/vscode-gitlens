@@ -352,7 +352,14 @@ export class GitHubIssueProjects<
 			action === 'add'
 				? { action: action, projectId: projectId, contentId: contentNodeId(before) }
 				: { action: action, projectId: projectId, itemId: item!.id };
-		const receipt = await this.api.mutateGitHubProjectItem(mutation);
+		let receipt: { itemId: string };
+		try {
+			receipt = await this.api.mutateGitHubProjectItem(mutation);
+		} catch (ex) {
+			if (missingProjectScope(ex, true)) return { ok: false, reason: 'project-scope' };
+
+			throw ex;
+		}
 		const uncertain = { ok: false, reason: 'unknown' } as const;
 		if (!(await this.isCurrent())) return uncertain;
 

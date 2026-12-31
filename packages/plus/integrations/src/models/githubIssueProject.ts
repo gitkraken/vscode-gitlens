@@ -56,7 +56,7 @@ export type GitHubIssueProjectsListResult<Content extends GitHubProjectContentTa
 	| Failure;
 export type GitHubIssueProjectResult<Content extends GitHubProjectContentTarget = IssueTarget> =
 	| (GitHubProjectTarget<Content> & { project: GitHubProjectV2; item: GitHubProjectItem | null; changed: boolean })
-	| Failure;
+	| GitHubIssueProjectItemFailure;
 
 export type GitHubIssueProjectStatusResolveOptions = GitHubIssueProjectsListOptions & {
 	projectOwner: string;
