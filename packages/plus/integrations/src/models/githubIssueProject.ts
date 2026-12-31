@@ -12,6 +12,7 @@ import type {
 	GitHubIssueProjectTarget,
 	IssueWriteResult,
 } from '@gitlens/git-github/api/issueWrites.js';
+import type { GitHubPullRequestProjectTarget } from '@gitlens/git-github/api/pullRequestProjects.js';
 import type { IssueRelationshipConnection } from './issueRelationships.js';
 
 export type GitHubIssueProjectsListOptions = IssueRelationshipConnection &
@@ -39,16 +40,31 @@ export type GitHubIssueProjectWriteOptions = GitHubIssueProjectResolveOptions &
 type Failure =
 	| Extract<IssueWriteResult, { ok: false }>
 	| { ok: false; reason: 'project-scope' | 'project-changed' | 'project-unavailable'; mutationDispatched: false };
-type Target = Extract<GitHubIssueProjectTarget, { ok: true }> & {
+type IssueTarget = Extract<GitHubIssueProjectTarget, { ok: true }>;
+export type GitHubProjectContentTarget = Extract<
+	GitHubIssueProjectTarget | GitHubPullRequestProjectTarget,
+	{ ok: true }
+>;
+export type GitHubProjectTarget<Content extends GitHubProjectContentTarget> = Content & {
 	connectionProof: string;
 	viewerId: string;
 	memberships: GitHubProjectItem[];
 	hasProjectScope: boolean | undefined;
 };
-export type GitHubIssueProjectsListResult = (Target & { projects: GitHubProjectV2[] }) | Failure;
-export type GitHubIssueProjectResult =
-	| (Target & { project: GitHubProjectV2; item: GitHubProjectItem | null; changed: boolean })
+export type GitHubIssueProjectsListResult<Content extends GitHubProjectContentTarget = IssueTarget> =
+	| (GitHubProjectTarget<Content> & { projects: GitHubProjectV2[] })
 	| Failure;
+type Membership<Content extends GitHubProjectContentTarget> = GitHubProjectTarget<Content> & {
+	project: GitHubProjectV2;
+	item: GitHubProjectItem | null;
+	changed: boolean;
+};
+export type GitHubIssueProjectResult<Content extends GitHubProjectContentTarget = IssueTarget> =
+	| Membership<Content>
+	| Failure;
+export type GitHubIssueProjectWriteResult<Content extends GitHubProjectContentTarget = IssueTarget> =
+	| Membership<Content>
+	| GitHubIssueProjectItemFailure;
 
 export type GitHubIssueProjectStatusResolveOptions = GitHubIssueProjectsListOptions & {
 	projectOwner: string;
@@ -62,16 +78,17 @@ export type GitHubIssueProjectStatusWriteOptions = GitHubIssueProjectStatusResol
 		expectedCurrent: GitHubProjectStatusOption | null;
 		option: GitHubProjectStatusOption | null;
 	};
-export type GitHubIssueProjectItemTarget = Target & {
-	project: GitHubProjectV2;
-	item: GitHubProjectItem;
-	changed: boolean;
-};
+export type GitHubIssueProjectItemTarget<Content extends GitHubProjectContentTarget = IssueTarget> =
+	GitHubProjectTarget<Content> & {
+		project: GitHubProjectV2;
+		item: GitHubProjectItem;
+		changed: boolean;
+	};
 export type GitHubIssueProjectItemFailure =
 	| Failure
 	| { ok: false; reason: 'project-scope'; mutationDispatched?: false };
-export type GitHubIssueProjectStatusResult =
-	| (GitHubIssueProjectItemTarget & {
+export type GitHubIssueProjectStatusResult<Content extends GitHubProjectContentTarget = IssueTarget> =
+	| (GitHubIssueProjectItemTarget<Content> & {
 			field: NonNullable<GitHubProjectItemStatus['field']>;
 			current: GitHubProjectStatusOption | null;
 	  })
@@ -83,6 +100,6 @@ export type GitHubIssueProjectFieldWriteOptions = GitHubIssueProjectFieldsResolv
 		expectedField: GitHubProjectItemField;
 		value: GitHubProjectFieldValue | null;
 	};
-export type GitHubIssueProjectFieldsResult =
-	| (GitHubIssueProjectItemTarget & { fields: GitHubProjectItemField[] })
+export type GitHubIssueProjectFieldsResult<Content extends GitHubProjectContentTarget = IssueTarget> =
+	| (GitHubIssueProjectItemTarget<Content> & { fields: GitHubProjectItemField[] })
 	| GitHubIssueProjectItemFailure;

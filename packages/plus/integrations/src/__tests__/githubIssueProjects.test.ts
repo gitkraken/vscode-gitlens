@@ -18,11 +18,21 @@ const scope = {
 	owner: 'org',
 	repo: 'repo',
 };
-const issue = { ...scope, expectedNodeId: 'I_42', number: 42 };
 const todo = { id: 'todo-id', name: 'Todo' };
 const progress = { id: 'next-id', name: 'In Progress' };
-const itemTarget = { ...issue, projectOwner: 'org', projectId: 'P1', itemId: 'T1' };
-async function fixture() {
+type ContentType = 'Issue' | 'PullRequest';
+
+function projectSuite(name: string, run: (contentType: ContentType) => void): void {
+	for (const contentType of ['Issue', 'PullRequest'] as const) {
+		suite(`GitHub ${contentType} project ${name}`, () => run(contentType));
+	}
+}
+
+async function fixture(contentType: ContentType) {
+	const isPullRequest = contentType === 'PullRequest';
+	const target = { ...scope, expectedNodeId: isPullRequest ? 'PR_42' : 'I_42', number: 42 };
+	const itemTarget = { ...target, projectOwner: 'org', projectId: 'P1', itemId: 'T1' };
+	const otherType: ContentType = isPullRequest ? 'Issue' : 'PullRequest';
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
 	const store = async (id: string, token: string) =>
@@ -37,23 +47,33 @@ async function fixture() {
 		});
 	await store('primary', 'primary-token');
 	await store(scope.connectionId, 'selected-token');
-	const repository = { id: 'R_12', isArchived: false, hasIssuesEnabled: true };
+	const repository = {
+		id: 'R_12',
+		name: 'Repo',
+		owner: { login: 'Org' },
+		isArchived: false,
+		isLocked: false,
+		isDisabled: false,
+		hasIssuesEnabled: true,
+	};
 	const state = {
 		login: 'Viewer',
 		repository: repository,
-		issue: {
-			__typename: 'Issue',
-
-			id: issue.expectedNodeId,
-			number: issue.number,
-			url: 'https://github.com/Org/Repo/issues/42',
+		listType: contentType,
+		content: {
+			__typename: contentType,
+			id: target.expectedNodeId,
+			number: target.number,
+			url: `https://github.com/Org/Repo/${isPullRequest ? 'pull' : 'issues'}/42`,
 			title: 'Title',
 			body: 'Body',
 			state: 'OPEN',
-			repository: { id: 'R_12', name: 'Repo', owner: { login: 'Org' } },
+			repository: { id: repository.id, name: repository.name, owner: repository.owner },
 		},
 		scope: 'repo, project',
-		deny: false,
+		membershipReadError: '',
+		membershipScopeErrorPath: [] as string[],
+		afterMembershipWrite: () => {},
 		lose: false,
 		ignore: false,
 		viewerId: 'V1',
@@ -73,7 +93,8 @@ async function fixture() {
 	const sibling = { id: 'S', isArchived: false, project: { ...project, id: 'P2' } };
 	const items = [sibling];
 	const status = {
-		contentId: issue.expectedNodeId,
+		contentType: contentType,
+		contentId: target.expectedNodeId,
 		repositoryId: repository.id,
 		project: project,
 		viewerId: 'V1',
@@ -93,7 +114,7 @@ async function fixture() {
 	const common = { __typename: 'ProjectV2Field', project: { id: project.id }, isIssueField: false };
 	const choices = [todo, progress];
 	const fields = {
-		contentType: 'Issue',
+		contentType: contentType,
 		nodes: [
 			{ ...common, id: 'points', name: 'Points', dataType: 'NUMBER' },
 			{ ...common, id: 'notes', name: 'Notes', dataType: 'TEXT' },
@@ -154,12 +175,26 @@ async function fixture() {
 		const respond = (data: unknown) =>
 			Response.json({ data: data }, { headers: { 'X-OAuth-Scopes': state.scope } });
 		if (query.includes('query WriteViewer')) return respond({ viewer: viewer });
+		if (query.includes('query PullRequestProjectTarget')) {
+			assert.ok(isPullRequest);
+			assert.match(query, /followRenames:false/);
+			assert.deepEqual(variables, { owner: target.owner, repo: target.repo, number: target.number });
+			return respond({ repository: { ...repository, pullRequest: state.content } });
+		}
 		if (query.includes('query IssueWriteTarget') || query.includes('query IssueByNumber')) {
-			return respond({ repository: { ...repository, issue: state.issue }, node: state.issue });
+			assert.ok(!isPullRequest);
+			return respond({ repository: { ...repository, issue: state.content }, node: state.content });
 		}
 		if (query.includes('query IssueProjects')) {
-			if (state.deny) return Response.json({ errors: [{ type: 'INSUFFICIENT_SCOPES', message: 'project' }] });
-			return respond({ viewer: viewer, node: { id: state.issue.id, projectItems: page(items) } });
+			if (state.membershipReadError) {
+				return Response.json({
+					errors: [{ type: state.membershipReadError, message: 'Cannot read memberships' }],
+				});
+			}
+			return respond({
+				viewer: viewer,
+				node: { __typename: state.listType, id: state.content.id, projectItems: page(items) },
+			});
 		}
 		if (query.includes('query OwnerProjects')) {
 			if (state.paginate) {
@@ -210,7 +245,11 @@ async function fixture() {
 				viewer: { ...viewer, id: status.viewerId },
 				node: {
 					...items[1],
-					content: { id: status.contentId, repository: { id: status.repositoryId } },
+					content: {
+						__typename: status.contentType,
+						id: status.contentId,
+						repository: { id: status.repositoryId },
+					},
 					project: { ...status.project, field: status.field },
 					fieldValueByName:
 						status.current === null ? null : { optionId: status.current, field: { id: status.field.id } },
@@ -236,8 +275,14 @@ async function fixture() {
 			return respond({ result: { projectV2Item: { id: 'T1', project: { id: 'P1' } } } });
 		}
 
+		if (state.membershipScopeErrorPath.length) {
+			return Response.json({
+				errors: [{ type: 'INSUFFICIENT_SCOPES', message: 'project', path: state.membershipScopeErrorPath }],
+			});
+		}
+
 		if (query.includes('mutation AddProjectV2ItemById')) {
-			assert.equal(variables.input.contentId, issue.expectedNodeId);
+			assert.equal(variables.input.contentId, target.expectedNodeId);
 			if (!state.ignore) {
 				items.push({ id: 'T1', project: project, isArchived: false });
 			}
@@ -245,11 +290,13 @@ async function fixture() {
 			assert.equal(variables.input.itemId, 'T1');
 			if (query.includes('mutation DeleteProjectV2Item')) {
 				items.pop();
+				state.afterMembershipWrite();
 				return respond({ result: { deletedItemId: 'T1' } });
 			}
 
 			items[1].isArchived = query.includes('mutation ArchiveProjectV2Item');
 		}
+		state.afterMembershipWrite();
 		if (state.lose) throw new Error('lost response');
 
 		return respond({ result: { item: { id: 'T1' } } });
@@ -257,7 +304,30 @@ async function fixture() {
 	const requests = recordHttpRequests(runtime.http);
 	const manager = createIntegrationManager(runtime);
 	return {
-		manager: manager,
+		list: (isPullRequest ? manager.listGitHubPullRequestProjects : manager.listGitHubIssueProjects).bind(manager),
+		resolve: (isPullRequest ? manager.resolveGitHubPullRequestProject : manager.resolveGitHubIssueProject).bind(
+			manager,
+		),
+		write: (isPullRequest ? manager.writeGitHubPullRequestProject : manager.writeGitHubIssueProject).bind(manager),
+		resolveStatus: (isPullRequest
+			? manager.resolveGitHubPullRequestProjectStatus
+			: manager.resolveGitHubIssueProjectStatus
+		).bind(manager),
+		writeStatus: (isPullRequest
+			? manager.writeGitHubPullRequestProjectStatus
+			: manager.writeGitHubIssueProjectStatus
+		).bind(manager),
+		resolveFields: (isPullRequest
+			? manager.resolveGitHubPullRequestProjectFields
+			: manager.resolveGitHubIssueProjectFields
+		).bind(manager),
+		writeField: (isPullRequest
+			? manager.writeGitHubPullRequestProjectField
+			: manager.writeGitHubIssueProjectField
+		).bind(manager),
+		target: target,
+		itemTarget: itemTarget,
+		otherType: otherType,
 		status: status,
 		fields: fields,
 		requests: requests,
@@ -272,17 +342,18 @@ async function fixture() {
 	};
 }
 
-suite('GitHub issue project memberships', () => {
+projectSuite('memberships', contentType => {
 	let ctx: Awaited<ReturnType<typeof fixture>>;
 	let write: GitHubIssueProjectWriteOptions;
 	setup(async () => {
-		ctx = await fixture();
-		const read = await ctx.manager.listGitHubIssueProjects({ ...scope, number: 42, projectOwner: 'org' });
+		ctx = await fixture(contentType);
+		const read = await ctx.list({ ...ctx.target, projectOwner: 'org' });
 		assert.ok(read.ok);
 		assert.deepEqual(structuredClone(read.projects), [ctx.project]);
 		assert.equal(read.memberships[0].id, 'S');
+		assert.equal('pullRequest' in read, contentType === 'PullRequest');
 		write = {
-			...issue,
+			...ctx.target,
 			expectedRepositoryNodeId: read.repositoryNodeId,
 			expectedConnectionProof: read.connectionProof,
 			expectedViewerId: read.viewerId,
@@ -301,25 +372,27 @@ suite('GitHub issue project memberships', () => {
 				action: action,
 				expectedItem: action === 'add' ? null : { id: 'T1', isArchived: action === 'restore' },
 			};
-			const result = await ctx.manager.writeGitHubIssueProject(request);
+			const plan = await ctx.resolve(request);
+			assert.ok(plan.ok && !plan.changed);
+			const result = await ctx.write(request);
 			assert.ok(result.ok && result.changed);
 			assert.equal(result.memberships[0].id, 'S');
 			assert.equal(result.item?.isArchived, action === 'remove' ? undefined : action === 'archive');
-			const repeat = await ctx.manager.writeGitHubIssueProject(request);
+			const repeat = await ctx.write(request);
 			assert.ok(repeat.ok && !repeat.changed);
 		}
 		assert.equal(ctx.mutations().length, 4);
 	});
 	test('distinguishes insufficient OAuth scope from project permission', async () => {
-		ctx.state.deny = true;
+		ctx.state.membershipReadError = 'INSUFFICIENT_SCOPES';
 		const check = async (reason: string) =>
-			assert.deepEqual(await ctx.manager.writeGitHubIssueProject(write), {
+			assert.deepEqual(await ctx.write(write), {
 				ok: false,
 				reason: reason,
 				mutationDispatched: false,
 			});
 		await check('project-scope');
-		ctx.state.deny = false;
+		ctx.state.membershipReadError = '';
 		ctx.state.scope = 'read:project';
 		await check('project-scope');
 		ctx.state.scope = 'project';
@@ -327,22 +400,50 @@ suite('GitHub issue project memberships', () => {
 		await check('forbidden');
 		assert.equal(ctx.mutations().length, 0);
 	});
+	(['add', 'remove', 'archive', 'restore'] as const).forEach(action => {
+		(['project-scope', 'unknown'] as const).forEach(reason => {
+			test(`reports ${reason} after one ${action} dispatch with a scope error`, async () => {
+				const item = { id: 'T1', isArchived: action === 'restore' };
+				if (action !== 'add') {
+					ctx.items.push({ ...item, project: ctx.project });
+				}
+
+				const receiptField = action === 'remove' ? 'deletedItemId' : 'item';
+				ctx.state.membershipScopeErrorPath = reason === 'project-scope' ? ['result'] : ['result', receiptField];
+				assert.deepEqual(
+					await ctx.write({ ...write, action: action, expectedItem: action === 'add' ? null : item }),
+					{
+						ok: false,
+						reason: reason,
+					},
+				);
+				assert.equal(ctx.mutations().length, 1);
+			});
+		});
+	});
 	test('finds later projects and rejects a different viewer between pages', async () => {
 		ctx.state.paginate = true;
-		const result = await ctx.manager.listGitHubIssueProjects({ ...issue, projectOwner: 'org' });
+		const result = await ctx.list({ ...ctx.target, projectOwner: 'org' });
 		assert.ok(result.ok);
 		assert.deepEqual(
 			result.projects.map(p => p.id),
 			['P2', 'P1'],
 		);
 		ctx.state.secondViewer = 'another';
-		const refused = await ctx.manager.writeGitHubIssueProject(write);
+		const refused = await ctx.write(write);
 		assert.ok(!refused.ok && refused.reason === 'no-connection');
+		assert.equal(ctx.mutations().length, 0);
+	});
+	test('rejects membership pages for a different content type before planning or dispatch', async () => {
+		ctx.state.listType = ctx.otherType;
+		const expected = { ok: false, reason: 'project-changed', mutationDispatched: false };
+		assert.deepEqual(await ctx.resolve(write), expected);
+		assert.deepEqual(await ctx.write(write), expected);
 		assert.equal(ctx.mutations().length, 0);
 	});
 	test('never treats a hidden project as an already removed membership', async () => {
 		ctx.state.hidden = true;
-		const result = await ctx.manager.writeGitHubIssueProject({
+		const result = await ctx.write({
 			...write,
 			action: 'remove',
 			expectedItem: { id: 'T1', isArchived: false },
@@ -352,37 +453,65 @@ suite('GitHub issue project memberships', () => {
 	});
 	test('refuses replaced items and changed identities', async () => {
 		ctx.items.push({ id: 'replacement', project: ctx.project, isArchived: false });
-		const result = await ctx.manager.writeGitHubIssueProject({
+		const result = await ctx.write({
 			...write,
 			action: 'remove',
 			expectedItem: { id: 'T1', isArchived: false },
 		});
 		assert.ok(!result.ok && result.reason === 'project-changed');
 		ctx.state.viewerId = 'V2';
-		assert.equal((await ctx.manager.writeGitHubIssueProject(write)).ok, false);
+		assert.equal((await ctx.write(write)).ok, false);
 		assert.equal(ctx.mutations().length, 0);
 	});
+	if (contentType === 'PullRequest') {
+		test('requires the membership to agree with the catalog project identity and access', async () => {
+			const member = {
+				id: 'T1',
+				project: { ...ctx.project, owner: { ...ctx.project.owner, id: 'other' } },
+				isArchived: false,
+			};
+			ctx.items.push(member);
+			const request = { ...write, action: 'archive', expectedItem: { id: 'T1', isArchived: false } } as const;
+			assert.deepEqual(await ctx.write(request), {
+				ok: false,
+				reason: 'project-changed',
+				mutationDispatched: false,
+			});
+			member.project.owner = ctx.project.owner;
+			member.project.viewerCanUpdate = false;
+			assert.deepEqual(await ctx.write(request), { ok: false, reason: 'forbidden', mutationDispatched: false });
+			assert.equal(ctx.mutations().length, 0);
+		});
+
+		test('reports an uncertain outcome if the membership read loses access after dispatch', async () => {
+			ctx.state.afterMembershipWrite = () => {
+				ctx.state.membershipReadError = 'FORBIDDEN';
+			};
+			assert.deepEqual(await ctx.write(write), { ok: false, reason: 'unknown' });
+			assert.equal(ctx.mutations().length, 1);
+		});
+	}
 	(['lose', 'ignore'] as const).forEach(key => {
 		test(`never retries an unconfirmed mutation ${key}`, async () => {
 			ctx.state[key] = true;
-			assert.deepEqual(await ctx.manager.writeGitHubIssueProject(write), { ok: false, reason: 'unknown' });
+			assert.deepEqual(await ctx.write(write), { ok: false, reason: 'unknown' });
 			assert.equal(ctx.mutations().length, 1);
 		});
 	});
 });
 
-suite('GitHub issue project Status', () => {
+projectSuite('Status', contentType => {
 	let ctx: Awaited<ReturnType<typeof fixture>>;
 	let write: GitHubIssueProjectStatusWriteOptions;
 	setup(async () => {
-		ctx = await fixture();
+		ctx = await fixture(contentType);
 		ctx.items.push({ id: 'T1', project: ctx.project, isArchived: false });
-		const read = await ctx.manager.resolveGitHubIssueProjectStatus({ ...itemTarget, forWrite: true });
+		const read = await ctx.resolveStatus({ ...ctx.itemTarget, forWrite: true });
 		assert.ok(read.ok);
 		assert.deepEqual(structuredClone(read.current), todo);
 		assert.deepEqual(structuredClone(read.field.options), ctx.status.field.options);
 		write = {
-			...itemTarget,
+			...ctx.itemTarget,
 			expectedRepositoryNodeId: read.repositoryNodeId,
 			expectedConnectionProof: read.connectionProof,
 			expectedViewerId: read.viewerId,
@@ -395,7 +524,7 @@ suite('GitHub issue project Status', () => {
 	teardown(() => ctx.dispose());
 
 	async function refused(reason: string, changes: Partial<GitHubIssueProjectStatusWriteOptions> = {}) {
-		assert.deepEqual(await ctx.manager.writeGitHubIssueProjectStatus({ ...write, ...changes }), {
+		assert.deepEqual(await ctx.writeStatus({ ...write, ...changes }), {
 			ok: false,
 			reason: reason,
 			mutationDispatched: false,
@@ -404,19 +533,19 @@ suite('GitHub issue project Status', () => {
 	}
 
 	test('sets Todo to In Progress and clears only the approved field with the selected account', async () => {
-		const set = await ctx.manager.writeGitHubIssueProjectStatus(write);
+		const set = await ctx.writeStatus(write);
 		assert.ok(set.ok && set.changed);
 		assert.deepEqual(structuredClone(set.current), progress);
-		assert.equal(set.issue.state, 'open');
+		assert.equal(('issue' in set ? set.issue : set.pullRequest).state, 'open');
 		assert.deepEqual(structuredClone(set.memberships), ctx.items);
-		const clear = await ctx.manager.writeGitHubIssueProjectStatus({
+		const clear = await ctx.writeStatus({
 			...write,
 			expectedCurrent: progress,
 			option: null,
 		});
 		assert.ok(clear.ok && clear.changed);
 		assert.equal(clear.current, null);
-		const repeat = await ctx.manager.writeGitHubIssueProjectStatus({
+		const repeat = await ctx.writeStatus({
 			...write,
 			expectedCurrent: null,
 			option: null,
@@ -436,22 +565,22 @@ suite('GitHub issue project Status', () => {
 			assert.match(new Headers(request.init?.headers).get('authorization') ?? '', /selected-token$/);
 		}
 	});
-	test('returns provider automation effects on the issue and sibling without extra writes', async () => {
+	test('returns provider automation effects on the content and sibling without extra writes', async () => {
 		ctx.status.afterWrite = () => {
-			ctx.state.issue.state = 'CLOSED';
+			ctx.state.content.state = 'CLOSED';
 			ctx.items[0].isArchived = true;
 		};
-		const result = await ctx.manager.writeGitHubIssueProjectStatus(write);
+		const result = await ctx.writeStatus(write);
 		assert.ok(result.ok && result.changed);
-		assert.equal(result.issue.state, 'closed');
+		assert.equal(('issue' in result ? result.issue : result.pullRequest).state, 'closed');
 		assert.equal(result.memberships[0].isArchived, true);
 		assert.equal(ctx.mutations().length, 1);
 	});
 	test('allows read-only access but blocks approval and dispatch without project scope or permission', async () => {
 		ctx.state.scope = 'read:project';
-		const read = await ctx.manager.resolveGitHubIssueProjectStatus(itemTarget);
+		const read = await ctx.resolveStatus(ctx.itemTarget);
 		assert.ok(read.ok && read.hasProjectScope === false);
-		assert.deepEqual(await ctx.manager.resolveGitHubIssueProjectStatus({ ...itemTarget, forWrite: true }), {
+		assert.deepEqual(await ctx.resolveStatus({ ...ctx.itemTarget, forWrite: true }), {
 			ok: false,
 			reason: 'project-scope',
 			mutationDispatched: false,
@@ -481,7 +610,7 @@ suite('GitHub issue project Status', () => {
 	});
 	test('distinguishes scope rejection at dispatch from preflight refusal', async () => {
 		ctx.status.scopeErrorPath = ['result'];
-		assert.deepEqual(await ctx.manager.writeGitHubIssueProjectStatus(write), {
+		assert.deepEqual(await ctx.writeStatus(write), {
 			ok: false,
 			reason: 'project-scope',
 		});
@@ -489,7 +618,7 @@ suite('GitHub issue project Status', () => {
 	});
 	test('keeps a nested mutation response error uncertain', async () => {
 		ctx.status.scopeErrorPath = ['result', 'projectV2Item', 'project'];
-		assert.deepEqual(await ctx.manager.writeGitHubIssueProjectStatus(write), { ok: false, reason: 'unknown' });
+		assert.deepEqual(await ctx.writeStatus(write), { ok: false, reason: 'unknown' });
 		assert.equal(ctx.mutations().length, 1);
 	});
 	test('requires explicit null to clear a value', async () => {
@@ -514,7 +643,15 @@ suite('GitHub issue project Status', () => {
 		ctx.status.repositoryId = 'another-repo';
 		await refused('project-changed');
 		ctx.status.repositoryId = ctx.state.repository.id;
-		ctx.status.contentId = 'another-issue';
+		ctx.status.contentId = 'another-content';
+		await refused('project-changed');
+		ctx.status.contentId = ctx.target.expectedNodeId;
+		ctx.status.project = { ...ctx.project, id: 'P2' };
+		ctx.status.field.project.id = 'P2';
+		await refused('project-changed');
+		ctx.status.project = ctx.project;
+		ctx.status.field.project.id = ctx.project.id;
+		ctx.status.contentType = ctx.otherType;
 		await refused('project-changed');
 		ctx.status.viewerId = 'another';
 		await refused('no-connection');
@@ -528,24 +665,24 @@ suite('GitHub issue project Status', () => {
 			} else {
 				ctx.state[key] = true;
 			}
-			assert.deepEqual(await ctx.manager.writeGitHubIssueProjectStatus(write), { ok: false, reason: 'unknown' });
+			assert.deepEqual(await ctx.writeStatus(write), { ok: false, reason: 'unknown' });
 			assert.equal(ctx.mutations().length, 1);
 		});
 	});
 });
 
-suite('GitHub issue project fields', () => {
+projectSuite('fields', contentType => {
 	let ctx: Awaited<ReturnType<typeof fixture>>;
 	let write: GitHubIssueProjectFieldWriteOptions;
 	let fields: GitHubIssueProjectFieldWriteOptions['expectedField'][];
 	setup(async () => {
-		ctx = await fixture();
+		ctx = await fixture(contentType);
 		ctx.items.push({ id: 'T1', project: ctx.project, isArchived: false });
-		const read = await ctx.manager.resolveGitHubIssueProjectFields({ ...itemTarget, forWrite: true });
+		const read = await ctx.resolveFields({ ...ctx.itemTarget, forWrite: true });
 		assert.ok(read.ok);
 		fields = read.fields;
 		write = {
-			...itemTarget,
+			...ctx.itemTarget,
 			expectedRepositoryNodeId: read.repositoryNodeId,
 			expectedConnectionProof: read.connectionProof,
 			expectedViewerId: read.viewerId,
@@ -557,7 +694,7 @@ suite('GitHub issue project fields', () => {
 	teardown(() => ctx.dispose());
 
 	async function refused(reason: string, changes: Partial<GitHubIssueProjectFieldWriteOptions> = {}) {
-		assert.deepEqual(await ctx.manager.writeGitHubIssueProjectField({ ...write, ...changes }), {
+		assert.deepEqual(await ctx.writeField({ ...write, ...changes }), {
 			ok: false,
 			reason: reason,
 			mutationDispatched: false,
@@ -601,17 +738,17 @@ suite('GitHub issue project fields', () => {
 					{ __typename: `ProjectV2ItemField${kind}Value`, field: { id: id }, item: { id: 'T1' }, ...result },
 				];
 			};
-			const set = await ctx.manager.writeGitHubIssueProjectField(request);
+			const set = await ctx.writeField(request);
 			assert.ok(set.ok && set.changed);
 			assert.deepEqual(structuredClone(set.memberships), ctx.items);
 			const updated = set.fields.find(f => f.id === id);
 			assert.ok(updated && updated.current !== null);
-			const repeat = await ctx.manager.writeGitHubIssueProjectField({ ...request, expectedField: updated });
+			const repeat = await ctx.writeField({ ...request, expectedField: updated });
 			assert.ok(repeat.ok && !repeat.changed);
 			ctx.status.afterWrite = () => {
 				ctx.fields.values = [];
 			};
-			const clear = await ctx.manager.writeGitHubIssueProjectField({
+			const clear = await ctx.writeField({
 				...request,
 				expectedField: updated,
 				value: null,
@@ -694,12 +831,12 @@ suite('GitHub issue project fields', () => {
 		ctx.fields.values = [
 			{ __typename: 'ProjectV2ItemFieldTextValue', field: { id: 'notes' }, item: { id: 'T1' }, text: ' ' },
 		];
-		const read = await ctx.manager.resolveGitHubIssueProjectFields({ ...itemTarget, forWrite: true });
+		const read = await ctx.resolveFields({ ...ctx.itemTarget, forWrite: true });
 		assert.ok(read.ok);
 		ctx.status.afterWrite = () => {
 			ctx.fields.values = [];
 		};
-		const result = await ctx.manager.writeGitHubIssueProjectField({
+		const result = await ctx.writeField({
 			...write,
 			expectedField: read.fields[1],
 			value: null,
@@ -708,7 +845,30 @@ suite('GitHub issue project fields', () => {
 		assert.equal(ctx.mutations().length, 1);
 	});
 
-	test('rechecks the connection, viewer, repository, issue, project, item and content type', async () => {
+	test('preserves an unrelated field and sibling membership when editing a field', async () => {
+		const note = {
+			__typename: 'ProjectV2ItemFieldTextValue',
+			field: { id: 'notes' },
+			item: { id: 'T1' },
+			text: 'Keep this',
+		};
+		ctx.fields.values = [note];
+		ctx.status.afterWrite = () => {
+			ctx.fields.values.push({
+				__typename: 'ProjectV2ItemFieldNumberValue',
+				field: { id: 'points' },
+				item: { id: 'T1' },
+				number: 0,
+			});
+		};
+		const result = await ctx.writeField(write);
+		assert.ok(result.ok && result.changed);
+		assert.deepEqual(result.fields.find(f => f.id === 'notes')?.current, { type: 'text', text: note.text });
+		assert.deepEqual(structuredClone(result.memberships), ctx.items);
+		assert.equal(ctx.mutations().length, 1);
+	});
+
+	test('rechecks the connection, viewer, repository, content, project, item and content type', async () => {
 		await refused('no-connection', { expectedConnectionProof: 'expired' });
 		await refused('project-changed', { expectedViewerId: 'another' });
 		await refused('project-changed', { expectedProjectOwnerId: 'another' });
@@ -716,7 +876,7 @@ suite('GitHub issue project fields', () => {
 		await refused('not-found', { expectedNodeId: 'another' });
 		await refused('project-unavailable', { projectId: 'missing' });
 		await refused('project-changed', { itemId: 'S' });
-		ctx.fields.contentType = 'PullRequest';
+		ctx.fields.contentType = ctx.otherType;
 		await refused('project-changed');
 		ctx.status.viewerId = 'another';
 		await refused('no-connection');
@@ -724,7 +884,7 @@ suite('GitHub issue project fields', () => {
 
 	test('reads with read-only scope and blocks revoked access before dispatch', async () => {
 		ctx.state.scope = 'read:project';
-		const read = await ctx.manager.resolveGitHubIssueProjectFields(itemTarget);
+		const read = await ctx.resolveFields(ctx.itemTarget);
 		assert.ok(read.ok && read.hasProjectScope === false);
 		await refused('project-scope', { forWrite: false });
 		ctx.state.scope = 'project';
@@ -744,7 +904,7 @@ suite('GitHub issue project fields', () => {
 		ctx.fields.onRead = () => {
 			current = false;
 		};
-		assert.deepEqual(await ctx.manager.writeGitHubIssueProjectField(write, () => current), {
+		assert.deepEqual(await ctx.writeField(write, () => current), {
 			ok: false,
 			reason: 'no-connection',
 			mutationDispatched: false,
@@ -762,11 +922,45 @@ suite('GitHub issue project fields', () => {
 				}
 				current = scenario !== 'retired session';
 			};
-			assert.deepEqual(await ctx.manager.writeGitHubIssueProjectField(write, () => current), {
+			assert.deepEqual(await ctx.writeField(write, () => current), {
 				ok: false,
 				reason: 'unknown',
 			});
 			assert.equal(ctx.mutations().length, 1);
 		});
+	});
+});
+
+suite('GitHub pull request project target', () => {
+	test('requires the canonical pull request in the base repository and rejects moved or archived targets', async () => {
+		const ctx = await fixture('PullRequest');
+		try {
+			const read = (expectedNodeId = ctx.target.expectedNodeId) =>
+				ctx.list({ ...ctx.target, expectedNodeId: expectedNodeId });
+			const refused = async (reason: string, expectedNodeId?: string) =>
+				assert.deepEqual(await read(expectedNodeId), { ok: false, reason: reason, mutationDispatched: false });
+			ctx.state.content.state = 'MERGED';
+			const merged = await read();
+			assert.ok(merged.ok && 'pullRequest' in merged);
+			assert.equal(merged.pullRequest.state, 'merged');
+			await refused('invalid-input', '');
+			await refused('not-found', 'PR_other');
+			ctx.state.content.repository.id = 'fork';
+			await refused('not-found');
+			ctx.state.content.repository.id = ctx.state.repository.id;
+			ctx.state.content.url = 'https://github.example/Org/Repo/pull/42';
+			await refused('not-found');
+			ctx.state.content.url = 'https://github.com/Org/Repo/issues/42';
+			await refused('not-found');
+			ctx.state.content.url = merged.pullRequest.url;
+			ctx.state.content.__typename = 'Issue';
+			await refused('not-found');
+			ctx.state.content.__typename = 'PullRequest';
+			ctx.state.repository.isArchived = true;
+			await refused('forbidden');
+			assert.equal(ctx.mutations().length, 0);
+		} finally {
+			ctx.dispose();
+		}
 	});
 });

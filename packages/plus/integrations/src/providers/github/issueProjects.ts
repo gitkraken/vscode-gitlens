@@ -27,6 +27,9 @@ import type {
 	GitHubIssueProjectStatusResult,
 	GitHubIssueProjectStatusWriteOptions,
 	GitHubIssueProjectWriteOptions,
+	GitHubIssueProjectWriteResult,
+	GitHubProjectContentTarget,
+	GitHubProjectTarget,
 } from '../../models/githubIssueProject.js';
 import { pinned, validId } from './issueSelection.js';
 
@@ -42,13 +45,14 @@ export type GitHubProjectApi = {
 	mutateGitHubProjectItemStatus: (input: GitHubProjectItemStatusMutation) => Promise<{ itemId: string }>;
 	mutateGitHubProjectItem: (input: GitHubProjectMutation) => Promise<{ itemId: string }>;
 };
-type Failure = Extract<GitHubIssueProjectResult, { ok: false }>;
+type Failure = Extract<GitHubIssueProjectsListResult, { ok: false }>;
 type Page<T> = {
 	viewer: { id: string; login: string };
 	hasProjectScope: boolean | undefined;
 	nodes: T[];
 	pageInfo: { hasNextPage: boolean; endCursor: string | null };
 	totalCount: number;
+	contentType?: GitHubProjectItemStatus['contentType'];
 };
 function failure(reason: Failure['reason']): Failure {
 	return { ok: false, reason: reason, mutationDispatched: false };
@@ -171,15 +175,26 @@ function satisfied(action: GitHubIssueProjectResolveOptions['action'], item: Git
 	}
 }
 
-export class GitHubIssueProjects {
+function contentNodeId(target: GitHubProjectContentTarget): string {
+	return ('issue' in target ? target.issue : target.pullRequest).nodeId;
+}
+
+export class GitHubIssueProjects<
+	Address extends GitHubIssueAddress = GitHubIssueAddress,
+	Content extends GitHubProjectContentTarget = Extract<GitHubIssueProjectTarget, { ok: true }>,
+> {
 	constructor(
 		private readonly proof: string,
 		private readonly isCurrent: () => Promise<boolean>,
-		private readonly readIssue: (input: GitHubIssueAddress) => Promise<GitHubIssueProjectTarget>,
+		private readonly readTarget: (input: Address) => Promise<Content | Failure>,
 		private readonly api: GitHubProjectApi,
 	) {}
 
-	private async pages<T extends { id: string }>(login: string, read: (after?: string) => Promise<Page<T>>) {
+	private async pages<T extends { id: string }>(
+		login: string,
+		read: (after?: string) => Promise<Page<T>>,
+		contentType?: GitHubProjectItemStatus['contentType'],
+	) {
 		const nodes: T[] = [];
 		const cursors = new Set<string>();
 		let after: string | undefined;
@@ -196,7 +211,9 @@ export class GitHubIssueProjects {
 			) {
 				return failure('no-connection');
 			}
-			if (page.totalCount !== first.totalCount) return failure('project-changed');
+			if (page.totalCount !== first.totalCount || (contentType != null && page.contentType !== contentType)) {
+				return failure('project-changed');
+			}
 
 			nodes.push(...page.nodes);
 			if (!page.pageInfo.hasNextPage) break;
@@ -214,12 +231,21 @@ export class GitHubIssueProjects {
 		return { ok: true as const, nodes: nodes, viewerId: first.viewer.id, hasProjectScope: first.hasProjectScope };
 	}
 
-	async list(input: GitHubIssueProjectsListOptions): Promise<GitHubIssueProjectsListResult> {
+	async list(input: GitHubIssueProjectsListOptions & Address): Promise<GitHubIssueProjectsListResult<Content>> {
+		const result = await this.collect(input);
+		if (!result.ok) return result;
+
+		return Object.assign(result.target, { projects: result.projects });
+	}
+
+	private async collect(
+		input: GitHubIssueProjectsListOptions & Address,
+	): Promise<{ ok: true; target: GitHubProjectTarget<Content>; projects: GitHubProjectV2[] } | Failure> {
 		if (!isValidGitHubIssueAddress(input) || (input.projectOwner !== undefined && !validId(input.projectOwner))) {
 			return failure('invalid-input');
 		}
 
-		const target = await this.readIssue(input);
+		const target = await this.readTarget(input);
 		if (!target.ok) return failure(target.reason);
 		if (
 			input.expectedRepositoryNodeId !== undefined &&
@@ -229,8 +255,11 @@ export class GitHubIssueProjects {
 		}
 
 		try {
-			const items = await this.pages(input.expectedLogin, after =>
-				this.api.listGitHubIssueProjectItems({ contentId: target.issue.nodeId, after: after }),
+			const contentId = contentNodeId(target);
+			const items = await this.pages(
+				input.expectedLogin,
+				after => this.api.listGitHubIssueProjectItems({ contentId: contentId, after: after }),
+				'issue' in target ? 'Issue' : 'PullRequest',
 			);
 			if (!items.ok) return items;
 			if (new Set(items.nodes.map(n => n.project.id)).size !== items.nodes.length) {
@@ -251,11 +280,14 @@ export class GitHubIssueProjects {
 				projects = catalog.nodes;
 			}
 			return {
-				...target,
-				connectionProof: this.proof,
-				viewerId: items.viewerId,
-				hasProjectScope: items.hasProjectScope,
-				memberships: items.nodes,
+				ok: true,
+				target: {
+					...target,
+					connectionProof: this.proof,
+					viewerId: items.viewerId,
+					hasProjectScope: items.hasProjectScope,
+					memberships: items.nodes,
+				},
 				projects: projects,
 			};
 		} catch (ex) {
@@ -263,7 +295,7 @@ export class GitHubIssueProjects {
 		}
 	}
 
-	async resolve(input: GitHubIssueProjectResolveOptions): Promise<GitHubIssueProjectResult> {
+	async resolve(input: GitHubIssueProjectResolveOptions & Address): Promise<GitHubIssueProjectResult<Content>> {
 		if (
 			!validId(input.projectOwner) ||
 			!validId(input.projectId) ||
@@ -272,10 +304,10 @@ export class GitHubIssueProjects {
 			return failure('invalid-input');
 		}
 
-		const result = await this.list(input);
+		const result = await this.collect(input);
 		if (!result.ok) return result;
 
-		const { projects, ...target } = result;
+		const { projects, target } = result;
 		const project = projects.find(p => p.id === input.projectId);
 		if (!project) return failure('project-unavailable');
 		if (target.hasProjectScope === false) return failure('project-scope');
@@ -283,11 +315,15 @@ export class GitHubIssueProjects {
 
 		const item = target.memberships.find(m => m.project.id === project.id) ?? null;
 		if (!item && (input.action === 'archive' || input.action === 'restore')) return failure('not-found');
+		if (item && 'pullRequest' in target) {
+			if (item.project.owner.id !== project.owner.id) return failure('project-changed');
+			if (item.project.closed || !item.project.viewerCanUpdate) return failure('forbidden');
+		}
 
-		return { ...target, project: project, item: item, changed: false };
+		return Object.assign(target, { project: project, item: item, changed: false });
 	}
 
-	async write(input: GitHubIssueProjectWriteOptions): Promise<GitHubIssueProjectResult> {
+	async write(input: GitHubIssueProjectWriteOptions & Address): Promise<GitHubIssueProjectWriteResult<Content>> {
 		const { expectedItem, action, projectId } = input;
 		if (
 			!pinned(input) ||
@@ -315,15 +351,26 @@ export class GitHubIssueProjects {
 
 		const mutation: GitHubProjectMutation =
 			action === 'add'
-				? { action: action, projectId: projectId, contentId: before.issue.nodeId }
+				? { action: action, projectId: projectId, contentId: contentNodeId(before) }
 				: { action: action, projectId: projectId, itemId: item!.id };
-		const receipt = await this.api.mutateGitHubProjectItem(mutation);
+		let receipt: { itemId: string };
+		try {
+			receipt = await this.api.mutateGitHubProjectItem(mutation);
+		} catch (ex) {
+			if (missingProjectScope(ex, true)) return { ok: false, reason: 'project-scope' };
+
+			throw ex;
+		}
 		const uncertain = { ok: false, reason: 'unknown' } as const;
 		if (!(await this.isCurrent())) return uncertain;
 
-		const after = await this.resolve(input);
+		const after = await this.resolve(input).catch((ex: unknown) => {
+			if ('pullRequest' in before) return undefined;
+
+			throw ex;
+		});
 		if (
-			!after.ok ||
+			!after?.ok ||
 			after.viewerId !== before.viewerId ||
 			after.project.owner.id !== before.project.owner.id ||
 			!satisfied(action, after.item) ||
@@ -336,17 +383,17 @@ export class GitHubIssueProjects {
 	}
 
 	private async resolveItem<T extends GitHubProjectItemStatus | GitHubProjectItemFields>(
-		input: GitHubIssueProjectFieldsResolveOptions,
+		input: GitHubIssueProjectFieldsResolveOptions & Address,
 		read: (itemId: string) => Promise<T>,
 	) {
 		if (!validId(input.projectOwner) || !validId(input.projectId) || !validId(input.itemId)) {
 			return failure('invalid-input');
 		}
 
-		const result = await this.list(input);
+		const result = await this.collect(input);
 		if (!result.ok) return result;
 
-		const { projects, ...target } = result;
+		const { projects, target } = result;
 		const project = projects.find(p => p.id === input.projectId);
 		const member = target.memberships.find(m => m.project.id === input.projectId);
 		if (!project || !member) return failure('project-unavailable');
@@ -382,7 +429,8 @@ export class GitHubIssueProjects {
 			item.id !== member.id ||
 			item.project.id !== project.id ||
 			item.project.owner.id !== project.owner.id ||
-			data.contentId !== target.issue.nodeId ||
+			data.contentId !== contentNodeId(target) ||
+			data.contentType !== ('issue' in target ? 'Issue' : 'PullRequest') ||
 			data.repositoryId !== target.repositoryNodeId ||
 			item.isArchived !== member.isArchived
 		) {
@@ -390,34 +438,42 @@ export class GitHubIssueProjects {
 		}
 		if (input.forWrite && (item.project.closed || !item.project.viewerCanUpdate)) return failure('forbidden');
 
-		return { ...target, project: item.project, item: item, data: data, changed: false };
+		return {
+			ok: true as const,
+			target: { ...target, project: item.project, item: item, changed: false },
+			data: data,
+		};
 	}
 
-	async resolveStatus(input: GitHubIssueProjectStatusResolveOptions): Promise<GitHubIssueProjectStatusResult> {
+	async resolveStatus(
+		input: GitHubIssueProjectStatusResolveOptions & Address,
+	): Promise<GitHubIssueProjectStatusResult<Content>> {
 		const result = await this.resolveItem(input, itemId =>
 			this.api.readGitHubProjectItemStatus({ itemId: itemId }),
 		);
 		if (!result.ok) return result;
 
-		const { data, ...target } = result;
+		const { data, target } = result;
 		if (data.field === null) return failure('unsupported');
 
-		return { ...target, field: data.field, current: data.current };
+		return Object.assign(target, { field: data.field, current: data.current });
 	}
 
-	async resolveFields(input: GitHubIssueProjectFieldsResolveOptions): Promise<GitHubIssueProjectFieldsResult> {
+	async resolveFields(
+		input: GitHubIssueProjectFieldsResolveOptions & Address,
+	): Promise<GitHubIssueProjectFieldsResult<Content>> {
 		const result = await this.resolveItem(input, itemId =>
 			this.api.readGitHubProjectItemFields({ itemId: itemId }),
 		);
 		if (!result.ok) return result;
 
-		const { data, ...target } = result;
-		if (data.contentType !== 'Issue') return failure('project-changed');
-
-		return { ...target, fields: data.fields };
+		const { data, target } = result;
+		return Object.assign(target, { fields: data.fields });
 	}
 
-	async writeStatus(input: GitHubIssueProjectStatusWriteOptions): Promise<GitHubIssueProjectStatusResult> {
+	async writeStatus(
+		input: GitHubIssueProjectStatusWriteOptions & Address,
+	): Promise<GitHubIssueProjectStatusResult<Content>> {
 		const { option, expectedCurrent } = input;
 		if (
 			!pinned(input) ||
@@ -460,7 +516,9 @@ export class GitHubIssueProjects {
 		);
 	}
 
-	async writeField(input: GitHubIssueProjectFieldWriteOptions): Promise<GitHubIssueProjectFieldsResult> {
+	async writeField(
+		input: GitHubIssueProjectFieldWriteOptions & Address,
+	): Promise<GitHubIssueProjectFieldsResult<Content>> {
 		const { expectedField, value } = input;
 		if (
 			!pinned(input) ||
@@ -508,7 +566,7 @@ export class GitHubIssueProjects {
 		);
 	}
 
-	private async updateField<T extends GitHubIssueProjectItemTarget>(
+	private async updateField<T extends GitHubIssueProjectItemTarget<Content>>(
 		before: T,
 		mutate: () => Promise<{ itemId: string }>,
 		resolve: () => Promise<T | GitHubIssueProjectItemFailure>,

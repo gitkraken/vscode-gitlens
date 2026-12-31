@@ -188,6 +188,7 @@ import type {
 	GitHubIssueProjectStatusResult,
 	GitHubIssueProjectStatusWriteOptions,
 	GitHubIssueProjectWriteOptions,
+	GitHubIssueProjectWriteResult,
 } from './models/githubIssueProject.js';
 import type {
 	GitHubIssueStatusesListOptions,
@@ -209,6 +210,20 @@ import type {
 	GitHubPullRequestMetadataWriteOptions,
 	GitHubPullRequestMetadataWriteResult,
 } from './models/githubPullRequestMetadata.js';
+import type {
+	GitHubPullRequestProjectFieldsResolveOptions,
+	GitHubPullRequestProjectFieldsResult,
+	GitHubPullRequestProjectFieldWriteOptions,
+	GitHubPullRequestProjectResolveOptions,
+	GitHubPullRequestProjectResult,
+	GitHubPullRequestProjectsListOptions,
+	GitHubPullRequestProjectsListResult,
+	GitHubPullRequestProjectStatusResolveOptions,
+	GitHubPullRequestProjectStatusResult,
+	GitHubPullRequestProjectStatusWriteOptions,
+	GitHubPullRequestProjectWriteOptions,
+	GitHubPullRequestProjectWriteResult,
+} from './models/githubPullRequestProject.js';
 import type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
@@ -3584,7 +3599,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		options: GitHubIssueProjectWriteOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<GitHubIssueProjectResult> {
+	): Promise<GitHubIssueProjectWriteResult> {
 		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
 			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.projects.write(input)),
 		);
@@ -3634,6 +3649,90 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
 			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
 				api.projects.writeField(input),
+			),
+		);
+	}
+
+	listGitHubPullRequestProjects(
+		options: GitHubPullRequestProjectsListOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectsListResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				api.pullRequestProjects.list(input),
+			),
+		);
+	}
+
+	resolveGitHubPullRequestProject(
+		options: GitHubPullRequestProjectResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				api.pullRequestProjects.resolve(input),
+			),
+		);
+	}
+
+	writeGitHubPullRequestProject(
+		options: GitHubPullRequestProjectWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectWriteResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				api.pullRequestProjects.write(input),
+			),
+		);
+	}
+
+	resolveGitHubPullRequestProjectStatus(
+		options: GitHubPullRequestProjectStatusResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectStatusResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				api.pullRequestProjects.resolveStatus(input),
+			),
+		);
+	}
+
+	writeGitHubPullRequestProjectStatus(
+		options: GitHubPullRequestProjectStatusWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectStatusResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				api.pullRequestProjects.writeStatus(input),
+			),
+		);
+	}
+
+	resolveGitHubPullRequestProjectFields(
+		options: GitHubPullRequestProjectFieldsResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectFieldsResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				api.pullRequestProjects.resolveFields(input),
+			),
+		);
+	}
+
+	writeGitHubPullRequestProjectField(
+		options: GitHubPullRequestProjectFieldWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectFieldsResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				api.pullRequestProjects.writeField(input),
 			),
 		);
 	}

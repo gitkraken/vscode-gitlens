@@ -33,6 +33,8 @@ import {
 	type GetAutolinkReferencesOptions,
 	GitCloudHostIntegrationId,
 	type GitHubIssueCloneSelection,
+	type GitHubIssueProjectWriteResult,
+	type GitHubPullRequestProjectWriteResult,
 	type GitLabIssueWriteOptions,
 	type GitLabIssueWriteScope,
 	type GitLabMergeRequestWriteOptions,
@@ -43,6 +45,7 @@ import {
 	IssuesCloudHostIntegrationId,
 	IssuesSelfManagedHostIntegrationId,
 	type IntegrationsRemoteConfig,
+	type IntegrationManager,
 	type IntegrationManagerCacheProvider,
 	type IntegrationManagerContext,
 	type IntegrationStorageProvider,
@@ -87,6 +90,19 @@ function reviewedCommitOids(pr: PullRequestShape): (string | undefined)[] {
 	return pr.latestReviews?.map(review => review.commitOid) ?? [];
 }
 void reviewedCommitOids;
+
+function projectsScopePreflight(
+	result: Awaited<ReturnType<IntegrationManager['resolveGitHubIssueProject' | 'resolveGitHubPullRequestProject']>>,
+): false | null {
+	return !result.ok && result.reason === 'project-scope' ? result.mutationDispatched : null;
+}
+void projectsScopePreflight;
+
+const projectsScopeRejection: GitHubIssueProjectWriteResult & GitHubPullRequestProjectWriteResult = {
+	ok: false,
+	reason: 'project-scope',
+};
+void projectsScopeRejection;
 
 function cloneWrite(clone: GitHubIssueCloneSelection): IssueWriteOptions {
 	const write = {

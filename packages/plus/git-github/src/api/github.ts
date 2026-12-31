@@ -149,6 +149,8 @@ import type { GitHubPullRequestActivityTarget } from './pullRequestActivity.js';
 import { readGitHubPullRequestActivity } from './pullRequestActivity.js';
 import type { PullRequestMetadataApi, PullRequestMetadataChange } from './pullRequestMetadata.js';
 import { changePullRequestMetadata, readPullRequestMetadata } from './pullRequestMetadata.js';
+import type { GitHubPullRequestProjectTarget } from './pullRequestProjects.js';
+import { readGitHubPullRequestProjectTarget } from './pullRequestProjects.js';
 import type {
 	GitHubPullRequestReviewRequestOptionsQuery,
 	GitHubPullRequestReviewRequestWrite,
@@ -3938,6 +3940,18 @@ export class GitHubApi {
 		onUnauthorized: () => void,
 	): Promise<GitHubIssueProjectTarget> {
 		return readGitHubIssueProjectTarget(
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			input,
+		);
+	}
+
+	getPullRequestProjectTarget(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		input: GitHubPullRequestWriteTarget,
+		onUnauthorized: () => void,
+	): Promise<GitHubPullRequestProjectTarget> {
+		return readGitHubPullRequestProjectTarget(
 			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
 			input,
 		);
