@@ -31,6 +31,7 @@ const repository = {
 	squashMergeAllowed: true,
 	rebaseMergeAllowed: true,
 	viewerDefaultMergeMethod: 'MERGE',
+	autoMergeAllowed: true,
 	planFeatures: { draftPullRequests: true },
 	base: { id: 'REF_base' },
 	head: { id: 'REF_head' },
@@ -56,6 +57,10 @@ const node = {
 	isMergeQueueEnabled: false,
 	stack: null,
 	baseRef: { id: baseRefId },
+	autoMergeRequest: null,
+	viewerCanEnableAutoMerge: true,
+	viewerCanDisableAutoMerge: false,
+	mergeStateStatus: 'BLOCKED',
 };
 const writeTarget = { repository: repository, node: node };
 const queueTarget = { repository: repository, node: { ...node, isMergeQueueEnabled: true } };
@@ -619,6 +624,7 @@ suite('IntegrationManager GitHub pull request writes', () => {
 						retarget: true,
 						updateBranch: { kind: 'unavailable', reason: 'blocked' },
 						merge: { kind: 'direct', methods: ['squash'], defaultMethod: undefined },
+						autoMerge: { kind: 'available', via: 'direct', methods: ['squash'], defaultMethod: undefined },
 					},
 				});
 				assert.deepEqual(calls[0].variables, {
@@ -659,6 +665,7 @@ suite('IntegrationManager GitHub pull request writes', () => {
 						retarget: true,
 						updateBranch: { kind: 'unavailable', reason: 'blocked' },
 						merge: { kind: 'unavailable', reason: 'forbidden' },
+						autoMerge: { kind: 'unavailable', reason: 'forbidden' },
 					},
 				});
 			},
@@ -1782,6 +1789,7 @@ suite('IntegrationManager GitHub Enterprise Server pull request writes', () => {
 						requestReviews: false,
 						retarget: false,
 						updateBranch: { kind: 'unavailable', reason: 'unsupported' },
+						autoMerge: { kind: 'unavailable', reason: 'unsupported' },
 						merge: { kind: 'unavailable', reason: 'forbidden' },
 					},
 				});
@@ -2936,6 +2944,7 @@ suite('IntegrationManager GitHub Enterprise Server pull request drafts', () => {
 						requestReviews: false,
 						retarget: false,
 						updateBranch: { kind: 'unavailable', reason: 'unsupported' },
+						autoMerge: { kind: 'unavailable', reason: 'unsupported' },
 						merge:
 							field === 'isInMergeQueue'
 								? { kind: 'unavailable', reason: 'unknown' }
@@ -4096,6 +4105,365 @@ suite('IntegrationManager GitHub pull request branches', () => {
 					reason: 'unsupported',
 				});
 				assert.deepEqual(await manager.writePullRequest({ ...updateBranch, ...enterprise }), {
+					ok: false,
+					reason: 'unsupported',
+				});
+				assert.equal(mutations(calls).length, 0);
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+});
+
+suite('IntegrationManager GitHub pull request auto-merge', () => {
+	const enabledAt = '2026-12-31T20:14:39Z';
+	const request = { mergeMethod: 'SQUASH', enabledAt: enabledAt, enabledBy: { login: 'Scheduler' } };
+	const scheduled = {
+		...node,
+		autoMergeRequest: request,
+		viewerCanEnableAutoMerge: false,
+		viewerCanDisableAutoMerge: true,
+	};
+	const autoMerge = { method: 'squash', enabledAt: enabledAt, enabledBy: 'Scheduler' } as const;
+	const enable = { ...observed, action: 'enable-auto-merge', mergeMethod: 'squash' } as const;
+	const disable = { ...observed, action: 'disable-auto-merge', expectedMergeMethod: 'squash' } as const;
+	const mutations = (calls: Call[]) => calls.filter(call => call.query.startsWith('mutation'));
+
+	function respondTo(call: Call, current: object = node, change?: () => object | Response) {
+		const { query } = call;
+		if (query.startsWith('query PullRequestWriteTarget')) {
+			return { data: { repository: repository, node: current } };
+		}
+		if (query.startsWith('query PullRequestBranchRules')) return branchRules([]);
+		if (query.startsWith('mutation')) return change?.() ?? assert.fail(query);
+
+		return assert.fail(query);
+	}
+
+	const receipt = (autoMergeRequest: object | null) => ({
+		data: { change: { pullRequest: { ...node, autoMergeRequest: autoMergeRequest } } },
+	});
+
+	test('reports how a merge could be scheduled from the same methods as a direct merge, or the scheduled request', async () => {
+		let current: object = node;
+		await withManager(
+			call => respondTo(call, current),
+			async ({ manager, calls }) => {
+				const available = await manager.resolvePullRequestWriteTarget(target);
+				assert.ok(available.ok);
+				assert.deepEqual(available.pullRequest, snapshot);
+				assert.deepEqual(available.capabilities.autoMerge, {
+					kind: 'available',
+					via: 'direct',
+					methods: ['merge', 'squash', 'rebase'],
+					defaultMethod: 'merge',
+				});
+				const read = calls[0].query;
+				assert.match(read, /autoMergeAllowed/);
+				assert.match(read, /autoMergeRequest \{ mergeMethod enabledAt enabledBy \{ login \} \}/);
+				assert.match(read, /viewerCanEnableAutoMerge viewerCanDisableAutoMerge mergeStateStatus/);
+
+				current = scheduled;
+				const enabled = await manager.resolvePullRequestWriteTarget(target);
+				assert.ok(enabled.ok);
+				assert.deepEqual(enabled.pullRequest, { ...snapshot, autoMerge: autoMerge });
+				assert.deepEqual(enabled.capabilities.autoMerge, { kind: 'enabled', ...autoMerge, canDisable: true });
+
+				current = { ...scheduled, viewerCanDisableAutoMerge: false };
+				const readOnly = await manager.resolvePullRequestWriteTarget(target);
+				assert.ok(readOnly.ok);
+				assert.deepEqual(readOnly.capabilities.autoMerge, { kind: 'enabled', ...autoMerge, canDisable: false });
+
+				current = { ...node, isMergeQueueEnabled: true };
+				const queue = await manager.resolvePullRequestWriteTarget(target);
+				assert.ok(queue.ok);
+				assert.deepEqual(queue.capabilities.autoMerge, { kind: 'available', via: 'queue' });
+				assert.equal(mutations(calls).length, 0);
+			},
+		);
+	});
+
+	for (const [label, current, reason] of [
+		[
+			'a pull request GitHub could merge now',
+			{ ...node, viewerCanEnableAutoMerge: false, mergeStateStatus: 'CLEAN' },
+			'mergeable',
+		],
+		[
+			'an unstable pull request',
+			{ ...node, viewerCanEnableAutoMerge: false, mergeStateStatus: 'UNSTABLE' },
+			'mergeable',
+		],
+		['a draft', { ...node, isDraft: true, viewerCanEnableAutoMerge: false }, 'blocked'],
+		['a queued pull request', { ...node, isInMergeQueue: true, viewerCanEnableAutoMerge: false }, 'blocked'],
+		['a closed pull request', { ...node, state: 'CLOSED', viewerCanEnableAutoMerge: false }, 'blocked'],
+		['a stacked pull request', { ...node, stack: { id: 'STACK_1' } }, 'unsupported'],
+		['an ineligible pull request GitHub does not explain', { ...node, viewerCanEnableAutoMerge: false }, 'unknown'],
+	] as const) {
+		test(`withholds scheduling from ${label} and refuses enabling without a write`, async () => {
+			await withManager(
+				call => respondTo(call, current),
+				async ({ manager, calls }) => {
+					const result = await manager.resolvePullRequestWriteTarget(target);
+					assert.ok(result.ok);
+					assert.deepEqual(result.capabilities.autoMerge, { kind: 'unavailable', reason: reason });
+					assert.deepEqual(await manager.writePullRequest(enable), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 0);
+				},
+			);
+		});
+	}
+
+	test('reports a repository that disallows auto-merge as unsupported unless the base requires a queue', async () => {
+		let current: object = node;
+		let allowed = false;
+		await withManager(
+			call =>
+				call.query.startsWith('query PullRequestWriteTarget')
+					? { data: { repository: { ...repository, autoMergeAllowed: allowed }, node: current } }
+					: respondTo(call, current),
+			async ({ manager, calls }) => {
+				const offered = await manager.resolvePullRequestWriteTarget(target);
+				assert.ok(offered.ok);
+				assert.deepEqual(offered.capabilities.autoMerge, { kind: 'unavailable', reason: 'unsupported' });
+				assert.deepEqual(await manager.writePullRequest(enable), { ok: false, reason: 'unsupported' });
+
+				current = { ...node, viewerCanEnableAutoMerge: false };
+				const withheld = await manager.resolvePullRequestWriteTarget(target);
+				assert.ok(withheld.ok);
+				assert.deepEqual(withheld.capabilities.autoMerge, { kind: 'unavailable', reason: 'unsupported' });
+
+				current = { ...node, isMergeQueueEnabled: true };
+				const queue = await manager.resolvePullRequestWriteTarget(target);
+				assert.ok(queue.ok);
+				assert.deepEqual(queue.capabilities.autoMerge, { kind: 'available', via: 'queue' });
+
+				current = node;
+				allowed = true;
+				const allowedNow = await manager.resolvePullRequestWriteTarget(target);
+				assert.ok(allowedNow.ok);
+				assert.deepEqual(allowedNow.capabilities.autoMerge, {
+					kind: 'available',
+					via: 'direct',
+					methods: ['merge', 'squash', 'rebase'],
+					defaultMethod: 'merge',
+				});
+				assert.equal(mutations(calls).length, 0);
+			},
+		);
+	});
+
+	test('schedules a direct merge with the expected head and confirms the method from the receipt', async () => {
+		await withManager(
+			call => respondTo(call, node, () => receipt(request)),
+			async ({ manager, calls, runtime }) => {
+				assert.deepEqual(await manager.writePullRequest(enable), {
+					ok: true,
+					status: 'auto-merge-enabled',
+					pullRequest: { ...snapshot, autoMerge: autoMerge },
+				});
+				const [mutation] = mutations(calls);
+				assert.match(mutation.query, /change: enablePullRequestAutoMerge\(input: \$input\)/);
+				assert.match(mutation.query, /\$input: EnablePullRequestAutoMergeInput!/);
+				assert.match(mutation.query, /autoMergeRequest \{ mergeMethod enabledAt enabledBy \{ login \} \}/);
+				assert.doesNotMatch(mutation.query, /includeStack/);
+				assert.deepEqual(mutation.variables, {
+					input: { pullRequestId: node.id, expectedHeadOid: headSha, mergeMethod: 'SQUASH' },
+				});
+				assert.equal(mutations(calls).length, 1);
+				assert.equal(runtime.deletePullRequestsCalls, 1);
+			},
+		);
+	});
+
+	test('leaves the method to the queue where the base requires one and refuses a method there', async () => {
+		const queued = { ...node, isMergeQueueEnabled: true };
+		await withManager(
+			call => respondTo(call, queued, () => receipt({ ...request, mergeMethod: 'MERGE' })),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest(enable), { ok: false, reason: 'invalid-input' });
+				assert.equal(mutations(calls).length, 0);
+				assert.deepEqual(await manager.writePullRequest({ ...observed, action: 'enable-auto-merge' }), {
+					ok: true,
+					status: 'auto-merge-enabled',
+					pullRequest: { ...snapshot, autoMerge: { ...autoMerge, method: 'merge' } },
+				});
+				assert.deepEqual(mutations(calls)[0].variables, {
+					input: { pullRequestId: node.id, expectedHeadOid: headSha },
+				});
+			},
+		);
+	});
+
+	for (const [label, write, reason] of [
+		['a method the repository refuses', { ...enable, mergeMethod: 'rebase' }, 'blocked'],
+		['no method for a direct merge', { ...observed, action: 'enable-auto-merge' }, 'invalid-input'],
+		['a stale head', { ...enable, expectedHeadSha: 'e'.repeat(40) }, 'head-changed'],
+		['a stale base', { ...enable, expectedBaseRef: 'previous-base' }, 'base-changed'],
+	] as const) {
+		test(`refuses enabling with ${label} before any write`, async () => {
+			await withManager(
+				call =>
+					call.query.startsWith('query PullRequestBranchRules')
+						? branchRules([
+								{ type: 'PULL_REQUEST', parameters: { allowedMergeMethods: ['MERGE', 'SQUASH'] } },
+							])
+						: respondTo(call),
+				async ({ manager, calls }) => {
+					assert.deepEqual(await manager.writePullRequest(write), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 0);
+				},
+			);
+		});
+	}
+
+	test('refuses enabling an already scheduled pull request instead of letting GitHub keep the old method', async () => {
+		await withManager(
+			call => respondTo(call, scheduled),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest({ ...enable, mergeMethod: 'merge' }), {
+					ok: false,
+					reason: 'already-enabled',
+				});
+				assert.equal(mutations(calls).length, 0);
+			},
+		);
+	});
+
+	for (const [label, response, reason] of [
+		[
+			'a pull request that became mergeable',
+			{
+				data: { change: null },
+				errors: [
+					{
+						type: 'UNPROCESSABLE',
+						path: ['change'],
+						message: 'Pull request Pull request is in clean status',
+					},
+				],
+			},
+			'mergeable',
+		],
+		[
+			'a repository setting turned off',
+			{
+				data: { change: null },
+				errors: [
+					{
+						type: 'UNPROCESSABLE',
+						path: ['change'],
+						message: 'Auto merge is not allowed for this repository',
+					},
+				],
+			},
+			'unsupported',
+		],
+		[
+			'a head that moved',
+			{
+				data: { change: null },
+				errors: [
+					{
+						type: 'UNPROCESSABLE',
+						path: ['change'],
+						message: 'Failed to add PR #42: expected head oid does not match the current head oid',
+					},
+				],
+			},
+			'head-changed',
+		],
+		[
+			'a method GitHub refuses',
+			{
+				data: { change: null },
+				errors: [
+					{
+						type: 'UNPROCESSABLE',
+						path: ['change'],
+						message: 'Merge method rebase merging is not allowed on this repository',
+					},
+				],
+			},
+			'blocked',
+		],
+		['a receipt without a request', receipt(null), 'outcome-unknown'],
+		['a receipt with another method', receipt({ ...request, mergeMethod: 'MERGE' }), 'outcome-unknown'],
+		['a lost reply', new Response('unavailable', { status: 503 }), 'outcome-unknown'],
+	] as const) {
+		test(`reports ${label} as ${reason} and never sends the request again`, async () => {
+			await withManager(
+				call => respondTo(call, node, () => response),
+				async ({ manager, calls, runtime }) => {
+					assert.deepEqual(await manager.writePullRequest(enable), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 1);
+					assert.equal(runtime.deletePullRequestsCalls, reason === 'outcome-unknown' ? 1 : 0);
+				},
+			);
+		});
+	}
+
+	test('cancels the scheduled request it was shown and confirms the receipt carries none', async () => {
+		await withManager(
+			call => respondTo(call, scheduled, () => receipt(null)),
+			async ({ manager, calls, runtime }) => {
+				assert.deepEqual(await manager.writePullRequest(disable), {
+					ok: true,
+					status: 'auto-merge-disabled',
+					pullRequest: snapshot,
+				});
+				const [mutation] = mutations(calls);
+				assert.match(mutation.query, /change: disablePullRequestAutoMerge\(input: \$input\)/);
+				assert.doesNotMatch(mutation.query, /includeStack/);
+				assert.deepEqual(mutation.variables, { input: { pullRequestId: node.id } });
+				assert.equal(mutations(calls).length, 1);
+				assert.equal(runtime.deletePullRequestsCalls, 1);
+			},
+		);
+	});
+
+	for (const [label, current, write, reason] of [
+		['no scheduled request', node, disable, 'not-enabled'],
+		['a closed pull request without a request', { ...node, state: 'CLOSED' }, disable, 'not-enabled'],
+		['a request with another method', scheduled, { ...disable, expectedMergeMethod: 'merge' }, 'entry-changed'],
+		['a viewer who cannot disable it', { ...scheduled, viewerCanDisableAutoMerge: false }, disable, 'forbidden'],
+		['a closed pull request that still carries a request', { ...scheduled, state: 'CLOSED' }, disable, 'blocked'],
+		['a stale head', scheduled, { ...disable, expectedHeadSha: 'e'.repeat(40) }, 'head-changed'],
+		['a stale base', scheduled, { ...disable, expectedBaseRef: 'previous-base' }, 'base-changed'],
+	] as const) {
+		test(`refuses disabling with ${label} before any write`, async () => {
+			await withManager(
+				call => respondTo(call, current),
+				async ({ manager, calls }) => {
+					assert.deepEqual(await manager.writePullRequest(write), { ok: false, reason: reason });
+					assert.equal(mutations(calls).length, 0);
+				},
+			);
+		});
+	}
+
+	test('leaves a disable whose receipt still shows a request unconfirmed', async () => {
+		await withManager(
+			call => respondTo(call, scheduled, () => receipt(request)),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest(disable), { ok: false, reason: 'outcome-unknown' });
+				assert.equal(mutations(calls).length, 1);
+			},
+		);
+	});
+
+	test('refuses both auto-merge actions on GitHub Enterprise Server before any write', async () => {
+		await withManager(
+			call =>
+				call.query.startsWith('query WriteViewer')
+					? { data: { viewer: { login: 'enterpriseuser' } } }
+					: assert.fail(call.query),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest({ ...enable, ...enterprise }), {
+					ok: false,
+					reason: 'unsupported',
+				});
+				assert.deepEqual(await manager.writePullRequest({ ...disable, ...enterprise }), {
 					ok: false,
 					reason: 'unsupported',
 				});

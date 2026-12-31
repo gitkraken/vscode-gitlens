@@ -430,6 +430,8 @@ export type { GitHubIssueClonePrefillResult } from '@gitkraken/provider-apis/pro
 export type { GitHubIssueCloneMetadata, GitHubIssueCloneSelection } from '@gitlens/git-github/api/issueClone.js';
 export type { IssueWriteResult } from '@gitlens/git-github/api/issueWrites.js';
 export type {
+	PullRequestAutoMerge,
+	PullRequestAutoMergeCapability,
 	PullRequestCreateCapabilityResult,
 	PullRequestWriteFailure,
 	PullRequestWriteResult,
