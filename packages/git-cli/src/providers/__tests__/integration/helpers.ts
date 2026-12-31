@@ -311,6 +311,9 @@ export function addSubmodule(repoPath: string, sourcePath: string, name: string)
 		cwd: repoPath,
 		stdio: 'pipe',
 	});
+	const path = join(repoPath, name);
+	execFileSync('git', ['config', 'user.email', 'test@gitlens.test'], { cwd: path, stdio: 'pipe' });
+	execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: path, stdio: 'pipe' });
 	const date = nextCommitDate();
 	execFileSync('git', ['commit', '-m', `Add ${name}`], {
 		cwd: repoPath,
