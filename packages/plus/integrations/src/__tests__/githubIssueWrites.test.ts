@@ -1242,12 +1242,19 @@ suite('GitHub.com issue clones', () => {
 			receipt: issue,
 			readback: true,
 			projectStatus: 200,
+			viewerStatus: 200,
+			labelReadback: ['L12'] as unknown[],
+			typeReadback: 'T12' as unknown,
 			current: true,
 			revoke: false,
 			loseReceipt: false,
 		};
 		const context = await setup(query => {
-			if (query.startsWith('query WriteViewer')) return { data: { viewer: viewer } };
+			if (query.startsWith('query WriteViewer')) {
+				return state.viewerStatus === 200
+					? { data: { viewer: viewer } }
+					: Response.json({ message: 'refused' }, { status: state.viewerStatus });
+			}
 			if (query.startsWith('query GetIssueClonePrefill')) {
 				return {
 					data: {
@@ -1313,9 +1320,12 @@ suite('GitHub.com issue clones', () => {
 							data: {
 								node: {
 									...issue,
-									labels: { nodes: [{ id: 'L12' }], totalCount: 1 },
+									labels: {
+										nodes: state.labelReadback.map(id => ({ id: id })),
+										totalCount: state.labelReadback.length,
+									},
 									milestone: null,
-									issueType: { id: 'T12' },
+									issueType: { id: state.typeReadback },
 									assignees: { totalCount: 1, nodes: [{ id: 'U1' }] },
 									projectItems: { totalCount: 1, nodes: [{ project: { id: 'P12' } }] },
 								},
@@ -1466,6 +1476,34 @@ suite('GitHub.com issue clones', () => {
 		}
 	});
 
+	test('keeps malformed or duplicate metadata IDs unverified without losing other verified fields', async () => {
+		const { manager, state } = await cloneSetup();
+		try {
+			const prefill = await manager.getGitHubIssueClonePrefill(request);
+			assert.ok(prefill.ok);
+			state.typeReadback = ' ';
+			for (const ids of [[42], ['L13', 'L13']]) {
+				state.labelReadback = ids;
+				const result = await manager.writeIssue({
+					...scope,
+					action: 'create',
+					clone: { prefill: prefill, labelIds: ['L12'], assigneeIds: ['U1'], issueTypeId: 'T12' },
+				});
+				assert.deepEqual(result, {
+					ok: true,
+					issue: snapshot,
+					metadata: [
+						{ field: 'labels', nodeId: 'L12', status: 'unverified' },
+						{ field: 'assignees', nodeId: 'U1', status: 'applied' },
+						{ field: 'types', nodeId: 'T12', status: 'unverified' },
+					],
+				});
+			}
+		} finally {
+			manager.dispose();
+		}
+	});
+
 	test('allows a text-only clone when access to Projects cannot be verified', async () => {
 		const { manager, state, calls } = await cloneSetup();
 		try {
@@ -1489,6 +1527,20 @@ suite('GitHub.com issue clones', () => {
 		[401, 'no-connection'],
 		[429, 'rate-limit'],
 	] as const) {
+		test(`reports a viewer HTTP ${status} before dispatching a clone`, async () => {
+			const { manager, state, calls } = await cloneSetup();
+			try {
+				const prefill = await manager.getGitHubIssueClonePrefill(request);
+				assert.ok(prefill.ok);
+				state.viewerStatus = status;
+				const result = await manager.writeIssue({ ...scope, action: 'create', clone: { prefill: prefill } });
+				assert.deepEqual(result, { ok: false, reason: reason, mutationDispatched: false });
+				assert.ok(calls.every(call => !call.query.startsWith('mutation')));
+			} finally {
+				manager.dispose();
+			}
+		});
+
 		test(`rejects a Projects HTTP ${status} during preview and before sending a clone`, async () => {
 			const { manager, state, calls } = await cloneSetup();
 			try {

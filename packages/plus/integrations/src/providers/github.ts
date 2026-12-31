@@ -513,7 +513,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			} catch (ex) {
 				const failure = issueWriteFailure(ex);
 				result =
-					beforeMutation && (prefilled || baseUrl != null) && failure.reason === 'unknown'
+					beforeMutation && (prefilled || baseUrl != null) && (cloning || failure.reason === 'unknown')
 						? { ...failure, mutationDispatched: false }
 						: failure;
 			}
@@ -544,7 +544,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			const failure = issueWriteFailure(ex);
 			return beforeMutation &&
 				(prefilled || this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) &&
-				failure.reason === 'unknown'
+				(cloning || failure.reason === 'unknown')
 				? { ...failure, mutationDispatched: false }
 				: failure;
 		}

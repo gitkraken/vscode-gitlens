@@ -106,21 +106,24 @@ type Readback = Node & {
 	projectItems?: Page<{ project: Node }>;
 };
 
-function pageIds(page: Page<Node> | undefined): string[] | undefined {
-	if (
-		!page ||
-		!Array.isArray(page.nodes) ||
-		page.totalCount !== page.nodes.length ||
-		page.nodes.some(node => !node?.id)
-	) {
-		return undefined;
-	}
+function hasId(node: Node | undefined): node is Node {
+	return typeof node?.id === 'string' && node.id.trim().length > 0;
+}
 
-	return page.nodes.map(node => node.id);
+function pageIds(page: Page<Node> | undefined): string[] | undefined {
+	if (!page || !Array.isArray(page.nodes) || page.totalCount !== page.nodes.length) return undefined;
+
+	const ids = new Set<string>();
+	for (const node of page.nodes) {
+		if (!hasId(node) || ids.has(node.id)) return undefined;
+
+		ids.add(node.id);
+	}
+	return [...ids];
 }
 
 function singleId(node: Node | null | undefined): string[] | undefined {
-	return node === null ? [] : node?.id ? [node.id] : undefined;
+	return node === null ? [] : hasId(node) ? [node.id] : undefined;
 }
 
 export async function verifyCloneMetadata(
@@ -168,12 +171,12 @@ export async function verifyCloneMetadata(
 			assignees: pageIds(node.assignees),
 			types: singleId(node.issueType),
 			milestones: singleId(node.milestone),
-			projects:
-				node.projectItems &&
-				pageIds({
-					totalCount: node.projectItems.totalCount,
-					nodes: node.projectItems.nodes.map(item => item.project),
-				}),
+			projects: Array.isArray(node.projectItems?.nodes)
+				? pageIds({
+						totalCount: node.projectItems.totalCount,
+						nodes: node.projectItems.nodes.map(item => item?.project),
+					})
+				: undefined,
 		};
 		for (const entry of metadata) {
 			const ids = actual[entry.field];

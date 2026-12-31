@@ -339,7 +339,9 @@ export type GitHubIssueClonePrefillOptions = WriteConnection & {
 	expectedLogin: string;
 } & GitHubGetIssueClonePrefillInput;
 export type GitHubIssueTemplatesOptions = WriteConnection & { expectedLogin: string; owner: string; repo: string };
-export type IssueWriteOptions = IssueWriteConnection & GitHubIssueWrite;
+export type IssueWriteOptions = IssueWriteConnection &
+	GitHubIssueWrite &
+	({ clone?: undefined } | { expectedLogin: string });
 /**
  * `intent: 'delete'` also requires that the connection may delete the issue, so a host can refuse before asking
  * the user to confirm a deletion GitHub would reject.
