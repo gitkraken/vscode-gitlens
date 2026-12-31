@@ -1,6 +1,6 @@
 /* oxlint-disable typescript/no-restricted-imports -- TODO need to deal with sharing rich class shapes to webviews */
 import type { ConfigurationChangeEvent, Uri, WorkspaceFolder } from 'vscode';
-import { Disposable } from 'vscode';
+import { Disposable, workspace } from 'vscode';
 import type { GitDir, RepositoryChange, RepositoryWorkingTreeChangeEvent } from '@gitlens/git/models/repository.js';
 import { Repository } from '@gitlens/git/models/repository.js';
 import { RepositoryChangeEvent } from '@gitlens/git/models/repositoryChangeEvent.js';
@@ -18,6 +18,7 @@ import type { RepoComparisonKey } from '../../repositories.js';
 import { asRepoComparisonKey } from '../../repositories.js';
 import { configuration } from '../../system/-webview/configuration.js';
 import type { GitRepositoryService } from '../gitRepositoryService.js';
+import { isRepositoryIgnored } from '../ignoredRepositories.js';
 
 export { RepositoryChangeEvent };
 export type { RepositoryChange, RepositoryWorkingTreeChangeEvent };
@@ -29,6 +30,7 @@ export class GlRepository extends Repository implements Disposable {
 
 	private readonly _disposable: Disposable;
 	private _opened: boolean;
+	private _requestedOpened: boolean;
 	private _watchSubscription: UnifiedDisposable | undefined;
 
 	constructor(
@@ -65,15 +67,24 @@ export class GlRepository extends Repository implements Disposable {
 			watchService: container.git.watchService,
 		});
 
-		this._opened = opened;
+		this._requestedOpened = opened;
+		this._opened = opened && !this.isIgnored();
 		// Caller owns the watch lifecycle: hold a watch lease while open (see the `opened` setter)
-		if (opened) {
+		if (this._opened) {
 			this._watchSubscription = this.watch();
 		}
 
 		// Extension-only disposables
 		this._disposable = Disposable.from(
 			configuration.onDidChange(this.onConfigurationChanged, this),
+			configuration.onDidChangeAny(e => {
+				if (e.affectsConfiguration('git.ignoredRepositories')) {
+					this.opened = this._requestedOpened;
+				}
+			}),
+			workspace.onDidChangeWorkspaceFolders(() => {
+				this.opened = this._requestedOpened;
+			}),
 			this.container.events.on('git:cache:reset', e => {
 				if (!e.data.repoPath || e.data.repoPath === this.path) {
 					if (e.data.types?.includes('providers')) {
@@ -114,12 +125,24 @@ export class GlRepository extends Repository implements Disposable {
 	get orderByLastFetched(): boolean {
 		return this._orderByLastFetched;
 	}
+	private isIgnored(): boolean {
+		return (
+			this.uri.scheme === 'file' &&
+			isRepositoryIgnored(
+				this.uri.fsPath,
+				configuration.getCore('git.ignoredRepositories') ?? [],
+				(workspace.workspaceFolders ?? []).map(folder => folder.uri.fsPath),
+			)
+		);
+	}
 
 	/** Whether the repository is open (visible) in the current VS Code window. The model is watched while open. */
 	get opened(): boolean {
 		return this._opened;
 	}
 	set opened(value: boolean) {
+		this._requestedOpened = value;
+		value = value && !this.isIgnored();
 		if (this._opened === value) return;
 
 		this._opened = value;
