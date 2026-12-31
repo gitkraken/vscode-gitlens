@@ -1,4 +1,4 @@
-import { issueWriteFailure } from '@gitlens/git-github/api/issueWrites.js';
+import { hasPartialMutationError, issueWriteFailure } from '@gitlens/git-github/api/issueWrites.js';
 import type { GitHubRepositoryLabels } from '@gitlens/git-github/api/issueWrites.js';
 import type {
 	PullRequestMetadata,
@@ -56,9 +56,14 @@ async function select(
 	if (field === 'assignees') {
 		const users = await api.assignees.select({ ...input, action: action, logins: selection.logins }, target);
 		if ('ok' in users) return users;
-		if (!users.every(human)) return failure('not-assignable');
+		if (!users.every(human) || users.some(user => target.otherAssigneeIds.includes(user.nodeId))) {
+			return failure('not-assignable');
+		}
 
 		const assignees = users.filter(effective);
+		if (action === 'add' && target.assignees.length + target.otherAssigneeIds.length + assignees.length > 10) {
+			return failure('invalid-input');
+		}
 		return assignees.length ? { field: field, action: action, assignees: assignees } : null;
 	}
 
@@ -160,6 +165,13 @@ function selectionFor(change: PullRequestMetadataChange): GitHubPullRequestMetad
 
 function matches(before: PullRequestMetadata, after: PullRequestMetadata, change: PullRequestMetadataChange): boolean {
 	if (change.field === 'milestone') return sameMilestone(after.milestone, change.milestone);
+	if (
+		change.field === 'assignees' &&
+		(before.otherAssigneeIds.length !== after.otherAssigneeIds.length ||
+			before.otherAssigneeIds.some(id => !after.otherAssigneeIds.includes(id)))
+	) {
+		return false;
+	}
 
 	const expected = new Map<string, string>();
 	const name = (item: GitHubIssueAssignee | { name: string }) => ('login' in item ? item.login : item.name);
@@ -221,7 +233,7 @@ export async function writeMetadata(
 	try {
 		await api.target.write(before.pullRequest.nodeId, before.selected);
 	} catch (ex) {
-		if (issueWriteFailure(ex).reason !== 'unknown') throw ex;
+		if (!hasPartialMutationError(ex) && issueWriteFailure(ex).reason !== 'unknown') throw ex;
 
 		lostReply = true;
 	}

@@ -9,6 +9,7 @@ export type PullRequestMetadata = {
 	pullRequest: { nodeId: string; number: number; url: string; title: string; owner: string; repo: string };
 	repositoryNodeId: string;
 	assignees: Assignee[];
+	otherAssigneeIds: string[];
 	labels: Label[];
 	milestone: GitHubIssueMilestone | null;
 };
@@ -22,7 +23,7 @@ type MetadataNode = Pick<PullRequestNode, 'id' | 'number' | 'url' | 'repository'
 	__typename: string;
 	viewerCanAssign: boolean;
 	viewerCanLabel: boolean;
-	assignees: { totalCount: number; nodes: { id: string; login: string }[] };
+	assignedActors: { totalCount: number; nodes: { __typename: string; id: string; login: string }[] };
 	labels: {
 		totalCount: number;
 		nodes: { id: string; name: string; repository: { id: string } }[];
@@ -81,7 +82,7 @@ export async function readPullRequestMetadata(
 					pullRequest(number:$number) {
 						__typename id number url title repository { id owner { login } name }
 						viewerCanAssign viewerCanLabel
-						assignees(first:10) { totalCount nodes { id login } }
+						assignedActors(first:10) { totalCount nodes { __typename ... on Node { id } ... on User { login } } }
 						labels(first:100, after:$cursor) { totalCount nodes { id name repository { id } } pageInfo { hasNextPage endCursor } }
 						milestone { ${milestoneFields} }
 					}
@@ -124,12 +125,19 @@ export async function readPullRequestMetadata(
 		if (!page.pageInfo.hasNextPage) {
 			if (labels.length !== total || new Set(labels.map(l => l.nodeId)).size !== total) return unknown;
 
-			const users = pr.assignees?.nodes;
+			const actors = pr.assignedActors?.nodes;
 			if (
-				!Array.isArray(users) ||
-				users.length !== pr.assignees.totalCount ||
-				users.some(user => !user?.id?.trim() || !user.login?.trim()) ||
-				new Set(users.map(u => u.id)).size !== users.length ||
+				!Array.isArray(actors) ||
+				actors.length !== pr.assignedActors.totalCount ||
+				actors.some(actor => !actor?.id?.trim() || !actor.__typename) ||
+				new Set(actors.map(actor => actor.id)).size !== actors.length
+			) {
+				return unknown;
+			}
+
+			const users = actors.filter(actor => actor.__typename === 'User');
+			if (
+				users.some(user => !user.login?.trim()) ||
 				new Set(users.map(u => u.login.toLowerCase())).size !== users.length ||
 				(pr.milestone !== null && !validMilestone(pr.milestone, repository.id))
 			) {
@@ -156,6 +164,7 @@ export async function readPullRequestMetadata(
 				},
 				labels: labels,
 				assignees: users.map(user => ({ login: user.login, nodeId: user.id })),
+				otherAssigneeIds: actors.filter(actor => actor.__typename !== 'User').map(actor => actor.id),
 				milestone: pr.milestone === null ? null : toMilestone(pr.milestone),
 				milestones: data.nodes.map(toMilestone),
 			};

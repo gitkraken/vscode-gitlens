@@ -3442,16 +3442,24 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		);
 	}
 
-	writeGitHubPullRequestMetadata(
+	async writeGitHubPullRequestMetadata(
 		options: GitHubPullRequestMetadataWriteOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubPullRequestMetadataWriteResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				writeMetadata({ ...api.metadata, assignees: api.assignees, labels: api.labels }, input),
-			),
+		const result = await this.withGitHubIssueConnection(
+			options,
+			isHostSessionCurrent,
+			(integration, input, isCurrent) =>
+				integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+					writeMetadata({ ...api.metadata, assignees: api.assignees, labels: api.labels }, input),
+				),
 		);
+		if (result.ok || result.mutationDispatched !== false) {
+			this.ctx.cache.deletePullRequests();
+		}
+
+		return result;
 	}
 
 	listGitHubIssueAssignableUsers(

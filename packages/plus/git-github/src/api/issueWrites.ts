@@ -185,6 +185,10 @@ function isIssueTitle(title: unknown): title is string {
 	return typeof title === 'string' && title.trim().length > 0;
 }
 
+export function hasPartialMutationError(ex: unknown): boolean {
+	return ex instanceof GraphqlResponseError && ex.errors?.some(error => (error.path?.length ?? 0) > 1) === true;
+}
+
 export function issueWriteFailure(ex: unknown): Extract<IssueWriteResult, { ok: false }> {
 	if (RequestRateLimitError.is(ex)) return { ok: false, reason: 'rate-limit' };
 
@@ -528,11 +532,7 @@ export async function mutateGitHubIssue(
 			return { ok: false, reason: 'unsupported' };
 		}
 
-		if (
-			dispatched &&
-			ex instanceof GraphqlResponseError &&
-			ex.errors?.some(error => error.path != null && error.path.length > 1)
-		) {
+		if (dispatched && hasPartialMutationError(ex)) {
 			return { ok: false, reason: 'unknown' };
 		}
 

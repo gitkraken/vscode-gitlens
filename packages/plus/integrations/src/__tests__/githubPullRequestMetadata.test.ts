@@ -27,6 +27,8 @@ const repository = {
 const bug = { id: 'L_bug', name: 'bug', repository: repository };
 const help = { id: 'L_help', name: 'help', repository: repository };
 
+const milestone = { id: 'MI_1', number: 1, title: 'Release', repository: repository };
+
 async function fixture() {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
@@ -47,21 +49,25 @@ async function fixture() {
 		title: 'Title',
 		repository: repository,
 		viewerCanLabel: true,
-		assignees: { nodes: [], totalCount: 0 },
-		milestone: null,
+		assignedActors: { nodes: [{ __typename: 'Bot', id: 'BOT_1', login: 'Claude' }], totalCount: 1 },
+		viewerCanAssign: true,
+		milestone: null as typeof milestone | null,
 	};
-	const state = { labels: [bug], labelName: help.name, loseReply: false, apply: true };
+	const state = { labels: [bug], labelName: help.name, loseReply: false, apply: true, errorPath: [] as string[] };
 	runtime.http.fetch = async (_url, init) => {
 		assert.ok(typeof init?.body === 'string');
 		const { query, variables } = JSON.parse(init.body) as {
 			query: string;
-			variables: { ids: string[]; id: string };
+			variables: { ids: string[]; id: string; milestone?: string | null };
 		};
 		if (query.includes('query WriteViewer')) return Response.json({ data: { viewer: { login: 'viewer' } } });
 		if (query.includes('query PullRequestMetadata')) {
 			const labels = { totalCount: state.labels.length, nodes: state.labels, pageInfo: { hasNextPage: false } };
 			return Response.json({
-				data: { repository: { ...repository, pullRequest: { ...pr, labels: labels } }, nodes: [] },
+				data: {
+					repository: { ...repository, pullRequest: { ...pr, labels: labels } },
+					nodes: variables.ids.map(() => milestone),
+				},
 			});
 		}
 		if (query.includes('query RepositoryLabelsById')) {
@@ -73,12 +79,24 @@ async function fixture() {
 			});
 		}
 
+		if (query.includes('mutation SetPullRequestMilestone')) {
+			assert.deepEqual(variables, { id: pr.id, milestone: null });
+			pr.milestone = null;
+			return Response.json({ data: { updatePullRequest: { pullRequest: { id: pr.id } } } });
+		}
+
 		assert.match(query, /addLabelsToLabelable/);
 		assert.deepEqual(variables, { id: pr.id, ids: [help.id] });
 		if (state.apply) {
 			state.labels.push(help);
 		}
 		if (state.loseReply) throw new Error('lost reply');
+		if (state.errorPath.length) {
+			return Response.json({
+				data: { addLabelsToLabelable: { labelable: null } },
+				errors: [{ type: 'FORBIDDEN', message: 'denied', path: state.errorPath }],
+			});
+		}
 
 		return Response.json({ data: { addLabelsToLabelable: { labelable: { id: pr.id } } } });
 	};
@@ -105,6 +123,7 @@ async function fixture() {
 		state: state,
 		write: write,
 		manager: manager,
+		runtime: runtime,
 		mutations: () => requests.filter(r => r.intent === 'mutation'),
 		dispose: () => {
 			manager.dispose();
@@ -137,6 +156,77 @@ suite('GitHub pull request metadata', () => {
 			ctx.state.labelName = 'renamed';
 			await verify({}, 'not-found');
 			assert.equal(ctx.mutations().length, 0);
+			assert.equal(ctx.runtime.deletePullRequestsCalls, 0);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('clears only the approved milestone and refuses to clear its replacement', async () => {
+		const ctx = await fixture();
+		try {
+			ctx.pr.milestone = milestone;
+			const prepared = await ctx.manager.resolveGitHubPullRequestMetadata({
+				...target,
+				selection: { field: 'milestone', milestoneNodeId: null },
+			});
+			assert.ok(prepared.ok && prepared.selected);
+			const write = { ...ctx.write, change: prepared.selected };
+			ctx.pr.milestone = { ...milestone, id: 'MI_2', number: 2 };
+			assert.deepEqual(await ctx.manager.writeGitHubPullRequestMetadata(write), {
+				ok: false,
+				reason: 'not-found',
+				mutationDispatched: false,
+			});
+			assert.equal(ctx.mutations().length, 0);
+			ctx.pr.milestone = milestone;
+			const result = await ctx.manager.writeGitHubPullRequestMetadata(write);
+			assert.ok(result.ok);
+			assert.equal(result.milestone, null);
+			assert.deepEqual(result.labels, [{ nodeId: bug.id, name: bug.name }]);
+			assert.equal(ctx.mutations().length, 1);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('preserves assigned bots and rejects an attempt to remove one as a person', async () => {
+		const ctx = await fixture();
+		try {
+			const read = await ctx.manager.resolveGitHubPullRequestMetadata({
+				...target,
+				selection: { field: 'assignees', action: 'remove', logins: ['Claude'] },
+			});
+			assert.deepEqual(read, { ok: false, reason: 'not-assigned', mutationDispatched: false });
+			const updated = await ctx.manager.writeGitHubPullRequestMetadata(ctx.write);
+			assert.ok(updated.ok);
+			assert.deepEqual(updated.otherAssigneeIds, ['BOT_1']);
+			assert.deepEqual(updated.assignees, []);
+			assert.equal(ctx.runtime.deletePullRequestsCalls, 1);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('distinguishes rejection from failure to read a field of an applied mutation', async () => {
+		const ctx = await fixture();
+		try {
+			ctx.state.apply = false;
+			ctx.state.errorPath = ['addLabelsToLabelable'];
+			assert.deepEqual(await ctx.manager.writeGitHubPullRequestMetadata(ctx.write), {
+				ok: false,
+				reason: 'forbidden',
+			});
+			ctx.state.apply = true;
+			ctx.state.errorPath.push('labelable');
+			const result = await ctx.manager.writeGitHubPullRequestMetadata(ctx.write);
+			assert.ok(!result.ok && result.reason === 'unknown');
+			assert.deepEqual(
+				result.observed?.labels.map(l => l.name),
+				['bug', 'help'],
+			);
+			assert.equal(ctx.mutations().length, 2);
+			assert.equal(ctx.runtime.deletePullRequestsCalls, 2);
 		} finally {
 			ctx.dispose();
 		}
