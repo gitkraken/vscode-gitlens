@@ -427,6 +427,16 @@ export class GitLensPage extends VSCodePage {
 	// Webviews
 	// ============================================================================
 
+	async reloadLaunchpad(signal?: AbortSignal): Promise<boolean> {
+		const command = 'gitlens.views.launchpad.refresh';
+		if (!(await this.waitForCommand(command, ShortTimeout))) return false;
+
+		signal?.throwIfAborted();
+		// KEEP: `runCommands` returns nothing — the command itself returns the account's Launchpad items
+		await this.executeCommand('runCommands', { commands: [command] });
+		return true;
+	}
+
 	async showSettingsAccount(timeout = MaxTimeout * 3): Promise<FrameLocator | null> {
 		await this.executeCommand('gitlens.showSettingsPage!account');
 		return this.getGitLensWebview('GitLens Settings', 'webviewPanel', timeout);
