@@ -2537,17 +2537,19 @@ Core accepts `/api` and `/api/v3` as aliases for the root installation on the co
 and selected credential. Any other path on either returns `no-connection` before a provider request.
 Core verifies the credential's live login and requires `expectedRepositoryId` on create.
 
-| Action for `writePullRequest` | Required input and result                                                                                                                                                                                                   |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create`                      | `headRef` and `baseRef` are branch names in the selected repository. Pass a `title`, optional `body` and optional `draft: true`. Returns `created`.                                                                         |
-| `edit`                        | Pass at least one of `title` and `body`. An empty body clears the description. Returns `updated`.                                                                                                                           |
-| `set-state`                   | Pass `state: 'closed'` or `state: 'open'`. Returns `closed` or `reopened`.                                                                                                                                                  |
-| `set-draft`                   | Pass `draft: false` to mark a draft ready for review, or `draft: true` to convert an open pull request back to a draft. Returns `marked-ready` or `converted-to-draft`.                                                     |
-| `merge`                       | Pass `expectedHeadSha`, `expectedBaseRef` and a `mergeMethod` listed in the direct merge capability. Returns `merged`.                                                                                                      |
-| `enqueue`                     | Pass `expectedHeadSha` and `expectedBaseRef` for a target with the queue capability. The base branch’s queue configuration selects the strategy. Returns `queued`.                                                          |
-| `dequeue`                     | GitHub.com only. Pass `expectedLogin`, `expectedRepositoryId`, `expectedHeadSha`, `expectedBaseRef` and `expectedEntryId` for the confirmed queue entry. Returns `dequeued` with `dequeuedEntryId`.                         |
-| `retarget`                    | GitHub.com only. Pass `baseRef`, a branch of the canonical repository that is not the head, and `expectedBaseRef`. Returns `retargeted`.                                                                                    |
-| `update-branch`               | GitHub.com only. Pass `expectedHeadSha`, `expectedBaseRef` and optionally `expectedBaseSha` for a target with an available `updateBranch` capability. Returns `head-updated` or `head-update-accepted` with `branchUpdate`. |
+| Action for `writePullRequest` | Required input and result                                                                                                                                                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create`                      | `headRef` and `baseRef` are branch names in the selected repository. Pass a `title`, optional `body` and optional `draft: true`. Returns `created`.                                                                                                     |
+| `edit`                        | Pass at least one of `title` and `body`. An empty body clears the description. Returns `updated`.                                                                                                                                                       |
+| `set-state`                   | Pass `state: 'closed'` or `state: 'open'`. Returns `closed` or `reopened`.                                                                                                                                                                              |
+| `set-draft`                   | Pass `draft: false` to mark a draft ready for review, or `draft: true` to convert an open pull request back to a draft. Returns `marked-ready` or `converted-to-draft`.                                                                                 |
+| `merge`                       | Pass `expectedHeadSha`, `expectedBaseRef` and a `mergeMethod` listed in the direct merge capability. Returns `merged`.                                                                                                                                  |
+| `enqueue`                     | Pass `expectedHeadSha` and `expectedBaseRef` for a target with the queue capability. The base branch’s queue configuration selects the strategy. Returns `queued`.                                                                                      |
+| `dequeue`                     | GitHub.com only. Pass `expectedLogin`, `expectedRepositoryId`, `expectedHeadSha`, `expectedBaseRef` and `expectedEntryId` for the confirmed queue entry. Returns `dequeued` with `dequeuedEntryId`.                                                     |
+| `retarget`                    | GitHub.com only. Pass `baseRef`, a branch of the canonical repository that is not the head, and `expectedBaseRef`. Returns `retargeted`.                                                                                                                |
+| `update-branch`               | GitHub.com only. Pass `expectedHeadSha`, `expectedBaseRef` and optionally `expectedBaseSha` for a target with an available `updateBranch` capability. Returns `head-updated` or `head-update-accepted` with `branchUpdate`.                             |
+| `enable-auto-merge`           | GitHub.com only. Pass `expectedHeadSha`, `expectedBaseRef` and, for an `autoMerge` capability available `via: 'direct'`, a `mergeMethod` it lists; omit `mergeMethod` for `via: 'queue'`. Returns `auto-merge-enabled` with the snapshot's `autoMerge`. |
+| `disable-auto-merge`          | GitHub.com only. Pass `expectedHeadSha`, `expectedBaseRef` and `expectedMergeMethod`, the method of the `enabled` capability. Returns `auto-merge-disabled`.                                                                                            |
 
 The target read is uncached. Core checks active branch restrictions for direct merge and marks that
 capability unavailable if it cannot read them. Edit, close and reopen use the viewer’s permissions
@@ -2615,6 +2617,43 @@ uncertain whatever the read's own failure. `head-update-accepted` means GitHub
 accepted the request and the merge was not yet confirmed: `branchUpdate` carries `previousHeadSha` and
 `baseSha` so a host can confirm later from a fresh read, without sending the update again. Both actions
 return `unsupported` on GitHub Enterprise Server before any request.
+
+**Scheduling a merge on GitHub.com (auto-merge).** The target's `autoMerge` capability reports `enabled`
+with the scheduled `method`, `enabledAt`, `enabledBy` and `canDisable`; `available` with `via: 'direct'` and
+the `methods` and `defaultMethod` the repository and base rules allow (the same set as the direct `merge`
+capability), or `via: 'queue'` when the base branch requires a merge queue; or `unavailable` with a reason.
+Snapshots carry the scheduled request as `autoMerge` when GitHub reports one. GitHub offers auto-merge only
+while a pull request cannot merge yet: a pull request whose merge state is clean or unstable answers
+`mergeable`, so offer the direct merge or enqueue instead. A draft, closed, merged or queued
+pull request, or an unwritable repository, answers `blocked`; a viewer without write access `forbidden`; a
+stacked pull request `unsupported`; a repository whose settings do not allow auto-merge `unsupported` as well
+([the setting does not apply where the base requires a queue](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request));
+and `unknown` when GitHub reports neither a request nor an eligible state. A conflicting pull request can be
+scheduled: GitHub merges it once the conflicts are resolved and its requirements are met.
+
+`enable-auto-merge` schedules the merge; it never merges or enqueues immediately, because GitHub refuses the
+request for a pull request it could merge now. Where the base requires a queue, GitHub adds the pull request
+to the queue once it is ready and the queue's configuration selects the method
+([GitHub ignores `mergeMethod` there](https://docs.github.com/en/graphql/reference/input-objects#enablepullrequestautomergeinput)),
+so Core refuses a `mergeMethod` with `invalid-input` for `via: 'queue'` and requires one listed by the
+capability for `via: 'direct'` (`invalid-input` without one, `blocked` for one the repository or rules refuse).
+It never passes `includeStack`, so a stacked pull request's layers are left alone. A pull request that
+already has a request answers `already-enabled` without a write: GitHub keeps the existing method and
+answers as if it had applied the new one, so change the method by disabling and enabling again. GitHub
+checks `expectedHeadOid` atomically; the base, the permission, the repository setting and the merge state
+are read in the preflight and can change until GitHub applies the request. The receipt confirms
+`auto-merge-enabled` only when it carries a request, with the requested method for a direct merge; anything
+else, a lost reply included, is `outcome-unknown`, and Core never sends the request again.
+
+`disable-auto-merge` cancels the scheduled request. GitHub's mutation takes only the pull request ID and
+answers success whether or not a request existed, so Core refuses without a write with `not-enabled` when
+GitHub reports no request, `entry-changed` when the scheduled method differs from `expectedMergeMethod`,
+`forbidden` when the viewer cannot disable it, and `head-changed` or `base-changed` for stale pins. None of
+those checks is atomic with the write: a request enabled or replaced between the preflight and the
+mutation is cancelled too. The receipt confirms `auto-merge-disabled` only when it carries no request.
+GitHub also cancels a request on its own when someone without write access pushes to the head or changes
+the base, so refresh the pull request rather than attributing a missing request to Core's write. Both
+actions return `unsupported` on GitHub Enterprise Server before any request.
 
 Every target and snapshot carries GitHub's authoritative `draft`. A draft has no merge capability until
 it is marked ready. `markReady` and `convertToDraft` follow the same rule `set-draft` applies before

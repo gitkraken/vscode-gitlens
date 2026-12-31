@@ -46,6 +46,10 @@ export type GitHubPullRequestWrite =
 								expectedRepositoryId: string;
 								expectedEntryId: string;
 						  }
+						/** Schedules a merge once GitHub's requirements are met; `mergeMethod` is required for a direct merge and must be omitted when the base requires a merge queue. */
+						| { action: 'enable-auto-merge'; mergeMethod?: MergeMethod }
+						/** Cancels the scheduled merge; `expectedMergeMethod` pins the request the caller showed. */
+						| { action: 'disable-auto-merge'; expectedMergeMethod: MergeMethod }
 				  ))
 				/** Points the pull request at another branch of its own repository; `expectedBaseRef` is the base it had when read. */
 				| { action: 'retarget'; baseRef: string; expectedBaseRef: string }
@@ -71,6 +75,9 @@ export type PullRequestWriteFailure = {
 		| 'head-changed'
 		| 'not-queued'
 		| 'entry-changed'
+		| 'already-enabled'
+		| 'not-enabled'
+		| 'mergeable'
 		| 'base-changed'
 		| 'base-not-found'
 		| 'conflict'
@@ -100,7 +107,19 @@ export type PullRequestWriteSnapshot = {
 	headRef?: string;
 	headRepository?: { id: string; owner: string; repo: string };
 	baseSha?: string;
+	/** The scheduled merge GitHub reports; absent when none is scheduled or the read did not select it. */
+	autoMerge?: PullRequestAutoMerge;
 };
+
+/** A scheduled merge: the method GitHub will apply (set by the queue where the base requires one) and who enabled it. */
+export type PullRequestAutoMerge = { method: MergeMethod; enabledAt?: string; enabledBy?: string };
+
+/** Whether a merge can be scheduled: `enabled` reports the current request, `available` how it would merge. */
+export type PullRequestAutoMergeCapability =
+	| (PullRequestAutoMerge & { kind: 'enabled'; canDisable: boolean })
+	| { kind: 'available'; via: 'direct'; methods: MergeMethod[]; defaultMethod?: MergeMethod }
+	| { kind: 'available'; via: 'queue' }
+	| { kind: 'unavailable'; reason: PullRequestWriteFailure['reason'] };
 
 /** What a branch update would merge into the head; `behindBy` counts the base commits the head lacks. */
 export type PullRequestBranchUpdateCapability =
@@ -151,6 +170,8 @@ export type PullRequestWriteTargetResult =
 				retarget: boolean;
 				/** Merge the base into the head; GitHub.com only. */
 				updateBranch: PullRequestBranchUpdateCapability;
+				/** Schedule or cancel a merge once GitHub's requirements are met; GitHub.com only. */
+				autoMerge: PullRequestAutoMergeCapability;
 			};
 	  }
 	| PullRequestWriteFailure;
@@ -179,7 +200,11 @@ export type PullRequestWriteResult =
 				/** GitHub accepted the branch update and the read back saw the merge commit on the head. */
 				| 'head-updated'
 				/** GitHub accepted the branch update but the head had not moved when Core stopped reading. */
-				| 'head-update-accepted';
+				| 'head-update-accepted'
+				/** GitHub reports the scheduled merge in the receipt; the snapshot's `autoMerge` carries it. */
+				| 'auto-merge-enabled'
+				/** GitHub reports no scheduled merge in the receipt. */
+				| 'auto-merge-disabled';
 			pullRequest: PullRequestWriteSnapshot;
 			branchUpdate?: PullRequestBranchUpdate;
 			/** The result is confirmed, but its snapshot belongs to a replaced or disconnected credential. */
@@ -217,6 +242,13 @@ export type PullRequestNode = {
 	isDraft: boolean;
 	repository: RepositoryIdentity;
 	headRepository?: (RepositoryIdentity & { viewerPermission?: RepositoryNode['viewerPermission'] }) | null;
+	autoMergeRequest?: AutoMergeRequestNode | null;
+};
+
+type AutoMergeRequestNode = {
+	mergeMethod: string;
+	enabledAt?: string | null;
+	enabledBy?: { login: string } | null;
 };
 
 type WriteNode = PullRequestNode & {
@@ -231,6 +263,9 @@ type WriteNode = PullRequestNode & {
 	maintainerCanModify?: boolean;
 	stack?: { id: string } | null;
 	baseRef: { id: string } | null;
+	viewerCanEnableAutoMerge?: boolean;
+	viewerCanDisableAutoMerge?: boolean;
+	mergeStateStatus?: string;
 };
 
 type DraftPlan = { planFeatures?: { draftPullRequests: boolean } | null };
@@ -241,6 +276,7 @@ type MergeRepository = RepositoryNode &
 		squashMergeAllowed: boolean;
 		rebaseMergeAllowed: boolean;
 		viewerDefaultMergeMethod?: string;
+		autoMergeAllowed?: boolean;
 	};
 
 type ResolvedPullRequest = { ok: true; node: WriteNode; repository: MergeRepository };
@@ -249,9 +285,12 @@ const repositoryIdentity = 'id owner { login } name';
 export const repositoryFields = `${repositoryIdentity} isArchived isDisabled isLocked viewerPermission`;
 export const pullRequestFields = `id number url title body state closedAt mergedAt updatedAt headRefOid headRefName baseRefName isDraft baseRef{target{oid}} repository{${repositoryIdentity}} headRepository{${repositoryIdentity}}`;
 const draftPlanFields = 'planFeatures { draftPullRequests }';
+const autoMergeFields = 'autoMergeRequest { mergeMethod enabledAt enabledBy { login } }';
 const planPaths = ['repository.planFeatures', 'repository.planFeatures.draftPullRequests'];
 const draftPaths = [...planPaths, 'node.viewerDidAuthor', 'node.isInMergeQueue'];
 const mergeMethods: readonly MergeMethod[] = ['merge', 'squash', 'rebase'];
+// SEE: observed on GitHub.com 2026-12-31; enablePullRequestAutoMerge refuses a pull request "in clean status" or "in unstable status"
+const mergeableNowStates = ['CLEAN', 'UNSTABLE'];
 
 function isValidRepository({ owner, repo }: GitHubPullRequestCreateTarget): boolean {
 	return (
@@ -345,6 +384,18 @@ function isValidWrite(input: GitHubPullRequestWrite): boolean {
 				isSha(input.expectedHeadSha) &&
 				(input.expectedBaseSha === undefined || isSha(input.expectedBaseSha))
 			);
+		case 'enable-auto-merge':
+			return (
+				(input.mergeMethod === undefined || mergeMethods.includes(input.mergeMethod)) &&
+				isBranchName(input.expectedBaseRef) &&
+				isSha(input.expectedHeadSha)
+			);
+		case 'disable-auto-merge':
+			return (
+				mergeMethods.includes(input.expectedMergeMethod) &&
+				isBranchName(input.expectedBaseRef) &&
+				isSha(input.expectedHeadSha)
+			);
 		default:
 			return false;
 	}
@@ -360,7 +411,7 @@ function sameSha(a: string, b: string | undefined): boolean {
 
 export function pullRequestWriteFailure(
 	ex: unknown,
-	phase?: 'write' | 'dequeue' | 'draft' | 'merge' | 'enqueue' | 'retarget' | 'update-branch',
+	phase?: 'write' | 'dequeue' | 'draft' | 'merge' | 'enqueue' | 'retarget' | 'update-branch' | 'auto-merge',
 ): PullRequestWriteFailure {
 	if (ex instanceof RequestNotFoundError) return { ok: false, reason: 'not-found' };
 	if (ex instanceof AuthenticationError) {
@@ -376,7 +427,7 @@ export function pullRequestWriteFailure(
 		if (error?.type === 'UNPROCESSABLE') return { ok: false, reason: 'blocked' };
 	}
 
-	if (phase === 'merge' || phase === 'enqueue' || phase === 'update-branch') {
+	if (phase === 'merge' || phase === 'enqueue' || phase === 'update-branch' || phase === 'auto-merge') {
 		const error = ex instanceof GraphqlResponseError ? ex.errors?.[0] : undefined;
 		if (error?.type === 'UNPROCESSABLE') {
 			if (/\b(?:expected head oid|head sha) (?:does not|didn.t) match\b/i.test(error.message)) {
@@ -386,6 +437,11 @@ export function pullRequestWriteFailure(
 			if (phase === 'update-branch') {
 				if (/\bmerge conflict\b/i.test(error.message)) return { ok: false, reason: 'conflict' };
 				if (/\bno new commits\b/i.test(error.message)) return { ok: false, reason: 'up-to-date' };
+			}
+
+			if (phase === 'auto-merge') {
+				if (/\bauto.?merge is not allowed\b/i.test(error.message)) return { ok: false, reason: 'unsupported' };
+				if (/\bin (?:clean|unstable) status\b/i.test(error.message)) return { ok: false, reason: 'mergeable' };
 			}
 
 			return { ok: false, reason: 'blocked' };
@@ -489,6 +545,7 @@ function sameRepository(a: GitHubPullRequestCreateTarget, b: RepositoryIdentity)
 }
 
 export function toSnapshot(node: PullRequestNode, origin?: string): PullRequestWriteSnapshot {
+	const autoMerge = autoMergeOf(node);
 	const closedAt = node.state === 'MERGED' ? (node.mergedAt ?? node.closedAt) : node.closedAt;
 	return {
 		owner: node.repository.owner.login,
@@ -517,7 +574,59 @@ export function toSnapshot(node: PullRequestNode, origin?: string): PullRequestW
 				}
 			: {}),
 		...(typeof node.baseRef?.target?.oid === 'string' ? { baseSha: node.baseRef.target.oid } : {}),
+		...(autoMerge != null ? { autoMerge: autoMerge } : {}),
 	};
+}
+
+function autoMergeOf(node: Pick<PullRequestNode, 'autoMergeRequest'>): PullRequestAutoMerge | undefined {
+	const request = node.autoMergeRequest;
+	if (request == null) return undefined;
+
+	const method = mergeMethods.find(allowed => allowed === request.mergeMethod?.toLowerCase());
+	if (method == null) return undefined;
+
+	return {
+		method: method,
+		...(typeof request.enabledAt === 'string' ? { enabledAt: request.enabledAt } : {}),
+		...(typeof request.enabledBy?.login === 'string' ? { enabledBy: request.enabledBy.login } : {}),
+	};
+}
+
+function getAutoMergeCapability(
+	{ node, repository }: Omit<ResolvedPullRequest, 'ok'>,
+	merge: MergeCapability,
+): PullRequestAutoMergeCapability {
+	const current = autoMergeOf(node);
+	if (current != null) {
+		return {
+			kind: 'enabled',
+			...current,
+			canDisable:
+				isRepositoryWritable(repository) && node.state === 'OPEN' && node.viewerCanDisableAutoMerge === true,
+		};
+	}
+
+	if (node.autoMergeRequest === undefined || typeof node.viewerCanEnableAutoMerge !== 'boolean') {
+		return { kind: 'unavailable', reason: 'unknown' };
+	}
+	if (merge.kind === 'unavailable') return merge;
+	if (!node.viewerCanEnableAutoMerge) {
+		if (merge.kind === 'direct' && repository.autoMergeAllowed === false) {
+			return { kind: 'unavailable', reason: 'unsupported' };
+		}
+
+		return {
+			kind: 'unavailable',
+			reason:
+				node.mergeStateStatus != null && mergeableNowStates.includes(node.mergeStateStatus)
+					? 'mergeable'
+					: 'unknown',
+		};
+	}
+	if (merge.kind === 'queue') return { kind: 'available', via: 'queue' };
+	if (repository.autoMergeAllowed !== true) return { kind: 'unavailable', reason: 'unsupported' };
+
+	return { kind: 'available', via: 'direct', methods: merge.methods, defaultMethod: merge.defaultMethod };
 }
 
 async function resolveNode(
@@ -533,7 +642,7 @@ async function resolveNode(
 			repository(owner: $owner, name: $repo, followRenames: false) {
 				${repositoryFields}
 				mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
-				${origin == null ? `viewerDefaultMergeMethod ${draftPlanFields}` : draftSchema?.planFeatures ? draftPlanFields : ''}
+				${origin == null ? `viewerDefaultMergeMethod autoMergeAllowed ${draftPlanFields}` : draftSchema?.planFeatures ? draftPlanFields : ''}
 			}
 			node(id: $expectedNodeId) {
 				__typename
@@ -544,7 +653,7 @@ async function resolveNode(
 					${dequeue ? 'mergeQueueEntry { id state position }' : ''}
 					${
 						origin == null
-							? 'viewerDidAuthor isInMergeQueue isMergeQueueEnabled stack { id } maintainerCanModify headRepository { viewerPermission }'
+							? `viewerDidAuthor isInMergeQueue isMergeQueueEnabled stack { id } maintainerCanModify headRepository { viewerPermission } ${autoMergeFields} viewerCanEnableAutoMerge viewerCanDisableAutoMerge mergeStateStatus`
 							: `${draftSchema?.viewerDidAuthor ? 'viewerDidAuthor' : ''} ${draftSchema?.isInMergeQueue ? 'isInMergeQueue' : ''}`
 					}
 				}
@@ -774,6 +883,7 @@ export async function resolveGitHubPullRequestWriteTarget(
 
 		const { node, repository } = resolved;
 		const writable = isRepositoryWritable(repository);
+		const merge = await getMergeCapability(resolved, graphql, enterprise);
 		return {
 			ok: true,
 			pullRequest: toSnapshot(node, enterprise?.origin),
@@ -783,12 +893,16 @@ export async function resolveGitHubPullRequestWriteTarget(
 				reopen: writable && node.state === 'CLOSED' && node.viewerCanReopen,
 				...getDraftCapabilities(resolved, draftSchema),
 				requestReviews: enterprise == null ? canRequestReviews(repository, node) : false,
-				merge: await getMergeCapability(resolved, graphql, enterprise),
+				merge: merge,
 				...(dequeue && { dequeue: getDequeueCapability(resolved) }),
 				retarget: enterprise == null && getRetargetRefusal(resolved) == null,
 				updateBranch:
 					enterprise == null
 						? await getBranchUpdateCapability(resolved, graphql)
+						: { kind: 'unavailable', reason: 'unsupported' },
+				autoMerge:
+					enterprise == null
+						? getAutoMergeCapability(resolved, merge)
 						: { kind: 'unavailable', reason: 'unsupported' },
 			},
 		};
@@ -866,6 +980,8 @@ const mutations = {
 	queued: ['enqueuePullRequest', 'EnqueuePullRequestInput'],
 	retargeted: ['updatePullRequest', 'UpdatePullRequestInput'],
 	'head-update-accepted': ['updatePullRequestBranch', 'UpdatePullRequestBranchInput'],
+	'auto-merge-enabled': ['enablePullRequestAutoMerge', 'EnablePullRequestAutoMergeInput'],
+	'auto-merge-disabled': ['disablePullRequestAutoMerge', 'DisablePullRequestAutoMergeInput'],
 } as const;
 
 const phases: Partial<Record<keyof typeof mutations, Parameters<typeof pullRequestWriteFailure>[1]>> = {
@@ -875,6 +991,8 @@ const phases: Partial<Record<keyof typeof mutations, Parameters<typeof pullReque
 	'converted-to-draft': 'draft',
 	retargeted: 'retarget',
 	'head-update-accepted': 'update-branch',
+	'auto-merge-enabled': 'auto-merge',
+	'auto-merge-disabled': 'auto-merge',
 };
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -890,7 +1008,8 @@ async function sendMutation(
 	if (!(await transport.isSessionCurrent())) return { ok: false, reason: 'no-connection' };
 
 	const [mutation, inputType] = mutations[status];
-	const pullRequest = `pullRequest { ${pullRequestFields} }`;
+	const autoMerge = status === 'auto-merge-enabled' || status === 'auto-merge-disabled';
+	const pullRequest = `pullRequest { ${pullRequestFields}${autoMerge ? ` ${autoMergeFields}` : ''} }`;
 	const selection = status === 'queued' ? `mergeQueueEntry { id ${pullRequest} }` : pullRequest;
 	type Payload = {
 		change: {
@@ -939,7 +1058,8 @@ async function sendMutation(
 		status === 'marked-ready' ||
 		status === 'converted-to-draft' ||
 		status === 'retargeted' ||
-		status === 'head-update-accepted'
+		status === 'head-update-accepted' ||
+		autoMerge
 			? 'OPEN'
 			: status === 'closed'
 				? 'CLOSED'
@@ -962,7 +1082,8 @@ async function sendMutation(
 		typeof node.headRefOid !== 'string' ||
 		typeof node.baseRefName !== 'string' ||
 		!isGitHubWriteUrlOnInstallation(node.url, transport.enterprise?.origin) ||
-		(node.state !== 'OPEN' && node.state !== 'CLOSED' && node.state !== 'MERGED')
+		(node.state !== 'OPEN' && node.state !== 'CLOSED' && node.state !== 'MERGED') ||
+		(autoMerge && (autoMergeOf(node) != null) !== (status === 'auto-merge-enabled'))
 	) {
 		return { ok: false, reason: 'outcome-unknown' };
 	}
@@ -1173,6 +1294,58 @@ async function mergePullRequest(
 	} catch (ex) {
 		return pullRequestWriteFailure(ex, 'enqueue');
 	}
+}
+
+async function setAutoMerge(
+	input: Extract<GitHubPullRequestWrite, { action: 'enable-auto-merge' | 'disable-auto-merge' }>,
+	resolved: ResolvedPullRequest,
+	transport: WriteTransport,
+): Promise<PullRequestWriteResult> {
+	const { node, repository } = resolved;
+	if (!sameSha(node.headRefOid, input.expectedHeadSha)) return { ok: false, reason: 'head-changed' };
+	if (node.baseRefName !== input.expectedBaseRef) return { ok: false, reason: 'base-changed' };
+
+	const current = autoMergeOf(node);
+	if (input.action === 'disable-auto-merge') {
+		if (current == null) {
+			return { ok: false, reason: node.autoMergeRequest === undefined ? 'unknown' : 'not-enabled' };
+		}
+		if (current.method !== input.expectedMergeMethod) return { ok: false, reason: 'entry-changed' };
+		if (node.state !== 'OPEN') return { ok: false, reason: 'blocked' };
+		if (!isRepositoryWritable(repository) || node.viewerCanDisableAutoMerge !== true) {
+			return { ok: false, reason: 'forbidden' };
+		}
+
+		// KEEP: disablePullRequestAutoMerge takes no expectedHeadOid, so the head and the request are only checked in this preflight
+		return sendMutation(transport, 'auto-merge-disabled', repository, { pullRequestId: node.id }, node);
+	}
+
+	if (current != null) return { ok: false, reason: 'already-enabled' };
+
+	const capability = getAutoMergeCapability(resolved, await getMergeCapability(resolved, transport.graphql));
+	if (capability.kind === 'enabled') return { ok: false, reason: 'already-enabled' };
+	if (capability.kind === 'unavailable') return { ok: false, reason: capability.reason };
+
+	const values = { pullRequestId: node.id, expectedHeadOid: node.headRefOid };
+	if (capability.via === 'queue') {
+		if (input.mergeMethod != null) return { ok: false, reason: 'invalid-input' };
+
+		return sendMutation(transport, 'auto-merge-enabled', repository, values, node);
+	}
+
+	if (input.mergeMethod == null) return { ok: false, reason: 'invalid-input' };
+	if (!capability.methods.includes(input.mergeMethod)) return { ok: false, reason: 'blocked' };
+
+	const written = await sendMutation(
+		transport,
+		'auto-merge-enabled',
+		repository,
+		{ ...values, mergeMethod: input.mergeMethod.toUpperCase() },
+		node,
+	);
+	return written.ok && written.pullRequest.autoMerge?.method !== input.mergeMethod
+		? { ok: false, reason: 'outcome-unknown' }
+		: written;
 }
 
 async function setDraft(
@@ -1431,7 +1604,8 @@ export async function writeGitHubPullRequest(
 	}
 
 	const branches = input.action === 'retarget' || input.action === 'update-branch';
-	if ((branches || input.action === 'dequeue') && transport.enterprise?.origin != null) {
+	const autoMerge = input.action === 'enable-auto-merge' || input.action === 'disable-auto-merge';
+	if ((branches || autoMerge || input.action === 'dequeue') && transport.enterprise?.origin != null) {
 		return { ok: false, reason: 'unsupported' };
 	}
 
@@ -1457,6 +1631,9 @@ export async function writeGitHubPullRequest(
 
 		if (input.action === 'retarget') return await retargetPullRequest(input, resolved, transport);
 		if (input.action === 'update-branch') return await updatePullRequestBranch(input, resolved, transport);
+		if (input.action === 'enable-auto-merge' || input.action === 'disable-auto-merge') {
+			return await setAutoMerge(input, resolved, transport);
+		}
 
 		if (input.action === 'edit') {
 			if (!node.viewerCanUpdate) return { ok: false, reason: 'forbidden' };

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com pull request auto-merge: an `autoMerge` capability on the write target that reports the scheduled request or how a merge could be scheduled, and `enable-auto-merge` and `disable-auto-merge` actions that pin the head, base and method, refuse pull requests GitHub could merge now and confirm the request from the receipt ([#6331](https://github.com/gitkraken/vscode-gitlens/issues/6331))
+
 ## [0.114.0] - 2026-12-31
 
 ### Added
