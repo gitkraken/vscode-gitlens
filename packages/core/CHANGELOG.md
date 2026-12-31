@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com pull request base retargeting and head branch updates with pinned refs and SHAs, a compare-based update capability, fork permission checks and a read-back that distinguishes an accepted update from a confirmed merge commit ([#6330](https://github.com/gitkraken/vscode-gitlens/issues/6330))
+
 ## [0.111.0] - 2026-12-31
 
 ### Added
