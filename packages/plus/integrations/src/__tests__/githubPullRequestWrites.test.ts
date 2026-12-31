@@ -346,8 +346,9 @@ suite('IntegrationManager GitHub.com dequeue', () => {
 					query.startsWith('query WriteViewer')
 						? viewer
 						: { data: { repository: repository, node: { ...queued, ...change } } },
-				async ({ manager, calls }) => {
+				async ({ manager, calls, runtime }) => {
 					assert.deepEqual(await manager.writePullRequest(dequeue), { ok: false, reason: reason });
+					assert.equal(runtime.deletePullRequestsCalls, 1);
 					assert.equal(calls.length, 2);
 					assert.ok(calls.every(call => call.query.startsWith('query')));
 				},
@@ -469,9 +470,7 @@ suite('IntegrationManager GitHub.com dequeue', () => {
 					assert.deepEqual(await manager.writePullRequest(dequeue), { ok: false, reason: reason });
 					assert.equal(calls.length, 3);
 					assert.equal(calls.filter(call => call.query.startsWith('mutation')).length, 1);
-					if (reason === 'outcome-unknown') {
-						assert.equal(runtime.deletePullRequestsCalls, 1);
-					}
+					assert.equal(runtime.deletePullRequestsCalls, 1);
 				},
 			);
 		});

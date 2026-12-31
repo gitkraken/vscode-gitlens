@@ -2566,7 +2566,9 @@ base branch and entry ID from this read. The position and state can change while
 
 Core checks the live login on both calls. It reads the PR, repository permission and queue entry
 together before dispatch, then checks the session again. A missing entry returns `not-queued`,
-a replacement returns `entry-changed`, and neither sends a mutation.
+a replacement returns `entry-changed`, and neither sends a mutation. A merged PR returns
+`blocked`. GitHub can also return a generic refusal if the PR leaves the queue just before
+the mutation. Refresh the PR after `blocked` before explaining why removal failed.
 [GitHub accepts only the PR ID](https://docs.github.com/en/graphql/reference/pulls#dequeuepullrequest),
 so a replacement in the gap between the read and the mutation can still be removed.
 Core returns `dequeued` only when the receipt identifies the approved entry. The returned

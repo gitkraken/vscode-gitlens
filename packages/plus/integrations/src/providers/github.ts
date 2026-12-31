@@ -583,7 +583,8 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		if (
 			result.ok ||
 			result.reason === 'outcome-unknown' ||
-			(scope.installationOrigin == null && (input.action === 'merge' || input.action === 'enqueue'))
+			(scope.installationOrigin == null &&
+				(input.action === 'merge' || input.action === 'enqueue' || input.action === 'dequeue'))
 		) {
 			const domain = scope.installationOrigin;
 			this.ctx.cache.deletePullRequests(domain == null ? undefined : { id: this.id, domain: domain });
