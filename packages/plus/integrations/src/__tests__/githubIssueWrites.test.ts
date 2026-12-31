@@ -1266,7 +1266,8 @@ suite('GitHub.com issue clones', () => {
 						viewer: viewer,
 						node: {
 							id: 'R_12',
-							m0: { nodes: [{ name: 'bug', id: state.labelId }], pageInfo: pageInfo },
+							m0: { nodes: [{ name: 'bugfix', id: 'L13' }], pageInfo: { hasNextPage: true } },
+							m0Exact: query.includes('m0Exact: label(') ? { name: 'bug', id: state.labelId } : null,
 							m1: original.assignees,
 							m2: { id: 'T12', name: 'Bug', isEnabled: true },
 							m3: { nodes: [{ name: 'Next', id: 'M12', state: 'OPEN' }], pageInfo: pageInfo },
