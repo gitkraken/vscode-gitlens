@@ -4094,6 +4094,7 @@ export class GitHubApi {
 			this.writeGraphql<T>(provider, token, query, variables, onUnauthorized, baseUrl);
 		return writeGitHubPullRequest(input, {
 			graphql: request,
+			readBack: (query, variables) => this.writeGraphql(provider, token, query, variables, undefined, baseUrl),
 			enterprise: this.enterprisePullRequestWriteOptions(provider, token, baseUrl, onUnauthorized),
 			isSessionCurrent: isSessionCurrent,
 			enqueue: (nodeId, headSha) => this.enqueuePullRequestForWrite(nodeId, headSha, request),
