@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.116.0] - 2026-12-31
+
 ### Added
 
 - Adds GitHub.com pull request metadata reads and writes for human assignees, labels and milestones, with paginated repository choices, pinned selections and an independent read after each mutation ([#6834](https://github.com/gitkraken/vscode-gitlens/issues/6834))
@@ -2103,7 +2105,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.115.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.116.0...core
+[0.116.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.115.0..releases/core/v0.116.0
 [0.115.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.114.0..releases/core/v0.115.0
 [0.114.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.113.0..releases/core/v0.114.0
 [0.113.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.112.0..releases/core/v0.113.0
