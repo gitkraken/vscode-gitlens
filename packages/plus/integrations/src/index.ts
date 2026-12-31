@@ -102,6 +102,7 @@ export type {
 	GitHubPullRequestProjectStatusResult,
 	GitHubPullRequestProjectStatusWriteOptions,
 	GitHubPullRequestProjectWriteOptions,
+	GitHubPullRequestProjectWriteResult,
 } from './models/githubPullRequestProject.js';
 
 export type { GitHubIssueMilestone } from '@gitlens/git-github/api/issueWrites.js';
@@ -125,6 +126,7 @@ export type {
 	GitHubIssueProjectStatusResult,
 	GitHubIssueProjectStatusWriteOptions,
 	GitHubIssueProjectWriteOptions,
+	GitHubIssueProjectWriteResult,
 } from './models/githubIssueProject.js';
 export type {
 	GitHubIssueStatus,

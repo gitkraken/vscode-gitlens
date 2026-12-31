@@ -27,6 +27,7 @@ import type {
 	GitHubIssueProjectStatusResult,
 	GitHubIssueProjectStatusWriteOptions,
 	GitHubIssueProjectWriteOptions,
+	GitHubIssueProjectWriteResult,
 	GitHubProjectContentTarget,
 	GitHubProjectTarget,
 } from '../../models/githubIssueProject.js';
@@ -322,7 +323,7 @@ export class GitHubIssueProjects<
 		return Object.assign(target, { project: project, item: item, changed: false });
 	}
 
-	async write(input: GitHubIssueProjectWriteOptions & Address): Promise<GitHubIssueProjectResult<Content>> {
+	async write(input: GitHubIssueProjectWriteOptions & Address): Promise<GitHubIssueProjectWriteResult<Content>> {
 		const { expectedItem, action, projectId } = input;
 		if (
 			!pinned(input) ||

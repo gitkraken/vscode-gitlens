@@ -54,8 +54,16 @@ export type GitHubProjectTarget<Content extends GitHubProjectContentTarget> = Co
 export type GitHubIssueProjectsListResult<Content extends GitHubProjectContentTarget = IssueTarget> =
 	| (GitHubProjectTarget<Content> & { projects: GitHubProjectV2[] })
 	| Failure;
+type Membership<Content extends GitHubProjectContentTarget> = GitHubProjectTarget<Content> & {
+	project: GitHubProjectV2;
+	item: GitHubProjectItem | null;
+	changed: boolean;
+};
 export type GitHubIssueProjectResult<Content extends GitHubProjectContentTarget = IssueTarget> =
-	| (GitHubProjectTarget<Content> & { project: GitHubProjectV2; item: GitHubProjectItem | null; changed: boolean })
+	| Membership<Content>
+	| Failure;
+export type GitHubIssueProjectWriteResult<Content extends GitHubProjectContentTarget = IssueTarget> =
+	| Membership<Content>
 	| GitHubIssueProjectItemFailure;
 
 export type GitHubIssueProjectStatusResolveOptions = GitHubIssueProjectsListOptions & {

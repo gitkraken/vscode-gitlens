@@ -131,6 +131,7 @@ import type {
 	GitHubIssueProjectStatusResult,
 	GitHubIssueProjectStatusWriteOptions,
 	GitHubIssueProjectWriteOptions,
+	GitHubIssueProjectWriteResult,
 } from './models/githubIssueProject.js';
 import type {
 	GitHubIssueStatusesListOptions,
@@ -164,6 +165,7 @@ import type {
 	GitHubPullRequestProjectStatusResult,
 	GitHubPullRequestProjectStatusWriteOptions,
 	GitHubPullRequestProjectWriteOptions,
+	GitHubPullRequestProjectWriteResult,
 } from './models/githubPullRequestProject.js';
 import type {
 	GitLabIssueCreateOptions,
@@ -1977,7 +1979,7 @@ export interface IntegrationManager {
 		options: GitHubIssueProjectWriteOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<GitHubIssueProjectResult>;
+	): Promise<GitHubIssueProjectWriteResult>;
 	resolveGitHubIssueProjectStatus(
 		options: GitHubIssueProjectStatusResolveOptions,
 		isHostSessionCurrent?: () => boolean,
@@ -2012,7 +2014,7 @@ export interface IntegrationManager {
 		options: GitHubPullRequestProjectWriteOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<GitHubPullRequestProjectResult>;
+	): Promise<GitHubPullRequestProjectWriteResult>;
 	resolveGitHubPullRequestProjectStatus(
 		options: GitHubPullRequestProjectStatusResolveOptions,
 		isHostSessionCurrent?: () => boolean,

@@ -12,6 +12,7 @@ import type {
 	GitHubIssueProjectStatusResult,
 	GitHubIssueProjectStatusWriteOptions,
 	GitHubIssueProjectWriteOptions,
+	GitHubIssueProjectWriteResult,
 } from './githubIssueProject.js';
 
 type Target = Extract<GitHubPullRequestProjectTarget, { ok: true }>;
@@ -28,5 +29,6 @@ export type GitHubPullRequestProjectFieldWriteOptions = GitHubIssueProjectFieldW
 
 export type GitHubPullRequestProjectsListResult = GitHubIssueProjectsListResult<Target>;
 export type GitHubPullRequestProjectResult = GitHubIssueProjectResult<Target>;
+export type GitHubPullRequestProjectWriteResult = GitHubIssueProjectWriteResult<Target>;
 export type GitHubPullRequestProjectStatusResult = GitHubIssueProjectStatusResult<Target>;
 export type GitHubPullRequestProjectFieldsResult = GitHubIssueProjectFieldsResult<Target>;

@@ -188,6 +188,7 @@ import type {
 	GitHubIssueProjectStatusResult,
 	GitHubIssueProjectStatusWriteOptions,
 	GitHubIssueProjectWriteOptions,
+	GitHubIssueProjectWriteResult,
 } from './models/githubIssueProject.js';
 import type {
 	GitHubIssueStatusesListOptions,
@@ -221,6 +222,7 @@ import type {
 	GitHubPullRequestProjectStatusResult,
 	GitHubPullRequestProjectStatusWriteOptions,
 	GitHubPullRequestProjectWriteOptions,
+	GitHubPullRequestProjectWriteResult,
 } from './models/githubPullRequestProject.js';
 import type {
 	GitLabIssueCreateOptions,
@@ -3597,7 +3599,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		options: GitHubIssueProjectWriteOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<GitHubIssueProjectResult> {
+	): Promise<GitHubIssueProjectWriteResult> {
 		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
 			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.projects.write(input)),
 		);
@@ -3679,7 +3681,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		options: GitHubPullRequestProjectWriteOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<GitHubPullRequestProjectResult> {
+	): Promise<GitHubPullRequestProjectWriteResult> {
 		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
 			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
 				api.pullRequestProjects.write(input),
