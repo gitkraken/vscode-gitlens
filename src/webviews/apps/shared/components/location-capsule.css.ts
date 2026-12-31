@@ -476,12 +476,20 @@ export const locationCapsuleStyles = css`
 	::slotted(menu-item:hover),
 	::slotted(menu-item:focus-visible) {
 		color: var(--vscode-menu-selectionForeground);
-		outline: none;
-		background-color: color-mix(
-			in oklch,
-			var(--vscode-menu-selectionBackground) 50%,
-			var(--vscode-menu-background)
-		);
+		background-color: var(--gl-menu-item-active-bg, var(--vscode-list-hoverBackground));
+	}
+
+	/* KEEP: no fallback on contrastActiveBorder, which only high contrast sets */
+	::slotted(menu-item:hover) {
+		outline: var(--gl-border-width) dashed var(--vscode-contrastActiveBorder);
+		outline-offset: -0.1rem;
+	}
+
+	/* KEEP: themes outside high contrast set menu.selectionBorder too; the 0% mix is what gates it */
+	::slotted(menu-item:focus-visible) {
+		outline: var(--gl-border-width) solid
+			color-mix(in srgb, var(--vscode-contrastActiveBorder) 0%, var(--vscode-menu-selectionBorder));
+		outline-offset: -0.1rem;
 	}
 
 	@media (prefers-reduced-motion: reduce) {

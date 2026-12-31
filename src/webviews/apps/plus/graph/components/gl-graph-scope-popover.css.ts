@@ -140,6 +140,12 @@ export const graphScopePopoverStyles = css`
 		background: var(--vscode-menu-selectionBackground);
 	}
 
+	/* KEEP: outer rules beat menu-item's :host, so this must not match its hover or focus outlines */
+	.mode-menu-item--current:not(:hover, :focus-visible) {
+		outline: var(--gl-border-width) dotted var(--vscode-contrastActiveBorder);
+		outline-offset: -0.1rem;
+	}
+
 	.mode-menu-item__icon {
 		display: inline-flex;
 		align-items: center;

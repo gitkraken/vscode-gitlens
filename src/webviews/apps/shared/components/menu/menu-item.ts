@@ -21,17 +21,43 @@ export class MenuItem extends LitElement {
 				border: none;
 				border-radius: var(--menu-item-radius, var(--gl-radius-sm));
 				-webkit-font-smoothing: auto;
+				--gl-menu-item-active-bg: color-mix(
+					in oklch,
+					var(--vscode-menu-selectionBackground) 50%,
+					var(--vscode-menu-background)
+				);
+
+				/* KEEP: themes outside high contrast set menu.selectionBorder too; the 0% mix is what gates it */
+				--_gl-menu-item-focus-outline: var(--gl-border-width) solid
+					color-mix(in srgb, var(--vscode-contrastActiveBorder) 0%, var(--vscode-menu-selectionBorder));
 			}
 
 			:host([role='option']:hover:not([aria-selected='true'])),
 			:host([role='option']:focus-visible:not([aria-selected='true'])) {
 				color: var(--vscode-menu-selectionForeground);
-				outline: none;
-				background-color: color-mix(
-					in oklch,
-					var(--vscode-menu-selectionBackground) 50%,
-					var(--vscode-menu-background)
-				);
+				background-color: var(--gl-menu-item-active-bg, var(--vscode-list-hoverBackground));
+			}
+
+			/* KEEP: no fallback on contrastActiveBorder, which only high contrast sets */
+			:host([aria-selected='true']:not(:focus-visible)) {
+				outline: var(--gl-border-width) dotted var(--vscode-contrastActiveBorder);
+				outline-offset: -0.1rem;
+			}
+
+			:host([role='option']:hover:not([aria-selected='true'])),
+			:host([aria-selected='true']:hover:not(:focus-visible)) {
+				outline: var(--gl-border-width) dashed var(--vscode-contrastActiveBorder);
+				outline-offset: -0.1rem;
+			}
+
+			:host([role='option']:focus-visible:not([aria-selected='true'])) {
+				outline: var(--_gl-menu-item-focus-outline, none);
+				outline-offset: -0.1rem;
+			}
+
+			/* KEEP: revert leaves the browser's own focus ring outside high contrast */
+			:host([aria-selected='true']:focus-visible) {
+				outline: var(--_gl-menu-item-focus-outline, revert);
 			}
 
 			:host([disabled]) {

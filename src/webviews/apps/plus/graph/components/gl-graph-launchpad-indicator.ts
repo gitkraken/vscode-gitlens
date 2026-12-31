@@ -148,11 +148,13 @@ the rocket's own em box (1em = 1.6rem): the 1.2rem badge centers 0.69em in from 
 			.start-menu menu-item:hover,
 			.start-menu menu-item:focus-within {
 				color: var(--vscode-menu-selectionForeground);
-				background-color: color-mix(
-					in oklch,
-					var(--vscode-menu-selectionBackground) 50%,
-					var(--vscode-menu-background)
-				);
+				background-color: var(--gl-menu-item-active-bg, var(--vscode-list-hoverBackground));
+			}
+
+			/* KEEP: no fallback on contrastActiveBorder, which only high contrast sets */
+			.start-menu menu-item:hover {
+				outline: var(--gl-border-width) dashed var(--vscode-contrastActiveBorder);
+				outline-offset: -0.1rem;
 			}
 
 			.start-menu__item {
