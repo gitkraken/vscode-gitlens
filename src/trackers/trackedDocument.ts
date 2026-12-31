@@ -210,12 +210,20 @@ export class TrackedGitDocument implements Disposable {
 		// Cache before await
 		const wasBlameable = updates?.forceBlameChange ? undefined : this.blameable;
 
-		if (updates?.resolveUri && this._uri.repoPath == null) {
+		// Also re-resolve if the repository was found after this document was opened
+		if (
+			this._uri.repoPath == null &&
+			(updates?.resolveUri || this.container.git.getRepository(this._uri) != null)
+		) {
 			this._uri = await GitUri.fromUri(this.document.uri);
 			if (this._disposed) {
 				this._tracked = false;
 
 				return;
+			}
+
+			if (this._uri.repoPath != null) {
+				this.blameSnapshot = undefined;
 			}
 		}
 
