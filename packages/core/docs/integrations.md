@@ -2545,6 +2545,7 @@ Core verifies the credential's live login and requires `expectedRepositoryId` on
 | `set-draft`                   | Pass `draft: false` to mark a draft ready for review, or `draft: true` to convert an open pull request back to a draft. Returns `marked-ready` or `converted-to-draft`.                                                     |
 | `merge`                       | Pass `expectedHeadSha`, `expectedBaseRef` and a `mergeMethod` listed in the direct merge capability. Returns `merged`.                                                                                                      |
 | `enqueue`                     | Pass `expectedHeadSha` and `expectedBaseRef` for a target with the queue capability. The base branch’s queue configuration selects the strategy. Returns `queued`.                                                          |
+| `dequeue`                     | GitHub.com only. Pass `expectedLogin`, `expectedRepositoryId`, `expectedHeadSha`, `expectedBaseRef` and `expectedEntryId` for the confirmed queue entry. Returns `dequeued` with `dequeuedEntryId`.                         |
 | `retarget`                    | GitHub.com only. Pass `baseRef`, a branch of the canonical repository that is not the head, and `expectedBaseRef`. Returns `retargeted`.                                                                                    |
 | `update-branch`               | GitHub.com only. Pass `expectedHeadSha`, `expectedBaseRef` and optionally `expectedBaseSha` for a target with an available `updateBranch` capability. Returns `head-updated` or `head-update-accepted` with `branchUpdate`. |
 
@@ -2554,6 +2555,26 @@ on the pull request. GitHub still applies its permissions, checks and policy at 
 write. The write preflight checks the observed base branch. GitHub checks the expected head atomically
 for direct merge and enqueue.
 Stacked merge actions can land more than one pull request and are unavailable through this API.
+
+**Leaving a merge queue on GitHub.com.** Pass `intent: 'dequeue'` and `expectedLogin` to
+`resolvePullRequestWriteTarget` on the selected connection. Alongside the other capabilities,
+`capabilities.dequeue` reports `queued` with the entry's `id`, GitHub `state`, `position` and
+`canDequeue`, `not-queued` for confirmed absence, or `unavailable` with a reason. A failed read
+does not establish absence. Only offer removal for a queued entry with `canDequeue: true`.
+Explain that removing it loses its position. Pin the canonical repository and PR IDs, head SHA,
+base branch and entry ID from this read. The position and state can change while the entry waits.
+
+Core checks the live login on both calls. It reads the PR, repository permission and queue entry
+together before dispatch, then checks the session again. A missing entry returns `not-queued`,
+a replacement returns `entry-changed`, and neither sends a mutation. A merged PR returns
+`blocked`. GitHub can also return a generic refusal if the PR leaves the queue just before
+the mutation. Refresh the PR after `blocked` before explaining why removal failed.
+[GitHub accepts only the PR ID](https://docs.github.com/en/graphql/reference/pulls#dequeuepullrequest),
+so a replacement in the gap between the read and the mutation can still be removed.
+Core returns `dequeued` only when the receipt identifies the approved entry. The returned
+`pullRequest` is the preflight snapshot. Refresh queue state separately. A lost response or a
+missing or different receipt returns `outcome-unknown`. Do not replay the request or attribute a
+later absence to it. The PR may also have merged or [left the queue independently](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue).
 
 **Branch changes on GitHub.com.** The target's `retarget` capability is `true` for an open pull request
 of a writable repository whose viewer can update it. The `updateBranch` capability reports

@@ -2,6 +2,7 @@ import { GraphqlResponseError } from '@octokit/graphql';
 import { AuthenticationError, AuthenticationErrorReason, RequestNotFoundError } from '@gitlens/git/errors.js';
 import type { PullRequestMergeMethod, PullRequestMergeQueueActionResult } from '@gitlens/git/models/pullRequest.js';
 import { handleEnterpriseDraftFieldError } from '../enterpriseDraftFieldError.js';
+import type { GitHubMergeQueueEntryState } from '../models.js';
 import type { PullRequestDraftSchema } from './enterprisePullRequestDraftSchema.js';
 import { gitHubDraftSchema } from './enterprisePullRequestDraftSchema.js';
 import type {
@@ -17,6 +18,8 @@ type MergeMethod = `${PullRequestMergeMethod}`;
 export type GitHubPullRequestCreateTarget = { owner: string; repo: string };
 
 export type GitHubPullRequestWriteTarget = GitHubPullRequestCreateTarget & { number: number; expectedNodeId: string };
+export type GitHubPullRequestWriteTargetQuery = GitHubPullRequestWriteTarget &
+	({ intent?: never } | { intent: 'dequeue'; expectedLogin: string });
 export type GitHubPullRequestWrite =
 	| (GitHubPullRequestCreateTarget & {
 			action: 'create';
@@ -37,6 +40,12 @@ export type GitHubPullRequestWrite =
 				| ({ expectedHeadSha: string; expectedBaseRef: string } & (
 						| { action: 'merge'; mergeMethod: MergeMethod }
 						| { action: 'enqueue' }
+						| {
+								action: 'dequeue';
+								expectedLogin: string;
+								expectedRepositoryId: string;
+								expectedEntryId: string;
+						  }
 				  ))
 				/** Points the pull request at another branch of its own repository; `expectedBaseRef` is the base it had when read. */
 				| { action: 'retarget'; baseRef: string; expectedBaseRef: string }
@@ -60,6 +69,8 @@ export type PullRequestWriteFailure = {
 		| 'rate-limit'
 		| 'blocked'
 		| 'head-changed'
+		| 'not-queued'
+		| 'entry-changed'
 		| 'base-changed'
 		| 'base-not-found'
 		| 'conflict'
@@ -109,6 +120,12 @@ export type PullRequestCreateCapabilityResult =
 	  }
 	| PullRequestWriteFailure;
 
+type QueueEntry = { id: string; state: GitHubMergeQueueEntryState; position: number };
+type DequeueCapability =
+	| (QueueEntry & { kind: 'queued'; canDequeue: boolean })
+	| { kind: 'not-queued' }
+	| { kind: 'unavailable'; reason: PullRequestWriteFailure['reason'] };
+
 type MergeCapability =
 	| { kind: 'direct'; methods: MergeMethod[]; defaultMethod?: MergeMethod }
 	| { kind: 'queue' }
@@ -129,6 +146,7 @@ export type PullRequestWriteTargetResult =
 				/** Request, remove and re-request reviews; `undefined` only for an open pull request in a writable GitHub.com repository whose viewer permission is unknown. */
 				requestReviews?: boolean;
 				merge: MergeCapability;
+				dequeue?: DequeueCapability;
 				/** Change the base to another branch of the same repository; GitHub.com only. */
 				retarget: boolean;
 				/** Merge the base into the head; GitHub.com only. */
@@ -138,6 +156,14 @@ export type PullRequestWriteTargetResult =
 	| PullRequestWriteFailure;
 
 export type PullRequestWriteResult =
+	| {
+			ok: true;
+			status: 'dequeued';
+			dequeuedEntryId: string;
+			pullRequest: PullRequestWriteSnapshot;
+			credentialChanged?: true;
+			branchUpdate?: never;
+	  }
 	| {
 			ok: true;
 			status:
@@ -200,6 +226,7 @@ type WriteNode = PullRequestNode & {
 	viewerCanReopen: boolean;
 	viewerDidAuthor?: boolean;
 	isInMergeQueue?: boolean;
+	mergeQueueEntry?: QueueEntry | null;
 	isMergeQueueEnabled?: boolean;
 	maintainerCanModify?: boolean;
 	stack?: { id: string } | null;
@@ -259,7 +286,7 @@ function isBranchName(value: unknown): value is string {
 	);
 }
 
-function isTitle(value: unknown): value is string {
+function isNonBlank(value: unknown): value is string {
 	return typeof value === 'string' && value.trim().length > 0;
 }
 
@@ -267,7 +294,7 @@ function isValidWrite(input: GitHubPullRequestWrite): boolean {
 	if (input.action === 'create') {
 		return (
 			isValidRepository(input) &&
-			isTitle(input.title) &&
+			isNonBlank(input.title) &&
 			(input.draft === undefined || typeof input.draft === 'boolean') &&
 			(input.body === undefined || typeof input.body === 'string') &&
 			(input.expectedRepositoryId === undefined ||
@@ -284,7 +311,7 @@ function isValidWrite(input: GitHubPullRequestWrite): boolean {
 		case 'edit':
 			return (
 				(input.title !== undefined || input.body !== undefined) &&
-				(input.title === undefined || isTitle(input.title)) &&
+				(input.title === undefined || isNonBlank(input.title)) &&
 				(input.body === undefined || typeof input.body === 'string')
 			);
 		case 'set-state':
@@ -295,6 +322,14 @@ function isValidWrite(input: GitHubPullRequestWrite): boolean {
 		case 'enqueue':
 			return (
 				(input.action === 'enqueue' || mergeMethods.includes(input.mergeMethod)) &&
+				isBranchName(input.expectedBaseRef) &&
+				isSha(input.expectedHeadSha)
+			);
+		case 'dequeue':
+			return (
+				isNonBlank(input.expectedLogin) &&
+				isNonBlank(input.expectedRepositoryId) &&
+				isNonBlank(input.expectedEntryId) &&
 				isBranchName(input.expectedBaseRef) &&
 				isSha(input.expectedHeadSha)
 			);
@@ -325,7 +360,7 @@ function sameSha(a: string, b: string | undefined): boolean {
 
 export function pullRequestWriteFailure(
 	ex: unknown,
-	phase?: 'write' | 'draft' | 'merge' | 'enqueue' | 'retarget' | 'update-branch',
+	phase?: 'write' | 'dequeue' | 'draft' | 'merge' | 'enqueue' | 'retarget' | 'update-branch',
 ): PullRequestWriteFailure {
 	if (ex instanceof RequestNotFoundError) return { ok: false, reason: 'not-found' };
 	if (ex instanceof AuthenticationError) {
@@ -336,7 +371,7 @@ export function pullRequestWriteFailure(
 	const failure = issueWriteFailure(ex);
 	if (failure.reason === 'rate-limit') return failure;
 
-	if (phase === 'draft') {
+	if (phase === 'draft' || phase === 'dequeue') {
 		const error = ex instanceof GraphqlResponseError ? ex.errors?.[0] : undefined;
 		if (error?.type === 'UNPROCESSABLE') return { ok: false, reason: 'blocked' };
 	}
@@ -490,6 +525,7 @@ async function resolveNode(
 	graphql: GraphqlRequest,
 	origin?: string,
 	draftSchema?: PullRequestDraftSchema,
+	dequeue = false,
 ): Promise<ResolvedPullRequest | PullRequestWriteFailure> {
 	const { owner, repo, expectedNodeId } = input;
 	const result = await graphql<{ repository: MergeRepository | null; node: WriteNode | null }>(
@@ -505,6 +541,7 @@ async function resolveNode(
 					${pullRequestFields}
 					viewerCanUpdate viewerCanClose viewerCanReopen
 					baseRef { id }
+					${dequeue ? 'mergeQueueEntry { id state position }' : ''}
 					${
 						origin == null
 							? 'viewerDidAuthor isInMergeQueue isMergeQueueEnabled stack { id } maintainerCanModify headRepository { viewerPermission }'
@@ -517,7 +554,10 @@ async function resolveNode(
 	);
 	const repository = result?.repository;
 	const node = result?.node;
-	if (repository == null || !isCanonicalPullRequest(input, repository, node, origin)) {
+	if (
+		repository == null ||
+		!isCanonicalPullRequest(input, repository, node, dequeue ? 'https://github.com' : origin)
+	) {
 		return { ok: false, reason: 'not-found' };
 	}
 
@@ -676,12 +716,44 @@ function getDirectMergeCapability(
 	return { kind: 'direct', methods: methods, defaultMethod: defaultMethod };
 }
 
+function getDequeueCapability({ node, repository }: ResolvedPullRequest): DequeueCapability {
+	const entry = node.mergeQueueEntry;
+	if (node.state !== 'OPEN' || node.isDraft || node.baseRef == null) {
+		return { kind: 'unavailable', reason: 'blocked' };
+	}
+
+	if (entry === null && node.isInMergeQueue === false) return { kind: 'not-queued' };
+	if (
+		node.isInMergeQueue !== true ||
+		entry == null ||
+		!isNonBlank(entry.id) ||
+		!isNonBlank(entry.state) ||
+		!Number.isInteger(entry.position) ||
+		entry.position < 1
+	) {
+		return { kind: 'unavailable', reason: 'unknown' };
+	}
+
+	return {
+		kind: 'queued',
+		id: entry.id,
+		state: entry.state,
+		position: entry.position,
+		canDequeue: isRepositoryWritable(repository) && hasWritePermission(repository) === true,
+	};
+}
+
 export async function resolveGitHubPullRequestWriteTarget(
-	input: GitHubPullRequestWriteTarget,
+	input: GitHubPullRequestWriteTargetQuery,
 	graphql: GraphqlRequest,
 	enterprise?: EnterprisePullRequestWriteOptions,
 ): Promise<PullRequestWriteTargetResult> {
-	if (!isValidTarget(input)) return { ok: false, reason: 'invalid-input' };
+	const dequeue = input.intent === 'dequeue';
+	if (!isValidTarget(input) || (dequeue && !isNonBlank(input.expectedLogin))) {
+		return { ok: false, reason: 'invalid-input' };
+	}
+
+	if (dequeue && enterprise != null) return { ok: false, reason: 'unsupported' };
 
 	try {
 		const schema = await readDraftSchema(enterprise);
@@ -690,7 +762,7 @@ export async function resolveGitHubPullRequestWriteTarget(
 		let draftSchema = schema.ok ? schema.schema : undefined;
 		let resolved: ResolvedPullRequest | PullRequestWriteFailure;
 		try {
-			resolved = await resolveNode(input, graphql, enterprise?.origin, draftSchema);
+			resolved = await resolveNode(input, graphql, enterprise?.origin, draftSchema, dequeue);
 		} catch (ex) {
 			if (enterprise == null || draftSchema == null) throw ex;
 
@@ -712,6 +784,7 @@ export async function resolveGitHubPullRequestWriteTarget(
 				...getDraftCapabilities(resolved, draftSchema),
 				requestReviews: enterprise == null ? canRequestReviews(repository, node) : false,
 				merge: await getMergeCapability(resolved, graphql, enterprise),
+				...(dequeue && { dequeue: getDequeueCapability(resolved) }),
 				retarget: enterprise == null && getRetargetRefusal(resolved) == null,
 				updateBranch:
 					enterprise == null
@@ -779,6 +852,7 @@ type WriteTransport = {
 	enterprise?: EnterprisePullRequestWriteOptions;
 	isSessionCurrent: () => Promise<boolean>;
 	enqueue: (nodeId: string, headSha: string) => Promise<PullRequestMergeQueueActionResult>;
+	dequeue: (nodeId: string) => Promise<string | undefined>;
 };
 
 const mutations = {
@@ -812,7 +886,7 @@ async function sendMutation(
 	values: Record<string, string | boolean | undefined>,
 	previous?: PullRequestNode,
 	expectedDraft?: boolean,
-): Promise<PullRequestWriteResult> {
+): Promise<Exclude<PullRequestWriteResult, { status: 'dequeued' }>> {
 	if (!(await transport.isSessionCurrent())) return { ok: false, reason: 'no-connection' };
 
 	const [mutation, inputType] = mutations[status];
@@ -980,6 +1054,40 @@ async function createPullRequest(
 		undefined,
 		draft || undefined,
 	);
+}
+
+async function dequeuePullRequest(
+	input: Extract<GitHubPullRequestWrite, { action: 'dequeue' }>,
+	resolved: ResolvedPullRequest,
+	transport: WriteTransport,
+): Promise<PullRequestWriteResult> {
+	const { node, repository } = resolved;
+	if (repository.id !== input.expectedRepositoryId || node.id !== input.expectedNodeId) {
+		return { ok: false, reason: 'not-found' };
+	}
+
+	if (!sameSha(input.expectedHeadSha, node.headRefOid)) return { ok: false, reason: 'head-changed' };
+	if (node.baseRefName !== input.expectedBaseRef) return { ok: false, reason: 'base-changed' };
+
+	const entry = getDequeueCapability(resolved);
+	if (entry.kind === 'unavailable') return { ok: false, reason: entry.reason };
+	if (entry.kind === 'not-queued') return { ok: false, reason: 'not-queued' };
+	if (entry.id !== input.expectedEntryId) return { ok: false, reason: 'entry-changed' };
+	if (!entry.canDequeue) return { ok: false, reason: 'forbidden' };
+	if (!(await transport.isSessionCurrent())) return { ok: false, reason: 'no-connection' };
+
+	try {
+		const id = await transport.dequeue(node.id);
+		if (id !== entry.id) return { ok: false, reason: 'outcome-unknown' };
+
+		return { ok: true, status: 'dequeued', dequeuedEntryId: id, pullRequest: toSnapshot(node) };
+	} catch (ex) {
+		if (ex instanceof GraphqlResponseError && ex.errors?.some(error => (error.path?.length ?? 0) > 1)) {
+			return { ok: false, reason: 'outcome-unknown' };
+		}
+
+		return pullRequestWriteFailure(ex, 'dequeue');
+	}
 }
 
 async function mergePullRequest(
@@ -1323,17 +1431,26 @@ export async function writeGitHubPullRequest(
 	}
 
 	const branches = input.action === 'retarget' || input.action === 'update-branch';
-	if (branches && transport.enterprise?.origin != null) return { ok: false, reason: 'unsupported' };
+	if ((branches || input.action === 'dequeue') && transport.enterprise?.origin != null) {
+		return { ok: false, reason: 'unsupported' };
+	}
 
 	try {
 		if (input.action === 'create') return await createPullRequest(input, transport);
 		if (input.action === 'set-draft') return await setDraft(input, transport);
 
-		const resolved = await resolveNode(input, transport.graphql, transport.enterprise?.origin);
+		const resolved = await resolveNode(
+			input,
+			transport.graphql,
+			transport.enterprise?.origin,
+			undefined,
+			input.action === 'dequeue',
+		);
 		if (!resolved.ok) return resolved;
 
 		const { node, repository } = resolved;
 		if (!isRepositoryWritable(repository)) return { ok: false, reason: 'blocked' };
+		if (input.action === 'dequeue') return await dequeuePullRequest(input, resolved, transport);
 		if (input.action === 'merge' || input.action === 'enqueue') {
 			return await mergePullRequest(input, resolved, transport);
 		}

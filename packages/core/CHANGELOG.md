@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds a GitHub.com merge queue entry read and a dequeue action that verifies the returned entry against the one the caller approved ([#6829](https://github.com/gitkraken/vscode-gitlens/issues/6829))
+
 ## [0.113.0] - 2026-12-31
 
 ### Fixed

@@ -345,6 +345,7 @@ function getExtensionConfig(target, mode, env) {
 						},
 		},
 		optimization: {
+			...(compactWorker && { moduleIds: 'size', mangleExports: 'size' }),
 			minimizer: [
 				new TerserPlugin({
 					minify: TerserPlugin.swcMinify,

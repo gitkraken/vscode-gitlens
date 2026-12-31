@@ -23,6 +23,7 @@ import type {
 	GitHubPullRequestCreateTarget,
 	GitHubPullRequestWrite,
 	GitHubPullRequestWriteTarget,
+	GitHubPullRequestWriteTargetQuery,
 	PullRequestCreateCapabilityResult,
 	PullRequestWriteResult,
 	PullRequestWriteTargetResult,
@@ -361,7 +362,7 @@ type PullRequestWriteConnection = WriteConnection & {
 };
 
 export type PullRequestWriteOptions = PullRequestWriteConnection & GitHubPullRequestWrite;
-export type PullRequestWriteTargetOptions = PullRequestWriteConnection & GitHubPullRequestWriteTarget;
+export type PullRequestWriteTargetOptions = PullRequestWriteConnection & GitHubPullRequestWriteTargetQuery;
 export type PullRequestCreateCapabilityOptions = PullRequestWriteConnection & GitHubPullRequestCreateTarget;
 
 type PullRequestReviewRequestConnection = PullRequestWriteConnection & { expectedLogin: string };
