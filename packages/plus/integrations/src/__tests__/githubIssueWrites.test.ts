@@ -1241,6 +1241,7 @@ suite('GitHub.com issue clones', () => {
 			labelId: 'L12',
 			receipt: issue,
 			readback: true,
+			projectStatus: 200,
 			current: true,
 			revoke: false,
 			loseReceipt: false,
@@ -1262,6 +1263,7 @@ suite('GitHub.com issue clones', () => {
 				}
 				return {
 					data: {
+						viewer: viewer,
 						node: {
 							id: 'R_12',
 							m0: { nodes: [{ name: 'bug', id: state.labelId }], pageInfo: pageInfo },
@@ -1272,7 +1274,11 @@ suite('GitHub.com issue clones', () => {
 					},
 				};
 			}
-			if (query.startsWith('query IssueProjects')) {
+			if (query.startsWith('query GetIssueCloneProjects')) {
+				if (state.projectStatus !== 200) {
+					return Response.json({ message: 'refused' }, { status: state.projectStatus });
+				}
+
 				const project = {
 					id: 'P12',
 					title: 'Board',
@@ -1288,6 +1294,7 @@ suite('GitHub.com issue clones', () => {
 							viewer: viewer,
 							node: {
 								id: original.id,
+								repository: { id: source.id },
 								projectItems: {
 									totalCount: 1,
 									nodes: [{ id: 'Item', isArchived: false, project: project }],
@@ -1457,6 +1464,47 @@ suite('GitHub.com issue clones', () => {
 			manager.dispose();
 		}
 	});
+
+	test('allows a text-only clone when access to Projects cannot be verified', async () => {
+		const { manager, state, calls } = await cloneSetup();
+		try {
+			state.projectStatus = 403;
+			const prefill = await manager.getGitHubIssueClonePrefill(request);
+			assert.ok(prefill.ok);
+			assert.deepEqual(prefill.eligible.projects, []);
+			assert.deepEqual(prefill.skipped, [{ field: 'projects', reason: 'unverified' }]);
+			const result = await manager.writeIssue({ ...scope, action: 'create', clone: { prefill: prefill } });
+			assert.deepEqual(result, { ok: true, issue: snapshot, metadata: [] });
+			assert.deepEqual(
+				calls.filter(call => call.query.startsWith('mutation')).map(call => call.variables),
+				[{ input: { repositoryId: 'R_12', title: 'Example', body: 'Body' } }],
+			);
+		} finally {
+			manager.dispose();
+		}
+	});
+
+	for (const [status, reason] of [
+		[401, 'no-connection'],
+		[429, 'rate-limit'],
+	] as const) {
+		test(`rejects a Projects HTTP ${status} during preview and before sending a clone`, async () => {
+			const { manager, state, calls } = await cloneSetup();
+			try {
+				const prefill = await manager.getGitHubIssueClonePrefill(request);
+				assert.ok(prefill.ok);
+				state.projectStatus = status;
+				const result = await manager.writeIssue({ ...scope, action: 'create', clone: { prefill: prefill } });
+				assert.deepEqual(result, { ok: false, reason: reason, mutationDispatched: false });
+				const preview = await manager.getGitHubIssueClonePrefill(request);
+				assert.ok(!preview.ok);
+				assert.equal(preview.reason, reason);
+				assert.ok(calls.every(call => !call.query.startsWith('mutation')));
+			} finally {
+				manager.dispose();
+			}
+		});
+	}
 
 	test('does not reissue create or verify metadata on an unconfirmed or aliased receipt', async () => {
 		const { manager, state, calls } = await cloneSetup();

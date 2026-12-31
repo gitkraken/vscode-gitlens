@@ -433,7 +433,8 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			isCurrent,
 		}: { expectedLogin?: string; installationOrigin?: string; isCurrent?: () => boolean },
 	): Promise<IssueWriteResult> {
-		const notSent = input.action === 'create' && input.clone ? { mutationDispatched: false as const } : {};
+		const cloning = input.action === 'create' && input.clone !== undefined;
+		const notSent = cloning ? { mutationDispatched: false as const } : {};
 		if (!isValidGitHubIssueMutation(input)) return { ok: false, reason: 'invalid-input', ...notSent };
 
 		const prefilled = input.action === 'create' && (input.template !== undefined || input.clone !== undefined);
@@ -489,15 +490,17 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 				}
 
 				let readClone: ReadIssueClone | undefined;
-				if (input.action === 'create' && input.clone && expectedLogin) {
+				if (cloning && expectedLogin) {
 					const providers = await this.getProvidersApi();
-					readClone = request =>
-						providers.getIssueClonePrefill(request, expectedLogin, {
+					readClone = async request => {
+						const result = await providers.getIssueClonePrefill(request, expectedLogin, {
 							token: token.accessToken,
 							isSessionCurrent: isSessionCurrent,
 							isSessionCurrentNow: isCurrent,
 							onUnauthorized: onUnauthorized,
 						});
+						return unauthorized ? { ok: false, reason: 'no-connection' } : result;
+					};
 				}
 
 				beforeMutation = false;
@@ -528,7 +531,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 						this.handleConnectionAuthenticationRejection(
 							connectionId,
 							true,
-							baseUrl == null ? undefined : session.accessToken,
+							baseUrl != null || cloning ? session.accessToken : undefined,
 						);
 					}
 				} else if (result.ok && input.action === 'resolve') {
