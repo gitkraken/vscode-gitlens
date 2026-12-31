@@ -147,6 +147,12 @@ import type {
 	GitHubIssueTypeWriteOptions,
 } from './models/githubIssueType.js';
 import type {
+	GitHubPullRequestMetadataOptions,
+	GitHubPullRequestMetadataResult,
+	GitHubPullRequestMetadataWriteOptions,
+	GitHubPullRequestMetadataWriteResult,
+} from './models/githubPullRequestMetadata.js';
+import type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
 	GitLabIssueDeleteOptions,
@@ -1886,6 +1892,18 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueSubscriptionWriteResult>;
+
+	resolveGitHubPullRequestMetadata(
+		options: GitHubPullRequestMetadataOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestMetadataResult>;
+
+	writeGitHubPullRequestMetadata(
+		options: GitHubPullRequestMetadataWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestMetadataWriteResult>;
 
 	listGitHubIssueAssignableUsers(
 		options: GitHubIssueAssignableUsersOptions,

@@ -2705,6 +2705,37 @@ pull request attached to the queue entry. If the selected credential changes whi
 a write, a confirmed result still carries its status and adds `credentialChanged: true`. Use that
 status to refresh by origin and read the snapshot under the current credential.
 
+### GitHub.com pull request metadata
+
+Call `resolveGitHubPullRequestMetadata` with `providerId: 'github'`, `connectionId`, `expectedLogin`,
+the base repository's `owner` and `repo`, the PR `number` and its GraphQL ID as `expectedNodeId`.
+Use the base repository even when the head comes from a fork. The result includes the canonical
+`pullRequest`, human `assignees`, `otherAssigneeIds`, `labels` and nullable `milestone`. Reviewers
+and agent delegation have separate operations.
+
+Set `catalog` to `assignees`, `labels` or `milestones` for one page of `choices`. Assignees accept
+`query` and `limit`. Pass `choices.nextCursor` as `cursor` with the same scope, catalog and filters.
+For continuations and writes, pass `repositoryNodeId` and `connectionProof` back as
+`expectedRepositoryNodeId` and `expectedConnectionProof`. Keep the proof in memory on the host.
+
+To prepare a change, omit `catalog` and provide a `selection`.
+
+| Field           | Selection                                                                        |
+| --------------- | -------------------------------------------------------------------------------- |
+| Human assignees | `{ field: 'assignees', action: 'add' or 'remove', logins }`                      |
+| Labels          | `{ field: 'labels', action: 'add' or 'remove', labelNodeIds }`                   |
+| Milestone       | `{ field: 'milestone', milestoneNodeId }` with a node ID to set or null to clear |
+
+Show the effective `selected` change for approval. A null selection needs no write. Pass the approved
+value as `change` to `writeGitHubPullRequestMetadata` with the same target and pins. Both operations
+accept a host currency check as the second argument and a callback to capture the connection check
+as the third. Recheck both before displaying results and before sending the approved request.
+
+A stale selection, including an already applied change, can return `not-found` with
+`mutationDispatched: false`. After a single mutation Core reads the PR independently. A lost
+reply or a mismatch returns `unknown` with `observed` when the current metadata could be verified.
+Reconcile from that snapshot or a fresh read. Never automatically repeat an uncertain write.
+
 ### GitHub and GitHub Enterprise Server pull request review requests
 
 **Enterprise Server support is read-only.** Use the same target as `resolvePullRequestWriteTarget` with

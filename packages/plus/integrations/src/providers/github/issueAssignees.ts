@@ -88,6 +88,18 @@ export class GitHubIssueAssignees {
 			return failure('not-found');
 		}
 
+		const selected = await this.select(options, target);
+		if ('ok' in selected) return selected;
+
+		return { ...target, connectionProof: this.connectionProof, selected: selected };
+	}
+
+	async select(
+		options: GitHubIssueAssigneesResolveOptions,
+		target: { repositoryNodeId: string; assignees: GitHubIssueAssignee[] },
+	): Promise<GitHubIssueAssignee[] | GitHubIssueAssigneeFailure> {
+		if (options.action !== undefined && !validLogins(options.logins)) return failure('invalid-input');
+
 		const selected: GitHubIssueAssignee[] = [];
 		for (const login of options.logins ?? []) {
 			const current = target.assignees.find(user => matches(user, login));
@@ -110,7 +122,7 @@ export class GitHubIssueAssignees {
 			return failure('invalid-input');
 		}
 
-		return { ...target, connectionProof: this.connectionProof, selected: selected };
+		return selected;
 	}
 
 	private async findAssignable(

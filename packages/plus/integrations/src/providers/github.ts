@@ -199,6 +199,7 @@ import { GitHubIssueProjects } from './github/issueProjects.js';
 import { toIssueSelectionFailure } from './github/issueSelection.js';
 import { GitHubIssueStatuses } from './github/issueStatuses.js';
 import { GitHubIssueTypes } from './github/issueTypes.js';
+import type { MetadataApi } from './github/pullRequestMetadata.js';
 import { providersMetadata } from './metadata.js';
 import type {
 	ProviderApiPagedResult,
@@ -2818,6 +2819,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		run: (api: {
 			clonePrefill: ReadIssueClone;
 			templates: (input: { owner: string; repo: string }) => Promise<GitHubIssueTemplatesResult>;
+			metadata: Omit<MetadataApi, 'assignees' | 'labels'>;
 			assignees: GitHubIssueAssignees;
 			labels: GitHubIssueLabels;
 			milestones: GitHubIssueMilestones;
@@ -2872,6 +2874,13 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 							onUnauthorized: onUnauthorized,
 						}),
 					templates: input => github.getIssueTemplates(this, token, input, onUnauthorized),
+					metadata: {
+						proof: credential.proof,
+						current: isSessionCurrent,
+						target: github.getPullRequestMetadataApi(this, token, onUnauthorized, beforeDispatch),
+						readLabels: (input, ids) => github.getRepositoryLabels(this, token, input, ids, onUnauthorized),
+						milestones: input => providers.getGitHubIssueChoices('milestones', token.accessToken, input),
+					},
 					assignees: new GitHubIssueAssignees(
 						credential.proof,
 						isSessionCurrent,
