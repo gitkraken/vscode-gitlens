@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixes GitHub.com pull request branch updates pinning the base commit of the pull request's last synchronization instead of the live tip of the base branch, and settles a lost retarget or branch update reply from a read of the pull request when that read confirms the change ([#6330](https://github.com/gitkraken/vscode-gitlens/issues/6330))
+
 ## [0.112.0] - 2026-12-31
 
 ### Added

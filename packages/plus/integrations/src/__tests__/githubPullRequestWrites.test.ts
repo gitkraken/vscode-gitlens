@@ -3256,7 +3256,7 @@ suite('IntegrationManager GitHub pull request branches', () => {
 	const branchNode = {
 		...node,
 		headRefName: 'feature/change',
-		baseRefOid: baseSha,
+		baseRef: { target: { oid: baseSha } },
 		maintainerCanModify: false,
 		headRepository: headRepository,
 	};
@@ -3270,10 +3270,13 @@ suite('IntegrationManager GitHub pull request branches', () => {
 	const updateBranch = { ...observed, action: 'update-branch', expectedBaseSha: baseSha } as const;
 	const mutations = (calls: Call[]) => calls.filter(call => call.query.startsWith('mutation'));
 
-	function compare(behindBy: number | null, mergeable = 'MERGEABLE') {
+	function compare(behindBy: number | null, mergeable = 'MERGEABLE', tip = baseSha) {
 		return {
 			data: {
-				node: { mergeable: mergeable, baseRef: { compare: behindBy == null ? null : { behindBy: behindBy } } },
+				node: {
+					mergeable: mergeable,
+					baseRef: { target: { oid: tip }, compare: behindBy == null ? null : { behindBy: behindBy } },
+				},
 			},
 		};
 	}
@@ -3309,7 +3312,7 @@ suite('IntegrationManager GitHub pull request branches', () => {
 		if (query.startsWith('query PullRequestBaseCandidate')) {
 			return overrides.candidate ?? { data: { node: { __typename: 'Repository', ref: { id: 'REF_next' } } } };
 		}
-		if (query.startsWith('query PullRequestHeadAfterUpdate')) {
+		if (query.startsWith('query AfterWrite')) {
 			return overrides.head?.() ?? headAfter(headSha, [headSha]);
 		}
 		if (query.startsWith('mutation')) return overrides.change?.() ?? assert.fail(query);
@@ -3468,6 +3471,182 @@ suite('IntegrationManager GitHub pull request branches', () => {
 		);
 	});
 
+	test('pins the live tip of the base branch and refuses a pinned base commit that is no longer that tip', async () => {
+		const tipSha = 'd'.repeat(40);
+		await withManager(
+			call => respondTo(call, { compare: compare(1, 'MERGEABLE', tipSha) }),
+			async ({ manager, calls }) => {
+				const result = await manager.resolvePullRequestWriteTarget(target);
+				assert.ok(result.ok);
+				assert.deepEqual(result.capabilities.updateBranch, { kind: 'available', behindBy: 1, baseSha: tipSha });
+				assert.deepEqual(await manager.writePullRequest(updateBranch), { ok: false, reason: 'base-changed' });
+				assert.equal(mutations(calls).length, 0);
+			},
+		);
+	});
+
+	test('settles a lost branch update reply from the head instead of sending it again', async () => {
+		const replies = [
+			() => new Response('{"message":"Something went wrong"}', { status: 500 }),
+			() => new Response('{"message":"Something went wrong"}', { status: 500 }),
+		];
+		let merged = true;
+		await withManager(
+			call =>
+				respondTo(call, {
+					head: () => (merged ? headAfter(mergeSha, [headSha, baseSha]) : headAfter(headSha, [headSha])),
+					change: () => replies.shift()?.() ?? assert.fail(call.query),
+				}),
+			async ({ manager, calls, runtime }) => {
+				assert.deepEqual(await manager.writePullRequest(updateBranch), {
+					ok: true,
+					status: 'head-updated',
+					pullRequest: { ...branchSnapshot, headSha: mergeSha },
+					branchUpdate: { previousHeadSha: headSha, baseSha: baseSha, mergeCommitSha: mergeSha },
+				});
+				merged = false;
+				assert.deepEqual(await manager.writePullRequest(updateBranch), {
+					ok: false,
+					reason: 'outcome-unknown',
+				});
+				assert.equal(mutations(calls).length, 2);
+				assert.equal(calls.filter(call => call.query.startsWith('query AfterWrite')).length, 4);
+				assert.equal(runtime.deletePullRequestsCalls, 2);
+			},
+		);
+	});
+
+	for (const [name, write, reply, expected, reads] of [
+		[
+			'a lost branch update reply',
+			updateBranch,
+			() => new Response('{"message":"Something went wrong"}', { status: 500 }),
+			{ ok: false, reason: 'outcome-unknown' },
+			3,
+		],
+		[
+			'an accepted branch update',
+			updateBranch,
+			() => ({ data: { change: { pullRequest: branchNode } } }),
+			{
+				ok: true,
+				status: 'head-update-accepted',
+				pullRequest: branchSnapshot,
+				branchUpdate: { previousHeadSha: headSha, baseSha: baseSha },
+			},
+			3,
+		],
+		[
+			'a lost retarget reply',
+			retarget,
+			() => new Response('{"message":"Something went wrong"}', { status: 500 }),
+			{ ok: false, reason: 'outcome-unknown' },
+			1,
+		],
+	] as const) {
+		test(`keeps ${name} as it stands when the read itself is refused as unauthorized`, async () => {
+			await withManager(
+				call =>
+					respondTo(call, {
+						head: () => new Response('{"message":"Bad credentials"}', { status: 401 }),
+						change: reply,
+					}),
+				async ({ manager, calls, runtime }) => {
+					assert.deepEqual(await manager.writePullRequest(write), expected);
+					assert.equal(mutations(calls).length, 1);
+					assert.equal(calls.filter(call => call.query.startsWith('query AfterWrite')).length, reads);
+					assert.equal(runtime.deletePullRequestsCalls, 1);
+				},
+			);
+		});
+	}
+
+	test('settles a retarget receipt that still shows the old base from a read of the pull request', async () => {
+		await withManager(
+			call =>
+				respondTo(call, {
+					head: () => ({ data: { node: { ...branchNode, baseRefName: nextBase } } }),
+					change: () => ({ data: { change: { pullRequest: branchNode } } }),
+				}),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest(retarget), {
+					ok: true,
+					status: 'retargeted',
+					pullRequest: { ...branchSnapshot, baseRef: nextBase },
+				});
+				assert.equal(mutations(calls).length, 1);
+				assert.equal(calls.filter(call => call.query.startsWith('query AfterWrite')).length, 1);
+			},
+		);
+	});
+
+	test('settles a lost retarget reply from the canonical pull request instead of sending it again', async () => {
+		let base = nextBase;
+		await withManager(
+			call =>
+				respondTo(call, {
+					head: () => ({ data: { node: { ...branchNode, baseRefName: base } } }),
+					change: () => new Response('{"message":"Something went wrong"}', { status: 500 }),
+				}),
+			async ({ manager, calls, runtime }) => {
+				assert.deepEqual(await manager.writePullRequest(retarget), {
+					ok: true,
+					status: 'retargeted',
+					pullRequest: { ...branchSnapshot, baseRef: nextBase },
+				});
+				base = baseRef;
+				assert.deepEqual(await manager.writePullRequest(retarget), { ok: false, reason: 'outcome-unknown' });
+				assert.equal(mutations(calls).length, 2);
+				assert.equal(calls.filter(call => call.query.startsWith('query AfterWrite')).length, 2);
+				assert.equal(runtime.deletePullRequestsCalls, 2);
+			},
+		);
+	});
+
+	test('confirms a merge of a base tip that moved after the pin and reports the base commit GitHub merged', async () => {
+		const movedBase = 'e'.repeat(40);
+		await withManager(
+			call =>
+				respondTo(call, {
+					head: () => {
+						const read = headAfter(mergeSha, [headSha, movedBase]);
+						return { data: { node: { ...read.data.node, baseRef: { target: { oid: movedBase } } } } };
+					},
+					change: () => ({ data: { change: { pullRequest: branchNode } } }),
+				}),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest(updateBranch), {
+					ok: true,
+					status: 'head-updated',
+					pullRequest: { ...branchSnapshot, headSha: mergeSha, baseSha: movedBase },
+					branchUpdate: { previousHeadSha: headSha, baseSha: movedBase, mergeCommitSha: mergeSha },
+				});
+				assert.equal(mutations(calls).length, 1);
+			},
+		);
+	});
+
+	test('retries a settle read that answered without a payload and confirms the merge commit from the next one', async () => {
+		const reads = [() => ({ data: null }), () => headAfter(mergeSha, [headSha, baseSha])];
+		await withManager(
+			call =>
+				respondTo(call, {
+					head: () => reads.shift()?.() ?? assert.fail(call.query),
+					change: () => ({ data: { change: { pullRequest: branchNode } } }),
+				}),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest(updateBranch), {
+					ok: true,
+					status: 'head-updated',
+					pullRequest: { ...branchSnapshot, headSha: mergeSha },
+					branchUpdate: { previousHeadSha: headSha, baseSha: baseSha, mergeCommitSha: mergeSha },
+				});
+				assert.equal(mutations(calls).length, 1);
+				assert.equal(calls.filter(call => call.query.startsWith('query AfterWrite')).length, 2);
+			},
+		);
+	});
+
 	test('sends the expected head with the branch update and confirms the merge commit from a later read', async () => {
 		const reads = [() => headAfter(headSha, [headSha]), () => headAfter(mergeSha, [headSha, baseSha])];
 		await withManager(
@@ -3487,7 +3666,7 @@ suite('IntegrationManager GitHub pull request branches', () => {
 				assert.equal(sent.length, 1);
 				assert.match(sent[0].query, /change: updatePullRequestBranch\(/);
 				assert.deepEqual(sent[0].variables, { input: { pullRequestId: node.id, expectedHeadOid: headSha } });
-				assert.equal(calls.filter(call => call.query.startsWith('query PullRequestHeadAfterUpdate')).length, 2);
+				assert.equal(calls.filter(call => call.query.startsWith('query AfterWrite')).length, 2);
 				assert.equal(runtime.deletePullRequestsCalls, 1);
 			},
 		);
@@ -3508,7 +3687,7 @@ suite('IntegrationManager GitHub pull request branches', () => {
 					pullRequest: branchSnapshot,
 					branchUpdate: { previousHeadSha: headSha, baseSha: baseSha },
 				});
-				assert.equal(calls.filter(call => call.query.startsWith('query PullRequestHeadAfterUpdate')).length, 3);
+				assert.equal(calls.filter(call => call.query.startsWith('query AfterWrite')).length, 3);
 				moved = true;
 				assert.deepEqual(await manager.writePullRequest(updateBranch), {
 					ok: true,
@@ -3541,7 +3720,7 @@ suite('IntegrationManager GitHub pull request branches', () => {
 					baseSha: baseSha,
 					mergeCommitSha: mergeSha,
 				});
-				assert.equal(calls.filter(call => call.query.startsWith('query PullRequestHeadAfterUpdate')).length, 2);
+				assert.equal(calls.filter(call => call.query.startsWith('query AfterWrite')).length, 2);
 			},
 		);
 	});
@@ -3560,7 +3739,7 @@ suite('IntegrationManager GitHub pull request branches', () => {
 					pullRequest: branchSnapshot,
 					branchUpdate: { previousHeadSha: headSha, baseSha: baseSha },
 				});
-				assert.equal(calls.filter(call => call.query.startsWith('query PullRequestHeadAfterUpdate')).length, 1);
+				assert.equal(calls.filter(call => call.query.startsWith('query AfterWrite')).length, 1);
 			},
 		);
 	});
@@ -3642,29 +3821,11 @@ suite('IntegrationManager GitHub pull request branches', () => {
 				async ({ manager, calls }) => {
 					assert.deepEqual(await manager.writePullRequest(updateBranch), { ok: false, reason: reason });
 					assert.equal(mutations(calls).length, 1);
-					assert.equal(
-						calls.filter(call => call.query.startsWith('query PullRequestHeadAfterUpdate')).length,
-						0,
-					);
+					assert.equal(calls.filter(call => call.query.startsWith('query AfterWrite')).length, 0);
 				},
 			);
 		});
 	}
-
-	test('treats a lost branch update reply as uncertain and never reads the head afterwards', async () => {
-		await withManager(
-			call => respondTo(call, { change: () => new Response('unavailable', { status: 503 }) }),
-			async ({ manager, calls, runtime }) => {
-				assert.deepEqual(await manager.writePullRequest(updateBranch), {
-					ok: false,
-					reason: 'outcome-unknown',
-				});
-				assert.equal(mutations(calls).length, 1);
-				assert.equal(calls.filter(call => call.query.startsWith('query PullRequestHeadAfterUpdate')).length, 0);
-				assert.equal(runtime.deletePullRequestsCalls, 1);
-			},
-		);
-	});
 
 	test('refuses both branch actions on GitHub Enterprise Server before any write', async () => {
 		await withManager(
