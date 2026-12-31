@@ -44,6 +44,7 @@ import type { CommitGraphPausedOperationStatus } from '../contracts/state.js';
 import type { GutterCache } from '../gutter/cache.js';
 import type { NodeStyle, WipNodeState } from '../gutter/render.js';
 import { nodeRadiusFor, wipRingInnerRadius } from '../gutter/render.js';
+import { initials } from './initials.js';
 import type { RowMarkerTips } from './markers.js';
 import {
 	combineRowMarkerRoles,
@@ -289,22 +290,6 @@ function zoneStyle(zone: ZoneSpec): Readonly<StyleInfo> {
 // (`gl-commit-graph.ts`'s `computeWipRowFit`) is what actually keeps the content inside it.
 function wipMessageZoneStyle(zone: ZoneSpec): Readonly<StyleInfo> {
 	return { flex: '1 1 auto', minWidth: `${zone.minWidth}px` };
-}
-
-function initials(name: string): string {
-	// The current user's display name can arrive as `<name> (you)` (`formatCurrentUserDisplayName`,
-	// style `nameAndYou`) — a qualifier, not a name part; without stripping it the "(you)" token wins
-	// the last-name slot and the avatar reads "E(" instead of the real first/last initials.
-	const parts = name
-		.replace(/ \(you\)$/, '')
-		.trim()
-		.split(/\s+/)
-		.filter(Boolean);
-	if (parts.length === 0) return '?';
-	if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-
-	const last = parts.at(-1) ?? parts[0];
-	return (parts[0][0] + last[0]).toUpperCase();
 }
 
 // Author names are a small, tab-lifetime-bounded set; cache so the regex split runs once per

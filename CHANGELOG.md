@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- Fixes the _Commit Graph_ going blank or no longer updating when an author name has a word that starts with an emoji, such as `Release Bot 🤖`, and initials are shown for that author ([#6760](https://github.com/gitkraken/vscode-gitlens/issues/6760)) &mdash; thanks to Yash Nimde ([@yashnimde-ship-it](https://github.com/yashnimde-ship-it))
 - Fixes stashing a staged renamed file from the _Commit Graph_'s WIP details, _Inspect_, a file in the GitLens views, or its unstaged changes in _Source Control_ stashing only the new path, which left the original file's deletion staged &mdash; the rename is now stashed whole
 - Fixes stashing a staged rename or deletion together with other files failing with an error about staged and unstaged changes on the same line(s), while still adding a stash entry and leaving the changes in place ([#6743](https://github.com/gitkraken/vscode-gitlens/issues/6743))
 - Fixes a stash that git saved but could not finish being reported as staged and unstaged changes on the same line(s), whatever the cause &mdash; now only a real same-line conflict says so ([#6743](https://github.com/gitkraken/vscode-gitlens/issues/6743))
