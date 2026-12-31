@@ -2559,8 +2559,8 @@ Stacked merge actions can land more than one pull request and are unavailable th
 of a writable repository whose viewer can update it. The `updateBranch` capability reports
 `{ kind: 'available', behindBy, baseSha }` after Core compares the base branch against the head
 (`owner:branch`, so forks compare correctly), or `unavailable` with `up-to-date` (nothing to merge),
-`conflict` (GitHub reports the pair as conflicting), `blocked` (closed, merged, unwritable, or the head
-repository is gone), `forbidden` or `unknown`. A branch update lands on the head repository: for a fork
+`conflict` (GitHub reports the pair as conflicting), `blocked` (closed, merged, queued, unwritable, or
+the head repository is gone), `forbidden` or `unknown`. A branch update lands on the head repository: for a fork
 Core requires push access there, or `maintainerCanModify` together with write access to the base
 repository, before offering or dispatching it. Snapshots carry `headRef`, `headRepository` and
 `baseSha` when GitHub reports them, so a host can pin them in an approval.
@@ -2568,16 +2568,17 @@ repository, before offering or dispatching it. Snapshots carry `headRef`, `headR
 `retarget` refuses without a write with `base-changed` when the observed base differs from
 `expectedBaseRef`, `invalid-input` when the new base is the current base or the pull request's own head,
 and `base-not-found` when the canonical repository has no such branch; GitHub's own rejection maps to
-`base-not-found` or `invalid-input`. GitHub has no atomic precondition for the base, so Core reads it
-immediately before the mutation and confirms the new base in the receipt; a receipt that still shows the
-old base is `outcome-unknown`.
+`base-not-found` or `invalid-input`. GitHub has no atomic precondition for the base, so Core reads it in
+the same preflight as the mutation and confirms the new base in the receipt; a receipt that still shows
+the old base is `outcome-unknown`.
 
 `update-branch` refuses with `head-changed` or `base-changed` when the observed head or base differs
-from the pins, and with the capability's reason when the branch is current, conflicting or not
+from the pins, and with the capability's reason when the branch is current, conflicting, queued or not
 writable. GitHub checks `expectedHeadOid` atomically; the base SHA, conflict state and permissions are
-read before dispatch and can change until GitHub applies the merge. GitHub acknowledges the request
-before merging (the REST route answers 202), so Core reads the head again a few times over about seven
-seconds. `head-updated` means the head now points at a merge commit whose parents are the previous head
+read before dispatch and can change until GitHub applies the merge, and any other GitHub rejection of
+the update maps to `blocked`. GitHub acknowledges the request before merging (the REST route answers
+202), so Core reads the head again a few times over about seven seconds, skipping a read that fails in
+transit. `head-updated` means the head now points at a merge commit whose parents are the previous head
 and the pinned base tip; `branchUpdate.mergeCommitSha` names it. `head-update-accepted` means GitHub
 accepted the request and the merge was not yet confirmed: `branchUpdate` carries `previousHeadSha` and
 `baseSha` so a host can confirm later from a fresh read, without sending the update again. Both actions

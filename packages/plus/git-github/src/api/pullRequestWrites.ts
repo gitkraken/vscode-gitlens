@@ -781,7 +781,6 @@ type WriteTransport = {
 	enterprise?: EnterprisePullRequestWriteOptions;
 	isSessionCurrent: () => Promise<boolean>;
 	enqueue: (nodeId: string, headSha: string) => Promise<PullRequestMergeQueueActionResult>;
-	wait?: (ms: number) => Promise<void>;
 };
 
 const mutations = {
@@ -1132,7 +1131,12 @@ async function getBranchUpdateCapability(
 	graphql: GraphqlRequest,
 ): Promise<PullRequestBranchUpdateCapability> {
 	const { node, repository } = resolved;
-	if (!isRepositoryWritable(repository) || node.state !== 'OPEN' || node.headRepository == null) {
+	if (
+		!isRepositoryWritable(repository) ||
+		node.state !== 'OPEN' ||
+		node.isInMergeQueue ||
+		node.headRepository == null
+	) {
 		return { kind: 'unavailable', reason: 'blocked' };
 	}
 
@@ -1160,6 +1164,7 @@ async function getBranchUpdateCapability(
 					}
 				}
 			`,
+			// SEE: observed on GitHub.com 2026-12-31; the GraphQL reference documents `Ref.compare(headRef)` without the `owner:branch` form a fork needs
 			{ id: node.id, headRef: `${node.headRepository.owner.login}:${node.headRefName}` },
 		);
 		const behindBy = result?.node?.baseRef?.compare?.behindBy;
@@ -1254,7 +1259,7 @@ async function updatePullRequestBranch(
 	const branchUpdate: PullRequestBranchUpdate = { previousHeadSha: previousHeadSha, baseSha: capability.baseSha };
 	// KEEP: GitHub applies the merge after answering, so only a later read of the head proves it happened
 	for (const delay of [1500, 2500, 3000]) {
-		await (transport.wait ?? wait)(delay);
+		await wait(delay);
 		const read = await transport
 			.graphql<{ node: HeadAfterUpdate | null }>(
 				`query PullRequestHeadAfterUpdate($id: ID!) {
@@ -1266,7 +1271,9 @@ async function updatePullRequestBranch(
 				{ id: node.id },
 			)
 			.catch(() => undefined);
-		const current = read?.node;
+		if (read === undefined) continue;
+
+		const current = read.node;
 		if (current?.__typename !== 'PullRequest' || current.id !== node.id || typeof current.headRefOid !== 'string') {
 			break;
 		}

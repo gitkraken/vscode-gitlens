@@ -3521,6 +3521,84 @@ suite('IntegrationManager GitHub pull request branches', () => {
 		);
 	});
 
+	test('skips a read that fails in transit and still confirms the merge from a later read', async () => {
+		const reads = [
+			() => new Response('unavailable', { status: 503 }),
+			() => headAfter(mergeSha, [headSha, baseSha]),
+		];
+		await withManager(
+			call =>
+				respondTo(call, {
+					head: () => reads.shift()?.() ?? assert.fail(call.query),
+					change: () => ({ data: { change: { pullRequest: branchNode } } }),
+				}),
+			async ({ manager, calls }) => {
+				const result = await manager.writePullRequest({ ...updateBranch, expectedBaseSha: undefined });
+				assert.ok(result.ok);
+				assert.equal(result.status, 'head-updated');
+				assert.deepEqual(result.branchUpdate, {
+					previousHeadSha: headSha,
+					baseSha: baseSha,
+					mergeCommitSha: mergeSha,
+				});
+				assert.equal(calls.filter(call => call.query.startsWith('query PullRequestHeadAfterUpdate')).length, 2);
+			},
+		);
+	});
+
+	test('stops reading when the node is no longer the same pull request and reports acceptance', async () => {
+		await withManager(
+			call =>
+				respondTo(call, {
+					head: () => ({ data: { node: { ...branchNode, id: 'PR_other', headRefOid: mergeSha } } }),
+					change: () => ({ data: { change: { pullRequest: branchNode } } }),
+				}),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.writePullRequest(updateBranch), {
+					ok: true,
+					status: 'head-update-accepted',
+					pullRequest: branchSnapshot,
+					branchUpdate: { previousHeadSha: headSha, baseSha: baseSha },
+				});
+				assert.equal(calls.filter(call => call.query.startsWith('query PullRequestHeadAfterUpdate')).length, 1);
+			},
+		);
+	});
+
+	test('withholds both branch actions from a queued, closed or read-only pull request', async () => {
+		const reader = { ...repository, viewerPermission: 'READ' };
+		const targets = [
+			{ repository: repository, node: { ...branchNode, isInMergeQueue: true } },
+			{ repository: repository, node: { ...branchNode, state: 'CLOSED' } },
+			{ repository: reader, node: { ...branchNode, viewerCanUpdate: false } },
+		];
+		let current = targets[0];
+		await withManager(
+			call => respondTo(call, { target: { data: current } }),
+			async ({ manager, calls }) => {
+				const expectations = [
+					{ retarget: true, updateBranch: { kind: 'unavailable', reason: 'blocked' } },
+					{ retarget: false, updateBranch: { kind: 'unavailable', reason: 'blocked' } },
+					{ retarget: false, updateBranch: { kind: 'unavailable', reason: 'forbidden' } },
+				] as const;
+				for (const [index, expected] of expectations.entries()) {
+					current = targets[index];
+					const result = await manager.resolvePullRequestWriteTarget(target);
+					assert.ok(result.ok);
+					assert.equal(result.capabilities.retarget, expected.retarget, `retarget ${index}`);
+					assert.deepEqual(result.capabilities.updateBranch, expected.updateBranch, `updateBranch ${index}`);
+				}
+				assert.deepEqual(await manager.writePullRequest(updateBranch), { ok: false, reason: 'forbidden' });
+				assert.deepEqual(await manager.writePullRequest(retarget), { ok: false, reason: 'forbidden' });
+				current = targets[1];
+				assert.deepEqual(await manager.writePullRequest(retarget), { ok: false, reason: 'blocked' });
+				assert.deepEqual(await manager.writePullRequest(updateBranch), { ok: false, reason: 'blocked' });
+				assert.equal(calls.filter(call => call.query.startsWith('query PullRequestBranchUpdate')).length, 0);
+				assert.equal(mutations(calls).length, 0);
+			},
+		);
+	});
+
 	test('refuses a branch update without dispatch when the head or base moved, or the head is current or conflicting', async () => {
 		let response: object = compare(2);
 		await withManager(
