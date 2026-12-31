@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.115.0] - 2026-12-31
+
 ### Added
 
 - Adds GitHub.com pull request auto-merge: an `autoMerge` capability on the write target that reports the scheduled request or how a merge could be scheduled, and `enable-auto-merge` and `disable-auto-merge` actions that pin the head, base and method, refuse pull requests GitHub could merge now and confirm the request from the receipt ([#6331](https://github.com/gitkraken/vscode-gitlens/issues/6331))
@@ -2097,7 +2099,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.114.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.115.0...core
+[0.115.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.114.0..releases/core/v0.115.0
 [0.114.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.113.0..releases/core/v0.114.0
 [0.113.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.112.0..releases/core/v0.113.0
 [0.112.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.111.0..releases/core/v0.112.0
