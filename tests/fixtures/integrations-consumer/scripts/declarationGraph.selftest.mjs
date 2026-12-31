@@ -2,15 +2,16 @@
 // scanner can't silently rot into letting a leak through. Runs before the real check.
 
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import { findDependencies, forbiddenModules, forbiddenPackages, walkDeclarations } from './declarationGraph.mjs';
 
 const root = '/virtual/core';
-const entry = `${root}/dist/plus/integrations/index.d.ts`;
+const entry = resolve(root, 'dist/plus/integrations/index.d.ts');
 
 function run(entrySource, extra = {}) {
 	const files = new Map([[entry, entrySource]]);
 	for (const [path, source] of Object.entries(extra)) {
-		files.set(`${root}/dist/plus/integrations/${path}`, source);
+		files.set(resolve(root, 'dist/plus/integrations', path), source);
 	}
 	return walkDeclarations({
 		entries: [entry],
