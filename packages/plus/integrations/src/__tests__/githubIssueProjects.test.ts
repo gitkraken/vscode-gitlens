@@ -400,8 +400,8 @@ projectSuite('memberships', contentType => {
 		await check('forbidden');
 		assert.equal(ctx.mutations().length, 0);
 	});
-	for (const action of ['add', 'remove', 'archive', 'restore'] as const) {
-		for (const reason of ['project-scope', 'unknown'] as const) {
+	(['add', 'remove', 'archive', 'restore'] as const).forEach(action => {
+		(['project-scope', 'unknown'] as const).forEach(reason => {
 			test(`reports ${reason} after one ${action} dispatch with a scope error`, async () => {
 				const item = { id: 'T1', isArchived: action === 'restore' };
 				if (action !== 'add') {
@@ -419,8 +419,8 @@ projectSuite('memberships', contentType => {
 				);
 				assert.equal(ctx.mutations().length, 1);
 			});
-		}
-	}
+		});
+	});
 	test('finds later projects and rejects a different viewer between pages', async () => {
 		ctx.state.paginate = true;
 		const result = await ctx.list({ ...ctx.target, projectOwner: 'org' });

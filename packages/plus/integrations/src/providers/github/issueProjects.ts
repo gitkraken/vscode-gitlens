@@ -44,7 +44,7 @@ export type GitHubProjectApi = {
 	mutateGitHubProjectItemStatus: (input: GitHubProjectItemStatusMutation) => Promise<{ itemId: string }>;
 	mutateGitHubProjectItem: (input: GitHubProjectMutation) => Promise<{ itemId: string }>;
 };
-type Failure = Extract<GitHubIssueProjectResult, { ok: false }>;
+type Failure = Extract<GitHubIssueProjectsListResult, { ok: false }>;
 type Page<T> = {
 	viewer: { id: string; login: string };
 	hasProjectScope: boolean | undefined;
