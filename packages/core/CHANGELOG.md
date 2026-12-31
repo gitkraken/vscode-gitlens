@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.114.0] - 2026-12-31
+
 ### Added
 
 - Adds a GitHub.com merge queue entry read and a dequeue action that verifies the returned entry against the one the caller approved ([#6829](https://github.com/gitkraken/vscode-gitlens/issues/6829))
@@ -2091,7 +2093,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.113.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.114.0...core
+[0.114.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.113.0..releases/core/v0.114.0
 [0.113.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.112.0..releases/core/v0.113.0
 [0.112.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.111.0..releases/core/v0.112.0
 [0.111.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.110.0..releases/core/v0.111.0
