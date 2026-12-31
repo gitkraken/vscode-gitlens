@@ -7,6 +7,7 @@ import type { GitHubIssueMutation, IssueWriteResult } from '@gitlens/git-github/
 import { issueWriteFailure, isValidGitHubIssueMutation } from '@gitlens/git-github/api/issueWrites.js';
 import type { GitHubPullRequestActivityTarget } from '@gitlens/git-github/api/pullRequestActivity.js';
 import { decodePullRequestActivityCursor } from '@gitlens/git-github/api/pullRequestActivity.js';
+import type { GitHubPullRequestProjectTarget } from '@gitlens/git-github/api/pullRequestProjects.js';
 import type {
 	GitHubPullRequestReviewRequestOptionsQuery,
 	GitHubPullRequestReviewRequestWrite,
@@ -2824,6 +2825,10 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			labels: GitHubIssueLabels;
 			milestones: GitHubIssueMilestones;
 			projects: GitHubIssueProjects;
+			pullRequestProjects: GitHubIssueProjects<
+				GitHubPullRequestWriteTarget,
+				Extract<GitHubPullRequestProjectTarget, { ok: true }>
+			>;
 			statuses: GitHubIssueStatuses;
 			fields: GitHubIssueFields;
 			types: GitHubIssueTypes;
@@ -2865,6 +2870,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 					dispatched = true;
 					return true;
 				};
+				const projectApi = providers.getGitHubProjectApi(token.accessToken, beforeDispatch);
 				result = await run({
 					clonePrefill: input =>
 						providers.getIssueClonePrefill(input, options.expectedLogin, {
@@ -2901,7 +2907,14 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 						credential.proof,
 						isSessionCurrent,
 						input => github.getIssueProjectTarget(this, token, input, onUnauthorized),
-						providers.getGitHubProjectApi(token.accessToken, beforeDispatch),
+						projectApi,
+					),
+					pullRequestProjects: new GitHubIssueProjects(
+						credential.proof,
+						isSessionCurrent,
+						(input: GitHubPullRequestWriteTarget) =>
+							github.getPullRequestProjectTarget(this, token, input, onUnauthorized),
+						projectApi,
 					),
 					statuses: new GitHubIssueStatuses(
 						credential.proof,

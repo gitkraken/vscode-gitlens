@@ -153,6 +153,19 @@ import type {
 	GitHubPullRequestMetadataWriteResult,
 } from './models/githubPullRequestMetadata.js';
 import type {
+	GitHubPullRequestProjectFieldsResolveOptions,
+	GitHubPullRequestProjectFieldsResult,
+	GitHubPullRequestProjectFieldWriteOptions,
+	GitHubPullRequestProjectResolveOptions,
+	GitHubPullRequestProjectResult,
+	GitHubPullRequestProjectsListOptions,
+	GitHubPullRequestProjectsListResult,
+	GitHubPullRequestProjectStatusResolveOptions,
+	GitHubPullRequestProjectStatusResult,
+	GitHubPullRequestProjectStatusWriteOptions,
+	GitHubPullRequestProjectWriteOptions,
+} from './models/githubPullRequestProject.js';
+import type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
 	GitLabIssueDeleteOptions,
@@ -1985,6 +1998,41 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueProjectFieldsResult>;
+	listGitHubPullRequestProjects(
+		options: GitHubPullRequestProjectsListOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectsListResult>;
+	resolveGitHubPullRequestProject(
+		options: GitHubPullRequestProjectResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectResult>;
+	writeGitHubPullRequestProject(
+		options: GitHubPullRequestProjectWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectResult>;
+	resolveGitHubPullRequestProjectStatus(
+		options: GitHubPullRequestProjectStatusResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectStatusResult>;
+	writeGitHubPullRequestProjectStatus(
+		options: GitHubPullRequestProjectStatusWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectStatusResult>;
+	resolveGitHubPullRequestProjectFields(
+		options: GitHubPullRequestProjectFieldsResolveOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectFieldsResult>;
+	writeGitHubPullRequestProjectField(
+		options: GitHubPullRequestProjectFieldWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestProjectFieldsResult>;
 	listGitHubIssueStatuses(
 		options: GitHubIssueStatusesListOptions,
 		isHostSessionCurrent?: () => boolean,

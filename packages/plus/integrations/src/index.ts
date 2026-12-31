@@ -90,6 +90,19 @@ export type {
 	GitHubPullRequestMetadataWriteResult,
 	GitHubPullRequestMetadataSelection,
 } from './models/githubPullRequestMetadata.js';
+export type {
+	GitHubPullRequestProjectsListOptions,
+	GitHubPullRequestProjectsListResult,
+	GitHubPullRequestProjectFieldsResolveOptions,
+	GitHubPullRequestProjectFieldsResult,
+	GitHubPullRequestProjectFieldWriteOptions,
+	GitHubPullRequestProjectResolveOptions,
+	GitHubPullRequestProjectResult,
+	GitHubPullRequestProjectStatusResolveOptions,
+	GitHubPullRequestProjectStatusResult,
+	GitHubPullRequestProjectStatusWriteOptions,
+	GitHubPullRequestProjectWriteOptions,
+} from './models/githubPullRequestProject.js';
 
 export type { GitHubIssueMilestone } from '@gitlens/git-github/api/issueWrites.js';
 export type {

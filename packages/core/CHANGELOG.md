@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com pull request Projects v2 membership, Status and field reads and writes, with canonical pull request and project item checks before dispatch and independent verification afterward ([#6838](https://github.com/gitkraken/vscode-gitlens/issues/6838))
+
 ## [0.116.0] - 2026-12-31
 
 ### Added

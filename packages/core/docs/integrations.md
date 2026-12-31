@@ -1626,6 +1626,31 @@ For `project-scope`, prompt the user to reconnect GitHub with Projects permissio
 Live verification through Kepler's native MCP awaits the GitHub OAuth `project`
 scope. Track the remaining checks in [Kepler #6911](https://github.com/gitkraken/kepler/issues/6911).
 
+### GitHub.com pull request Projects v2
+
+Use the selected GitHub.com connection and expected login with the pull request's base repository,
+number and canonical GraphQL node ID (`expectedNodeId`). `listGitHubPullRequestProjects` returns the
+canonical `pullRequest` with its state and active and archived memberships. Supply `projectOwner`
+to include the accessible project catalog for that user or organization.
+
+| Action                                         | Resolve before approval                 | Write after approval                  |
+| ---------------------------------------------- | --------------------------------------- | ------------------------------------- |
+| Add, remove, archive or restore the membership | `resolveGitHubPullRequestProject`       | `writeGitHubPullRequestProject`       |
+| Set or clear Status                            | `resolveGitHubPullRequestProjectStatus` | `writeGitHubPullRequestProjectStatus` |
+| Set or clear an editable field                 | `resolveGitHubPullRequestProjectFields` | `writeGitHubPullRequestProjectField`  |
+
+Use the repository, viewer, project owner and item pins from the resolved plan and keep the
+connection proof in the host. Membership operations use the pull request node ID when adding
+and its project item ID when removing, archiving or restoring. Status and field writes require
+an active membership in the selected project. Use `forWrite: true` on those resolves before
+approval. The option or field definition and its prior value must match the selected project item.
+The [Status](#githubcom-project-item-status) and [field value](#githubcom-project-item-fields)
+contracts above also apply to pull requests.
+
+Writes require the `project` scope and project update access. After success, refresh with the
+returned pull request, memberships and field state. Re-read GitHub after an uncertain result
+before seeking a new approval.
+
 ### GitHub.com native issue statuses and duplicates
 
 Use the selected GitHub.com connection and the same session callbacks as for issue types.
