@@ -83,6 +83,14 @@ export type {
 	GitHubIssueLabelsResult,
 	GitHubIssueLabelsWriteOptions,
 } from './models/githubIssueLabels.js';
+export type {
+	GitHubPullRequestMetadataOptions,
+	GitHubPullRequestMetadataResult,
+	GitHubPullRequestMetadataWriteOptions,
+	GitHubPullRequestMetadataWriteResult,
+	GitHubPullRequestMetadataSelection,
+} from './models/githubPullRequestMetadata.js';
+
 export type { GitHubIssueMilestone } from '@gitlens/git-github/api/issueWrites.js';
 export type {
 	GitHubIssueMilestonesListOptions,

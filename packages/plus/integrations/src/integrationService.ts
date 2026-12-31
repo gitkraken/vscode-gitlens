@@ -204,6 +204,12 @@ import type {
 	GitHubIssueTypeWriteOptions,
 } from './models/githubIssueType.js';
 import type {
+	GitHubPullRequestMetadataOptions,
+	GitHubPullRequestMetadataResult,
+	GitHubPullRequestMetadataWriteOptions,
+	GitHubPullRequestMetadataWriteResult,
+} from './models/githubPullRequestMetadata.js';
+import type {
 	GitLabIssueCreateOptions,
 	GitLabIssueCreateOptionsResult,
 	GitLabIssueDeleteOptions,
@@ -427,6 +433,7 @@ import {
 	isIssueSubscriptionWrite,
 } from './providers/github/issueSubscription.js';
 import { isIssueTransferPrepare, isIssueTransferRead, isIssueTransferWrite } from './providers/github/issueTransfer.js';
+import { resolveMetadata, writeMetadata } from './providers/github/pullRequestMetadata.js';
 import type { GitLabIntegration, GitLabSelfHostedIntegration } from './providers/gitlab.js';
 import type { GitLabIssueWriter } from './providers/gitlab/issueWrites.js';
 import type { GitLabMergeRequestWriter } from './providers/gitlab/mergeRequestWrites.js';
@@ -3421,6 +3428,30 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			integration: target.integration,
 			isCurrent: () => selectionCurrent() && (isHostSessionCurrent == null || isHostSessionCurrent()),
 		} as const;
+	}
+
+	resolveGitHubPullRequestMetadata(
+		options: GitHubPullRequestMetadataOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestMetadataResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				resolveMetadata({ ...api.metadata, assignees: api.assignees, labels: api.labels }, input),
+			),
+		);
+	}
+
+	writeGitHubPullRequestMetadata(
+		options: GitHubPullRequestMetadataWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<GitHubPullRequestMetadataWriteResult> {
+		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
+			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
+				writeMetadata({ ...api.metadata, assignees: api.assignees, labels: api.labels }, input),
+			),
+		);
 	}
 
 	listGitHubIssueAssignableUsers(

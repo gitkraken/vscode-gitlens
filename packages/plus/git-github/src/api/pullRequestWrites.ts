@@ -673,7 +673,7 @@ async function resolveNode(
 	return { ok: true, node: node, repository: repository };
 }
 
-export function isCanonicalPullRequest<N extends PullRequestNode>(
+export function isCanonicalPullRequest<N extends Pick<PullRequestNode, 'number' | 'repository' | 'url'>>(
 	input: GitHubPullRequestWriteTarget,
 	repository: RepositoryIdentity,
 	node: (N & { __typename: string }) | null | undefined,

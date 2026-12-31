@@ -624,7 +624,7 @@ export type GitHubIssueLabelTarget =
 	| (Extract<GitHubRepositoryLabels, { ok: true }> & { issue: Extract<IssueWriteResult, { ok: true }>['issue'] })
 	| Failure;
 
-function validLabel(label: LabelNode, repositoryId: string): boolean {
+export function validLabel(label: LabelNode, repositoryId: string): boolean {
 	return Boolean(
 		label?.repository?.id === repositoryId &&
 		typeof label.id === 'string' &&
@@ -732,7 +732,7 @@ export async function readGitHubIssueLabels(
 	}
 }
 
-type MilestoneNode = { id: string; number: number; title: string; repository: { id: string } };
+export type MilestoneNode = { id: string; number: number; title: string; repository: { id: string } };
 export type GitHubIssueMilestone = { nodeId: string; number: number; title: string };
 export type GitHubIssueMilestoneTarget =
 	| {
@@ -744,7 +744,7 @@ export type GitHubIssueMilestoneTarget =
 	  }
 	| Failure;
 
-function validMilestone(node: MilestoneNode, repositoryId: string): boolean {
+export function validMilestone(node: MilestoneNode, repositoryId: string): boolean {
 	return (
 		node?.repository?.id === repositoryId &&
 		typeof node.id === 'string' &&
@@ -756,7 +756,7 @@ function validMilestone(node: MilestoneNode, repositoryId: string): boolean {
 	);
 }
 
-function toMilestone(node: MilestoneNode): GitHubIssueMilestone {
+export function toMilestone(node: MilestoneNode): GitHubIssueMilestone {
 	return { nodeId: node.id, number: node.number, title: node.title };
 }
 

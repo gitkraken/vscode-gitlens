@@ -147,6 +147,8 @@ import {
 } from './issueWrites.js';
 import type { GitHubPullRequestActivityTarget } from './pullRequestActivity.js';
 import { readGitHubPullRequestActivity } from './pullRequestActivity.js';
+import type { PullRequestMetadataApi, PullRequestMetadataChange } from './pullRequestMetadata.js';
+import { changePullRequestMetadata, readPullRequestMetadata } from './pullRequestMetadata.js';
 import type {
 	GitHubPullRequestReviewRequestOptionsQuery,
 	GitHubPullRequestReviewRequestWrite,
@@ -4059,6 +4061,41 @@ export class GitHubApi {
 			baseUrl,
 		);
 		return result?.viewer?.login;
+	}
+
+	getPullRequestMetadataApi(
+		provider: Provider,
+		token: GitHubTokenInfo,
+		onUnauthorized: () => void,
+		beforeDispatch: () => boolean,
+	): PullRequestMetadataApi {
+		return {
+			read: (input: GitHubPullRequestWriteTarget, ids: string[], field?: PullRequestMetadataChange['field']) =>
+				readPullRequestMetadata(
+					(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+					input,
+					ids,
+					field,
+				),
+			write: (id: string, change: PullRequestMetadataChange) =>
+				changePullRequestMetadata(
+					(query, variables) => {
+						if (!beforeDispatch()) throw new Error('GitHub pull request selection expired');
+
+						return this.writeGraphql(
+							provider,
+							token,
+							query,
+							variables,
+							onUnauthorized,
+							undefined,
+							'mutation',
+						);
+					},
+					id,
+					change,
+				),
+		};
 	}
 
 	async resolvePullRequestWriteTarget(

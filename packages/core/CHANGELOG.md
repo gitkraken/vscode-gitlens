@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com pull request metadata reads and writes for human assignees, labels and milestones, with paginated repository choices, pinned selections and an independent read after each mutation ([#6834](https://github.com/gitkraken/vscode-gitlens/issues/6834))
+
 ## [0.115.0] - 2026-12-31
 
 ### Added
