@@ -27,7 +27,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Fixes stashing selected staged files from the _Source Control_ view also stashing every other staged file and reverting it in the working tree, or not stashing anything at all ([#6700](https://github.com/gitkraken/vscode-gitlens/issues/6700))
 - Fixes stashing a file whose path holds square brackets, such as `app/[id]/page.tsx`, also stashing and reverting other files the brackets match as a pattern ([#6744](https://github.com/gitkraken/vscode-gitlens/issues/6744))
 - Fixes stashing a file from the _Commit Graph_'s WIP details or a GitLens view also recording every other staged file in the stash ([#6744](https://github.com/gitkraken/vscode-gitlens/issues/6744))
-- Fixes high contrast themes not showing which rows are selected or hovered in the trees of _Inspect_, the _Commit Graph_ and the _Interactive Rebase Editor_, or which menu item has keyboard focus &mdash; they're now outlined the way VS Code outlines them
+- Fixes high contrast themes not showing which rows are selected or hovered in the trees of _Inspect_, the _Commit Graph_ and the _Interactive Rebase Editor_, which menu item has keyboard focus, or whether the file search toggle is on &mdash; they're now outlined the way VS Code outlines them
 
 ## [19.8.0] - 2026-12-15
 

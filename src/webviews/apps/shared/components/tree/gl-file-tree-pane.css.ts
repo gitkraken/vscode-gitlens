@@ -232,4 +232,11 @@ export const fileTreeStyles = css`
 		color: var(--vscode-inputOption-activeForeground);
 		background-color: var(--vscode-inputOption-activeBackground);
 	}
+
+	/* KEEP: on the inner part, so the chip's own hover and focus outlines don't replace the on state */
+	gl-action-chip.active-toggle::part(base) {
+		border-radius: var(--gl-radius-sm);
+		outline: var(--gl-border-width) solid
+			color-mix(in srgb, var(--vscode-contrastActiveBorder) 0%, var(--vscode-inputOption-activeBorder));
+	}
 `;
