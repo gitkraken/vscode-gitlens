@@ -177,6 +177,7 @@ import type {
 	GitHubPullRequestCreateTarget,
 	GitHubPullRequestWrite,
 	GitHubPullRequestWriteTarget,
+	GitHubPullRequestWriteTargetQuery,
 	PullRequestCreateCapabilityResult,
 	PullRequestWriteResult,
 	PullRequestWriteTargetResult,
@@ -189,6 +190,12 @@ import {
 import type { GitHubTokenInfo } from './token.js';
 
 const emptyPagedResult: PagedResult<any> = Object.freeze({ values: [] });
+type DequeuePullRequestResponse = {
+	dequeuePullRequest: { mergeQueueEntry: { id: string } | null } | null;
+};
+const dequeuePullRequestMutation = `mutation dequeuePullRequest($id: ID!) {
+	dequeuePullRequest(input: { id: $id }) { mergeQueueEntry { id } }
+}`;
 type EnqueuePullRequestResponse = {
 	enqueuePullRequest: { mergeQueueEntry: GitHubMergeQueueEntry | null } | null;
 };
@@ -4057,7 +4064,7 @@ export class GitHubApi {
 	async resolvePullRequestWriteTarget(
 		provider: Provider,
 		token: GitHubTokenInfo,
-		input: GitHubPullRequestWriteTarget,
+		input: GitHubPullRequestWriteTargetQuery,
 		onUnauthorized: () => void,
 		baseUrl?: string,
 	): Promise<PullRequestWriteTargetResult> {
@@ -4098,6 +4105,18 @@ export class GitHubApi {
 			enterprise: this.enterprisePullRequestWriteOptions(provider, token, baseUrl, onUnauthorized),
 			isSessionCurrent: isSessionCurrent,
 			enqueue: (nodeId, headSha) => this.enqueuePullRequestForWrite(nodeId, headSha, request),
+			dequeue: async nodeId => {
+				const result = await this.writeGraphql<DequeuePullRequestResponse>(
+					provider,
+					token,
+					dequeuePullRequestMutation,
+					{ id: nodeId },
+					onUnauthorized,
+					baseUrl,
+					'mutation',
+				);
+				return result?.dequeuePullRequest?.mergeQueueEntry?.id;
+			},
 		});
 	}
 
@@ -7570,24 +7589,11 @@ export class GitHubApi {
 		const scope = getScopedLogger();
 		if (!isGitHubDotCom(options)) return { status: 'failed', reason: 'unsupported' };
 
-		interface QueryResult {
-			dequeuePullRequest: { mergeQueueEntry: { id: string } | null } | null;
-		}
-
 		try {
-			// `id` is the pull request's node id (DequeuePullRequestInput: "The ID of the pull request to be dequeued").
-			const query = `mutation dequeuePullRequest($id: ID!) {
-	dequeuePullRequest(input: { id: $id }) {
-		mergeQueueEntry {
-			id
-		}
-	}
-}`;
-
-			await this.graphql<QueryResult>(
+			await this.graphql<DequeuePullRequestResponse>(
 				provider,
 				token,
-				query,
+				dequeuePullRequestMutation,
 				{ id: nodeId, baseUrl: options?.baseUrl },
 				scope,
 				cancellation,

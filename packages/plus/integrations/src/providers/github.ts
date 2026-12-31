@@ -26,6 +26,7 @@ import type {
 	GitHubPullRequestCreateTarget,
 	GitHubPullRequestWrite,
 	GitHubPullRequestWriteTarget,
+	GitHubPullRequestWriteTargetQuery,
 	PullRequestCreateCapabilityResult,
 	PullRequestWriteFailure,
 	PullRequestWriteResult,
@@ -552,7 +553,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 
 	async resolvePullRequestWriteTarget(
 		connectionId: string,
-		input: GitHubPullRequestWriteTarget,
+		input: GitHubPullRequestWriteTargetQuery,
 		scope: { expectedLogin?: string; installationOrigin?: string },
 	): Promise<PullRequestWriteTargetResult> {
 		return this.withPullRequestWriteSession(connectionId, 'read', scope, (api, token, options) =>
@@ -565,8 +566,19 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		input: GitHubPullRequestWrite,
 		scope: { expectedLogin?: string; installationOrigin?: string },
 	): Promise<PullRequestWriteResult> {
-		const result = await this.withPullRequestWriteSession(connectionId, 'write', scope, (api, token, options) =>
-			api.writePullRequest(this, token, input, options.isSessionCurrent, options.onUnauthorized, options.baseUrl),
+		const result = await this.withPullRequestWriteSession(
+			connectionId,
+			'write',
+			{ ...scope, flagCredentialChange: input.action === 'dequeue' },
+			(api, token, options) =>
+				api.writePullRequest(
+					this,
+					token,
+					input,
+					options.isSessionCurrent,
+					options.onUnauthorized,
+					options.baseUrl,
+				),
 		);
 		if (
 			result.ok ||

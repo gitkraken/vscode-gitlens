@@ -220,6 +220,264 @@ async function withManager(
 	}
 }
 
+suite('IntegrationManager GitHub.com dequeue', () => {
+	const viewer = { data: { viewer: { login: 'Selected' } } };
+	const address = { ...target, expectedLogin: 'selected', expectedNodeId: node.id, domain: 'https://github.com' };
+	const read = { ...address, intent: 'dequeue' } as const;
+	const entry = { id: 'MQE_42', state: 'AWAITING_CHECKS', position: 2 };
+	const queued = { ...queueTarget.node, isInMergeQueue: true, mergeQueueEntry: entry };
+	const current = { data: { repository: repository, node: queued } };
+	const dequeue = {
+		...observed,
+		...address,
+		action: 'dequeue',
+		expectedEntryId: entry.id,
+		expectedRepositoryId: repository.id,
+	} as const;
+	const receipt = { data: { dequeuePullRequest: { mergeQueueEntry: { id: entry.id } } } };
+	const confirmed = { ok: true, status: 'dequeued', dequeuedEntryId: entry.id, pullRequest: snapshot };
+
+	test('reads the entry with the other capabilities and sends only the canonical PR id once', async () => {
+		await withManager(
+			({ query }) => {
+				if (query.startsWith('query WriteViewer')) return viewer;
+				if (query.startsWith('mutation')) return receipt;
+
+				return current;
+			},
+			async ({ manager, calls, runtime }) => {
+				const result = await manager.resolvePullRequestWriteTarget(read);
+				assert.ok(result.ok);
+				assert.deepEqual(result.pullRequest, snapshot);
+				assert.deepEqual(result.capabilities.dequeue, { kind: 'queued', ...entry, canDequeue: true });
+				assert.deepEqual(result.capabilities.merge, { kind: 'unavailable', reason: 'blocked' });
+				assert.equal(result.capabilities.edit, true);
+				assert.deepEqual(await manager.writePullRequest(dequeue), confirmed);
+				assert.equal(runtime.deletePullRequestsCalls, 1);
+				assert.equal(calls.length, 5);
+				assert.ok(
+					calls.every(
+						call =>
+							call.authorization === 'token token-selected' &&
+							call.canonicalIds &&
+							call.url.origin === 'https://api.github.com',
+					),
+				);
+				for (const i of [0, 2]) {
+					assert.match(calls[i].query, /^query WriteViewer/);
+					const preflight = calls[i + 1];
+					assert.match(preflight.query, /^query PullRequestWriteTarget/);
+					assert.match(preflight.query, /mergeQueueEntry \{ id state position \}/);
+					assert.match(preflight.query, /headRefOid/);
+					assert.match(preflight.query, /baseRefName/);
+					assert.match(preflight.query, /viewerPermission/);
+					assert.deepEqual(preflight.variables, {
+						owner: repo.owner,
+						repo: repo.repo,
+						expectedNodeId: node.id,
+					});
+				}
+
+				assert.match(calls[4].query, /^mutation dequeuePullRequest/);
+				assert.deepEqual(calls[4].variables, { id: node.id });
+				assert.equal(calls[4].redirect, 'error');
+			},
+		);
+	});
+
+	test('uses the single-mutation transport and never falls back to fetch after a lost reply', async () => {
+		await withManager(
+			({ query }) => (query.startsWith('query WriteViewer') ? viewer : current),
+			async ({ manager, calls, runtime }) => {
+				const attempts: { intent: string; redirect?: RequestInit['redirect']; body: unknown }[] = [];
+				runtime.http.fetchMutation = async (_url, init, intent) => {
+					assert.ok(typeof init.body === 'string');
+					attempts.push({ intent: intent, redirect: init.redirect, body: JSON.parse(init.body) });
+					throw new Error('lost reply');
+				};
+				assert.deepEqual(await manager.writePullRequest(dequeue), { ok: false, reason: 'outcome-unknown' });
+				assert.equal(calls.length, 2);
+				assert.ok(calls.every(call => call.query.startsWith('query')));
+				assert.equal(attempts.length, 1);
+				assert.partialDeepStrictEqual(attempts[0], {
+					intent: 'mutation',
+					redirect: 'error',
+					body: { variables: { id: node.id } },
+				});
+			},
+		);
+	});
+
+	test('keeps dequeue off Enterprise Server', async () => {
+		await withManager(
+			() => ({ data: { viewer: { login: enterprise.expectedLogin } } }),
+			async ({ manager, calls }) => {
+				assert.deepEqual(await manager.resolvePullRequestWriteTarget({ ...read, ...enterprise }), {
+					ok: false,
+					reason: 'unsupported',
+				});
+				assert.deepEqual(await manager.writePullRequest({ ...dequeue, ...enterprise }), {
+					ok: false,
+					reason: 'unsupported',
+				});
+				assert.ok(calls.every(call => call.query.startsWith('query WriteViewer')));
+			},
+			{ enterpriseEnabled: true },
+		);
+	});
+
+	for (const [label, change, reason] of [
+		['another repository', { repository: { ...repository, id: 'R_other' } }, 'not-found'],
+		['another PR', { id: 'PR_other' }, 'not-found'],
+		['another number', { number: 12 }, 'not-found'],
+		['another server', { url: enterpriseNode.url }, 'not-found'],
+		['another head', { headRefOid: 'e'.repeat(40) }, 'head-changed'],
+		['another base', { baseRefName: 'main' }, 'base-changed'],
+		['another entry', { mergeQueueEntry: { ...entry, id: 'MQE_new' } }, 'entry-changed'],
+		['missing identity', { mergeQueueEntry: { ...entry, id: '' } }, 'unknown'],
+		['inconsistent membership', { mergeQueueEntry: null }, 'unknown'],
+		['omitted field', { mergeQueueEntry: undefined, isInMergeQueue: false }, 'unknown'],
+		['external removal', { mergeQueueEntry: null, isInMergeQueue: false }, 'not-queued'],
+		['external merge', { state: 'MERGED', mergeQueueEntry: null, isInMergeQueue: false }, 'blocked'],
+	] as const) {
+		test(`does not dispatch on ${label}`, async () => {
+			await withManager(
+				({ query }) =>
+					query.startsWith('query WriteViewer')
+						? viewer
+						: { data: { repository: repository, node: { ...queued, ...change } } },
+				async ({ manager, calls }) => {
+					assert.deepEqual(await manager.writePullRequest(dequeue), { ok: false, reason: reason });
+					assert.equal(calls.length, 2);
+					assert.ok(calls.every(call => call.query.startsWith('query')));
+				},
+			);
+		});
+	}
+
+	test('distinguishes confirmed absence from unavailable queue data and partial resolver errors', async () => {
+		const absent = { ...queueTarget.node, mergeQueueEntry: null };
+		const results = [
+			{ data: { repository: repository, node: absent } },
+			{ data: queueTarget },
+			{
+				data: { repository: repository, node: absent },
+				errors: [{ type: 'FORBIDDEN', path: ['node', 'mergeQueueEntry'], message: 'denied' }],
+			},
+		];
+		await withManager(
+			({ query }) => (query.startsWith('query WriteViewer') ? viewer : results.shift()!),
+			async ({ manager }) => {
+				const first = await manager.resolvePullRequestWriteTarget(read);
+				assert.ok(first.ok);
+				assert.deepEqual(first.capabilities.dequeue, { kind: 'not-queued' });
+				const second = await manager.resolvePullRequestWriteTarget(read);
+				assert.ok(second.ok);
+				assert.deepEqual(second.capabilities.dequeue, { kind: 'unavailable', reason: 'unknown' });
+				assert.deepEqual(await manager.resolvePullRequestWriteTarget(read), { ok: false, reason: 'forbidden' });
+			},
+		);
+	});
+
+	test('rechecks the selected login and permission on each request', async () => {
+		await withManager(
+			({ query }) =>
+				query.startsWith('query WriteViewer')
+					? viewer
+					: { data: { repository: { ...repository, viewerPermission: 'READ' }, node: queued } },
+			async ({ manager, calls }) => {
+				const result = await manager.resolvePullRequestWriteTarget(read);
+				assert.ok(result.ok);
+				assert.deepEqual(result.capabilities.dequeue, { kind: 'queued', ...entry, canDequeue: false });
+				assert.deepEqual(await manager.writePullRequest(dequeue), { ok: false, reason: 'forbidden' });
+				assert.deepEqual(await manager.writePullRequest({ ...dequeue, expectedLogin: 'other' }), {
+					ok: false,
+					reason: 'no-connection',
+				});
+				assert.deepEqual(await manager.writePullRequest({ ...dequeue, expectedLogin: '' }), {
+					ok: false,
+					reason: 'invalid-input',
+				});
+				assert.deepEqual(await manager.writePullRequest({ ...dequeue, expectedRepositoryId: 'R_other' }), {
+					ok: false,
+					reason: 'not-found',
+				});
+				assert.ok(calls.every(call => call.query.startsWith('query')));
+			},
+		);
+	});
+
+	for (const when of ['preflight', 'dispatch']) {
+		test(`handles credential replacement during ${when}`, async () => {
+			await withManager(
+				async ({ query }, storeSelected) => {
+					if (query.startsWith('query WriteViewer')) return viewer;
+
+					const mutation = query.startsWith('mutation');
+					if (mutation === (when === 'dispatch')) {
+						await storeSelected('replacement');
+					}
+
+					return mutation ? receipt : current;
+				},
+				async ({ manager, calls }) => {
+					assert.deepEqual(
+						await manager.writePullRequest(dequeue),
+						when === 'dispatch'
+							? { ...confirmed, credentialChanged: true }
+							: { ok: false, reason: 'no-connection' },
+					);
+					assert.equal(calls.length, when === 'dispatch' ? 3 : 2);
+				},
+			);
+		});
+	}
+
+	for (const [label, response, reason] of [
+		['no payload', { data: { dequeuePullRequest: null } }, 'outcome-unknown'],
+		['null entry', { data: { dequeuePullRequest: { mergeQueueEntry: null } } }, 'outcome-unknown'],
+		[
+			'different entry',
+			{ data: { dequeuePullRequest: { mergeQueueEntry: { id: 'MQE_new' } } } },
+			'outcome-unknown',
+		],
+		[
+			'resolver error',
+			{ errors: [{ type: 'FORBIDDEN', path: ['dequeuePullRequest', 'mergeQueueEntry'], message: 'denied' }] },
+			'outcome-unknown',
+		],
+		['lost response', new Response('unavailable', { status: 503 }), 'outcome-unknown'],
+		[
+			'policy refusal',
+			{ errors: [{ type: 'UNPROCESSABLE', path: ['dequeuePullRequest'], message: 'policy' }] },
+			'blocked',
+		],
+		[
+			'permission refusal',
+			{ errors: [{ type: 'FORBIDDEN', path: ['dequeuePullRequest'], message: 'denied' }] },
+			'forbidden',
+		],
+	] as const) {
+		test(`does not repeat a dequeue after ${label}`, async () => {
+			await withManager(
+				({ query }) => {
+					if (query.startsWith('query WriteViewer')) return viewer;
+
+					return query.startsWith('mutation') ? response : current;
+				},
+				async ({ manager, calls, runtime }) => {
+					assert.deepEqual(await manager.writePullRequest(dequeue), { ok: false, reason: reason });
+					assert.equal(calls.length, 3);
+					assert.equal(calls.filter(call => call.query.startsWith('mutation')).length, 1);
+					if (reason === 'outcome-unknown') {
+						assert.equal(runtime.deletePullRequestsCalls, 1);
+					}
+				},
+			);
+		});
+	}
+});
+
 suite('IntegrationManager GitHub pull request writes', () => {
 	const operations: {
 		options: PullRequestWriteOptions;
