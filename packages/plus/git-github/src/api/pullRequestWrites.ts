@@ -38,6 +38,15 @@ export type GitHubPullRequestWrite =
 						| { action: 'merge'; mergeMethod: MergeMethod }
 						| { action: 'enqueue' }
 				  ))
+				/** Points the pull request at another branch of its own repository; `expectedBaseRef` is the base it had when read. */
+				| { action: 'retarget'; baseRef: string; expectedBaseRef: string }
+				/** Asks GitHub to merge the base branch into the head branch; `expectedBaseSha` pins the base tip the caller showed. */
+				| {
+						action: 'update-branch';
+						expectedHeadSha: string;
+						expectedBaseRef: string;
+						expectedBaseSha?: string;
+				  }
 			));
 
 export type PullRequestWriteFailure = {
@@ -52,6 +61,9 @@ export type PullRequestWriteFailure = {
 		| 'blocked'
 		| 'head-changed'
 		| 'base-changed'
+		| 'base-not-found'
+		| 'conflict'
+		| 'up-to-date'
 		| 'unknown'
 		| 'outcome-unknown';
 };
@@ -72,7 +84,20 @@ export type PullRequestWriteSnapshot = {
 	updatedAt?: string;
 	headSha: string;
 	baseRef: string;
+	/** The head branch, its repository and the base tip; absent on reads that do not select them, and `headRepository` also when the fork was deleted. */
+	repositoryId: string;
+	headRef?: string;
+	headRepository?: { id: string; owner: string; repo: string };
+	baseSha?: string;
 };
+
+/** What a branch update would merge into the head; `behindBy` counts the base commits the head lacks. */
+export type PullRequestBranchUpdateCapability =
+	| { kind: 'available'; behindBy: number; baseSha: string }
+	| { kind: 'unavailable'; reason: PullRequestWriteFailure['reason'] };
+
+/** Evidence of a branch update: the head before it and the base tip it merges; `mergeCommitSha` once confirmed. */
+export type PullRequestBranchUpdate = { previousHeadSha: string; baseSha: string; mergeCommitSha?: string };
 
 export type PullRequestCreateCapabilityResult =
 	| {
@@ -104,6 +129,10 @@ export type PullRequestWriteTargetResult =
 				/** Request, remove and re-request reviews; `undefined` only for an open pull request in a writable GitHub.com repository whose viewer permission is unknown. */
 				requestReviews?: boolean;
 				merge: MergeCapability;
+				/** Change the base to another branch of the same repository; GitHub.com only. */
+				retarget: boolean;
+				/** Merge the base into the head; GitHub.com only. */
+				updateBranch: PullRequestBranchUpdateCapability;
 			};
 	  }
 	| PullRequestWriteFailure;
@@ -119,8 +148,14 @@ export type PullRequestWriteResult =
 				| 'marked-ready'
 				| 'converted-to-draft'
 				| 'merged'
-				| 'queued';
+				| 'queued'
+				| 'retargeted'
+				/** GitHub accepted the branch update and the read back saw the merge commit on the head. */
+				| 'head-updated'
+				/** GitHub accepted the branch update but the head had not moved when Core stopped reading. */
+				| 'head-update-accepted';
 			pullRequest: PullRequestWriteSnapshot;
+			branchUpdate?: PullRequestBranchUpdate;
 			/** The result is confirmed, but its snapshot belongs to a replaced or disconnected credential. */
 			credentialChanged?: true;
 	  }
@@ -152,8 +187,10 @@ export type PullRequestNode = {
 	headRefOid: string;
 	headRefName?: string;
 	baseRefName: string;
+	baseRefOid?: string;
 	isDraft: boolean;
 	repository: RepositoryIdentity;
+	headRepository?: (RepositoryIdentity & { viewerPermission?: RepositoryNode['viewerPermission'] }) | null;
 };
 
 type WriteNode = PullRequestNode & {
@@ -164,6 +201,7 @@ type WriteNode = PullRequestNode & {
 	viewerDidAuthor?: boolean;
 	isInMergeQueue?: boolean;
 	isMergeQueueEnabled?: boolean;
+	maintainerCanModify?: boolean;
 	stack?: { id: string } | null;
 	baseRef: { id: string } | null;
 };
@@ -183,8 +221,8 @@ type ResolvedPullRequest = { ok: true; node: WriteNode; repository: MergeReposit
 const repositoryIdentity = 'id owner { login } name';
 export const repositoryFields = `${repositoryIdentity} isArchived isDisabled isLocked viewerPermission`;
 export const pullRequestFields = `
-	id number url title body state closedAt mergedAt updatedAt headRefOid baseRefName isDraft
-	repository { ${repositoryIdentity} }
+	id number url title body state closedAt mergedAt updatedAt headRefOid headRefName baseRefName baseRefOid isDraft
+	repository { ${repositoryIdentity} } headRepository { ${repositoryIdentity} }
 `;
 const draftPlanFields = 'planFeatures { draftPullRequests }';
 const planPaths = ['repository.planFeatures', 'repository.planFeatures.draftPullRequests'];
@@ -261,17 +299,36 @@ function isValidWrite(input: GitHubPullRequestWrite): boolean {
 			return (
 				(input.action === 'enqueue' || mergeMethods.includes(input.mergeMethod)) &&
 				isBranchName(input.expectedBaseRef) &&
-				typeof input.expectedHeadSha === 'string' &&
-				/^[a-f\d]{40}$/i.test(input.expectedHeadSha)
+				isSha(input.expectedHeadSha)
+			);
+		case 'retarget':
+			return (
+				isBranchName(input.baseRef) &&
+				isBranchName(input.expectedBaseRef) &&
+				input.baseRef !== input.expectedBaseRef
+			);
+		case 'update-branch':
+			return (
+				isBranchName(input.expectedBaseRef) &&
+				isSha(input.expectedHeadSha) &&
+				(input.expectedBaseSha === undefined || isSha(input.expectedBaseSha))
 			);
 		default:
 			return false;
 	}
 }
 
+function isSha(value: unknown): value is string {
+	return typeof value === 'string' && /^[a-f\d]{40}$/i.test(value);
+}
+
+function sameSha(a: string, b: string | undefined): boolean {
+	return a.toLowerCase() === b?.toLowerCase();
+}
+
 export function pullRequestWriteFailure(
 	ex: unknown,
-	phase?: 'write' | 'draft' | 'merge' | 'enqueue',
+	phase?: 'write' | 'draft' | 'merge' | 'enqueue' | 'retarget' | 'update-branch',
 ): PullRequestWriteFailure {
 	if (ex instanceof RequestNotFoundError) return { ok: false, reason: 'not-found' };
 	if (ex instanceof AuthenticationError) {
@@ -287,21 +344,33 @@ export function pullRequestWriteFailure(
 		if (error?.type === 'UNPROCESSABLE') return { ok: false, reason: 'blocked' };
 	}
 
-	if (phase === 'merge' || phase === 'enqueue') {
+	if (phase === 'merge' || phase === 'enqueue' || phase === 'update-branch') {
 		const error = ex instanceof GraphqlResponseError ? ex.errors?.[0] : undefined;
 		if (error?.type === 'UNPROCESSABLE') {
-			if (/\b(?:expected head oid|head sha) does not match\b/i.test(error.message)) {
+			if (/\b(?:expected head oid|head sha) (?:does not|didn.t) match\b/i.test(error.message)) {
 				return { ok: false, reason: 'head-changed' };
+			}
+
+			if (phase === 'update-branch') {
+				if (/\bmerge conflict\b/i.test(error.message)) return { ok: false, reason: 'conflict' };
+				if (/\bno new commits\b/i.test(error.message)) return { ok: false, reason: 'up-to-date' };
 			}
 
 			return { ok: false, reason: 'blocked' };
 		}
 	}
 
+	if (phase === 'retarget') {
+		const error = ex instanceof GraphqlResponseError ? ex.errors?.[0] : undefined;
+		if (error?.type === 'UNPROCESSABLE') {
+			return { ok: false, reason: /\bwas not found\b/i.test(error.message) ? 'base-not-found' : 'invalid-input' };
+		}
+	}
+
 	return phase != null && failure.reason === 'unknown' ? { ok: false, reason: 'outcome-unknown' } : failure;
 }
 
-export function hasWritePermission(repository: RepositoryNode): boolean | undefined {
+export function hasWritePermission(repository: Pick<RepositoryNode, 'viewerPermission'>): boolean | undefined {
 	const { viewerPermission } = repository;
 	return viewerPermission == null
 		? undefined
@@ -392,6 +461,7 @@ export function toSnapshot(node: PullRequestNode, origin?: string): PullRequestW
 	return {
 		owner: node.repository.owner.login,
 		repo: node.repository.name,
+		repositoryId: node.repository.id,
 		number: node.number,
 		nodeId: node.id,
 		url: node.url,
@@ -404,6 +474,17 @@ export function toSnapshot(node: PullRequestNode, origin?: string): PullRequestW
 		...(typeof node.updatedAt === 'string' ? { updatedAt: node.updatedAt } : {}),
 		headSha: node.headRefOid,
 		baseRef: node.baseRefName,
+		...(typeof node.headRefName === 'string' ? { headRef: node.headRefName } : {}),
+		...(node.headRepository != null
+			? {
+					headRepository: {
+						id: node.headRepository.id,
+						owner: node.headRepository.owner.login,
+						repo: node.headRepository.name,
+					},
+				}
+			: {}),
+		...(typeof node.baseRefOid === 'string' ? { baseSha: node.baseRefOid } : {}),
 	};
 }
 
@@ -429,7 +510,7 @@ async function resolveNode(
 					baseRef { id }
 					${
 						origin == null
-							? 'viewerDidAuthor isInMergeQueue isMergeQueueEnabled stack { id }'
+							? 'viewerDidAuthor isInMergeQueue isMergeQueueEnabled stack { id } maintainerCanModify headRepository { viewerPermission }'
 							: `${draftSchema?.viewerDidAuthor ? 'viewerDidAuthor' : ''} ${draftSchema?.isInMergeQueue ? 'isInMergeQueue' : ''}`
 					}
 				}
@@ -634,6 +715,11 @@ export async function resolveGitHubPullRequestWriteTarget(
 				...getDraftCapabilities(resolved, draftSchema),
 				requestReviews: enterprise == null ? canRequestReviews(repository, node) : false,
 				merge: await getMergeCapability(resolved, graphql, enterprise),
+				retarget: enterprise == null && getRetargetRefusal(resolved) == null,
+				updateBranch:
+					enterprise == null
+						? await getBranchUpdateCapability(resolved, graphql)
+						: { kind: 'unavailable', reason: 'unsupported' },
 			},
 		};
 	} catch (ex) {
@@ -706,7 +792,20 @@ const mutations = {
 	'converted-to-draft': ['convertPullRequestToDraft', 'ConvertPullRequestToDraftInput'],
 	merged: ['mergePullRequest', 'MergePullRequestInput'],
 	queued: ['enqueuePullRequest', 'EnqueuePullRequestInput'],
+	retargeted: ['updatePullRequest', 'UpdatePullRequestInput'],
+	'head-update-accepted': ['updatePullRequestBranch', 'UpdatePullRequestBranchInput'],
 } as const;
+
+const phases: Partial<Record<keyof typeof mutations, Parameters<typeof pullRequestWriteFailure>[1]>> = {
+	merged: 'merge',
+	queued: 'enqueue',
+	'marked-ready': 'draft',
+	'converted-to-draft': 'draft',
+	retargeted: 'retarget',
+	'head-update-accepted': 'update-branch',
+};
+
+const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 async function sendMutation(
 	transport: WriteTransport,
@@ -719,11 +818,7 @@ async function sendMutation(
 	if (!(await transport.isSessionCurrent())) return { ok: false, reason: 'no-connection' };
 
 	const [mutation, inputType] = mutations[status];
-	const fields =
-		status === 'created' && transport.enterprise?.origin != null
-			? `${pullRequestFields} headRefName`
-			: pullRequestFields;
-	const pullRequest = `pullRequest { ${fields} }`;
+	const pullRequest = `pullRequest { ${pullRequestFields} }`;
 	const selection = status === 'queued' ? `mergeQueueEntry { id ${pullRequest} }` : pullRequest;
 	type Payload = {
 		change: {
@@ -762,16 +857,7 @@ async function sendMutation(
 			return { ok: false, reason: 'outcome-unknown' };
 		}
 
-		return pullRequestWriteFailure(
-			error,
-			status === 'merged'
-				? 'merge'
-				: status === 'queued'
-					? 'enqueue'
-					: status === 'marked-ready' || status === 'converted-to-draft'
-						? 'draft'
-						: 'write',
-		);
+		return pullRequestWriteFailure(error, phases[status] ?? 'write');
 	}
 
 	const expectedState =
@@ -779,7 +865,9 @@ async function sendMutation(
 		status === 'reopened' ||
 		status === 'queued' ||
 		status === 'marked-ready' ||
-		status === 'converted-to-draft'
+		status === 'converted-to-draft' ||
+		status === 'retargeted' ||
+		status === 'head-update-accepted'
 			? 'OPEN'
 			: status === 'closed'
 				? 'CLOSED'
@@ -1012,6 +1100,197 @@ async function setDraft(
 	);
 }
 
+function getRetargetRefusal({
+	node,
+	repository,
+}: Omit<ResolvedPullRequest, 'ok'>): PullRequestWriteFailure['reason'] | undefined {
+	if (!isRepositoryWritable(repository) || node.state !== 'OPEN') return 'blocked';
+
+	return node.viewerCanUpdate ? undefined : 'forbidden';
+}
+
+// SEE: https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch — the write lands on the head repository,
+// so a fork needs push access there or `maintainerCanModify` with write access to the base repository
+function canUpdateHead({ node, repository }: Omit<ResolvedPullRequest, 'ok'>): boolean | undefined {
+	const { headRepository } = node;
+	if (headRepository == null) return false;
+	if (headRepository.id === repository.id) return hasWritePermission(repository);
+
+	const fork = hasWritePermission({ viewerPermission: headRepository.viewerPermission ?? null });
+	if (fork === true) return true;
+	if (node.maintainerCanModify) {
+		const base = hasWritePermission(repository);
+		if (base !== false) return base;
+	}
+
+	return fork;
+}
+
+async function getBranchUpdateCapability(
+	resolved: Omit<ResolvedPullRequest, 'ok'>,
+	graphql: GraphqlRequest,
+): Promise<PullRequestBranchUpdateCapability> {
+	const { node, repository } = resolved;
+	if (
+		!isRepositoryWritable(repository) ||
+		node.state !== 'OPEN' ||
+		node.isInMergeQueue ||
+		node.headRepository == null
+	) {
+		return { kind: 'unavailable', reason: 'blocked' };
+	}
+
+	const allowed = canUpdateHead(resolved);
+	if (allowed !== true) return { kind: 'unavailable', reason: allowed === false ? 'forbidden' : 'unknown' };
+	if (typeof node.headRefName !== 'string' || typeof node.baseRefOid !== 'string') {
+		return { kind: 'unavailable', reason: 'unknown' };
+	}
+
+	try {
+		const result = await graphql<{
+			node: { mergeable?: string; baseRef: { compare: { behindBy: number } | null } | null } | null;
+		}>(
+			`
+				query PullRequestBranchUpdate($id: ID!, $headRef: String!) {
+					node(id: $id) {
+						... on PullRequest {
+							mergeable
+							baseRef {
+								compare(headRef: $headRef) {
+									behindBy
+								}
+							}
+						}
+					}
+				}
+			`,
+			// SEE: observed on GitHub.com 2026-12-31; the GraphQL reference documents `Ref.compare(headRef)` without the `owner:branch` form a fork needs
+			{ id: node.id, headRef: `${node.headRepository.owner.login}:${node.headRefName}` },
+		);
+		const behindBy = result?.node?.baseRef?.compare?.behindBy;
+		if (typeof behindBy !== 'number') return { kind: 'unavailable', reason: 'unknown' };
+		if (result?.node?.mergeable === 'CONFLICTING') return { kind: 'unavailable', reason: 'conflict' };
+		if (behindBy === 0) return { kind: 'unavailable', reason: 'up-to-date' };
+
+		return { kind: 'available', behindBy: behindBy, baseSha: node.baseRefOid };
+	} catch (ex) {
+		return { kind: 'unavailable', reason: pullRequestWriteFailure(ex).reason };
+	}
+}
+
+async function retargetPullRequest(
+	input: Extract<GitHubPullRequestWrite, { action: 'retarget' }>,
+	resolved: ResolvedPullRequest,
+	transport: WriteTransport,
+): Promise<PullRequestWriteResult> {
+	const { node, repository } = resolved;
+	const refusal = getRetargetRefusal(resolved);
+	if (refusal != null) return { ok: false, reason: refusal };
+	if (node.baseRefName !== input.expectedBaseRef) return { ok: false, reason: 'base-changed' };
+	if (node.headRepository?.id === repository.id && node.headRefName === input.baseRef) {
+		return { ok: false, reason: 'invalid-input' };
+	}
+
+	const result = await transport.graphql<{ node: { __typename: string; ref?: { id: string } | null } | null }>(
+		`query PullRequestBaseCandidate($id: ID!, $ref: String!) {
+			node(id: $id) { __typename ... on Repository { ref(qualifiedName: $ref) { id } } }
+		}`,
+		{ id: repository.id, ref: `refs/heads/${input.baseRef}` },
+	);
+	if (result?.node?.__typename !== 'Repository') return { ok: false, reason: 'not-found' };
+	if (result.node.ref == null) return { ok: false, reason: 'base-not-found' };
+
+	const written = await sendMutation(
+		transport,
+		'retargeted',
+		repository,
+		{ pullRequestId: node.id, baseRefName: input.baseRef },
+		node,
+	);
+	return written.ok && written.pullRequest.baseRef !== input.baseRef
+		? { ok: false, reason: 'outcome-unknown' }
+		: written;
+}
+
+type HeadAfterUpdate = PullRequestNode & {
+	__typename: string;
+	headRef: { target: { oid: string; parents?: { nodes: ({ oid: string } | null)[] | null } } | null } | null;
+};
+
+function isMergeOf(current: HeadAfterUpdate, previousHeadSha: string, baseSha: string): boolean {
+	const target = current.headRef?.target;
+	if (target == null || !sameSha(current.headRefOid, target.oid)) return false;
+
+	const parents = target.parents?.nodes?.map(parent => parent?.oid) ?? [];
+	return (
+		parents.length === 2 &&
+		parents.some(parent => sameSha(previousHeadSha, parent)) &&
+		parents.some(parent => sameSha(baseSha, parent))
+	);
+}
+
+async function updatePullRequestBranch(
+	input: Extract<GitHubPullRequestWrite, { action: 'update-branch' }>,
+	resolved: ResolvedPullRequest,
+	transport: WriteTransport,
+): Promise<PullRequestWriteResult> {
+	const { node, repository } = resolved;
+	if (!sameSha(node.headRefOid, input.expectedHeadSha)) return { ok: false, reason: 'head-changed' };
+	if (
+		node.baseRefName !== input.expectedBaseRef ||
+		(input.expectedBaseSha != null && !sameSha(input.expectedBaseSha, node.baseRefOid))
+	) {
+		return { ok: false, reason: 'base-changed' };
+	}
+
+	const capability = await getBranchUpdateCapability(resolved, transport.graphql);
+	if (capability.kind === 'unavailable') return { ok: false, reason: capability.reason };
+
+	const previousHeadSha = node.headRefOid;
+	const accepted = await sendMutation(
+		transport,
+		'head-update-accepted',
+		repository,
+		{ pullRequestId: node.id, expectedHeadOid: previousHeadSha },
+		node,
+	);
+	if (!accepted.ok) return accepted;
+
+	const branchUpdate: PullRequestBranchUpdate = { previousHeadSha: previousHeadSha, baseSha: capability.baseSha };
+	// KEEP: GitHub applies the merge after answering, so only a later read of the head proves it happened
+	for (const delay of [1500, 2500, 3000]) {
+		await wait(delay);
+		const read = await transport
+			.graphql<{ node: HeadAfterUpdate | null }>(
+				`query PullRequestHeadAfterUpdate($id: ID!) {
+					node(id: $id) { __typename ... on PullRequest {
+						${pullRequestFields}
+						headRef { target { oid ... on Commit { parents(first: 2) { nodes { oid } } } } }
+					} }
+				}`,
+				{ id: node.id },
+			)
+			.catch(() => undefined);
+		if (read === undefined) continue;
+
+		const current = read.node;
+		if (current?.__typename !== 'PullRequest' || current.id !== node.id || typeof current.headRefOid !== 'string') {
+			break;
+		}
+		if (sameSha(current.headRefOid, previousHeadSha)) continue;
+
+		const merged = isMergeOf(current, previousHeadSha, capability.baseSha);
+		return {
+			ok: true,
+			status: merged ? 'head-updated' : 'head-update-accepted',
+			pullRequest: toSnapshot(current),
+			branchUpdate: merged ? { ...branchUpdate, mergeCommitSha: current.headRefOid } : branchUpdate,
+		};
+	}
+
+	return { ...accepted, branchUpdate: branchUpdate };
+}
+
 export async function writeGitHubPullRequest(
 	input: GitHubPullRequestWrite,
 	transport: WriteTransport,
@@ -1022,6 +1301,9 @@ export async function writeGitHubPullRequest(
 	) {
 		return { ok: false, reason: 'invalid-input' };
 	}
+
+	const branches = input.action === 'retarget' || input.action === 'update-branch';
+	if (branches && transport.enterprise?.origin != null) return { ok: false, reason: 'unsupported' };
 
 	try {
 		if (input.action === 'create') return await createPullRequest(input, transport);
@@ -1035,6 +1317,9 @@ export async function writeGitHubPullRequest(
 		if (input.action === 'merge' || input.action === 'enqueue') {
 			return await mergePullRequest(input, resolved, transport);
 		}
+
+		if (input.action === 'retarget') return await retargetPullRequest(input, resolved, transport);
+		if (input.action === 'update-branch') return await updatePullRequestBranch(input, resolved, transport);
 
 		if (input.action === 'edit') {
 			if (!node.viewerCanUpdate) return { ok: false, reason: 'forbidden' };

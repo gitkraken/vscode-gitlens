@@ -2537,14 +2537,16 @@ Core accepts `/api` and `/api/v3` as aliases for the root installation on the co
 and selected credential. Any other path on either returns `no-connection` before a provider request.
 Core verifies the credential's live login and requires `expectedRepositoryId` on create.
 
-| Action for `writePullRequest` | Required input and result                                                                                                                                               |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create`                      | `headRef` and `baseRef` are branch names in the selected repository. Pass a `title`, optional `body` and optional `draft: true`. Returns `created`.                     |
-| `edit`                        | Pass at least one of `title` and `body`. An empty body clears the description. Returns `updated`.                                                                       |
-| `set-state`                   | Pass `state: 'closed'` or `state: 'open'`. Returns `closed` or `reopened`.                                                                                              |
-| `set-draft`                   | Pass `draft: false` to mark a draft ready for review, or `draft: true` to convert an open pull request back to a draft. Returns `marked-ready` or `converted-to-draft`. |
-| `merge`                       | Pass `expectedHeadSha`, `expectedBaseRef` and a `mergeMethod` listed in the direct merge capability. Returns `merged`.                                                  |
-| `enqueue`                     | Pass `expectedHeadSha` and `expectedBaseRef` for a target with the queue capability. The base branch’s queue configuration selects the strategy. Returns `queued`.      |
+| Action for `writePullRequest` | Required input and result                                                                                                                                                                                                   |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create`                      | `headRef` and `baseRef` are branch names in the selected repository. Pass a `title`, optional `body` and optional `draft: true`. Returns `created`.                                                                         |
+| `edit`                        | Pass at least one of `title` and `body`. An empty body clears the description. Returns `updated`.                                                                                                                           |
+| `set-state`                   | Pass `state: 'closed'` or `state: 'open'`. Returns `closed` or `reopened`.                                                                                                                                                  |
+| `set-draft`                   | Pass `draft: false` to mark a draft ready for review, or `draft: true` to convert an open pull request back to a draft. Returns `marked-ready` or `converted-to-draft`.                                                     |
+| `merge`                       | Pass `expectedHeadSha`, `expectedBaseRef` and a `mergeMethod` listed in the direct merge capability. Returns `merged`.                                                                                                      |
+| `enqueue`                     | Pass `expectedHeadSha` and `expectedBaseRef` for a target with the queue capability. The base branch’s queue configuration selects the strategy. Returns `queued`.                                                          |
+| `retarget`                    | GitHub.com only. Pass `baseRef`, a branch of the canonical repository that is not the head, and `expectedBaseRef`. Returns `retargeted`.                                                                                    |
+| `update-branch`               | GitHub.com only. Pass `expectedHeadSha`, `expectedBaseRef` and optionally `expectedBaseSha` for a target with an available `updateBranch` capability. Returns `head-updated` or `head-update-accepted` with `branchUpdate`. |
 
 The target read is uncached. Core checks active branch restrictions for direct merge and marks that
 capability unavailable if it cannot read them. Edit, close and reopen use the viewer’s permissions
@@ -2552,6 +2554,35 @@ on the pull request. GitHub still applies its permissions, checks and policy at 
 write. The write preflight checks the observed base branch. GitHub checks the expected head atomically
 for direct merge and enqueue.
 Stacked merge actions can land more than one pull request and are unavailable through this API.
+
+**Branch changes on GitHub.com.** The target's `retarget` capability is `true` for an open pull request
+of a writable repository whose viewer can update it. The `updateBranch` capability reports
+`{ kind: 'available', behindBy, baseSha }` after Core compares the base branch against the head
+(`owner:branch`, so forks compare correctly), or `unavailable` with `up-to-date` (nothing to merge),
+`conflict` (GitHub reports the pair as conflicting), `blocked` (closed, merged, queued, unwritable, or
+the head repository is gone), `forbidden` or `unknown`. A branch update lands on the head repository: for a fork
+Core requires push access there, or `maintainerCanModify` together with write access to the base
+repository, before offering or dispatching it. Snapshots carry `headRef`, `headRepository` and
+`baseSha` when GitHub reports them, so a host can pin them in an approval.
+
+`retarget` refuses without a write with `base-changed` when the observed base differs from
+`expectedBaseRef`, `invalid-input` when the new base is the current base or the pull request's own head,
+and `base-not-found` when the canonical repository has no such branch; GitHub's own rejection maps to
+`base-not-found` or `invalid-input`. GitHub has no atomic precondition for the base, so Core reads it in
+the same preflight as the mutation and confirms the new base in the receipt; a receipt that still shows
+the old base is `outcome-unknown`.
+
+`update-branch` refuses with `head-changed` or `base-changed` when the observed head or base differs
+from the pins, and with the capability's reason when the branch is current, conflicting, queued or not
+writable. GitHub checks `expectedHeadOid` atomically; the base SHA, conflict state and permissions are
+read before dispatch and can change until GitHub applies the merge, and any other GitHub rejection of
+the update maps to `blocked`. GitHub acknowledges the request before merging (the REST route answers
+202), so Core reads the head again a few times over about seven seconds, skipping a read that fails in
+transit. `head-updated` means the head now points at a merge commit whose parents are the previous head
+and the pinned base tip; `branchUpdate.mergeCommitSha` names it. `head-update-accepted` means GitHub
+accepted the request and the merge was not yet confirmed: `branchUpdate` carries `previousHeadSha` and
+`baseSha` so a host can confirm later from a fresh read, without sending the update again. Both actions
+return `unsupported` on GitHub Enterprise Server before any request.
 
 Every target and snapshot carries GitHub's authoritative `draft`. A draft has no merge capability until
 it is marked ready. `markReady` and `convertToDraft` follow the same rule `set-draft` applies before

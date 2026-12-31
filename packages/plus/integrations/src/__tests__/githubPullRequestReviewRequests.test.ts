@@ -38,6 +38,7 @@ const snapshot = {
 	updatedAt: '2026-12-12T09:00:00Z',
 	headSha: headSha,
 	baseRef: 'main',
+	repositoryId: repositoryIdentity.id,
 };
 
 type User = { id: string; login: string; name?: string };
