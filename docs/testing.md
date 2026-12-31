@@ -29,11 +29,14 @@ If you don't have access to VS Code's built-in `runTests` tool (e.g., Claude Cod
 # Run all unit tests
 pnpm run test
 
-# Run specific test file(s) - use glob patterns
-pnpm run test -- --grep "pattern"
+# Build the `src/` tests first: the commands below run the compiled files from `out/tests`
+pnpm run build:tests
 
-# Run tests in a specific directory
-pnpm run test -- "src/git/__tests__/**/*.test.ts"
+# Run `src/` tests matching a pattern
+pnpm exec vscode-test --grep "pattern"
+
+# Run specific `src/` test file(s) - compiled paths, no glob patterns
+pnpm exec vscode-test --run out/tests/agents/__tests__/agentService.test.js
 ```
 
 **E2E Tests (Playwright)**
@@ -512,10 +515,10 @@ To see what would be sent, without a key or the network, put `junit.xml` and `su
 
 ```bash
 # Get verbose output
-pnpm run test:e2e -- --reporter=list
+pnpm exec playwright test -c tests/e2e/playwright.config.ts --reporter=list
 
 # Run single test with full trace
-pnpm run test:e2e -- --trace on --grep "test name"
+pnpm exec playwright test -c tests/e2e/playwright.config.ts --trace on --grep "test name"
 
 # Check for TypeScript errors first
 pnpm run check

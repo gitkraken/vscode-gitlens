@@ -1,6 +1,6 @@
 ---
 name: add-test
-description: Generate unit or E2E test files for existing code
+description: Write unit or E2E (Playwright) tests for GitLens code. Use when asked to add, write or extend a test or spec, cover a feature or fix with tests, add a regression test for a bug, or raise coverage — also before adding a test to an existing spec, and when rewriting a flaky one. Not for reviewing tests, or for only running them or reading their results (see docs/testing.md).
 ---
 
 # /add-test - Generate Tests
@@ -14,173 +14,21 @@ description: Generate unit or E2E test files for existing code
 - `type` — `unit` (default) or `e2e`
 - `target` — File path or feature name to test
 
-## Unit Test Template
+Pick the lowest level that can catch the bug: `e2e` only when the behavior needs a real editor, or an integration that runs end to end (the UI, or the GK CLI calling the extension host over IPC).
 
-Creates `src/path/__tests__/file.test.ts`:
+Then read the reference for the type — it has the template, the rules and the commands:
 
-```typescript
-import * as assert from 'assert';
-import { functionToTest } from '../file.js';
+- `unit` → [references/unit.md](references/unit.md)
+- `e2e` → [references/e2e.md](references/e2e.md)
 
-suite('FeatureName Test Suite', () => {
-	suite('functionName', () => {
-		test('should handle normal input', () => {
-			const result = functionToTest('input');
-			assert.strictEqual(result, 'expected');
-		});
+## Workflow
 
-		test('should handle edge case', () => {
-			const result = functionToTest('');
-			assert.strictEqual(result, undefined);
-		});
+1. **Read the target** and the nearest existing tests. Extend a test file that already covers the area before creating a new one.
+2. **Name the behavior** each test protects, and what would break it. Assert the result a user or caller sees, not that a call returned.
+3. **Write the test** from the reference's template.
+4. **Run it and see it pass.** Check that the output lists your test: a filter that matches nothing can exit cleanly, and `0 passing` is not a pass.
+5. **Break the behavior and see it fail.** Temporarily change the product code the test protects (for a bug fix, undo the fix), rebuild what the test runs against, and run it again. It has to fail on your assertion, not on a timeout in setup. A test that still passes checks nothing: fix the test. When it covers several behaviors, break each one separately. Then restore the code, rebuild, and see it pass again.
+6. **Check the code:** `pnpm exec oxfmt <file>`, then `pnpm run check`.
+7. **Report** what you ran, and the failure message from step 5. If you couldn't run a step, say so.
 
-		test('should throw on invalid input', () => {
-			assert.throws(() => functionToTest(null), /error message/);
-		});
-	});
-
-	suite('async function', () => {
-		test('should resolve with data', async () => {
-			const result = await asyncFunction();
-			assert.deepStrictEqual(result, { key: 'value' });
-		});
-	});
-});
-```
-
-When mocking is needed, use `sinon`:
-
-```typescript
-import * as sinon from 'sinon';
-
-let sandbox: sinon.SinonSandbox;
-setup(() => {
-	sandbox = sinon.createSandbox();
-});
-teardown(() => {
-	sandbox.restore();
-});
-```
-
-## E2E Test Template
-
-Creates `tests/e2e/specs/feature.test.ts`:
-
-```typescript
-import { test as base, createTmpDir, expect, GitFixture } from '../baseTest.js';
-import { MaxTimeout } from '../timeouts.js';
-
-const test = base.extend({
-	vscodeOptions: [
-		{
-			vscodeVersion: process.env.VSCODE_VERSION ?? 'stable',
-			setup: async () => {
-				const repoDir = await createTmpDir();
-				const git = new GitFixture(repoDir);
-				await git.init();
-				await git.commit('Initial commit', 'README.md', '# Test');
-				return repoDir;
-			},
-		},
-		{ scope: 'worker' },
-	],
-});
-
-test.describe('Feature Name', () => {
-	test.describe.configure({ mode: 'serial' });
-
-	test.afterEach(async ({ vscode }) => {
-		await vscode.gitlens.resetUI();
-	});
-
-	test('should display feature correctly', async ({ vscode }) => {
-		await vscode.gitlens.openGitLensSidebar();
-		await expect(vscode.page.getByRole('heading')).toContainText('Expected');
-	});
-});
-```
-
-## Instructions
-
-### Unit Tests
-
-1. Read target file to understand exports
-2. Create `__tests__/` directory if needed
-3. Cover: normal paths, edge cases (empty/null/undefined), error conditions, async operations
-4. Assertions: `assert.strictEqual()`, `assert.deepStrictEqual()`, `assert.ok()`, `assert.throws()`
-
-### E2E Tests
-
-**Use the MCP server to explore, then write the test.** Don't guess at selectors — verify them live.
-
-1. **Explore with MCP first** — Use `/live-inspect` to launch VS Code and discover the right selectors:
-   ```
-   launch {}
-   execute_command { command: "gitlens.showGraphView" }
-   aria_snapshot {}                              # See all UI elements and roles
-   inspect_dom { selector: "h1", in_webview: true }  # Find webview content
-   screenshot {}                                 # Visual verification
-   ```
-2. **Determine Git state needed** — what commits, branches, tags does the test need?
-3. **Create GitFixture setup** — use the methods below
-4. **Write the test** using selectors discovered via MCP
-5. **Validate with MCP** — run the test scenario manually through MCP tools to confirm assertions before finalizing:
-   - Use `inspect_dom` to verify element text/visibility
-   - Use `evaluate` to check extension runtime state
-   - Use `screenshot` to visually confirm UI state
-6. Cover: UI presence, user interactions, navigation, error states, Pro vs Community gating
-7. Assertions: `expect(locator).toBeVisible()`, `.toContainText()`, `.toHaveCount()`
-
-### E2E Webview Content
-
-Use `getGitLensWebview(title, purpose)` to get a `FrameLocator` for webview content:
-
-```typescript
-const webview = await vscode.gitlens.getGitLensWebview('Graph', 'webviewView');
-await expect(webview!.locator('h1')).toContainText('Expected heading');
-await expect(webview!.getByRole('button', { name: /Try Pro/i })).toBeVisible();
-```
-
-Available webviews: `Graph`, `Graph Details`, `Inspect`, `Visual File History`, `Interactive Rebase`.
-Purpose is `webviewView` (sidebar/panel) or `webviewPanel` (editor tab) or `customEditor`.
-
-### E2E Pro Feature Gating
-
-```typescript
-using _ = await vscode.gitlens.startSubscriptionSimulation({
-	state: 6 /* SubscriptionState.Paid */,
-	planId: 'pro',
-});
-```
-
-Pro features stay accessible until the `using` scope exits, then revert.
-
-### E2E Signed-in Specs
-
-Only when a scenario needs a real GitKraken account or connected cloud integrations: opt the worker in with
-`signIn` in `vscodeOptions`, tag the describe `@signed-in`, skip with `test.skip(!canSignIn(), …)`, and turn off
-traces/retries. Every sign-in mints a non-expiring account token, so prefer `startSubscriptionSimulation` when a
-plan is all the test needs. Details: `docs/testing.md` → "Opt-in specs: signed-in workers".
-
-## GitFixture Methods
-
-```typescript
-await git.init()
-await git.commit(message, fileName, content)
-await git.branch(name)
-await git.checkout(name, create?)
-await git.tag(name, { message?, ref? })
-await git.stash(message?)
-await git.worktree(path, branch)
-await git.addRemote(name, url)
-await git.merge(branch, message?)
-```
-
-## Running Tests
-
-```bash
-pnpm run test -- --grep "FeatureName"           # Unit
-pnpm run test:e2e -- tests/e2e/specs/file.test.ts  # E2E
-```
-
-For detailed test running patterns, output interpretation, and debugging: see `docs/testing.md`.
+Running, debugging and CI behavior: [docs/testing.md](../../../docs/testing.md).
