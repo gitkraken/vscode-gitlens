@@ -3523,7 +3523,7 @@ suite('IntegrationManager GitHub pull request branches', () => {
 
 	test('skips a read that fails in transit and still confirms the merge from a later read', async () => {
 		const reads = [
-			() => new Response('unavailable', { status: 503 }),
+			() => new Response('{"message":"Something went wrong"}', { status: 500 }),
 			() => headAfter(mergeSha, [headSha, baseSha]),
 		];
 		await withManager(
@@ -3590,6 +3590,8 @@ suite('IntegrationManager GitHub pull request branches', () => {
 				}
 				assert.deepEqual(await manager.writePullRequest(updateBranch), { ok: false, reason: 'forbidden' });
 				assert.deepEqual(await manager.writePullRequest(retarget), { ok: false, reason: 'forbidden' });
+				current = targets[0];
+				assert.deepEqual(await manager.writePullRequest(updateBranch), { ok: false, reason: 'blocked' });
 				current = targets[1];
 				assert.deepEqual(await manager.writePullRequest(retarget), { ok: false, reason: 'blocked' });
 				assert.deepEqual(await manager.writePullRequest(updateBranch), { ok: false, reason: 'blocked' });
