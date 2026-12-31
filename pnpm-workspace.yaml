@@ -55,8 +55,7 @@ catalog:
     tsx: 4.23.13
     # 7.x is the native port: it ships `tsc` only — no `typescript.js` API and no `tsserver.js`. The
     # editor therefore uses VS Code's bundled TypeScript (hence no `js/ts.tsdk.path` in
-    # .vscode/settings.json), and @custom-elements-manifest/analyzer keeps its own 5.4.x for the
-    # compiler API it needs.
+    # .vscode/settings.json).
     typescript: 7.0.2
     # scripts/generateTelemetryDocs.mjs drives the compiler API to expand telemetry types into docs/telemetry-events.md.
     # 7.0 exposes no compiler API, so this pins the 7.1 beta for its `sync` API — far faster than the 6.x JS compiler
@@ -141,6 +140,10 @@ minimumReleaseAgeExclude:
     - '@typescript/typescript-win32-arm64@7.1.0-beta'
     - '@typescript/typescript-win32-x64@7.1.0-beta'
     - typescript@7.1.0-beta
+    - '@wc-toolkit/cem-generator@1.2.1'
+    - '@wc-toolkit/cem-generator-cli@1.0.5'
+    - '@wc-toolkit/cem-generator-lit@2.0.1'
+    - '@wc-toolkit/cem-generator-utils@1.0.1'
 
 overrides:
     '@opentelemetry/core@<2.8.0': ^2.8.0

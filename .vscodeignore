@@ -45,10 +45,10 @@ CLAUDE.md
 CODE_OF_CONDUCT.md
 CONTRIBUTING.md
 DESIGN.md
+cem-generator.config.mjs
 contributions.json
 contributions.schema.json
 custom-elements.json
-custom-elements-manifest.config.mjs
 pnpm-lock.yaml
 pnpm-workspace.yaml
 README.pre.md
