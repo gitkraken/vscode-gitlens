@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.117.0] - 2027-01-01
+
 ### Added
 
 - Adds GitHub.com pull request Projects v2 membership, Status and field reads and writes, with canonical pull request and project item checks before dispatch and independent verification afterward ([#6838](https://github.com/gitkraken/vscode-gitlens/issues/6838))
@@ -2109,7 +2111,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.116.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.117.0...core
+[0.117.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.116.0..releases/core/v0.117.0
 [0.116.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.115.0..releases/core/v0.116.0
 [0.115.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.114.0..releases/core/v0.115.0
 [0.114.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.113.0..releases/core/v0.114.0
