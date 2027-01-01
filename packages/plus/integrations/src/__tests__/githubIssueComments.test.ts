@@ -1,5 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
+import { isCancellationError } from '@gitlens/utils/cancellation.js';
 import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
 import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
 import type { IssueCommentWriteOptions } from '../index.js';
@@ -930,6 +931,60 @@ const enterprise = {
 };
 
 suite('IntegrationManager GitHub Enterprise issue comments', () => {
+	test('shares the first integration and its selected connection proof across concurrent lookups', async () => {
+		const ctx = await setup(enterpriseOrigin);
+		try {
+			const [explicit, configured] = await Promise.all([
+				ctx.manager.get(enterprise.providerId, enterpriseOrigin),
+				ctx.manager.get(enterprise.providerId),
+			]);
+			assert.ok(explicit);
+			assert.strictEqual(configured, explicit);
+
+			const edit = { ...enterprise, issue: issue, action: 'edit', commentId: 'IC_1', body: 'Approved' } as const;
+			const [first, second] = await Promise.all([
+				ctx.manager.prepareIssueComment(edit),
+				ctx.manager.prepareIssueComment(edit),
+			]);
+			assert.ok(first.ok && first.action === 'edit');
+			assert.ok(second.ok && second.action === 'edit');
+			assert.equal(second.connectionProof, first.connectionProof);
+
+			for (const plan of [first, second]) {
+				const read = await ctx.manager.getIssueComment({
+					...enterprise,
+					issue: issue,
+					commentId: 'IC_1',
+					expectedConnectionProof: plan.connectionProof,
+				});
+				assert.ok(read.ok && read.comment?.nodeId === 'IC_1');
+			}
+
+			const updated = await ctx.manager.writeIssueComment({
+				...enterprise,
+				...first.plan,
+				expectedConnectionProof: first.connectionProof,
+			});
+			assert.ok(updated.ok && updated.action === 'edit' && updated.comment.body === edit.body);
+			assert.equal(ctx.writes.length, 1);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	for (const domain of [enterpriseOrigin, undefined]) {
+		test(`cancels the first ${domain == null ? 'configured' : 'explicit'} lookup when the manager is disposed`, async () => {
+			const ctx = await setup(enterpriseOrigin);
+			try {
+				const pending = ctx.manager.get(enterprise.providerId, domain);
+				ctx.manager.dispose();
+				await assert.rejects(pending, isCancellationError);
+			} finally {
+				ctx.dispose();
+			}
+		});
+	}
+
 	test('requires the selected viewer login before reading issue comments', async () => {
 		const ctx = await setup(enterpriseOrigin);
 		try {
