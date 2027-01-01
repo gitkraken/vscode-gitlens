@@ -1,4 +1,8 @@
-import type { GitHubIssueRelationshipOptions } from '@gitkraken/provider-apis/providers';
+import type {
+	GitHubIssueRelationshipOptions,
+	GitHubPrepareIssueCommentResult,
+	GitHubPreparePullRequestCommentResult,
+} from '@gitkraken/provider-apis/providers';
 import { aliasedQueryChunkSize } from '@gitlens/git-github/api/aliasedQuery.js';
 import type { GitHubApi } from '@gitlens/git-github/api/github.js';
 import type { ReadIssueClone } from '@gitlens/git-github/api/issueClone.js';
@@ -242,6 +246,7 @@ import type { ProvidersApi } from './providersApi.js';
 import { providerFanOutConcurrency, resolveBranchPullRequests } from './utils/providerPaging.js';
 
 type GitHubPullRequestFacetCursor = Record<string, string>;
+type CommentPreparation = GitHubPrepareIssueCommentResult | GitHubPreparePullRequestCommentResult;
 type ViewerIssueResult =
 	| IssueNotificationsResult
 	| IssueNotificationPrepareResult
@@ -519,16 +524,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			isHostSessionCurrent,
 			captureCurrency,
 			async (api, credentials, proof) => {
-				const result = await api.prepareIssueComment(options, credentials);
-				if (
-					this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise &&
-					result.ok &&
-					result.action === 'edit' &&
-					(!result.comment.viewerDidAuthor || !result.comment.viewerCanUpdate)
-				) {
-					return { ok: false, reason: 'forbidden', detail: 'not-permitted' };
-				}
-
+				const result = this.checkCommentAuthor(await api.prepareIssueComment(options, credentials));
 				return result.ok ? { ...result, connectionProof: proof } : result;
 			},
 		);
@@ -548,7 +544,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 				const write = () => api.writeIssueComment(options, credentials);
 				return this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && options.action === 'edit'
 					? this.writeOwnedComment(
-							api.getIssueComment({ ...options, commentId: options.comment.nodeId }, credentials),
+							api.prepareIssueComment({ ...options, commentId: options.comment.nodeId }, credentials),
 							write,
 						)
 					: write();
@@ -601,16 +597,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			isHostSessionCurrent,
 			captureCurrency,
 			async (api, credentials, proof) => {
-				const result = await api.preparePullRequestComment(options, credentials);
-				if (
-					this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise &&
-					result.ok &&
-					result.action === 'edit' &&
-					(!result.comment.viewerDidAuthor || !result.comment.viewerCanUpdate)
-				) {
-					return { ok: false, reason: 'forbidden', detail: 'not-permitted' };
-				}
-
+				const result = this.checkCommentAuthor(await api.preparePullRequestComment(options, credentials));
 				return result.ok ? { ...result, connectionProof: proof } : result;
 			},
 		);
@@ -630,7 +617,10 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 				const write = () => api.writePullRequestComment(options, credentials);
 				return this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && options.action === 'edit'
 					? this.writeOwnedComment(
-							api.getPullRequestComment({ ...options, commentId: options.comment.nodeId }, credentials),
+							api.preparePullRequestComment(
+								{ ...options, commentId: options.comment.nodeId },
+								credentials,
+							),
 							write,
 						)
 					: write();
@@ -638,21 +628,25 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		);
 	}
 
-	private async writeOwnedComment<T extends IssueCommentWriteResult | PullRequestCommentWriteResult>(
-		read: Promise<
-			{ ok: true; comment: { viewerDidAuthor: boolean; viewerCanUpdate: boolean } | null } | IssueCommentFailure
-		>,
-		write: () => Promise<T>,
-	): Promise<T | IssueCommentFailure> {
-		const result = await read.catch((ex: unknown) => issueWriteFailure(ex));
-		const notSent = { mutationDispatched: false, outcome: 'not-sent' } as const;
-		if (!result.ok) return { ...result, ...notSent };
-		if (result.comment == null) return { ok: false, reason: 'not-found', ...notSent };
-		if (!result.comment.viewerDidAuthor || !result.comment.viewerCanUpdate) {
-			return { ok: false, reason: 'forbidden', detail: 'not-permitted', ...notSent };
+	private checkCommentAuthor<T extends CommentPreparation>(result: T): T | IssueCommentFailure {
+		if (
+			this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise &&
+			result.ok &&
+			result.action === 'edit' &&
+			!result.comment.viewerDidAuthor
+		) {
+			return { ok: false, reason: 'forbidden', detail: 'not-permitted' };
 		}
 
-		return write();
+		return result;
+	}
+
+	private async writeOwnedComment<T extends IssueCommentWriteResult | PullRequestCommentWriteResult>(
+		prepare: Promise<CommentPreparation>,
+		write: () => Promise<T>,
+	): Promise<T | IssueCommentFailure> {
+		const result = this.checkCommentAuthor(await prepare.catch((ex: unknown) => issueWriteFailure(ex)));
+		return result.ok ? write() : { ...result, mutationDispatched: false, outcome: 'not-sent' };
 	}
 
 	protected async getIssueSession(
@@ -745,10 +739,14 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 				result = { ok: false, reason: viewerFailure, ...notSent };
 			} else if ((expectedLogin === undefined || (await isSessionCurrent())) && isCurrent()) {
 				sdkStarted = true;
+				const requestMutation =
+					this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise
+						? providers.githubEnterpriseCommentMutation
+						: providers.githubRelationshipMutation;
 				result = await run(
 					providers.githubRelationships,
 					{
-						requestMutation: write ? providers.githubRelationshipMutation : undefined,
+						requestMutation: write ? requestMutation : undefined,
 						token: token,
 						baseUrl: baseUrl,
 						isSessionCurrent: isSessionCurrent,

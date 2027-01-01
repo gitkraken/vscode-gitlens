@@ -46,7 +46,7 @@ function createState(url: string) {
 			viewerDidAuthor: true,
 			viewerCanUpdate: true,
 			viewerCanDelete: true,
-			viewerCannotUpdateReasons: [],
+			viewerCannotUpdateReasons: [] as string[],
 		},
 		deleted: false,
 		mine: new Set<string>(),

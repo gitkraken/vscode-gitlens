@@ -177,6 +177,71 @@ suite('IntegrationManager GitHub Enterprise pull request conversation comments',
 		}
 	});
 
+	test('checks authorship at preparation and dispatch, then confirms an authorized edit', async () => {
+		const ctx = await createConversationFixture(origin);
+		try {
+			const request = { ...scope, action: 'edit', commentId: 'IC1', body: 'Edited' } as const;
+			const forbidden = { ok: false, reason: 'forbidden', detail: 'not-permitted' };
+			ctx.state.comment.viewerDidAuthor = false;
+			assert.deepEqual(await ctx.manager.preparePullRequestComment(request), forbidden);
+			ctx.state.comment.viewerDidAuthor = true;
+			const prepared = await ctx.manager.preparePullRequestComment(request);
+			assert.ok(prepared.ok && prepared.action === 'edit');
+			const write = { ...scope, ...prepared.plan, expectedConnectionProof: prepared.connectionProof };
+			ctx.state.comment.viewerDidAuthor = false;
+			assert.deepEqual(await ctx.manager.writePullRequestComment(write), {
+				...forbidden,
+				mutationDispatched: false,
+				outcome: 'not-sent',
+			});
+			assert.deepEqual(ctx.writes, []);
+
+			ctx.state.comment.viewerDidAuthor = true;
+			const result = await ctx.manager.writePullRequestComment(write);
+			assert.ok(result.ok && result.action === 'edit' && result.comment.body === 'Edited');
+			assert.deepEqual(ctx.writes, [{ issueCommentId: 'IC1', body: 'Edited' }]);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('returns the provider’s refusal reason when an approved edit loses its permission or target', async () => {
+		const ctx = await createConversationFixture(origin);
+		try {
+			const prepared = await ctx.manager.preparePullRequestComment({
+				...scope,
+				action: 'edit',
+				commentId: 'IC1',
+				body: 'Edited',
+			});
+			assert.ok(prepared.ok && prepared.action === 'edit');
+			const write = { ...scope, ...prepared.plan, expectedConnectionProof: prepared.connectionProof };
+			const notSent = { ok: false, mutationDispatched: false, outcome: 'not-sent' };
+			ctx.state.comment.viewerCanUpdate = false;
+			for (const [providerReason, detail] of [
+				['LOCKED', 'locked'],
+				['ARCHIVED', 'archived'],
+			]) {
+				ctx.state.comment.viewerCannotUpdateReasons = [providerReason];
+				assert.deepEqual(await ctx.manager.writePullRequestComment(write), {
+					...notSent,
+					reason: 'forbidden',
+					detail: detail,
+				});
+			}
+
+			ctx.state.deleted = true;
+			assert.deepEqual(await ctx.manager.writePullRequestComment(write), {
+				...notSent,
+				reason: 'not-found',
+				detail: 'comment-not-found',
+			});
+			assert.deepEqual(ctx.writes, []);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
 	test('reports an unconfirmed outcome after one mutation when read-back fails', async () => {
 		const ctx = await createConversationFixture(origin);
 		try {

@@ -992,6 +992,50 @@ suite('IntegrationManager GitHub Enterprise issue comments', () => {
 		}
 	});
 
+	for (const [status, action, storedId] of [
+		[401, { action: 'edit', commentId: 'IC_1' }, 'IC_1'],
+		[429, { action: 'create' }, 'IC_new'],
+	] as const) {
+		for (const contentType of [undefined, 'text/plain', 'text/html', null]) {
+			const bodyType = contentType ?? (contentType === null ? 'an empty body' : 'no content type');
+			test(`keeps an applied ${action.action} unconfirmed after HTTP ${status} with ${bodyType}`, async () => {
+				const ctx = await setup(enterpriseOrigin);
+				try {
+					const prepared = await ctx.manager.prepareIssueComment({
+						...enterprise,
+						...action,
+						issue: issue,
+						body: 'Applied before the error',
+					});
+					assert.ok(prepared.ok && prepared.action === action.action);
+					const apply = ctx.runtime.http.fetchMutation;
+					assert.ok(apply);
+					ctx.runtime.http.fetchMutation = async (...args) => {
+						const applied = await apply(...args);
+						const body = await applied.arrayBuffer();
+						const headers = contentType == null ? undefined : { 'content-type': contentType };
+						return new Response(contentType === null ? null : body, { status: status, headers: headers });
+					};
+
+					const result = await ctx.manager.writeIssueComment({
+						...enterprise,
+						...prepared.plan,
+						expectedConnectionProof: prepared.connectionProof,
+					});
+					assert.deepEqual(result, {
+						ok: false,
+						reason: status === 401 ? 'no-connection' : 'rate-limit',
+						outcome: 'unconfirmed',
+					});
+					assert.equal(ctx.comments.get(storedId)?.body, 'Applied before the error');
+					assert.equal(ctx.writes.length, 1);
+				} finally {
+					ctx.dispose();
+				}
+			});
+		}
+	}
+
 	test('invalidates an approved delete when the stored credential is replaced', async () => {
 		const ctx = await setup(enterpriseOrigin);
 		try {
