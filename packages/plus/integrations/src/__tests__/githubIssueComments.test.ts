@@ -992,13 +992,20 @@ suite('IntegrationManager GitHub Enterprise issue comments', () => {
 		}
 	});
 
-	for (const [status, action, storedId] of [
-		[401, { action: 'edit', commentId: 'IC_1' }, 'IC_1'],
-		[429, { action: 'create' }, 'IC_new'],
+	for (const [status, header] of [
+		[401, undefined],
+		[401, ['x-ausername', 'viewer']],
+		[401, ['www-authenticate', 'Bearer error="insufficient_scope"']],
+		[429, undefined],
 	] as const) {
-		for (const contentType of [undefined, 'text/plain', 'text/html', null]) {
+		const action =
+			status === 401 ? ({ action: 'edit', commentId: 'IC_1' } as const) : ({ action: 'create' } as const);
+		const storedId = action.action === 'edit' ? 'IC_1' : 'IC_new';
+		const contentTypes = header == null ? [undefined, 'text/plain', 'text/html', null] : [null];
+		for (const contentType of contentTypes) {
 			const bodyType = contentType ?? (contentType === null ? 'an empty body' : 'no content type');
-			test(`keeps an applied ${action.action} unconfirmed after HTTP ${status} with ${bodyType}`, async () => {
+			const headerLabel = header == null ? '' : ` and ${header[0]}`;
+			test(`keeps an applied ${action.action} unconfirmed after HTTP ${status} with ${bodyType}${headerLabel}`, async () => {
 				const ctx = await setup(enterpriseOrigin);
 				try {
 					const prepared = await ctx.manager.prepareIssueComment({
@@ -1013,7 +1020,13 @@ suite('IntegrationManager GitHub Enterprise issue comments', () => {
 					ctx.runtime.http.fetchMutation = async (...args) => {
 						const applied = await apply(...args);
 						const body = await applied.arrayBuffer();
-						const headers = contentType == null ? undefined : { 'content-type': contentType };
+						const headers = new Headers();
+						if (header != null) {
+							headers.set(header[0], header[1]);
+						}
+						if (contentType != null) {
+							headers.set('content-type', contentType);
+						}
 						return new Response(contentType === null ? null : body, { status: status, headers: headers });
 					};
 
