@@ -32,12 +32,12 @@ function without(value: object, key: string): Record<string, unknown> {
 
 type Stored = { id: string; databaseId: string; body: string; lastEditedAt: string | null; issueId: string };
 
-function node(comment: Stored, change: object = {}) {
+function node(comment: Stored, url: string, change: object = {}) {
 	return {
 		__typename: 'IssueComment',
 		id: comment.id,
 		fullDatabaseId: comment.databaseId,
-		url: `${subject.url}#issuecomment-${comment.databaseId}`,
+		url: `${url}#issuecomment-${comment.databaseId}`,
 		body: comment.body,
 		createdAt: '2026-01-01T00:00:00Z',
 		updatedAt: '2026-01-02T00:00:00Z',
@@ -62,21 +62,27 @@ function parse(init: RequestInit | undefined) {
 	return { ...message, viewer: viewer };
 }
 
-async function setup() {
+async function setup(origin?: string) {
+	const providerId = origin == null ? selected.providerId : GitSelfManagedHostIntegrationId.CloudGitHubEnterprise;
+	const domain = origin == null ? 'github.com' : new URL(origin).host;
+	const graph = origin == null ? 'https://api.github.com/graphql' : `${origin}/api/graphql`;
+	const restBase = origin == null ? 'https://api.github.com' : `${origin}/api/v3`;
+	const issueSubject = { ...subject, url: origin == null ? subject.url : `${origin}/Org/Planning/issues/7` };
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
 	for (const [id, token] of [
 		['primary', 'other'],
 		['selected', 'chosen'],
 	]) {
-		await configured.storeSession(selected.providerId, {
+		await configured.storeSession(providerId, {
 			id: id,
 			accessToken: token,
 			account: { id: id, label: id },
 			scopes: ['repo'],
 			cloud: true,
 			type: 'oauth',
-			domain: 'github.com',
+			domain: domain,
+			baseUrl: origin,
 		});
 	}
 
@@ -92,8 +98,12 @@ async function setup() {
 	const calls = { total: 0 };
 	runtime.http.fetch = async (url, init) => {
 		calls.total++;
+		if (origin != null) {
+			assert.equal(init?.redirect, 'error');
+		}
+
 		const target = String(url);
-		if (target.startsWith('https://api.github.com/repos/')) {
+		if (target.startsWith(`${restBase}/repos/`)) {
 			assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer chosen');
 			assert.equal(init?.redirect, 'error');
 			rest.push(target);
@@ -104,17 +114,17 @@ async function setup() {
 				: Response.json({ id: Number(found.databaseId), node_id: found.id });
 		}
 
-		assert.equal(target, 'https://api.github.com/graphql');
+		assert.equal(target, graph);
 		const message = parse(init);
 		reads.push(message);
 		if (message.viewer) return Response.json({ data: { viewer: { login: 'Viewer' } } });
 		if (message.query.startsWith('query GetIssueComments')) {
-			const nodes = [...comments.values()].filter(c => c.issueId === 'I_7').map(c => node(c));
+			const nodes = [...comments.values()].filter(c => c.issueId === 'I_7').map(c => node(c, issueSubject.url));
 			return Response.json({
 				data: {
 					repository: {
 						issue: {
-							...subject,
+							...issueSubject,
 							comments: {
 								totalCount: nodes.length,
 								nodes: nodes,
@@ -127,7 +137,7 @@ async function setup() {
 		}
 
 		if (message.query.startsWith('query GetIssueCommentTarget')) {
-			return Response.json({ data: { repository: { issue: subject } } });
+			return Response.json({ data: { repository: { issue: issueSubject } } });
 		}
 
 		assert.match(message.query, /^query GetIssueComment\(/);
@@ -135,17 +145,18 @@ async function setup() {
 		const stored = comments.get(id);
 		if (stored == null) {
 			return Response.json({
-				data: { repository: { issue: subject }, comment: null },
+				data: { repository: { issue: issueSubject }, comment: null },
 				errors: [{ type: 'NOT_FOUND', path: ['comment'], message: 'Could not resolve to a node' }],
 			});
 		}
 
 		return Response.json({
-			data: { repository: { issue: subject }, comment: node(stored, overrides.get(id)) },
+			data: { repository: { issue: issueSubject }, comment: node(stored, issueSubject.url, overrides.get(id)) },
 		});
 	};
-	runtime.http.fetchMutation = async (_url, init, intent) => {
+	runtime.http.fetchMutation = async (url, init, intent) => {
 		calls.total++;
+		assert.equal(String(url), graph);
 		const message = parse(init);
 		writes.push(message);
 		assert.equal(intent, 'mutation');
@@ -370,8 +381,15 @@ suite('IntegrationManager GitHub issue comments', () => {
 				...prep.plan,
 				expectedConnectionProof: prep.connectionProof,
 			};
+			const before = ctx.calls.total;
+			assert.deepEqual(
+				await ctx.manager.writeIssueComment({ ...input, installationOrigin: 'https://ghe.example.test' }),
+				{ ...notSent, reason: 'invalid-input' },
+			);
+			assert.equal(ctx.calls.total, before);
+
 			for (const [override, reason] of [
-				[{ providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise }, 'unsupported'],
+				[{ providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise }, 'invalid-input'],
 				[{ connectionId: 'primary' }, 'no-connection'],
 				[{ connectionId: 'missing' }, 'no-connection'],
 				[{ connectionId: '' }, 'invalid-input'],
@@ -477,7 +495,9 @@ suite('IntegrationManager GitHub issue comments', () => {
 					if (current || (typeof init?.body === 'string' && parse(init).viewer)) return read(url, init);
 					if (readBack === 'fails') throw new TypeError('fetch failed');
 
-					return Response.json({ data: { repository: { issue: subject }, comment: node(original) } });
+					return Response.json({
+						data: { repository: { issue: subject }, comment: node(original, subject.url) },
+					});
 				};
 			for (const readBack of ['fails', 'contradicts'] as const) {
 				ctx.comments.set('IC_1', { ...original });
@@ -896,6 +916,218 @@ suite('IntegrationManager GitHub issue comments', () => {
 			}
 
 			assert.ok(ctx.comments.has('IC_1'));
+		} finally {
+			ctx.dispose();
+		}
+	});
+});
+
+const enterpriseOrigin = 'https://ghe.example.test:8443';
+const enterprise = {
+	...selected,
+	providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
+	domain: enterpriseOrigin,
+};
+
+suite('IntegrationManager GitHub Enterprise issue comments', () => {
+	test('requires the selected viewer login before reading issue comments', async () => {
+		const ctx = await setup(enterpriseOrigin);
+		try {
+			const { providerId, connectionId, domain } = enterprise;
+			const target = { providerId: providerId, connectionId: connectionId, domain: domain, issue: issue };
+			assert.deepEqual(await ctx.manager.getIssueComments(target), invalid);
+			assert.deepEqual(await ctx.manager.getIssueComment({ ...target, commentId: 'IC_1' }), invalid);
+			assert.equal(ctx.calls.total, 0);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('pins origin, credential and viewer through preparation, dispatch and read-back', async () => {
+		const ctx = await setup(enterpriseOrigin);
+		try {
+			const page = await ctx.manager.getIssueComments({ ...enterprise, issue: issue });
+			assert.ok(page.ok);
+			const comment = await ctx.manager.getIssueComment({
+				...enterprise,
+				issue: issue,
+				databaseId: '9001',
+				expectedConnectionProof: page.connectionProof,
+			});
+			assert.ok(comment.ok && comment.comment?.viewerDidAuthor);
+			assert.equal(comment.comment.url, `${enterpriseOrigin}/Org/Planning/issues/7#issuecomment-9001`);
+			const prepared = await ctx.manager.prepareIssueComment({
+				...enterprise,
+				issue: issue,
+				action: 'edit',
+				commentId: comment.comment.nodeId,
+				body: 'Updated on GHES',
+			});
+			assert.ok(prepared.ok && prepared.action === 'edit');
+			assert.equal(prepared.plan.installationOrigin, enterpriseOrigin);
+			assert.equal(prepared.connectionProof, page.connectionProof);
+			const write = { ...enterprise, ...prepared.plan, expectedConnectionProof: prepared.connectionProof };
+			const calls = ctx.calls.total;
+			for (const options of [
+				{ ...write, domain: `${enterpriseOrigin}/` },
+				{ ...write, domain: 'https://github.com', installationOrigin: 'https://github.com' },
+				{ ...write, installationOrigin: undefined },
+				{ ...write, installationOrigin: 'https://another.example.test' },
+				{ ...write, expectedLogin: '' },
+			]) {
+				assert.deepEqual(await ctx.manager.writeIssueComment(options), { ...notSent, reason: 'invalid-input' });
+			}
+
+			for (const options of [
+				{ ...write, domain: 'https://ghe.example.test', installationOrigin: 'https://ghe.example.test' },
+				{ ...write, connectionId: 'primary' },
+				{ ...write, expectedConnectionProof: 'stale' },
+			]) {
+				assert.deepEqual(await ctx.manager.writeIssueComment(options), { ...notSent, reason: 'no-connection' });
+			}
+			assert.equal(ctx.calls.total, calls);
+
+			assert.deepEqual(await ctx.manager.writeIssueComment({ ...write, expectedLogin: 'different' }), {
+				...notSent,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await ctx.manager.writeIssueComment(write, () => false), {
+				...notSent,
+				reason: 'no-connection',
+			});
+			assert.equal(ctx.writes.length, 0);
+
+			const result = await ctx.manager.writeIssueComment(write);
+			assert.ok(result.ok && result.action === 'edit' && result.comment.body === 'Updated on GHES');
+			assert.equal(ctx.writes.length, 1);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	for (const [status, header] of [
+		[401, undefined],
+		[401, ['x-ausername', 'viewer']],
+		[401, ['www-authenticate', 'Bearer error="insufficient_scope"']],
+		[429, undefined],
+	] as const) {
+		const action =
+			status === 401 ? ({ action: 'edit', commentId: 'IC_1' } as const) : ({ action: 'create' } as const);
+		const storedId = action.action === 'edit' ? 'IC_1' : 'IC_new';
+		const contentTypes = header == null ? [undefined, 'text/plain', 'text/html', null] : [null];
+		for (const contentType of contentTypes) {
+			const bodyType = contentType ?? (contentType === null ? 'an empty body' : 'no content type');
+			const headerLabel = header == null ? '' : ` and ${header[0]}`;
+			test(`keeps an applied ${action.action} unconfirmed after HTTP ${status} with ${bodyType}${headerLabel}`, async () => {
+				const ctx = await setup(enterpriseOrigin);
+				try {
+					const prepared = await ctx.manager.prepareIssueComment({
+						...enterprise,
+						...action,
+						issue: issue,
+						body: 'Applied before the error',
+					});
+					assert.ok(prepared.ok && prepared.action === action.action);
+					const apply = ctx.runtime.http.fetchMutation;
+					assert.ok(apply);
+					ctx.runtime.http.fetchMutation = async (...args) => {
+						const applied = await apply(...args);
+						const body = await applied.arrayBuffer();
+						const headers = new Headers();
+						if (header != null) {
+							headers.set(header[0], header[1]);
+						}
+						if (contentType != null) {
+							headers.set('content-type', contentType);
+						}
+						return new Response(contentType === null ? null : body, { status: status, headers: headers });
+					};
+
+					const result = await ctx.manager.writeIssueComment({
+						...enterprise,
+						...prepared.plan,
+						expectedConnectionProof: prepared.connectionProof,
+					});
+					assert.deepEqual(result, {
+						ok: false,
+						reason: status === 401 ? 'no-connection' : 'rate-limit',
+						outcome: 'unconfirmed',
+					});
+					assert.equal(ctx.comments.get(storedId)?.body, 'Applied before the error');
+					assert.equal(ctx.writes.length, 1);
+				} finally {
+					ctx.dispose();
+				}
+			});
+		}
+	}
+
+	test('invalidates an approved delete when the stored credential is replaced', async () => {
+		const ctx = await setup(enterpriseOrigin);
+		try {
+			const prepared = await ctx.manager.prepareIssueComment({
+				...enterprise,
+				issue: issue,
+				action: 'delete',
+				commentId: 'IC_1',
+			});
+			assert.ok(prepared.ok && prepared.action === 'delete');
+			await ctx.configured.storeSession(enterprise.providerId, {
+				id: enterprise.connectionId,
+				accessToken: 'replacement',
+				account: { id: enterprise.connectionId, label: enterprise.connectionId },
+				scopes: ['repo'],
+				cloud: true,
+				type: 'oauth',
+				domain: new URL(enterpriseOrigin).host,
+				baseUrl: enterpriseOrigin,
+			});
+			const before = ctx.calls.total;
+			assert.deepEqual(
+				await ctx.manager.writeIssueComment({
+					...enterprise,
+					...prepared.plan,
+					expectedConnectionProof: prepared.connectionProof,
+				}),
+				{ ...notSent, reason: 'no-connection' },
+			);
+			assert.equal(ctx.calls.total, before);
+			assert.equal(ctx.writes.length, 0);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('checks authorship and comment identity before a write', async () => {
+		const ctx = await setup(enterpriseOrigin);
+		try {
+			const edit = { ...enterprise, issue: issue, action: 'edit', commentId: 'IC_1', body: 'Approved' } as const;
+			ctx.overrides.set('IC_1', { viewerDidAuthor: false });
+			const editAnotherAuthor = await ctx.manager.prepareIssueComment(edit);
+			assert.ok(!editAnotherAuthor.ok && editAnotherAuthor.reason === 'forbidden');
+			ctx.overrides.clear();
+			const editPlan = await ctx.manager.prepareIssueComment(edit);
+			assert.ok(editPlan.ok && editPlan.action === 'edit');
+			ctx.overrides.set('IC_1', { viewerDidAuthor: false });
+			const editRefused = await ctx.manager.writeIssueComment({
+				...enterprise,
+				...editPlan.plan,
+				expectedConnectionProof: editPlan.connectionProof,
+			});
+			assert.deepEqual(editRefused, { ...notSent, reason: 'forbidden', detail: 'not-permitted' });
+			ctx.overrides.clear();
+
+			const anotherIssue = await ctx.manager.prepareIssueComment({ ...edit, commentId: 'IC_other' });
+			assert.ok(!anotherIssue.ok && anotherIssue.detail === 'comment-mismatch');
+			const prepared = await ctx.manager.prepareIssueComment({ ...edit, action: 'delete' });
+			assert.ok(prepared.ok && prepared.action === 'delete');
+			const write = { ...enterprise, ...prepared.plan, expectedConnectionProof: prepared.connectionProof };
+			const stored = ctx.comments.get('IC_1');
+			assert.ok(stored);
+			stored.lastEditedAt = '2026-03-01T00:00:00Z';
+			const stale = await ctx.manager.writeIssueComment(write);
+			assert.ok(!stale.ok && stale.detail === 'comment-changed' && stale.mutationDispatched === false);
+			assert.equal(ctx.writes.length, 0);
 		} finally {
 			ctx.dispose();
 		}

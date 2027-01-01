@@ -1031,9 +1031,8 @@ change or manager restart invalidates it.
 ### GitHub.com issue comments
 
 Use the GitHub.com provider and an explicit `connectionId` for all four calls. Pass `expectedLogin` to check
-the selected viewer. Both preparation and execution require it. GitHub Enterprise Server is unsupported. A
-malformed request, such as a missing issue, comment reference or `body`, answers `invalid-input` before Core
-contacts GitHub.
+the selected viewer. Both preparation and execution require it. A malformed request, such as a missing issue, comment
+reference or `body`, answers `invalid-input` before Core contacts GitHub.
 
 - `getIssueComments` takes an `issue` with `owner`, `repo` and `number`. A successful page includes the issue,
   `issueRepositoryId`, `comments` oldest first, `totalCount`, `pageInfo` and an opaque `connectionProof`. For the
@@ -1078,7 +1077,7 @@ review comments are out of scope.
 Select the GitHub.com provider and an explicit `connectionId`. Identify the `pullRequest` by `owner`, `repo`,
 `number` and optional `expectedNodeId`. Supply `expectedLogin` to check the selected account on reads.
 Preparation and writes require it. Pass the host selection guard and currency callback as arguments two and
-three. GitHub Enterprise Server is unsupported. Keep diff and review comments on the review flow.
+three. Keep diff and review comments on the review flow.
 
 - `getPullRequestComments` returns the canonical pull request, `repositoryId`, general comments oldest first,
   `totalCount`, `pageInfo` and an opaque `connectionProof`. For the next page, pass `pageInfo.endCursor` as
@@ -1096,6 +1095,19 @@ three. GitHub Enterprise Server is unsupported. Keep diff and review comments on
 Keep proofs private in host memory. After at most one mutation, a fresh read checks the new comment's body
 and authorship, the edited text or the deletion. Inspect an `unconfirmed` result before taking further action.
 Never retry automatically, since a second creation could post twice.
+
+### GitHub Enterprise Server conversation comments
+
+The eight issue and pull request comment methods above also accept `CloudGitHubEnterprise`. Pass `domain` as the
+exact installation origin, including its scheme and any non-default port, plus an explicit `connectionId` and
+`expectedLogin`. All eight calls check the selected login on that installation. For a write, spread the approved
+`plan` unchanged, preserving its `installationOrigin`, and supply the same `domain`, `connectionId`, `expectedLogin`
+and `expectedConnectionProof`. Pass the host selection guard and currency callback in the same positions as for
+GitHub.com.
+
+An edit requires both `viewerDidAuthor` and `viewerCanUpdate`. Permanent deletion requires `viewerCanDelete`.
+Confirmed results follow a separate provider read on the selected installation. Reconcile an `unconfirmed` write
+with a fresh read before taking further action. Review comments, reactions and moderation use their own APIs.
 
 ### GitHub.com issue artifacts
 

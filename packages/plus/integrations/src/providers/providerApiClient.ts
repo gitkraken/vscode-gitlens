@@ -9,10 +9,12 @@ import {
 	UnexpectedHtmlResponseError,
 } from './providerErrors.js';
 
+type GraphQLErrorBody = boolean | 'required';
+
 export function createProviderApiRequest(
 	http: Pick<HttpProvider, 'fetch' | 'fetchMutation'>,
 	userAgent?: string,
-	parseGraphQLErrorBody = false,
+	parseGraphQLErrorBody: GraphQLErrorBody = false,
 ): ProviderRequestFunction {
 	return async <T>(
 		{ url, ...options }: ProviderRequestOptions,
@@ -44,7 +46,7 @@ export async function parseFetchResponseForApi<T>(
 	response: Response,
 	sentCredential?: () => boolean,
 	requestUrl = response.url,
-	parseGraphQLErrorBody = false,
+	parseGraphQLErrorBody: GraphQLErrorBody = false,
 ): Promise<ProviderRequestResponse<T>> {
 	const contentType = (response.headers.get('content-type') || '').toLowerCase();
 
@@ -100,9 +102,11 @@ export async function parseFetchResponseForApi<T>(
 			/\binsufficient[_ -]scope\b|scope does not match|does not have (?:the )?required scope/i.test(
 				response.headers.get('www-authenticate') ?? '',
 			);
+		const hasFailureHeaders =
+			(value != null || insufficientScope) && (response.status !== 401 || parseGraphQLErrorBody !== 'required');
 		throw Object.assign(new Error(`(${response.status}) Unable to decode the provider response.`), {
 			statusCode: response.status,
-			...((value != null || insufficientScope) && {
+			...(hasFailureHeaders && {
 				response: {
 					status: response.status,
 					headers: {

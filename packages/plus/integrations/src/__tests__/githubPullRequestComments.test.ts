@@ -57,7 +57,7 @@ suite('IntegrationManager GitHub pull request conversation comments', () => {
 		assert.deepEqual(ctx.writes, [{ issueId: 'PR1', body: 'New' }, { issueCommentId: 'IC1' }]);
 	});
 
-	test('rejects invalid pages, references, bodies, plans and Enterprise before HTTP', async () => {
+	test('rejects invalid pages, references, bodies, plans and a missing Enterprise origin before HTTP', async () => {
 		const invalid = { ok: false, reason: 'invalid-input' };
 		assert.deepEqual(await ctx.manager.getPullRequestComments({ ...target, limit: 101 }), invalid);
 		assert.deepEqual(await ctx.manager.getPullRequestComment({ ...target, databaseId: '0' }), invalid);
@@ -75,7 +75,7 @@ suite('IntegrationManager GitHub pull request conversation comments', () => {
 				...target,
 				providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
 			}),
-			{ ok: false, reason: 'unsupported' },
+			invalid,
 		);
 		assert.equal(ctx.state.calls, 0);
 	});
@@ -128,5 +128,154 @@ suite('IntegrationManager GitHub pull request conversation comments', () => {
 		const result = await ctx.manager.writePullRequestComment(input);
 		assert.ok(!result.ok && result.outcome === 'unconfirmed');
 		assert.equal(ctx.writes.length, 1);
+	});
+});
+
+suite('IntegrationManager GitHub Enterprise pull request conversation comments', () => {
+	const origin = 'https://ghe.example.test:8443';
+	const scope = {
+		...target,
+		providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
+		domain: origin,
+	};
+
+	test('requires the selected viewer login before reading pull request comments', async () => {
+		const ctx = await createConversationFixture(origin);
+		try {
+			const { providerId, connectionId, domain, pullRequest } = scope;
+			const request = {
+				providerId: providerId,
+				connectionId: connectionId,
+				domain: domain,
+				pullRequest: pullRequest,
+			};
+			const invalid = { ok: false, reason: 'invalid-input' };
+			assert.deepEqual(await ctx.manager.getPullRequestComments(request), invalid);
+			assert.deepEqual(await ctx.manager.getPullRequestComment({ ...request, commentId: 'IC1' }), invalid);
+			assert.equal(ctx.state.calls, 0);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('confirms create and delete against the canonical PR and its ordinary comments', async () => {
+		const ctx = await createConversationFixture(origin);
+		try {
+			ctx.state.deleted = true;
+			const prepared = await ctx.manager.preparePullRequestComment({ ...scope, action: 'create', body: 'New' });
+			assert.ok(prepared.ok && prepared.action === 'create');
+			assert.equal(prepared.plan.installationOrigin, origin);
+			const create = { ...scope, ...prepared.plan, expectedConnectionProof: prepared.connectionProof };
+			ctx.state.prId = 'PR2';
+			const stale = await ctx.manager.writePullRequestComment(create);
+			assert.ok(!stale.ok && stale.reason === 'conflict' && stale.mutationDispatched === false);
+			assert.deepEqual(ctx.writes, []);
+			ctx.state.prId = 'PR1';
+			const created = await ctx.manager.writePullRequestComment(create);
+			assert.ok(created.ok && created.action === 'create' && created.comment.viewerDidAuthor);
+			assert.equal(created.comment.url, `${origin}/Org/App/pull/12#issuecomment-9001`);
+
+			const remove = { ...scope, action: 'delete', commentId: created.comment.nodeId } as const;
+			ctx.state.comment.__typename = 'PullRequestReviewComment';
+			const review = await ctx.manager.preparePullRequestComment(remove);
+			assert.ok(!review.ok && review.detail === 'not-issue-comment');
+			ctx.state.comment.__typename = 'IssueComment';
+			const preparedDelete = await ctx.manager.preparePullRequestComment(remove);
+			assert.ok(preparedDelete.ok && preparedDelete.action === 'delete');
+			const deleted = await ctx.manager.writePullRequestComment({
+				...scope,
+				...preparedDelete.plan,
+				expectedConnectionProof: preparedDelete.connectionProof,
+			});
+			assert.ok(deleted.ok && deleted.action === 'delete');
+			const read = await ctx.manager.getPullRequestComment({ ...scope, commentId: 'IC1' });
+			assert.ok(read.ok && read.comment === null);
+			assert.deepEqual(ctx.writes, [{ issueId: 'PR1', body: 'New' }, { issueCommentId: 'IC1' }]);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('checks authorship at preparation and dispatch, then confirms an authorized edit', async () => {
+		const ctx = await createConversationFixture(origin);
+		try {
+			const request = { ...scope, action: 'edit', commentId: 'IC1', body: 'Edited' } as const;
+			const forbidden = { ok: false, reason: 'forbidden', detail: 'not-permitted' };
+			ctx.state.comment.viewerDidAuthor = false;
+			assert.deepEqual(await ctx.manager.preparePullRequestComment(request), forbidden);
+			ctx.state.comment.viewerDidAuthor = true;
+			const prepared = await ctx.manager.preparePullRequestComment(request);
+			assert.ok(prepared.ok && prepared.action === 'edit');
+			const write = { ...scope, ...prepared.plan, expectedConnectionProof: prepared.connectionProof };
+			ctx.state.comment.viewerDidAuthor = false;
+			assert.deepEqual(await ctx.manager.writePullRequestComment(write), {
+				...forbidden,
+				mutationDispatched: false,
+				outcome: 'not-sent',
+			});
+			assert.deepEqual(ctx.writes, []);
+
+			ctx.state.comment.viewerDidAuthor = true;
+			const result = await ctx.manager.writePullRequestComment(write);
+			assert.ok(result.ok && result.action === 'edit' && result.comment.body === 'Edited');
+			assert.deepEqual(ctx.writes, [{ issueCommentId: 'IC1', body: 'Edited' }]);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('returns the provider’s refusal reason when an approved edit loses its permission or target', async () => {
+		const ctx = await createConversationFixture(origin);
+		try {
+			const prepared = await ctx.manager.preparePullRequestComment({
+				...scope,
+				action: 'edit',
+				commentId: 'IC1',
+				body: 'Edited',
+			});
+			assert.ok(prepared.ok && prepared.action === 'edit');
+			const write = { ...scope, ...prepared.plan, expectedConnectionProof: prepared.connectionProof };
+			const notSent = { ok: false, mutationDispatched: false, outcome: 'not-sent' };
+			ctx.state.comment.viewerCanUpdate = false;
+			for (const [providerReason, detail] of [
+				['LOCKED', 'locked'],
+				['ARCHIVED', 'archived'],
+			]) {
+				ctx.state.comment.viewerCannotUpdateReasons = [providerReason];
+				assert.deepEqual(await ctx.manager.writePullRequestComment(write), {
+					...notSent,
+					reason: 'forbidden',
+					detail: detail,
+				});
+			}
+
+			ctx.state.deleted = true;
+			assert.deepEqual(await ctx.manager.writePullRequestComment(write), {
+				...notSent,
+				reason: 'not-found',
+				detail: 'comment-not-found',
+			});
+			assert.deepEqual(ctx.writes, []);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('reports an unconfirmed outcome after one mutation when read-back fails', async () => {
+		const ctx = await createConversationFixture(origin);
+		try {
+			const prepared = await ctx.manager.preparePullRequestComment({ ...scope, action: 'create', body: 'New' });
+			assert.ok(prepared.ok && prepared.action === 'create');
+			ctx.state.failReadback = true;
+			const result = await ctx.manager.writePullRequestComment({
+				...scope,
+				...prepared.plan,
+				expectedConnectionProof: prepared.connectionProof,
+			});
+			assert.ok(!result.ok && result.outcome === 'unconfirmed');
+			assert.equal(ctx.writes.length, 1);
+		} finally {
+			ctx.dispose();
+		}
 	});
 });

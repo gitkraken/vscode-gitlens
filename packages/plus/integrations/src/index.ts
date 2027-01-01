@@ -382,6 +382,7 @@ export type {
 	IssueCommentPrepareOptions,
 	IssueCommentPrepareResult,
 	IssueCommentResult,
+	IssueCommentsOptions,
 	IssueCommentsResult,
 	IssueCommentWriteOptions,
 	IssueCommentWriteResult,
