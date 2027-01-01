@@ -848,38 +848,27 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 					break;
 				}
 
-				case GitSelfManagedHostIntegrationId.CloudGitHubEnterprise:
+				case GitSelfManagedHostIntegrationId.CloudGitHubEnterprise: {
 					if (domain == null) {
-						integration = this.findCachedById(id);
-						// return immediately in order to not to cache it after the "switch" block:
-						if (integration != null) return integration;
+						const existing = this.findCachedById(id);
+						if (existing != null) return existing;
 
-						const configured = this.getConfigured(GitSelfManagedHostIntegrationId.CloudGitHubEnterprise);
-						if (configured.length) {
-							const { domain: configuredDomain } = configured.find(c => c.primary) ?? configured[0];
-							if (configuredDomain == null) throw new Error(`Domain is required for '${id}' integration`);
+						const configured = this.getConfigured(id);
+						if (!configured.length) return undefined;
 
-							integration = new (
-								await import(/* webpackChunkName: "integrations" */ './providers/github.js')
-							).GitHubEnterpriseIntegration(
-								this.ctx,
-								this.authenticationService,
-								this.getProvidersApi.bind(this),
-								this._onDidChangeIntegrationConnection,
-								configuredDomain,
-							);
-
-							// assign domain because it's part of caching key:
-							domain = configuredDomain;
-							break;
-						}
-
-						return undefined;
+						domain = (configured.find(c => c.primary) ?? configured[0]).domain;
+						if (domain == null) throw new Error(`Domain is required for '${id}' integration`);
 					}
 
-					integration = new (
-						await import(/* webpackChunkName: "integrations" */ './providers/github.js')
-					).GitHubEnterpriseIntegration(
+					const { GitHubEnterpriseIntegration } = await import(
+						/* webpackChunkName: "integrations" */ './providers/github.js'
+					);
+					if (this._disposed) throw new CancellationError();
+
+					const cached = this.getCached(id, domain);
+					if (cached != null) return cached;
+
+					integration = new GitHubEnterpriseIntegration(
 						this.ctx,
 						this.authenticationService,
 						this.getProvidersApi.bind(this),
@@ -887,6 +876,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 						domain,
 					);
 					break;
+				}
 
 				case GitCloudHostIntegrationId.GitLab:
 					integration = new (
