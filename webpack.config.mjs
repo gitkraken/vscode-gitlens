@@ -319,7 +319,8 @@ function getExtensionConfig(target, mode, env) {
 		mode: mode,
 		target: target,
 		devtool: mode === 'production' && !env.analyzeBundle ? false : 'cheap-module-source-map',
-		// KEEP: the webworker ships Core in one chunk. Apply bundle budgets only without DEBUG.
+		// KEEP: the webworker needs a larger budget than Node because it ships all of Core in one chunk.
+		// DEBUG builds are exempt because they retain code stripped from the shipped bundles.
 		performance: debug
 			? false
 			: {
