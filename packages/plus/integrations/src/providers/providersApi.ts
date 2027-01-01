@@ -408,6 +408,7 @@ export class ProvidersApi implements Disposable {
 	private readonly providers: Providers;
 	private readonly request: ProviderRequestFunction;
 	private readonly github: GitHub;
+	readonly githubRelationshipMutation: GitHubIssueRelationshipOptions['requestMutation'];
 	readonly githubRelationships: Pick<
 		GitHub,
 		| 'getIssueRelationships'
@@ -432,6 +433,9 @@ export class ProvidersApi implements Disposable {
 		| 'getIssueReactions'
 		| 'prepareIssueReaction'
 		| 'writeIssueReaction'
+		| 'getPullRequestNotification'
+		| 'preparePullRequestNotification'
+		| 'writePullRequestNotification'
 		| 'getIssueNotifications'
 		| 'prepareIssueNotification'
 		| 'writeIssueNotification'
@@ -461,61 +465,8 @@ export class ProvidersApi implements Disposable {
 		this.request = createProviderApiRequest(http, http.userAgent);
 		const providerApis = makeProviderAPIs({ request: this.request });
 		this.github = providerApis.github;
-		const mutationOptions = (options: GitHubIssueRelationshipOptions) =>
-			http.fetchMutation == null ? options : { ...options, requestMutation: this.request };
-		this.githubRelationships = {
-			getIssueRelationships: (input, options) => providerApis.github.getIssueRelationships(input, options),
-			writeIssueRelationship: (input, options) =>
-				providerApis.github.writeIssueRelationship(input, mutationOptions(options)),
-			getIssueLinks: (input, options) => providerApis.github.getIssueLinks(input, options),
-			writeIssueLink: (input, options) => providerApis.github.writeIssueLink(input, mutationOptions(options)),
-			getClosingReferences: (input, options) => providerApis.github.getClosingReferences(input, options),
-			writeClosingReference: (input, options) =>
-				providerApis.github.writeClosingReference(input, mutationOptions(options)),
-			getLinkedBranches: (input, options) => providerApis.github.getLinkedBranches(input, options),
-			prepareLinkedBranch: (input, options) => providerApis.github.prepareLinkedBranch(input, options),
-			writeLinkedBranch: (input, options) =>
-				providerApis.github.writeLinkedBranch(input, mutationOptions(options)),
-			getIssueParticipants: (input, options) => providerApis.github.getIssueParticipants(input, options),
-			getIssueActivity: (input, options) => providerApis.github.getIssueActivity(input, options),
-			getIssueComments: (input, options) => providerApis.github.getIssueComments(input, options),
-			getIssueComment: (input, options) => providerApis.github.getIssueComment(input, options),
-			prepareIssueComment: (input, options) => providerApis.github.prepareIssueComment(input, options),
-			writeIssueComment: (input, options) =>
-				providerApis.github.writeIssueComment(input, mutationOptions(options)),
-			getIssueArtifacts: (input, options) => providerApis.github.getIssueArtifacts(input, options),
-			getIssueArtifact: (input, options) => providerApis.github.getIssueArtifact(input, options),
-			prepareIssueArtifact: (input, options) => providerApis.github.prepareIssueArtifact(input, options),
-			writeIssueArtifact: (input, options) =>
-				providerApis.github.writeIssueArtifact(input, mutationOptions(options)),
-			getIssueReactions: (input, options) => providerApis.github.getIssueReactions(input, options),
-			prepareIssueReaction: (input, options) => providerApis.github.prepareIssueReaction(input, options),
-			writeIssueReaction: (input, options) =>
-				providerApis.github.writeIssueReaction(input, mutationOptions(options)),
-			getIssueNotifications: (input, options) => providerApis.github.getIssueNotifications(input, options),
-			prepareIssueNotification: (input, options) => providerApis.github.prepareIssueNotification(input, options),
-			writeIssueNotification: (input, options) =>
-				providerApis.github.writeIssueNotification(input, mutationOptions(options)),
-			getIssueCommentModeration: (input, options) =>
-				providerApis.github.getIssueCommentModeration(input, options),
-			prepareIssueCommentModeration: (input, options) =>
-				providerApis.github.prepareIssueCommentModeration(input, options),
-			writeIssueCommentModeration: (input, options) =>
-				providerApis.github.writeIssueCommentModeration(input, mutationOptions(options)),
-			getIssueConversation: (input, options) => providerApis.github.getIssueConversation(input, options),
-			prepareIssueConversation: (input, options) => providerApis.github.prepareIssueConversation(input, options),
-			writeIssueConversation: (input, options) =>
-				providerApis.github.writeIssueConversation(input, mutationOptions(options)),
-			getIssueTransfer: (input, options) => providerApis.github.getIssueTransfer(input, options),
-			prepareIssueTransfer: (input, options) => providerApis.github.prepareIssueTransfer(input, options),
-			writeIssueTransfer: (input, options) =>
-				providerApis.github.writeIssueTransfer(input, mutationOptions(options)),
-			resolveTransferredIssue: (input, options) => providerApis.github.resolveTransferredIssue(input, options),
-			getIssueSubscription: (input, options) => providerApis.github.getIssueSubscription(input, options),
-			prepareIssueSubscription: (input, options) => providerApis.github.prepareIssueSubscription(input, options),
-			writeIssueSubscription: (input, options) =>
-				providerApis.github.writeIssueSubscription(input, mutationOptions(options)),
-		};
+		this.githubRelationships = this.github;
+		this.githubRelationshipMutation = this.request;
 		this.azureRestApi = providerApis.azureDevOps;
 		this.azureServerDiscoveryApi = this.createAzureServerDiscoveryApi();
 		this.providers = {

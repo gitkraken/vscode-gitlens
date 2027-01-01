@@ -174,6 +174,12 @@ import type {
 	LinkedBranchPrepareResult,
 	LinkedBranchWriteOptions,
 	LinkedBranchWriteResult,
+	PullRequestNotificationOptions,
+	PullRequestNotificationPrepareOptions,
+	PullRequestNotificationPrepareResult,
+	PullRequestNotificationResult,
+	PullRequestNotificationWriteOptions,
+	PullRequestNotificationWriteResult,
 } from '../models/issueRelationships.js';
 import type {
 	IntegrationCacheDescriptor,
@@ -227,6 +233,9 @@ type ViewerIssueResult =
 	| IssueTransferResult
 	| IssueTransferPrepareResult
 	| IssueTransferWriteResult
+	| PullRequestNotificationResult
+	| PullRequestNotificationPrepareResult
+	| PullRequestNotificationWriteResult
 	| IssueSubscriptionResult
 	| IssueSubscriptionPrepareResult
 	| IssueSubscriptionWriteResult;
@@ -2719,6 +2728,42 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
+	getPullRequestNotification(
+		options: PullRequestNotificationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestNotificationResult> {
+		return this.withViewerIssueSession(options, false, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.getPullRequestNotification(options, credentials),
+		);
+	}
+
+	preparePullRequestNotification(
+		options: PullRequestNotificationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<PullRequestNotificationPrepareResult> {
+		return this.withViewerIssueSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => api.preparePullRequestNotification(options, credentials),
+			captureConnectionProof,
+		);
+	}
+
+	writePullRequestNotification(
+		options: PullRequestNotificationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestNotificationWriteResult> {
+		return this.withViewerIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writePullRequestNotification(options, credentials),
+		);
+	}
+
 	getIssueSubscription(
 		options: IssueSubscriptionOptions,
 		isHostSessionCurrent?: () => boolean,
@@ -2791,7 +2836,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 				: { ok: false, reason: 'unknown', outcome: 'unconfirmed' };
 		}
 
-		if (!unchanged && proof != null) {
+		if (!unchanged && proof != null && (!('status' in result) || result.status === 'ready')) {
 			captureConnectionProof?.(proof);
 		}
 		return result;
@@ -3042,7 +3087,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		let sdkStarted = false;
 		let result: T | IssueRelationshipFailure;
 		try {
-			const api = (await this.getProvidersApi()).githubRelationships;
+			const providers = await this.getProvidersApi();
 			if (!(await isSessionCurrent()) || !isCurrent()) return disconnected;
 
 			captureCurrency?.(isCurrent);
@@ -3056,8 +3101,9 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			} else if ((expectedLogin === undefined || (await isSessionCurrent())) && isCurrent()) {
 				sdkStarted = true;
 				result = await run(
-					api,
+					providers.githubRelationships,
 					{
+						requestMutation: write ? providers.githubRelationshipMutation : undefined,
 						token: token,
 						isSessionCurrent: isSessionCurrent,
 						isSessionCurrentNow: isCurrent,
