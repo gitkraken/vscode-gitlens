@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.120.0] - 2027-01-01
+
+### Added
+
+- Adds support for reading, creating, editing and deleting issue and pull request conversation comments on GitHub Enterprise Server using the selected installation and account ([#6848](https://github.com/gitkraken/vscode-gitlens/issues/6848))
+
 ## [0.119.0] - 2027-01-01
 
 ### Added
@@ -2129,7 +2135,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.119.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.120.0...core
+[0.120.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.119.0..releases/core/v0.120.0
 [0.119.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.118.1..releases/core/v0.119.0
 [0.118.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.118.0..releases/core/v0.118.1
 [0.118.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.117.0..releases/core/v0.118.0
