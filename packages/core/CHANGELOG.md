@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.119.0] - 2027-01-01
+
 ### Added
 
 - Adds GitHub.com pull request conversation comments, personal reactions and conversation locks, with permission checks before each change and a fresh read to verify it ([#6845](https://github.com/gitkraken/vscode-gitlens/issues/6845))
@@ -2127,7 +2129,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.118.1...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.119.0...core
+[0.119.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.118.1..releases/core/v0.119.0
 [0.118.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.118.0..releases/core/v0.118.1
 [0.118.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.117.0..releases/core/v0.118.0
 [0.117.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.116.0..releases/core/v0.117.0
