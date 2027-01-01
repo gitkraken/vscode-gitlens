@@ -57,7 +57,7 @@ suite('IntegrationManager GitHub pull request conversation comments', () => {
 		assert.deepEqual(ctx.writes, [{ issueId: 'PR1', body: 'New' }, { issueCommentId: 'IC1' }]);
 	});
 
-	test('rejects invalid pages, references, bodies, plans and Enterprise before HTTP', async () => {
+	test('rejects invalid pages, references, bodies, plans and a missing Enterprise origin before HTTP', async () => {
 		const invalid = { ok: false, reason: 'invalid-input' };
 		assert.deepEqual(await ctx.manager.getPullRequestComments({ ...target, limit: 101 }), invalid);
 		assert.deepEqual(await ctx.manager.getPullRequestComment({ ...target, databaseId: '0' }), invalid);
@@ -75,7 +75,7 @@ suite('IntegrationManager GitHub pull request conversation comments', () => {
 				...target,
 				providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
 			}),
-			{ ok: false, reason: 'unsupported' },
+			invalid,
 		);
 		assert.equal(ctx.state.calls, 0);
 	});
@@ -128,5 +128,70 @@ suite('IntegrationManager GitHub pull request conversation comments', () => {
 		const result = await ctx.manager.writePullRequestComment(input);
 		assert.ok(!result.ok && result.outcome === 'unconfirmed');
 		assert.equal(ctx.writes.length, 1);
+	});
+});
+
+suite('IntegrationManager GitHub Enterprise pull request conversation comments', () => {
+	const origin = 'https://ghe.example.test:8443';
+	const scope = {
+		...target,
+		providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
+		domain: origin,
+	};
+
+	test('confirms create and delete against the canonical PR and its ordinary comments', async () => {
+		const ctx = await createConversationFixture(origin);
+		try {
+			ctx.state.deleted = true;
+			const prepared = await ctx.manager.preparePullRequestComment({ ...scope, action: 'create', body: 'New' });
+			assert.ok(prepared.ok && prepared.action === 'create');
+			assert.equal(prepared.plan.installationOrigin, origin);
+			const create = { ...scope, ...prepared.plan, expectedConnectionProof: prepared.connectionProof };
+			ctx.state.prId = 'PR2';
+			const stale = await ctx.manager.writePullRequestComment(create);
+			assert.ok(!stale.ok && stale.reason === 'conflict' && stale.mutationDispatched === false);
+			assert.deepEqual(ctx.writes, []);
+			ctx.state.prId = 'PR1';
+			const created = await ctx.manager.writePullRequestComment(create);
+			assert.ok(created.ok && created.action === 'create' && created.comment.viewerDidAuthor);
+			assert.equal(created.comment.url, `${origin}/Org/App/pull/12#issuecomment-9001`);
+
+			const remove = { ...scope, action: 'delete', commentId: created.comment.nodeId } as const;
+			ctx.state.comment.__typename = 'PullRequestReviewComment';
+			const review = await ctx.manager.preparePullRequestComment(remove);
+			assert.ok(!review.ok && review.detail === 'not-issue-comment');
+			ctx.state.comment.__typename = 'IssueComment';
+			const preparedDelete = await ctx.manager.preparePullRequestComment(remove);
+			assert.ok(preparedDelete.ok && preparedDelete.action === 'delete');
+			const deleted = await ctx.manager.writePullRequestComment({
+				...scope,
+				...preparedDelete.plan,
+				expectedConnectionProof: preparedDelete.connectionProof,
+			});
+			assert.ok(deleted.ok && deleted.action === 'delete');
+			const read = await ctx.manager.getPullRequestComment({ ...scope, commentId: 'IC1' });
+			assert.ok(read.ok && read.comment === null);
+			assert.deepEqual(ctx.writes, [{ issueId: 'PR1', body: 'New' }, { issueCommentId: 'IC1' }]);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('reports an unconfirmed outcome after one mutation when read-back fails', async () => {
+		const ctx = await createConversationFixture(origin);
+		try {
+			const prepared = await ctx.manager.preparePullRequestComment({ ...scope, action: 'create', body: 'New' });
+			assert.ok(prepared.ok && prepared.action === 'create');
+			ctx.state.failReadback = true;
+			const result = await ctx.manager.writePullRequestComment({
+				...scope,
+				...prepared.plan,
+				expectedConnectionProof: prepared.connectionProof,
+			});
+			assert.ok(!result.ok && result.outcome === 'unconfirmed');
+			assert.equal(ctx.writes.length, 1);
+		} finally {
+			ctx.dispose();
+		}
 	});
 });

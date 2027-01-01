@@ -6,6 +6,7 @@ import type {
 	GitHubGetIssueArtifactInput,
 	GitHubGetIssueArtifactsInput,
 	GitHubGetIssueCommentInput,
+	GitHubGetIssueCommentsInput,
 	GitHubGetIssueConversationInput,
 	GitHubGetIssueLinksInput,
 	GitHubGetIssueNotificationsInput,
@@ -206,22 +207,27 @@ export type IssueActivityResult =
 	| (Extract<GitHubIssueActivityResult, { ok: true }> & { connectionProof: string })
 	| IssueRelationshipFailure;
 
+export type GitHubCommentConnection = IssueRelationshipConnection & {
+	domain?: string;
+};
+
+export type IssueCommentsOptions = GitHubCommentConnection & GitHubGetIssueCommentsInput;
 export type IssueCommentReceipt = GitHubIssueCommentReceipt;
 export type IssueCommentPin = GitHubIssueCommentPin;
 export type IssueCommentFailure = GitHubIssueCommentFailure;
 export type IssueCommentsResult =
 	| (Extract<GitHubIssueCommentsResult, { ok: true }> & { connectionProof: string })
 	| IssueCommentFailure;
-export type IssueCommentOptions = IssueRelationshipConnection & GitHubGetIssueCommentInput;
+export type IssueCommentOptions = GitHubCommentConnection & GitHubGetIssueCommentInput;
 export type IssueCommentResult =
 	| (Extract<GitHubIssueCommentResult, { ok: true }> & { connectionProof: string })
 	| IssueCommentFailure;
-export type IssueCommentPrepareOptions = IssueRelationshipConnection &
+export type IssueCommentPrepareOptions = GitHubCommentConnection &
 	GitHubPrepareIssueCommentInput & { expectedLogin: string };
 export type IssueCommentPrepareResult =
 	| (Extract<GitHubPrepareIssueCommentResult, { ok: true }> & { connectionProof: string })
 	| IssueCommentFailure;
-export type IssueCommentWriteOptions = IssueRelationshipConnection &
+export type IssueCommentWriteOptions = GitHubCommentConnection &
 	GitHubWriteIssueCommentInput & {
 		expectedLogin: string;
 		expectedConnectionProof: string;
@@ -324,20 +330,21 @@ export type IssueSubscriptionWriteOptions = IssueRelationshipConnection &
 export type IssueSubscriptionWriteResult = GitHubWriteIssueSubscriptionResult;
 
 type PullRequestViewer = IssueRelationshipConnection & { expectedLogin: string };
-export type PullRequestCommentsOptions = IssueRelationshipConnection & GitHubGetPullRequestCommentsInput;
+export type PullRequestCommentsOptions = GitHubCommentConnection & GitHubGetPullRequestCommentsInput;
 export type PullRequestCommentsResult =
 	| (Extract<GitHubPullRequestCommentsResult, { ok: true }> & { connectionProof: string })
 	| IssueCommentFailure;
-export type PullRequestCommentOptions = IssueRelationshipConnection & GitHubGetPullRequestCommentInput;
+export type PullRequestCommentOptions = GitHubCommentConnection & GitHubGetPullRequestCommentInput;
 export type PullRequestCommentResult =
 	| (Extract<GitHubPullRequestCommentResult, { ok: true }> & { connectionProof: string })
 	| IssueCommentFailure;
-export type PullRequestCommentPrepareOptions = PullRequestViewer & GitHubPreparePullRequestCommentInput;
+export type PullRequestCommentPrepareOptions = GitHubCommentConnection &
+	GitHubPreparePullRequestCommentInput & { expectedLogin: string };
 export type PullRequestCommentPrepareResult =
 	| (Extract<GitHubPreparePullRequestCommentResult, { ok: true }> & { connectionProof: string })
 	| IssueCommentFailure;
-export type PullRequestCommentWriteOptions = PullRequestViewer &
-	GitHubWritePullRequestCommentInput & { expectedConnectionProof: string };
+export type PullRequestCommentWriteOptions = GitHubCommentConnection &
+	GitHubWritePullRequestCommentInput & { expectedLogin: string; expectedConnectionProof: string };
 export type PullRequestCommentWriteResult = GitHubWritePullRequestCommentResult;
 
 export type PullRequestReactionsOptions = IssueRelationshipConnection & GitHubGetPullRequestReactionsInput;

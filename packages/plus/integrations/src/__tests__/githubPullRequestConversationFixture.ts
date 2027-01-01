@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
-import { GitCloudHostIntegrationId } from '../constants.js';
+import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
 import { createIntegrationManager } from '../index.js';
 import { createFakeRuntime } from './fakeRuntime.js';
 
@@ -11,10 +11,9 @@ export const target = {
 	pullRequest: { owner: 'Org', repo: 'App', number: 12 },
 };
 export const disconnected = { ok: false, reason: 'no-connection', mutationDispatched: false, outcome: 'not-sent' };
-const url = 'https://github.com/Org/App/pull/12';
 const reactions = ['THUMBS_UP', 'THUMBS_DOWN', 'LAUGH', 'HOORAY', 'CONFUSED', 'HEART', 'ROCKET', 'EYES'];
 
-function createState() {
+function createState(url: string) {
 	return {
 		calls: 0,
 		failReadback: false,
@@ -62,26 +61,32 @@ export interface ConversationFixture {
 	dispose(): void;
 }
 
-export async function createConversationFixture(): Promise<ConversationFixture> {
+export async function createConversationFixture(origin?: string): Promise<ConversationFixture> {
+	const providerId = origin == null ? target.providerId : GitSelfManagedHostIntegrationId.CloudGitHubEnterprise;
+	const domain = origin == null ? 'github.com' : new URL(origin).host;
+	const graph = origin == null ? 'https://api.github.com/graphql' : `${origin}/api/graphql`;
+	const rest = origin == null ? 'https://api.github.com' : `${origin}/api/v3`;
+	const url = `${origin ?? 'https://github.com'}/Org/App/pull/12`;
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
 	for (const [id, token] of [
 		['primary', 'other'],
 		['selected', 'chosen'],
 	]) {
-		await configured.storeSession(target.providerId, {
+		await configured.storeSession(providerId, {
 			id: id,
 			accessToken: token,
 			account: { id: id, label: id },
 			scopes: ['repo'],
 			cloud: true,
 			type: 'oauth',
-			domain: 'github.com',
+			domain: domain,
+			baseUrl: origin,
 		});
 	}
 
 	const manager = createIntegrationManager(runtime);
-	const state = createState();
+	const state = createState(url);
 	const writes: unknown[] = [];
 	function groups(id: string) {
 		return {
@@ -94,7 +99,11 @@ export async function createConversationFixture(): Promise<ConversationFixture> 
 		};
 	}
 	function parse(endpoint: unknown, init?: RequestInit) {
-		assert.equal(String(endpoint), 'https://api.github.com/graphql');
+		assert.equal(String(endpoint), graph);
+		if (origin != null) {
+			assert.equal(init?.redirect, 'error');
+		}
+
 		assert.ok(typeof init?.body === 'string');
 		const message = JSON.parse(init.body) as {
 			query: string;
@@ -114,7 +123,7 @@ export async function createConversationFixture(): Promise<ConversationFixture> 
 	}
 	runtime.http.fetch = async (endpoint, init) => {
 		state.calls++;
-		if (String(endpoint) === 'https://api.github.com/repos/Org/App/issues/comments/9001') {
+		if (String(endpoint) === `${rest}/repos/Org/App/issues/comments/9001`) {
 			assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer chosen');
 			assert.equal(init?.redirect, 'error');
 			return Response.json({ id: 9001, node_id: 'IC1' });

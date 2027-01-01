@@ -257,6 +257,7 @@ import type {
 	ClosingReferencesResult,
 	ClosingReferenceWriteOptions,
 	ClosingReferenceWriteResult,
+	GitHubCommentConnection,
 	IssueActivityOptions,
 	IssueActivityResult,
 	IssueArtifactOptions,
@@ -277,6 +278,7 @@ import type {
 	IssueCommentPrepareOptions,
 	IssueCommentPrepareResult,
 	IssueCommentResult,
+	IssueCommentsOptions,
 	IssueCommentsResult,
 	IssueCommentWriteOptions,
 	IssueCommentWriteResult,
@@ -577,7 +579,7 @@ import {
 } from './utils/domain.utils.js';
 import {
 	convertRemoteProviderIdToIntegrationId,
-	getGitHubEnterprisePullRequestWriteOrigin,
+	getGitHubEnterpriseWriteOrigin,
 	getIntegrationIdForRemote,
 	getSelfManagedBaseUrl,
 	isCloudSelfManagedHostIntegrationId,
@@ -2970,11 +2972,11 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	}
 
 	getIssueComments(
-		options: IssueRelationshipsOptions,
+		options: IssueCommentsOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentsResult> {
-		return this.runIssueOperation(options, isHostSessionCurrent, isIssuePage, (integration, input, isCurrent) =>
+		return this.runCommentOperation(options, isHostSessionCurrent, isIssuePage, (integration, input, isCurrent) =>
 			integration.getIssueComments(input, isCurrent, captureCurrency),
 		);
 	}
@@ -2984,7 +2986,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentResult> {
-		return this.runIssueOperation(
+		return this.runCommentOperation(
 			options,
 			isHostSessionCurrent,
 			input => invalidIssueCommentRead(input) ?? true,
@@ -2997,7 +2999,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentPrepareResult> {
-		return this.runIssueOperation(
+		return this.runCommentOperation(
 			options,
 			isHostSessionCurrent,
 			input => invalidIssueCommentPrepare(input) ?? true,
@@ -3010,7 +3012,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentWriteResult> {
-		return this.runIssueOperation(
+		return this.runCommentOperation(
 			options,
 			isHostSessionCurrent,
 			input => invalidIssueCommentWrite(input) ?? true,
@@ -3401,7 +3403,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<PullRequestCommentsResult> {
-		return this.runIssueOperation(
+		return this.runCommentOperation(
 			options,
 			isHostSessionCurrent,
 			isPullRequestCommentsPage,
@@ -3414,7 +3416,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<PullRequestCommentResult> {
-		return this.runIssueOperation(
+		return this.runCommentOperation(
 			options,
 			isHostSessionCurrent,
 			input => invalidPullRequestCommentRead(input) ?? true,
@@ -3427,7 +3429,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<PullRequestCommentPrepareResult> {
-		return this.runIssueOperation(
+		return this.runCommentOperation(
 			options,
 			isHostSessionCurrent,
 			input => invalidPullRequestCommentPrepare(input) ?? true,
@@ -3440,7 +3442,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<PullRequestCommentWriteResult> {
-		return this.runIssueOperation(
+		return this.runCommentOperation(
 			options,
 			isHostSessionCurrent,
 			input => invalidPullRequestCommentWrite(input) ?? true,
@@ -3621,6 +3623,55 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		);
 	}
 
+	private async runCommentOperation<
+		T extends GitHubCommentConnection & { installationOrigin?: string },
+		R extends { ok: boolean },
+	>(
+		options: T,
+		isHostSessionCurrent: (() => boolean) | undefined,
+		validate: (input: T) => boolean | IssueRelationshipFailure,
+		run: (
+			integration: GitHubIntegration | GitHubEnterpriseIntegration,
+			input: T,
+			isCurrent: () => boolean,
+		) => Promise<R>,
+		write = false,
+	): Promise<R | IssueRelationshipFailure> {
+		const input = cloneIssueInput(options);
+		const notSent = write ? ({ mutationDispatched: false, outcome: 'not-sent' } as const) : {};
+		if (input == null) return { ok: false, reason: 'invalid-input', ...notSent };
+
+		const validation = validate(input);
+		if (validation !== true) return { ok: false, reason: 'invalid-input', ...validation, ...notSent };
+
+		const { providerId, domain, installationOrigin } = input;
+		if (providerId !== GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
+			if (installationOrigin !== undefined) return { ok: false, reason: 'invalid-input', ...notSent };
+
+			const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+			return target.ok ? run(target.integration, input, target.isCurrent) : { ...target, ...notSent };
+		}
+
+		if (
+			typeof domain !== 'string' ||
+			domain !== URL.parse(domain)?.origin ||
+			(write ? installationOrigin !== domain : installationOrigin !== undefined && installationOrigin !== domain)
+		) {
+			return { ok: false, reason: 'invalid-input', ...notSent };
+		}
+
+		const target = await this.getGitHubSelectedConnection(input, 'comment', isHostSessionCurrent);
+		if (!target.ok) return { ...target, ...notSent };
+		if (
+			target.integration.id !== GitSelfManagedHostIntegrationId.CloudGitHubEnterprise ||
+			target.installationOrigin !== domain
+		) {
+			return { ok: false, reason: 'no-connection', ...notSent };
+		}
+
+		return run(target.integration, { ...input, installationOrigin: target.installationOrigin }, target.isCurrent);
+	}
+
 	private async runIssueOperation<T extends IssueRelationshipConnection, R extends { ok: boolean }>(
 		options: T,
 		isHostSessionCurrent: (() => boolean) | undefined,
@@ -3649,22 +3700,32 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			return { ok: false, reason: 'unsupported' } as const;
 		}
 
+		const target = await this.getGitHubSelectedConnection(options, 'issue', isHostSessionCurrent);
+		if (!target.ok) return target;
+		if (target.integration.id !== GitCloudHostIntegrationId.GitHub) {
+			return { ok: false, reason: 'unsupported' } as const;
+		}
+
+		return { ok: true, integration: target.integration, isCurrent: target.isCurrent } as const;
+	}
+
+	private async getGitHubSelectedConnection(
+		options: Pick<GitHubCommentConnection, 'providerId' | 'connectionId' | 'expectedLogin' | 'domain'>,
+		kind: 'issue' | 'comment',
+		isHostSessionCurrent?: () => boolean,
+	) {
 		const selectionCurrent = await this.configuredIntegrationService
 			.captureConfiguredConnection(options.providerId, options.connectionId)
 			.catch(() => null);
 		if (selectionCurrent === null) return { ok: false, reason: 'unknown' } as const;
 
-		const target = await this.getGitHubWriteConnection(options, 'issue');
+		const target = await this.getGitHubWriteConnection(options, kind);
 		if (this._disposed) return { ok: false, reason: 'no-connection' } as const;
 		if (!target.ok) return target;
 		if (!selectionCurrent?.()) return { ok: false, reason: 'no-connection' } as const;
-		if (target.integration.id !== GitCloudHostIntegrationId.GitHub) {
-			return { ok: false, reason: 'unsupported' } as const;
-		}
 
 		return {
-			ok: true,
-			integration: target.integration,
+			...target,
 			isCurrent: () => selectionCurrent() && (isHostSessionCurrent == null || isHostSessionCurrent()),
 		} as const;
 	}
@@ -4174,13 +4235,13 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 	private async getGitHubWriteConnection(
 		{ providerId, connectionId, domain, expectedLogin }: Omit<PullRequestCreateCapabilityOptions, 'owner' | 'repo'>,
-		kind: 'issue' | 'pull-request',
+		kind: 'issue' | 'pull-request' | 'comment',
 	): Promise<
 		| { ok: true; integration: GitHubIntegration | GitHubEnterpriseIntegration; installationOrigin?: string }
 		| { ok: false; reason: 'unsupported' | 'invalid-input' | 'no-connection' | 'unknown' }
 	> {
 		const enterprise = providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise;
-		const requiresOrigin = enterprise && kind === 'pull-request';
+		const requiresOrigin = enterprise && kind !== 'issue';
 		if (!enterprise && providerId !== GitCloudHostIntegrationId.GitHub) return { ok: false, reason: 'unsupported' };
 		if (typeof connectionId !== 'string' || !connectionId.trim()) return { ok: false, reason: 'invalid-input' };
 
@@ -4222,7 +4283,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 					: undefined;
 			const sessionDomain = connection.baseUrl ?? stored?.baseUrl ?? stored?.domain ?? configuredDomain;
 			const base = requiresOrigin
-				? getGitHubEnterprisePullRequestWriteOrigin(sessionDomain, stored?.protocol)
+				? getGitHubEnterpriseWriteOrigin(sessionDomain, stored?.protocol)
 				: baseUrlFromDomain(sessionDomain, stored?.protocol);
 			if (typeof domain !== 'string' || base == null || !matchesInstallationOrigin(domain, base)) {
 				return { ok: false, reason: 'no-connection' };

@@ -112,6 +112,7 @@ import type {
 	IssueArtifactsResult,
 	IssueArtifactWriteOptions,
 	IssueArtifactWriteResult,
+	IssueCommentFailure,
 	IssueCommentModerationOptions,
 	IssueCommentModerationPrepareOptions,
 	IssueCommentModerationPrepareResult,
@@ -122,6 +123,7 @@ import type {
 	IssueCommentPrepareOptions,
 	IssueCommentPrepareResult,
 	IssueCommentResult,
+	IssueCommentsOptions,
 	IssueCommentsResult,
 	IssueCommentWriteOptions,
 	IssueCommentWriteResult,
@@ -215,7 +217,7 @@ import type {
 import { pullRequestCheckRunsEtag } from '../reads/etag.js';
 import type { ProviderWarningCause } from '../results.js';
 import { areDomainsOnSameHostname, isWebRemoteScheme, matchesInstallationOrigin } from '../utils/domain.utils.js';
-import { getGitHubEnterprisePullRequestWriteOrigin } from '../utils/integration.utils.js';
+import { getGitHubEnterpriseWriteOrigin } from '../utils/integration.utils.js';
 import type { GitHubIntegrationIds } from './github/github.utils.js';
 import { getGitHubPullRequestIdentityFromMaybeUrl } from './github/github.utils.js';
 import { GitHubIssueAssignees } from './github/issueAssignees.js';
@@ -462,6 +464,450 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 	 */
 	protected abstract apiBaseUrlFor(session: ProviderAuthenticationSession): string | undefined;
 
+	private readonly issueCredentials = new Map<
+		string,
+		{ proof: string; session: ProviderAuthenticationSession; guard: RelationshipSessionGuard }
+	>();
+
+	override dispose(): void {
+		this.issueCredentials.clear();
+		super.dispose();
+	}
+
+	getIssueComments(
+		options: IssueCommentsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentsResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getIssueComments(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	getIssueComment(
+		options: IssueCommentOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getIssueComment(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	prepareIssueComment(
+		options: IssueCommentPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentPrepareResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.prepareIssueComment(options, credentials);
+				if (
+					this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise &&
+					result.ok &&
+					result.action === 'edit' &&
+					(!result.comment.viewerDidAuthor || !result.comment.viewerCanUpdate)
+				) {
+					return { ok: false, reason: 'forbidden', detail: 'not-permitted' };
+				}
+
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	writeIssueComment(
+		options: IssueCommentWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueCommentWriteResult> {
+		return this.withRelationshipSession(
+			options,
+			true,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => {
+				const write = () => api.writeIssueComment(options, credentials);
+				return this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && options.action === 'edit'
+					? this.writeOwnedComment(
+							api.getIssueComment({ ...options, commentId: options.comment.nodeId }, credentials),
+							write,
+						)
+					: write();
+			},
+		);
+	}
+
+	getPullRequestComments(
+		options: PullRequestCommentsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentsResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getPullRequestComments(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	getPullRequestComment(
+		options: PullRequestCommentOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getPullRequestComment(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	preparePullRequestComment(
+		options: PullRequestCommentPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentPrepareResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.preparePullRequestComment(options, credentials);
+				if (
+					this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise &&
+					result.ok &&
+					result.action === 'edit' &&
+					(!result.comment.viewerDidAuthor || !result.comment.viewerCanUpdate)
+				) {
+					return { ok: false, reason: 'forbidden', detail: 'not-permitted' };
+				}
+
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	writePullRequestComment(
+		options: PullRequestCommentWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentWriteResult> {
+		return this.withRelationshipSession(
+			options,
+			true,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => {
+				const write = () => api.writePullRequestComment(options, credentials);
+				return this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && options.action === 'edit'
+					? this.writeOwnedComment(
+							api.getPullRequestComment({ ...options, commentId: options.comment.nodeId }, credentials),
+							write,
+						)
+					: write();
+			},
+		);
+	}
+
+	private async writeOwnedComment<T extends IssueCommentWriteResult | PullRequestCommentWriteResult>(
+		read: Promise<
+			{ ok: true; comment: { viewerDidAuthor: boolean; viewerCanUpdate: boolean } | null } | IssueCommentFailure
+		>,
+		write: () => Promise<T>,
+	): Promise<T | IssueCommentFailure> {
+		const result = await read.catch((ex: unknown) => issueWriteFailure(ex));
+		const notSent = { mutationDispatched: false, outcome: 'not-sent' } as const;
+		if (!result.ok) return { ...result, ...notSent };
+		if (result.comment == null) return { ok: false, reason: 'not-found', ...notSent };
+		if (!result.comment.viewerDidAuthor || !result.comment.viewerCanUpdate) {
+			return { ok: false, reason: 'forbidden', detail: 'not-permitted', ...notSent };
+		}
+
+		return write();
+	}
+
+	protected async getIssueSession(
+		options: IssueRelationshipConnection & { installationOrigin?: string },
+		isHostSessionCurrent?: () => boolean,
+	) {
+		const credential = await this.getIssueCredential(options).catch((ex: unknown) =>
+			isCancellationError(ex) ? undefined : issueWriteFailure(ex),
+		);
+		if (credential == null) return { ok: false, reason: 'no-connection' } as const;
+		if ('reason' in credential) return credential;
+
+		const isCurrent = () =>
+			credential.guard.isCurrent() &&
+			(isHostSessionCurrent == null || isHostSessionCurrent()) &&
+			this.isIntegrationAccessEnabled() &&
+			this.issueCredentials.get(options.connectionId) === credential;
+		const isSessionCurrent = async () => isCurrent() && (await credential.guard.verify()) && isCurrent();
+		return { ok: true, credential: credential, isCurrent: isCurrent, isSessionCurrent: isSessionCurrent } as const;
+	}
+
+	protected async withRelationshipSession<
+		T extends
+			| IssueRelationshipsResult
+			| IssueRelationshipWriteResult
+			| IssueLinksResult
+			| IssueLinkWriteResult
+			| ClosingReferencesResult
+			| ClosingReferenceWriteResult
+			| LinkedBranchesResult
+			| LinkedBranchPrepareResult
+			| LinkedBranchWriteResult
+			| IssueParticipantsResult
+			| IssueActivityResult
+			| PullRequestCommentsResult
+			| PullRequestCommentResult
+			| PullRequestCommentPrepareResult
+			| PullRequestCommentWriteResult
+			| IssueCommentsResult
+			| IssueCommentResult
+			| IssueCommentPrepareResult
+			| IssueCommentWriteResult
+			| IssueArtifactsResult
+			| IssueArtifactResult
+			| IssueArtifactPrepareResult
+			| IssueArtifactWriteResult
+			| IssueReactionsResult
+			| IssueReactionPrepareResult
+			| IssueReactionWriteResult
+			| IssueTransferResolveResult
+			| ViewerIssueResult,
+	>(
+		options: IssueRelationshipConnection & { installationOrigin?: string },
+		write: boolean,
+		isHostSessionCurrent: (() => boolean) | undefined,
+		captureCurrency: CaptureRelationshipCurrency | undefined,
+		run: (
+			api: ProvidersApi['githubRelationships'],
+			credentials: GitHubIssueRelationshipOptions,
+			proof: string,
+		) => Promise<T>,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<T | IssueRelationshipFailure> {
+		const notSent = write ? ({ mutationDispatched: false, outcome: 'not-sent' } as const) : {};
+		const disconnected = { ok: false, reason: 'no-connection', ...notSent } as const;
+		const { connectionId, expectedLogin } = options;
+		const selected = await this.getIssueSession(options, isHostSessionCurrent);
+		if (!selected.ok) return { ...selected, ...notSent };
+
+		const { credential, isCurrent, isSessionCurrent } = selected;
+		let unauthorized = false;
+		const onUnauthorized = () => {
+			unauthorized = true;
+		};
+		const token = credential.session.accessToken;
+		const baseUrl = this.apiBaseUrlFor(credential.session);
+		let sdkStarted = false;
+		let result: T | IssueRelationshipFailure;
+		try {
+			const providers = await this.getProvidersApi();
+			if (!(await isSessionCurrent()) || !isCurrent()) return disconnected;
+
+			captureCurrency?.(isCurrent);
+			const viewerFailure =
+				expectedLogin === undefined
+					? undefined
+					: await this.checkIssueLogin(credential.session, expectedLogin, isCurrent, onUnauthorized);
+
+			if (viewerFailure != null) {
+				result = { ok: false, reason: viewerFailure, ...notSent };
+			} else if ((expectedLogin === undefined || (await isSessionCurrent())) && isCurrent()) {
+				sdkStarted = true;
+				result = await run(
+					providers.githubRelationships,
+					{
+						requestMutation: write ? providers.githubRelationshipMutation : undefined,
+						token: token,
+						baseUrl: baseUrl,
+						isSessionCurrent: isSessionCurrent,
+						isSessionCurrentNow: isCurrent,
+						onUnauthorized: onUnauthorized,
+					},
+					credential.proof,
+				);
+			} else {
+				result = disconnected;
+			}
+		} catch (ex) {
+			result =
+				sdkStarted && write
+					? { ok: false, reason: 'unknown', outcome: 'unconfirmed' }
+					: { ...issueWriteFailure(ex), ...notSent };
+		}
+
+		const verified = await isSessionCurrent().catch((ex: unknown) =>
+			isCancellationError(ex) ? false : issueWriteFailure(ex),
+		);
+		const current = isCurrent();
+		if (verified !== true || !current) {
+			const lookupFailure = current && typeof verified === 'object' ? verified : undefined;
+			if (lookupFailure != null && !result.ok) {
+				return unauthorized && !write ? { ...result, reason: 'no-connection' } : result;
+			}
+			if (!write || !sdkStarted || (result.ok && 'unchanged' in result && result.unchanged)) {
+				return lookupFailure != null ? { ...lookupFailure, ...notSent } : disconnected;
+			}
+
+			if (!result.ok) {
+				return result.mutationDispatched === false ? { ...result, reason: 'no-connection' } : result;
+			}
+
+			return {
+				ok: false,
+				reason: lookupFailure?.reason ?? 'unknown',
+				outcome: 'unconfirmed',
+				...('previousParent' in result &&
+					result.previousParent != null &&
+					({ phase: 'attach', detached: true } as const)),
+			};
+		}
+
+		if (unauthorized) {
+			this.handleConnectionAuthenticationRejection(connectionId, true, token);
+			if (!result.ok) return { ...result, reason: 'no-connection' };
+		}
+
+		if (result.ok) {
+			captureConnectionProof?.(credential.proof);
+		}
+		return result;
+	}
+
+	protected async checkIssueLogin(
+		session: ProviderAuthenticationSession,
+		expectedLogin: string,
+		isCurrent: () => boolean,
+		onUnauthorized: () => void,
+	): Promise<'no-connection' | 'unknown' | 'unsupported' | undefined> {
+		const github = await this.authenticationService.apis.github;
+		if (github == null) return 'unsupported';
+		if (!isCurrent()) return 'no-connection';
+
+		const login = await github.getWriteViewer(
+			this,
+			toTokenWithInfo(this.id, session),
+			this.apiBaseUrlFor(session),
+			onUnauthorized,
+		);
+		if (!login) return 'unknown';
+		return login.toLowerCase() === expectedLogin.toLowerCase() ? undefined : 'no-connection';
+	}
+
+	private async getIssueCredential({
+		connectionId,
+		expectedConnectionProof,
+		installationOrigin,
+	}: IssueRelationshipConnection & { installationOrigin?: string }) {
+		const selectionCurrent = await this.authenticationService.captureConfiguredConnection(this.id, connectionId);
+		if (!selectionCurrent?.()) return undefined;
+
+		const cached = this.issueCredentials.get(connectionId);
+		if (expectedConnectionProof != null && cached?.proof !== expectedConnectionProof) return undefined;
+
+		const provider = await this.authenticationService.get(this.id);
+		const descriptor = { ...this.authProviderDescriptor, connectionId: connectionId, cloud: true };
+		const observe =
+			this.id === GitCloudHostIntegrationId.GitHub && provider instanceof ObservedAuthenticationProvider
+				? provider.captureRelationshipSession(descriptor)
+				: undefined;
+		let session = await this.resolveReadSessionOrThrow(connectionId, undefined);
+		if (!this.isSelectedIssueSession(session, connectionId, installationOrigin)) return undefined;
+
+		if (
+			cached?.guard.isCurrent() &&
+			isSameAuthenticationSession(cached.session, session) &&
+			(await cached.guard.verify())
+		) {
+			return cached;
+		}
+		if (expectedConnectionProof != null) return undefined;
+
+		let observed = observe?.(session);
+		if (observed?.isRetired() && provider instanceof ObservedAuthenticationProvider) {
+			const accountId = session.account.id;
+			const capture = provider.captureRelationshipSession(descriptor);
+			session = await this.resolveReadSessionOrThrow(connectionId, undefined);
+			if (
+				!this.isSelectedIssueSession(session, connectionId, installationOrigin) ||
+				session.account.id !== accountId
+			) {
+				return undefined;
+			}
+
+			observed = capture(session);
+		}
+		const guard =
+			observed == null
+				? await this.authenticationService.trackStoredRelationshipSession(this.id, session)
+				: { isCurrent: () => selectionCurrent() && observed.isCurrent(), verify: observed.verify };
+		if (!selectionCurrent() || !guard?.isCurrent()) return undefined;
+
+		const latest = this.issueCredentials.get(connectionId);
+		if (latest !== cached) {
+			return latest?.guard.isCurrent() && isSameAuthenticationSession(latest.session, session)
+				? latest
+				: undefined;
+		}
+
+		const credential = { proof: uuid(), session: session, guard: guard };
+		this.issueCredentials.set(connectionId, credential);
+		return credential;
+	}
+
+	private isSelectedIssueSession(
+		session: ProviderAuthenticationSession | undefined,
+		connectionId: string,
+		installationOrigin?: string,
+	): session is ProviderAuthenticationSession {
+		if (session?.id !== connectionId || !session.accessToken) return false;
+
+		if (this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
+			return (
+				installationOrigin != null &&
+				getGitHubEnterpriseWriteOrigin(session.baseUrl ?? (session.domain || this.domain), session.protocol) ===
+					installationOrigin &&
+				this.apiBaseUrlFor(session) === `${installationOrigin}/api/v3`
+			);
+		}
+
+		return (
+			matchesInstallationOrigin(session.domain, 'https://github.com') &&
+			(session.baseUrl == null || matchesInstallationOrigin(session.baseUrl, 'https://github.com'))
+		);
+	}
+
 	async mutateIssue(
 		connectionId: string,
 		input: GitHubIssueMutation,
@@ -496,7 +942,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 				return { ok: false, reason: 'no-connection', ...notSent };
 			}
 
-			if (prefilled && !isSelectedIssueSession(session, connectionId)) {
+			if (prefilled && !this.isSelectedIssueSession(session, connectionId)) {
 				return { ok: false, reason: 'no-connection', mutationDispatched: false };
 			}
 
@@ -504,7 +950,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 				? async () => {
 						const latest = await this.resolveReadSessionOrThrow(connectionId, undefined);
 						return (
-							isSelectedIssueSession(latest, connectionId) &&
+							this.isSelectedIssueSession(latest, connectionId) &&
 							isSameAuthenticationSession(session, latest) &&
 							this.isIntegrationAccessEnabled() &&
 							isCurrent?.() === true
@@ -782,10 +1228,8 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 
 			if (
 				installationOrigin != null &&
-				getGitHubEnterprisePullRequestWriteOrigin(
-					session.baseUrl ?? (session.domain || this.domain),
-					session.protocol,
-				) !== installationOrigin
+				getGitHubEnterpriseWriteOrigin(session.baseUrl ?? (session.domain || this.domain), session.protocol) !==
+					installationOrigin
 			) {
 				return { ok: false, reason: 'no-connection' };
 			}
@@ -2229,18 +2673,6 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 	}
 }
 
-function isSelectedIssueSession(
-	session: ProviderAuthenticationSession | undefined,
-	connectionId: string,
-): session is ProviderAuthenticationSession {
-	return (
-		session?.id === connectionId &&
-		Boolean(session.accessToken) &&
-		matchesInstallationOrigin(session.domain, 'https://github.com') &&
-		(session.baseUrl == null || matchesInstallationOrigin(session.baseUrl, 'https://github.com'))
-	);
-}
-
 export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegrationId.GitHub> {
 	readonly authProvider = authProvider;
 	readonly id = GitCloudHostIntegrationId.GitHub;
@@ -2248,16 +2680,6 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 	readonly name: string = 'GitHub';
 	get domain(): string {
 		return metadata.domain;
-	}
-
-	private readonly issueCredentials = new Map<
-		string,
-		{ proof: string; session: ProviderAuthenticationSession; guard: RelationshipSessionGuard }
-	>();
-
-	override dispose(): void {
-		this.issueCredentials.clear();
-		super.dispose();
 	}
 
 	getIssueRelationships(
@@ -2416,67 +2838,6 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 				const result = await api.getIssueActivity(options, credentials);
 				return result.ok ? { ...result, connectionProof: proof } : result;
 			},
-		);
-	}
-
-	getIssueComments(
-		options: IssueRelationshipsOptions,
-		isHostSessionCurrent?: () => boolean,
-		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<IssueCommentsResult> {
-		return this.withRelationshipSession(
-			options,
-			false,
-			isHostSessionCurrent,
-			captureCurrency,
-			async (api, credentials, proof) => {
-				const result = await api.getIssueComments(options, credentials);
-				return result.ok ? { ...result, connectionProof: proof } : result;
-			},
-		);
-	}
-
-	getIssueComment(
-		options: IssueCommentOptions,
-		isHostSessionCurrent?: () => boolean,
-		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<IssueCommentResult> {
-		return this.withRelationshipSession(
-			options,
-			false,
-			isHostSessionCurrent,
-			captureCurrency,
-			async (api, credentials, proof) => {
-				const result = await api.getIssueComment(options, credentials);
-				return result.ok ? { ...result, connectionProof: proof } : result;
-			},
-		);
-	}
-
-	prepareIssueComment(
-		options: IssueCommentPrepareOptions,
-		isHostSessionCurrent?: () => boolean,
-		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<IssueCommentPrepareResult> {
-		return this.withRelationshipSession(
-			options,
-			false,
-			isHostSessionCurrent,
-			captureCurrency,
-			async (api, credentials, proof) => {
-				const result = await api.prepareIssueComment(options, credentials);
-				return result.ok ? { ...result, connectionProof: proof } : result;
-			},
-		);
-	}
-
-	writeIssueComment(
-		options: IssueCommentWriteOptions,
-		isHostSessionCurrent?: () => boolean,
-		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<IssueCommentWriteResult> {
-		return this.withRelationshipSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
-			api.writeIssueComment(options, credentials),
 		);
 	}
 
@@ -2754,67 +3115,6 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
-	getPullRequestComments(
-		options: PullRequestCommentsOptions,
-		isHostSessionCurrent?: () => boolean,
-		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<PullRequestCommentsResult> {
-		return this.withRelationshipSession(
-			options,
-			false,
-			isHostSessionCurrent,
-			captureCurrency,
-			async (api, credentials, proof) => {
-				const result = await api.getPullRequestComments(options, credentials);
-				return result.ok ? { ...result, connectionProof: proof } : result;
-			},
-		);
-	}
-
-	getPullRequestComment(
-		options: PullRequestCommentOptions,
-		isHostSessionCurrent?: () => boolean,
-		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<PullRequestCommentResult> {
-		return this.withRelationshipSession(
-			options,
-			false,
-			isHostSessionCurrent,
-			captureCurrency,
-			async (api, credentials, proof) => {
-				const result = await api.getPullRequestComment(options, credentials);
-				return result.ok ? { ...result, connectionProof: proof } : result;
-			},
-		);
-	}
-
-	preparePullRequestComment(
-		options: PullRequestCommentPrepareOptions,
-		isHostSessionCurrent?: () => boolean,
-		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<PullRequestCommentPrepareResult> {
-		return this.withRelationshipSession(
-			options,
-			false,
-			isHostSessionCurrent,
-			captureCurrency,
-			async (api, credentials, proof) => {
-				const result = await api.preparePullRequestComment(options, credentials);
-				return result.ok ? { ...result, connectionProof: proof } : result;
-			},
-		);
-	}
-
-	writePullRequestComment(
-		options: PullRequestCommentWriteOptions,
-		isHostSessionCurrent?: () => boolean,
-		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<PullRequestCommentWriteResult> {
-		return this.withRelationshipSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
-			api.writePullRequestComment(options, credentials),
-		);
-	}
-
 	getPullRequestReactions(
 		options: PullRequestReactionsOptions,
 		isHostSessionCurrent?: () => boolean,
@@ -3001,22 +3301,6 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		return result;
 	}
 
-	private async getIssueSession(options: IssueRelationshipConnection, isHostSessionCurrent?: () => boolean) {
-		const credential = await this.getIssueCredential(options).catch((ex: unknown) =>
-			isCancellationError(ex) ? undefined : issueWriteFailure(ex),
-		);
-		if (credential == null) return { ok: false, reason: 'no-connection' } as const;
-		if ('reason' in credential) return credential;
-
-		const isCurrent = () =>
-			credential.guard.isCurrent() &&
-			(isHostSessionCurrent == null || isHostSessionCurrent()) &&
-			this.isIntegrationAccessEnabled() &&
-			this.issueCredentials.get(options.connectionId) === credential;
-		const isSessionCurrent = async () => isCurrent() && (await credential.guard.verify()) && isCurrent();
-		return { ok: true, credential: credential, isCurrent: isCurrent, isSessionCurrent: isSessionCurrent } as const;
-	}
-
 	async withIssueSelectionSession<T extends { ok: true } | { ok: false; reason: string }>(
 		options: IssueRelationshipConnection & { expectedLogin: string },
 		isHostSessionCurrent: () => boolean,
@@ -3191,204 +3475,6 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		}
 
 		return result;
-	}
-
-	private async withRelationshipSession<
-		T extends
-			| IssueRelationshipsResult
-			| IssueRelationshipWriteResult
-			| IssueLinksResult
-			| IssueLinkWriteResult
-			| ClosingReferencesResult
-			| ClosingReferenceWriteResult
-			| LinkedBranchesResult
-			| LinkedBranchPrepareResult
-			| LinkedBranchWriteResult
-			| IssueParticipantsResult
-			| IssueActivityResult
-			| PullRequestCommentsResult
-			| PullRequestCommentResult
-			| PullRequestCommentPrepareResult
-			| PullRequestCommentWriteResult
-			| IssueCommentsResult
-			| IssueCommentResult
-			| IssueCommentPrepareResult
-			| IssueCommentWriteResult
-			| IssueArtifactsResult
-			| IssueArtifactResult
-			| IssueArtifactPrepareResult
-			| IssueArtifactWriteResult
-			| IssueReactionsResult
-			| IssueReactionPrepareResult
-			| IssueReactionWriteResult
-			| IssueTransferResolveResult
-			| ViewerIssueResult,
-	>(
-		options: IssueRelationshipConnection,
-		write: boolean,
-		isHostSessionCurrent: (() => boolean) | undefined,
-		captureCurrency: CaptureRelationshipCurrency | undefined,
-		run: (
-			api: ProvidersApi['githubRelationships'],
-			credentials: GitHubIssueRelationshipOptions,
-			proof: string,
-		) => Promise<T>,
-		captureConnectionProof?: (proof: string) => void,
-	): Promise<T | IssueRelationshipFailure> {
-		const notSent = write ? ({ mutationDispatched: false, outcome: 'not-sent' } as const) : {};
-		const disconnected = { ok: false, reason: 'no-connection', ...notSent } as const;
-		const { connectionId, expectedLogin } = options;
-		const selected = await this.getIssueSession(options, isHostSessionCurrent);
-		if (!selected.ok) return { ...selected, ...notSent };
-
-		const { credential, isCurrent, isSessionCurrent } = selected;
-		let unauthorized = false;
-		const onUnauthorized = () => {
-			unauthorized = true;
-		};
-		const token = credential.session.accessToken;
-		let sdkStarted = false;
-		let result: T | IssueRelationshipFailure;
-		try {
-			const providers = await this.getProvidersApi();
-			if (!(await isSessionCurrent()) || !isCurrent()) return disconnected;
-
-			captureCurrency?.(isCurrent);
-			const viewerFailure =
-				expectedLogin === undefined
-					? undefined
-					: await this.checkIssueLogin(credential.session, expectedLogin, isCurrent, onUnauthorized);
-
-			if (viewerFailure != null) {
-				result = { ok: false, reason: viewerFailure, ...notSent };
-			} else if ((expectedLogin === undefined || (await isSessionCurrent())) && isCurrent()) {
-				sdkStarted = true;
-				result = await run(
-					providers.githubRelationships,
-					{
-						requestMutation: write ? providers.githubRelationshipMutation : undefined,
-						token: token,
-						isSessionCurrent: isSessionCurrent,
-						isSessionCurrentNow: isCurrent,
-						onUnauthorized: onUnauthorized,
-					},
-					credential.proof,
-				);
-			} else {
-				result = disconnected;
-			}
-		} catch (ex) {
-			result =
-				sdkStarted && write
-					? { ok: false, reason: 'unknown', outcome: 'unconfirmed' }
-					: { ...issueWriteFailure(ex), ...notSent };
-		}
-
-		const verified = await isSessionCurrent().catch((ex: unknown) =>
-			isCancellationError(ex) ? false : issueWriteFailure(ex),
-		);
-		const current = isCurrent();
-		if (verified !== true || !current) {
-			const lookupFailure = current && typeof verified === 'object' ? verified : undefined;
-			if (lookupFailure != null && !result.ok) {
-				return unauthorized && !write ? { ...result, reason: 'no-connection' } : result;
-			}
-			if (!write || !sdkStarted || (result.ok && 'unchanged' in result && result.unchanged)) {
-				return lookupFailure != null ? { ...lookupFailure, ...notSent } : disconnected;
-			}
-
-			if (!result.ok) {
-				return result.mutationDispatched === false ? { ...result, reason: 'no-connection' } : result;
-			}
-
-			return {
-				ok: false,
-				reason: lookupFailure?.reason ?? 'unknown',
-				outcome: 'unconfirmed',
-				...('previousParent' in result &&
-					result.previousParent != null &&
-					({ phase: 'attach', detached: true } as const)),
-			};
-		}
-
-		if (unauthorized) {
-			this.handleConnectionAuthenticationRejection(connectionId, true, token);
-			if (!result.ok) return { ...result, reason: 'no-connection' };
-		}
-
-		if (result.ok) {
-			captureConnectionProof?.(credential.proof);
-		}
-		return result;
-	}
-
-	private async checkIssueLogin(
-		session: ProviderAuthenticationSession,
-		expectedLogin: string,
-		isCurrent: () => boolean,
-		onUnauthorized: () => void,
-	): Promise<'no-connection' | 'unknown' | 'unsupported' | undefined> {
-		const github = await this.authenticationService.apis.github;
-		if (github == null) return 'unsupported';
-		if (!isCurrent()) return 'no-connection';
-
-		const login = await github.getWriteViewer(this, toTokenWithInfo(this.id, session), undefined, onUnauthorized);
-		if (!login) return 'unknown';
-		return login.toLowerCase() === expectedLogin.toLowerCase() ? undefined : 'no-connection';
-	}
-
-	private async getIssueCredential({ connectionId, expectedConnectionProof }: IssueRelationshipConnection) {
-		const selectionCurrent = await this.authenticationService.captureConfiguredConnection(this.id, connectionId);
-		if (!selectionCurrent?.()) return undefined;
-
-		const cached = this.issueCredentials.get(connectionId);
-		if (expectedConnectionProof != null && cached?.proof !== expectedConnectionProof) return undefined;
-
-		const provider = await this.authenticationService.get(this.id);
-		const descriptor = { ...this.authProviderDescriptor, connectionId: connectionId, cloud: true };
-		const observe =
-			provider instanceof ObservedAuthenticationProvider
-				? provider.captureRelationshipSession(descriptor)
-				: undefined;
-		let session = await this.resolveReadSessionOrThrow(connectionId, undefined);
-		if (!isSelectedIssueSession(session, connectionId)) return undefined;
-
-		if (
-			cached?.guard.isCurrent() &&
-			isSameAuthenticationSession(cached.session, session) &&
-			(await cached.guard.verify())
-		) {
-			return cached;
-		}
-		if (expectedConnectionProof != null) return undefined;
-
-		let observed = observe?.(session);
-		if (observed?.isRetired() && provider instanceof ObservedAuthenticationProvider) {
-			const accountId = session.account.id;
-			const capture = provider.captureRelationshipSession(descriptor);
-			session = await this.resolveReadSessionOrThrow(connectionId, undefined);
-			if (!isSelectedIssueSession(session, connectionId) || session.account.id !== accountId) {
-				return undefined;
-			}
-
-			observed = capture(session);
-		}
-		const guard =
-			observed == null
-				? await this.authenticationService.trackStoredRelationshipSession(this.id, session)
-				: { isCurrent: () => selectionCurrent() && observed.isCurrent(), verify: observed.verify };
-		if (!selectionCurrent() || !guard?.isCurrent()) return undefined;
-
-		const latest = this.issueCredentials.get(connectionId);
-		if (latest !== cached) {
-			return latest?.guard.isCurrent() && isSameAuthenticationSession(latest.session, session)
-				? latest
-				: undefined;
-		}
-
-		const credential = { proof: uuid(), session: session, guard: guard };
-		this.issueCredentials.set(connectionId, credential);
-		return credential;
 	}
 
 	protected override apiBaseUrlFor(_session: ProviderAuthenticationSession): string | undefined {

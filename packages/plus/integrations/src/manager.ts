@@ -215,6 +215,7 @@ import type {
 	IssueCommentPrepareOptions,
 	IssueCommentPrepareResult,
 	IssueCommentResult,
+	IssueCommentsOptions,
 	IssueCommentsResult,
 	IssueCommentWriteOptions,
 	IssueCommentWriteResult,
@@ -1739,14 +1740,14 @@ export interface IntegrationManager {
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueActivityResult>;
 
-	/** List one page of a GitHub.com issue's comments, oldest first, with the viewer's declared capabilities. */
+	/** List one page of a GitHub issue's comments, oldest first, with the viewer's declared capabilities. */
 	getIssueComments(
-		options: IssueRelationshipsOptions,
+		options: IssueCommentsOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentsResult>;
 
-	/** Read one comment of a GitHub.com issue by node ID or database ID. */
+	/** Read one comment of a GitHub issue by node ID or database ID. */
 	getIssueComment(
 		options: IssueCommentOptions,
 		isHostSessionCurrent?: () => boolean,
@@ -1915,14 +1916,14 @@ export interface IntegrationManager {
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueConversationWriteResult>;
 
-	/** List general GitHub.com pull request comments oldest first, excluding review comments. */
+	/** List general GitHub pull request comments oldest first, excluding review comments. */
 	getPullRequestComments(
 		options: PullRequestCommentsOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<PullRequestCommentsResult>;
 
-	/** Read a general comment by node ID or database ID on the selected GitHub.com pull request. */
+	/** Read a general comment by node ID or database ID on the selected GitHub pull request. */
 	getPullRequestComment(
 		options: PullRequestCommentOptions,
 		isHostSessionCurrent?: () => boolean,
