@@ -1073,6 +1073,30 @@ review comments are out of scope.
 [GitHub REST issue comments](https://docs.github.com/en/rest/issues/comments) and
 [GraphQL issue reference](https://docs.github.com/en/graphql/reference/issues)
 
+### GitHub.com pull request conversation comments
+
+Select the GitHub.com provider and an explicit `connectionId`. Identify the `pullRequest` by `owner`, `repo`,
+`number` and optional `expectedNodeId`. Supply `expectedLogin` to check the selected account on reads.
+Preparation and writes require it. Pass the host selection guard and currency callback as arguments two and
+three. GitHub Enterprise Server is unsupported. Keep diff and review comments on the review flow.
+
+- `getPullRequestComments` returns the canonical pull request, `repositoryId`, general comments oldest first,
+  `totalCount`, `pageInfo` and an opaque `connectionProof`. For the next page, pass `pageInfo.endCursor` as
+  `cursor`, `pullRequest.nodeId` as `pullRequest.expectedNodeId` and the proof as `expectedConnectionProof`.
+- `getPullRequestComment` takes a `commentId` (node ID) or a decimal string `databaseId`. A successful read
+  includes the same target and proof, with `comment: null` if the comment is missing. A comment from an issue,
+  another pull request or another repository fails the ownership check.
+- `preparePullRequestComment` accepts `create` with a Markdown `body`, `edit` with a comment reference and
+  `body`, or `delete` with a comment reference. The [issue comment body limits](#githubcom-issue-comments)
+  apply. Show the plan, existing comment, author and viewer permissions for approval. Deletion is permanent.
+- `writePullRequestComment` takes the approved plan fields, same selection and preparation proof as
+  `expectedConnectionProof`. It rechecks the credential, pull request, repository and permissions. A change to
+  the approved text or last edit time blocks an edit or deletion. A matching edit returns `unchanged: true`.
+
+Keep proofs private in host memory. After at most one mutation, a fresh read checks the new comment's body
+and authorship, the edited text or the deletion. Inspect an `unconfirmed` result before taking further action.
+Never retry automatically, since a second creation could post twice.
+
 ### GitHub.com issue artifacts
 
 Use the GitHub.com provider and an explicit `connectionId` for all four calls. Pass `expectedLogin` to check
@@ -1157,6 +1181,24 @@ The [GraphQL reaction mutations](https://docs.github.com/en/graphql/reference/re
 authenticated viewer and take no expected version. The host transport must reject redirects and retries.
 A write sends at most one mutation and requires a matching payload and fresh read of the same target
 before reporting success. On `unconfirmed`, read the target again before deciding how to proceed.
+
+### GitHub.com pull request reactions
+
+Select a GitHub.com `connectionId` and a `pullRequest` with `owner`, `repo`, `number` and optional `expectedNodeId`.
+Pass `comment: null` for the pull request itself or `{ commentId }` or `{ databaseId }` for one of its general
+comments. Review comments and comments from another target are refused.
+
+- `getPullRequestReactions` returns the canonical pull request, `repositoryId`, optional comment, `viewer`,
+  `viewerCanReact`, aggregate `counts` and the selected account's `viewerReactions`.
+- `preparePullRequestReaction` requires `expectedLogin`, `action` of `add` or `remove` and one of the
+  [eight reaction keys](#githubcom-issue-reactions) as `content`. Stop on `unchanged`. Otherwise retain the
+  plan and capture the proof privately through the fourth argument, `captureConnectionProof`.
+- `writePullRequestReaction` takes the approved plan, original selection and login, and the proof as
+  `expectedConnectionProof`. It rechecks the viewer, repository, pull request and any comment. If the
+  viewer's reaction already matches, no mutation is sent. Other users' reactions are preserved.
+
+A change requires one matching mutation response and a fresh read of the viewer's own reactions. A change
+in the total alone cannot confirm success. Read again after `unconfirmed` and never replay automatically.
 
 ### GitHub.com pull request notifications
 
@@ -1296,6 +1338,24 @@ updates within one second can share a timestamp. Ambiguous results block dispatc
   A lock requires moderate access or above. Pinning requires write access and room in the repository's three
   slots. An unverifiable OAuth scope blocks changes. Show the canonical issue URL for unavailable actions.
   Reconcile an `unconfirmed` outcome with a new read. Never replay a write automatically.
+
+### GitHub.com pull request conversations
+
+Select a GitHub.com `connectionId` and a `pullRequest` with `owner`, `repo`, `number` and optional `expectedNodeId`.
+Locking restricts who can comment without closing or merging the pull request. Unlocking restores normal
+commenting. Repository pins do not apply to pull requests.
+
+- `getPullRequestConversation` returns the canonical pull request, `repositoryId`, viewer, `locked`,
+  `lockReason` and separate lock and unlock capabilities. A change requires at least moderate access and
+  verified OAuth scope. An unverified capability blocks the change.
+- `preparePullRequestConversation` requires `expectedLogin` and `action` of `lock` or `unlock`. Only `lock`
+  accepts `lockReason` (`off-topic`, `too heated`, `resolved` or `spam`). Omitting it accepts any existing lock.
+  A different explicit reason returns `lock-reason-conflict`. Stop on `unchanged`. Otherwise keep the plan
+  for approval and capture the fourth argument's connection proof privately.
+- `writePullRequestConversation` takes the approved plan fields, same connection and login, and
+  `expectedConnectionProof`. It rechecks the viewer, repository, pull request and lock state, sends at most
+  one mutation and verifies the lock and reason with a fresh read. Reconcile `unconfirmed` with another
+  read. Never retry automatically.
 
 ### GitHub.com issue subscriptions
 

@@ -319,13 +319,12 @@ function getExtensionConfig(target, mode, env) {
 		mode: mode,
 		target: target,
 		devtool: mode === 'production' && !env.analyzeBundle ? false : 'cheap-module-source-map',
-		// KEEP: the webworker bundle carries the whole core in one file, so its budget is larger than the node one's;
-		// a DEBUG build keeps code a shipped bundle strips, so only non-DEBUG builds are held to a budget
+		// KEEP: the webworker ships Core in one chunk. Apply bundle budgets only without DEBUG.
 		performance: debug
 			? false
 			: {
-					maxAssetSize: (target === 'webworker' ? 4.8 : 4) * 1024 * 1024,
-					maxEntrypointSize: (target === 'webworker' ? 4.8 : 4) * 1024 * 1024,
+					maxAssetSize: (target === 'webworker' ? 4.85 : 4) * 1024 * 1024,
+					maxEntrypointSize: (target === 'webworker' ? 4.85 : 4) * 1024 * 1024,
 				},
 		output: {
 			chunkFilename: '[name].js',

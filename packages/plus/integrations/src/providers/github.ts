@@ -174,12 +174,32 @@ import type {
 	LinkedBranchPrepareResult,
 	LinkedBranchWriteOptions,
 	LinkedBranchWriteResult,
+	PullRequestCommentOptions,
+	PullRequestCommentPrepareOptions,
+	PullRequestCommentPrepareResult,
+	PullRequestCommentResult,
+	PullRequestCommentsOptions,
+	PullRequestCommentsResult,
+	PullRequestCommentWriteOptions,
+	PullRequestCommentWriteResult,
+	PullRequestConversationOptions,
+	PullRequestConversationPrepareOptions,
+	PullRequestConversationPrepareResult,
+	PullRequestConversationResult,
+	PullRequestConversationWriteOptions,
+	PullRequestConversationWriteResult,
 	PullRequestNotificationOptions,
 	PullRequestNotificationPrepareOptions,
 	PullRequestNotificationPrepareResult,
 	PullRequestNotificationResult,
 	PullRequestNotificationWriteOptions,
 	PullRequestNotificationWriteResult,
+	PullRequestReactionPrepareOptions,
+	PullRequestReactionPrepareResult,
+	PullRequestReactionsOptions,
+	PullRequestReactionsResult,
+	PullRequestReactionWriteOptions,
+	PullRequestReactionWriteResult,
 } from '../models/issueRelationships.js';
 import type {
 	IntegrationCacheDescriptor,
@@ -233,6 +253,12 @@ type ViewerIssueResult =
 	| IssueTransferResult
 	| IssueTransferPrepareResult
 	| IssueTransferWriteResult
+	| PullRequestReactionsResult
+	| PullRequestReactionPrepareResult
+	| PullRequestReactionWriteResult
+	| PullRequestConversationResult
+	| PullRequestConversationPrepareResult
+	| PullRequestConversationWriteResult
 	| PullRequestNotificationResult
 	| PullRequestNotificationPrepareResult
 	| PullRequestNotificationWriteResult
@@ -2728,6 +2754,139 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		);
 	}
 
+	getPullRequestComments(
+		options: PullRequestCommentsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentsResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getPullRequestComments(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	getPullRequestComment(
+		options: PullRequestCommentOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.getPullRequestComment(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	preparePullRequestComment(
+		options: PullRequestCommentPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentPrepareResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof) => {
+				const result = await api.preparePullRequestComment(options, credentials);
+				return result.ok ? { ...result, connectionProof: proof } : result;
+			},
+		);
+	}
+
+	writePullRequestComment(
+		options: PullRequestCommentWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentWriteResult> {
+		return this.withRelationshipSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writePullRequestComment(options, credentials),
+		);
+	}
+
+	getPullRequestReactions(
+		options: PullRequestReactionsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestReactionsResult> {
+		return this.withViewerIssueSession(options, false, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.getPullRequestReactions(options, credentials),
+		);
+	}
+
+	preparePullRequestReaction(
+		options: PullRequestReactionPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<PullRequestReactionPrepareResult> {
+		return this.withViewerIssueSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => api.preparePullRequestReaction(options, credentials),
+			captureConnectionProof,
+		);
+	}
+
+	writePullRequestReaction(
+		options: PullRequestReactionWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestReactionWriteResult> {
+		return this.withViewerIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writePullRequestReaction(options, credentials),
+		);
+	}
+
+	getPullRequestConversation(
+		options: PullRequestConversationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestConversationResult> {
+		return this.withViewerIssueSession(options, false, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.getPullRequestConversation(options, credentials),
+		);
+	}
+
+	preparePullRequestConversation(
+		options: PullRequestConversationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<PullRequestConversationPrepareResult> {
+		return this.withViewerIssueSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => api.preparePullRequestConversation(options, credentials),
+			captureConnectionProof,
+		);
+	}
+
+	writePullRequestConversation(
+		options: PullRequestConversationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestConversationWriteResult> {
+		return this.withViewerIssueSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
+			api.writePullRequestConversation(options, credentials),
+		);
+	}
+
 	getPullRequestNotification(
 		options: PullRequestNotificationOptions,
 		isHostSessionCurrent?: () => boolean,
@@ -3047,6 +3206,10 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			| LinkedBranchWriteResult
 			| IssueParticipantsResult
 			| IssueActivityResult
+			| PullRequestCommentsResult
+			| PullRequestCommentResult
+			| PullRequestCommentPrepareResult
+			| PullRequestCommentWriteResult
 			| IssueCommentsResult
 			| IssueCommentResult
 			| IssueCommentPrepareResult

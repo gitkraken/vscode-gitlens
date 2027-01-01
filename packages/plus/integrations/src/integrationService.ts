@@ -331,12 +331,32 @@ import type {
 	LinkedBranchPrepareResult,
 	LinkedBranchWriteOptions,
 	LinkedBranchWriteResult,
+	PullRequestCommentOptions,
+	PullRequestCommentPrepareOptions,
+	PullRequestCommentPrepareResult,
+	PullRequestCommentResult,
+	PullRequestCommentsOptions,
+	PullRequestCommentsResult,
+	PullRequestCommentWriteOptions,
+	PullRequestCommentWriteResult,
+	PullRequestConversationOptions,
+	PullRequestConversationPrepareOptions,
+	PullRequestConversationPrepareResult,
+	PullRequestConversationResult,
+	PullRequestConversationWriteOptions,
+	PullRequestConversationWriteResult,
 	PullRequestNotificationOptions,
 	PullRequestNotificationPrepareOptions,
 	PullRequestNotificationPrepareResult,
 	PullRequestNotificationResult,
 	PullRequestNotificationWriteOptions,
 	PullRequestNotificationWriteResult,
+	PullRequestReactionPrepareOptions,
+	PullRequestReactionPrepareResult,
+	PullRequestReactionsOptions,
+	PullRequestReactionsResult,
+	PullRequestReactionWriteOptions,
+	PullRequestReactionWriteResult,
 } from './models/issueRelationships.js';
 import type { IssuesIntegration } from './models/issuesIntegration.js';
 import type {
@@ -458,6 +478,18 @@ import {
 	isIssueSubscriptionWrite,
 } from './providers/github/issueSubscription.js';
 import { isIssueTransferPrepare, isIssueTransferRead, isIssueTransferWrite } from './providers/github/issueTransfer.js';
+import {
+	invalidPullRequestCommentPrepare,
+	invalidPullRequestCommentRead,
+	invalidPullRequestCommentWrite,
+	isPullRequestCommentsPage,
+	isPullRequestConversationPrepare,
+	isPullRequestConversationRead,
+	isPullRequestConversationWrite,
+	isPullRequestReactionPrepare,
+	isPullRequestReactionsRead,
+	isPullRequestReactionWrite,
+} from './providers/github/pullRequestConversation.js';
 import { resolveMetadata, writeMetadata } from './providers/github/pullRequestMetadata.js';
 import type { GitLabIntegration, GitLabSelfHostedIntegration } from './providers/gitlab.js';
 import type { GitLabIssueWriter } from './providers/gitlab/issueWrites.js';
@@ -2937,58 +2969,54 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		}
 	}
 
-	async getIssueComments(
+	getIssueComments(
 		options: IssueRelationshipsOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentsResult> {
-		const input = cloneIssueInput(options);
-		if (input == null || !isIssuePage(input)) return { ok: false, reason: 'invalid-input' };
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok ? target.integration.getIssueComments(input, target.isCurrent, captureCurrency) : target;
+		return this.runIssueOperation(options, isHostSessionCurrent, isIssuePage, (integration, input, isCurrent) =>
+			integration.getIssueComments(input, isCurrent, captureCurrency),
+		);
 	}
 
-	async getIssueComment(
+	getIssueComment(
 		options: IssueCommentOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentResult> {
-		const input = cloneIssueInput(options);
-		const invalid = invalidIssueCommentRead(input);
-		if (input == null || invalid != null) return invalid ?? { ok: false, reason: 'invalid-input' };
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok ? target.integration.getIssueComment(input, target.isCurrent, captureCurrency) : target;
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			input => invalidIssueCommentRead(input) ?? true,
+			(integration, input, isCurrent) => integration.getIssueComment(input, isCurrent, captureCurrency),
+		);
 	}
 
-	async prepareIssueComment(
+	prepareIssueComment(
 		options: IssueCommentPrepareOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentPrepareResult> {
-		const input = cloneIssueInput(options);
-		const invalid = invalidIssueCommentPrepare(input);
-		if (input == null || invalid != null) return invalid ?? { ok: false, reason: 'invalid-input' };
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok ? target.integration.prepareIssueComment(input, target.isCurrent, captureCurrency) : target;
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			input => invalidIssueCommentPrepare(input) ?? true,
+			(integration, input, isCurrent) => integration.prepareIssueComment(input, isCurrent, captureCurrency),
+		);
 	}
 
-	async writeIssueComment(
+	writeIssueComment(
 		options: IssueCommentWriteOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueCommentWriteResult> {
-		const notSent = { mutationDispatched: false, outcome: 'not-sent' } as const;
-		const input = cloneIssueInput(options);
-		const invalid = invalidIssueCommentWrite(input);
-		if (input == null || invalid != null) return { ok: false, reason: 'invalid-input', ...invalid, ...notSent };
-
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok
-			? target.integration.writeIssueComment(input, target.isCurrent, captureCurrency)
-			: { ...target, ...notSent };
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			input => invalidIssueCommentWrite(input) ?? true,
+			(integration, input, isCurrent) => integration.writeIssueComment(input, isCurrent, captureCurrency),
+			true,
+		);
 	}
 
 	async getIssueArtifacts(
@@ -3368,6 +3396,145 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		);
 	}
 
+	getPullRequestComments(
+		options: PullRequestCommentsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentsResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isPullRequestCommentsPage,
+			(integration, input, isCurrent) => integration.getPullRequestComments(input, isCurrent, captureCurrency),
+		);
+	}
+
+	getPullRequestComment(
+		options: PullRequestCommentOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			input => invalidPullRequestCommentRead(input) ?? true,
+			(integration, input, isCurrent) => integration.getPullRequestComment(input, isCurrent, captureCurrency),
+		);
+	}
+
+	preparePullRequestComment(
+		options: PullRequestCommentPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentPrepareResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			input => invalidPullRequestCommentPrepare(input) ?? true,
+			(integration, input, isCurrent) => integration.preparePullRequestComment(input, isCurrent, captureCurrency),
+		);
+	}
+
+	writePullRequestComment(
+		options: PullRequestCommentWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentWriteResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			input => invalidPullRequestCommentWrite(input) ?? true,
+			(integration, input, isCurrent) => integration.writePullRequestComment(input, isCurrent, captureCurrency),
+			true,
+		);
+	}
+
+	getPullRequestReactions(
+		options: PullRequestReactionsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestReactionsResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isPullRequestReactionsRead,
+			(integration, input, isCurrent) => integration.getPullRequestReactions(input, isCurrent, captureCurrency),
+		);
+	}
+
+	preparePullRequestReaction(
+		options: PullRequestReactionPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<PullRequestReactionPrepareResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isPullRequestReactionPrepare,
+			(integration, input, isCurrent) =>
+				integration.preparePullRequestReaction(input, isCurrent, captureCurrency, captureConnectionProof),
+		);
+	}
+
+	writePullRequestReaction(
+		options: PullRequestReactionWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestReactionWriteResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isPullRequestReactionWrite,
+			(integration, input, isCurrent) => integration.writePullRequestReaction(input, isCurrent, captureCurrency),
+			true,
+		);
+	}
+
+	getPullRequestConversation(
+		options: PullRequestConversationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestConversationResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isPullRequestConversationRead,
+			(integration, input, isCurrent) =>
+				integration.getPullRequestConversation(input, isCurrent, captureCurrency),
+		);
+	}
+
+	preparePullRequestConversation(
+		options: PullRequestConversationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<PullRequestConversationPrepareResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isPullRequestConversationPrepare,
+			(integration, input, isCurrent) =>
+				integration.preparePullRequestConversation(input, isCurrent, captureCurrency, captureConnectionProof),
+		);
+	}
+
+	writePullRequestConversation(
+		options: PullRequestConversationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestConversationWriteResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isPullRequestConversationWrite,
+			(integration, input, isCurrent) =>
+				integration.writePullRequestConversation(input, isCurrent, captureCurrency),
+			true,
+		);
+	}
+
 	getPullRequestNotification(
 		options: PullRequestNotificationOptions,
 		isHostSessionCurrent?: () => boolean,
@@ -3457,13 +3624,16 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	private async runIssueOperation<T extends IssueRelationshipConnection, R extends { ok: boolean }>(
 		options: T,
 		isHostSessionCurrent: (() => boolean) | undefined,
-		validate: (input: T) => boolean,
+		validate: (input: T) => boolean | IssueRelationshipFailure,
 		run: (integration: GitHubIntegration, input: T, isCurrent: () => boolean) => Promise<R>,
 		write = false,
 	): Promise<R | IssueRelationshipFailure> {
 		const input = cloneIssueInput(options);
 		const notSent = write ? ({ mutationDispatched: false, outcome: 'not-sent' } as const) : {};
-		if (input == null || !validate(input)) return { ok: false, reason: 'invalid-input', ...notSent };
+		if (input == null) return { ok: false, reason: 'invalid-input', ...notSent };
+
+		const validation = validate(input);
+		if (validation !== true) return { ok: false, reason: 'invalid-input', ...validation, ...notSent };
 
 		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
 		if (!target.ok) return write ? { ...target, ...notSent } : target;

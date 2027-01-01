@@ -265,12 +265,32 @@ import type {
 	LinkedBranchPrepareResult,
 	LinkedBranchWriteOptions,
 	LinkedBranchWriteResult,
+	PullRequestCommentOptions,
+	PullRequestCommentPrepareOptions,
+	PullRequestCommentPrepareResult,
+	PullRequestCommentResult,
+	PullRequestCommentsOptions,
+	PullRequestCommentsResult,
+	PullRequestCommentWriteOptions,
+	PullRequestCommentWriteResult,
+	PullRequestConversationOptions,
+	PullRequestConversationPrepareOptions,
+	PullRequestConversationPrepareResult,
+	PullRequestConversationResult,
+	PullRequestConversationWriteOptions,
+	PullRequestConversationWriteResult,
 	PullRequestNotificationOptions,
 	PullRequestNotificationPrepareOptions,
 	PullRequestNotificationPrepareResult,
 	PullRequestNotificationResult,
 	PullRequestNotificationWriteOptions,
 	PullRequestNotificationWriteResult,
+	PullRequestReactionPrepareOptions,
+	PullRequestReactionPrepareResult,
+	PullRequestReactionsOptions,
+	PullRequestReactionsResult,
+	PullRequestReactionWriteOptions,
+	PullRequestReactionWriteResult,
 } from './models/issueRelationships.js';
 import type {
 	IssueTrackerCreateOptions,
@@ -1894,6 +1914,78 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueConversationWriteResult>;
+
+	/** List general GitHub.com pull request comments oldest first, excluding review comments. */
+	getPullRequestComments(
+		options: PullRequestCommentsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentsResult>;
+
+	/** Read a general comment by node ID or database ID on the selected GitHub.com pull request. */
+	getPullRequestComment(
+		options: PullRequestCommentOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentResult>;
+
+	/** Check the pull request, comment and viewer permissions for a create, edit or permanent deletion. */
+	preparePullRequestComment(
+		options: PullRequestCommentPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentPrepareResult>;
+
+	/** Revalidate the approved comment plan and connection before one mutation and a fresh read. */
+	writePullRequestComment(
+		options: PullRequestCommentWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestCommentWriteResult>;
+
+	/** Read reaction counts and the selected viewer’s reactions on a pull request or general comment. */
+	getPullRequestReactions(
+		options: PullRequestReactionsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestReactionsResult>;
+
+	/** Check the viewer and reaction target and capture a private connection proof for a change. */
+	preparePullRequestReaction(
+		options: PullRequestReactionPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<PullRequestReactionPrepareResult>;
+
+	/** Add or remove only the selected viewer’s reaction and verify it on the same target. */
+	writePullRequestReaction(
+		options: PullRequestReactionWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestReactionWriteResult>;
+
+	/** Read the GitHub.com pull request lock, reason and viewer capabilities. */
+	getPullRequestConversation(
+		options: PullRequestConversationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestConversationResult>;
+
+	/** Check a lock or unlock request and capture a private connection proof for a change. */
+	preparePullRequestConversation(
+		options: PullRequestConversationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<PullRequestConversationPrepareResult>;
+
+	/** Revalidate the viewer and pull request, then verify the requested lock state after a change. */
+	writePullRequestConversation(
+		options: PullRequestConversationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestConversationWriteResult>;
 
 	getPullRequestNotification(
 		options: PullRequestNotificationOptions,

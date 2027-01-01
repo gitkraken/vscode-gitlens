@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds GitHub.com pull request conversation comments, personal reactions and conversation locks, with permission checks before each change and a fresh read to verify it ([#6845](https://github.com/gitkraken/vscode-gitlens/issues/6845))
+
 ## [0.118.1] - 2027-01-01
 
 ### Fixed
