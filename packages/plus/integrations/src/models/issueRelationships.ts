@@ -13,7 +13,11 @@ import type {
 	GitHubGetIssueRelationshipsInput,
 	GitHubGetIssueSubscriptionInput,
 	GitHubGetIssueTransferInput,
+	GitHubGetPullRequestCommentInput,
+	GitHubGetPullRequestCommentsInput,
+	GitHubGetPullRequestConversationInput,
 	GitHubGetPullRequestNotificationInput,
+	GitHubGetPullRequestReactionsInput,
 	GitHubIssueActivity,
 	GitHubIssueActivityResult,
 	GitHubIssueArtifactFailure,
@@ -74,9 +78,19 @@ import type {
 	GitHubPrepareIssueTransferResult,
 	GitHubPrepareLinkedBranchInput,
 	GitHubPrepareLinkedBranchResult,
+	GitHubPreparePullRequestCommentInput,
+	GitHubPreparePullRequestCommentResult,
+	GitHubPreparePullRequestConversationInput,
+	GitHubPreparePullRequestConversationResult,
 	GitHubPreparePullRequestNotificationInput,
 	GitHubPreparePullRequestNotificationResult,
+	GitHubPreparePullRequestReactionInput,
+	GitHubPreparePullRequestReactionResult,
+	GitHubPullRequestCommentResult,
+	GitHubPullRequestCommentsResult,
+	GitHubPullRequestConversationResult,
 	GitHubPullRequestNotificationResult,
+	GitHubPullRequestReactionsResult,
 	GitHubPullRequestReferenceReceipt,
 	GitHubResolveTransferredIssueInput,
 	GitHubResolveTransferredIssueResult,
@@ -104,8 +118,14 @@ import type {
 	GitHubWriteIssueTransferResult,
 	GitHubWriteLinkedBranchInput,
 	GitHubWriteLinkedBranchResult,
+	GitHubWritePullRequestCommentInput,
+	GitHubWritePullRequestCommentResult,
+	GitHubWritePullRequestConversationInput,
+	GitHubWritePullRequestConversationResult,
 	GitHubWritePullRequestNotificationInput,
 	GitHubWritePullRequestNotificationResult,
+	GitHubWritePullRequestReactionInput,
+	GitHubWritePullRequestReactionResult,
 } from '@gitkraken/provider-apis/providers';
 import type { IntegrationIds } from '../constants.js';
 
@@ -304,6 +324,38 @@ export type IssueSubscriptionWriteOptions = IssueRelationshipConnection &
 export type IssueSubscriptionWriteResult = GitHubWriteIssueSubscriptionResult;
 
 type PullRequestViewer = IssueRelationshipConnection & { expectedLogin: string };
+export type PullRequestCommentsOptions = IssueRelationshipConnection & GitHubGetPullRequestCommentsInput;
+export type PullRequestCommentsResult =
+	| (Extract<GitHubPullRequestCommentsResult, { ok: true }> & { connectionProof: string })
+	| IssueCommentFailure;
+export type PullRequestCommentOptions = IssueRelationshipConnection & GitHubGetPullRequestCommentInput;
+export type PullRequestCommentResult =
+	| (Extract<GitHubPullRequestCommentResult, { ok: true }> & { connectionProof: string })
+	| IssueCommentFailure;
+export type PullRequestCommentPrepareOptions = PullRequestViewer & GitHubPreparePullRequestCommentInput;
+export type PullRequestCommentPrepareResult =
+	| (Extract<GitHubPreparePullRequestCommentResult, { ok: true }> & { connectionProof: string })
+	| IssueCommentFailure;
+export type PullRequestCommentWriteOptions = PullRequestViewer &
+	GitHubWritePullRequestCommentInput & { expectedConnectionProof: string };
+export type PullRequestCommentWriteResult = GitHubWritePullRequestCommentResult;
+
+export type PullRequestReactionsOptions = IssueRelationshipConnection & GitHubGetPullRequestReactionsInput;
+export type PullRequestReactionsResult = GitHubPullRequestReactionsResult;
+export type PullRequestReactionPrepareOptions = PullRequestViewer & GitHubPreparePullRequestReactionInput;
+export type PullRequestReactionPrepareResult = GitHubPreparePullRequestReactionResult;
+export type PullRequestReactionWriteOptions = PullRequestViewer &
+	GitHubWritePullRequestReactionInput & { expectedConnectionProof: string };
+export type PullRequestReactionWriteResult = GitHubWritePullRequestReactionResult;
+
+export type PullRequestConversationOptions = IssueRelationshipConnection & GitHubGetPullRequestConversationInput;
+export type PullRequestConversationResult = GitHubPullRequestConversationResult;
+export type PullRequestConversationPrepareOptions = PullRequestViewer & GitHubPreparePullRequestConversationInput;
+export type PullRequestConversationPrepareResult = GitHubPreparePullRequestConversationResult;
+export type PullRequestConversationWriteOptions = PullRequestViewer &
+	GitHubWritePullRequestConversationInput & { expectedConnectionProof: string };
+export type PullRequestConversationWriteResult = GitHubWritePullRequestConversationResult;
+
 export type PullRequestNotificationOptions = PullRequestViewer & GitHubGetPullRequestNotificationInput;
 export type PullRequestNotificationResult = GitHubPullRequestNotificationResult;
 export type PullRequestNotificationPrepareOptions = PullRequestViewer & GitHubPreparePullRequestNotificationInput;
