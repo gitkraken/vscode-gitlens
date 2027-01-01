@@ -353,7 +353,7 @@ function getExtensionConfig(target, mode, env) {
 					parallel: true,
 					terserOptions: {
 						compress: {
-							passes: compactWorker ? 3 : undefined,
+							passes: compactWorker ? 6 : undefined,
 							drop_debugger: true,
 							drop_console: true,
 							ecma: 2020,

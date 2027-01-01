@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds personal GitHub.com pull request subscriptions and notification threads, with independent permission checks and verified single-thread read and done actions ([#6841](https://github.com/gitkraken/vscode-gitlens/issues/6841))
+
 ## [0.117.0] - 2027-01-01
 
 ### Added

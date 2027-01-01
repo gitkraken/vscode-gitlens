@@ -265,6 +265,12 @@ import type {
 	LinkedBranchPrepareResult,
 	LinkedBranchWriteOptions,
 	LinkedBranchWriteResult,
+	PullRequestNotificationOptions,
+	PullRequestNotificationPrepareOptions,
+	PullRequestNotificationPrepareResult,
+	PullRequestNotificationResult,
+	PullRequestNotificationWriteOptions,
+	PullRequestNotificationWriteResult,
 } from './models/issueRelationships.js';
 import type {
 	IssueTrackerCreateOptions,
@@ -1888,6 +1894,25 @@ export interface IntegrationManager {
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueConversationWriteResult>;
+
+	getPullRequestNotification(
+		options: PullRequestNotificationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestNotificationResult>;
+
+	preparePullRequestNotification(
+		options: PullRequestNotificationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<PullRequestNotificationPrepareResult>;
+
+	writePullRequestNotification(
+		options: PullRequestNotificationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestNotificationWriteResult>;
 
 	getIssueSubscription(
 		options: IssueSubscriptionOptions,

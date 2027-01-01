@@ -13,6 +13,7 @@ import type {
 	GitHubGetIssueRelationshipsInput,
 	GitHubGetIssueSubscriptionInput,
 	GitHubGetIssueTransferInput,
+	GitHubGetPullRequestNotificationInput,
 	GitHubIssueActivity,
 	GitHubIssueActivityResult,
 	GitHubIssueArtifactFailure,
@@ -73,6 +74,9 @@ import type {
 	GitHubPrepareIssueTransferResult,
 	GitHubPrepareLinkedBranchInput,
 	GitHubPrepareLinkedBranchResult,
+	GitHubPreparePullRequestNotificationInput,
+	GitHubPreparePullRequestNotificationResult,
+	GitHubPullRequestNotificationResult,
 	GitHubPullRequestReferenceReceipt,
 	GitHubResolveTransferredIssueInput,
 	GitHubResolveTransferredIssueResult,
@@ -100,6 +104,8 @@ import type {
 	GitHubWriteIssueTransferResult,
 	GitHubWriteLinkedBranchInput,
 	GitHubWriteLinkedBranchResult,
+	GitHubWritePullRequestNotificationInput,
+	GitHubWritePullRequestNotificationResult,
 } from '@gitkraken/provider-apis/providers';
 import type { IntegrationIds } from '../constants.js';
 
@@ -296,3 +302,14 @@ export type IssueSubscriptionPrepareResult = GitHubPrepareIssueSubscriptionResul
 export type IssueSubscriptionWriteOptions = IssueRelationshipConnection &
 	GitHubWriteIssueSubscriptionInput & { expectedLogin: string; expectedConnectionProof: string };
 export type IssueSubscriptionWriteResult = GitHubWriteIssueSubscriptionResult;
+
+type PullRequestViewer = IssueRelationshipConnection & { expectedLogin: string };
+export type PullRequestNotificationOptions = PullRequestViewer & GitHubGetPullRequestNotificationInput;
+export type PullRequestNotificationResult = GitHubPullRequestNotificationResult;
+export type PullRequestNotificationPrepareOptions = PullRequestViewer & GitHubPreparePullRequestNotificationInput;
+export type PullRequestNotificationPrepareResult = GitHubPreparePullRequestNotificationResult;
+export type PullRequestNotificationWriteOptions = PullRequestViewer &
+	GitHubWritePullRequestNotificationInput & {
+		expectedConnectionProof: string;
+	};
+export type PullRequestNotificationWriteResult = GitHubWritePullRequestNotificationResult;

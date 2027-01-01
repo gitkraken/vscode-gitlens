@@ -1158,6 +1158,29 @@ authenticated viewer and take no expected version. The host transport must rejec
 A write sends at most one mutation and requires a matching payload and fresh read of the same target
 before reporting success. On `unconfirmed`, read the target again before deciding how to proceed.
 
+### GitHub.com pull request notifications
+
+Select a GitHub.com `providerId`, `connectionId` and `expectedLogin` for every call. Identify the
+`pullRequest` with `owner`, `repo`, `number` and an optional `expectedNodeId`. Pass the current host
+selection guard and currency callback as arguments two and three.
+
+- `getPullRequestNotification` with `kind: 'subscription'` returns the viewer's effective PR subscription,
+  the repository subscription and `viewerCanSubscribe`. Either subscription can be null when unavailable.
+  The [PullRequest fields](https://docs.github.com/en/graphql/reference/pulls) do not distinguish a direct
+  subscription from a matching inherited preference. A change requires a verified `notifications` scope.
+- With `kind: 'thread'`, the same method looks for the viewer's exact PullRequest subject in repository
+  notifications. A successful read with `thread: null` means the complete search found no match. A partial
+  search or a search exhausted at ten full pages of 100 cannot establish absence. The
+  [REST API](https://docs.github.com/en/rest/activity/notifications) accepts `repo` or `notifications`
+  and excludes GitHub App tokens and fine-grained personal access tokens.
+- `preparePullRequestNotification` takes `action` of `subscribe`, `unsubscribe`, `ignore`, `read` or `done`.
+  Only `status: 'ready'` produces a plan and supplies a proof through argument four. Keep the proof in
+  memory, separate from the approval, output and logs. Stop on `unchanged` or `no-thread`.
+- `writePullRequestNotification` takes the approved plan, the same selection and the proof as
+  `expectedConnectionProof`. It rechecks the credential, viewer, repo, PR and current state. Thread changes
+  also require the original thread ID and update time and consistent inbox and done membership. A fresh
+  read verifies the effect. Keep the target and action on `unconfirmed` and never replay the mutation.
+
 ### GitHub.com issue notifications
 
 Pass the GitHub.com provider, an explicit `connectionId` and the selected account's `expectedLogin` on all

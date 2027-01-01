@@ -331,6 +331,12 @@ import type {
 	LinkedBranchPrepareResult,
 	LinkedBranchWriteOptions,
 	LinkedBranchWriteResult,
+	PullRequestNotificationOptions,
+	PullRequestNotificationPrepareOptions,
+	PullRequestNotificationPrepareResult,
+	PullRequestNotificationResult,
+	PullRequestNotificationWriteOptions,
+	PullRequestNotificationWriteResult,
 } from './models/issueRelationships.js';
 import type { IssuesIntegration } from './models/issuesIntegration.js';
 import type {
@@ -436,7 +442,11 @@ import {
 	isIssueConversationWrite,
 } from './providers/github/issueConversation.js';
 import { cloneIssueInput, isIssueActivityPage, isIssuePage, isIssuePin } from './providers/github/issueInput.js';
-import { isIssueNotificationChange, isIssueNotificationsPage } from './providers/github/issueNotifications.js';
+import {
+	isIssueNotificationChange,
+	isIssueNotificationsPage,
+	isPullRequestNotification,
+} from './providers/github/issueNotifications.js';
 import {
 	isIssueReactionPrepare,
 	isIssueReactionsRead,
@@ -3354,6 +3364,50 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			isHostSessionCurrent,
 			isIssueConversationWrite,
 			(integration, input, isCurrent) => integration.writeIssueConversation(input, isCurrent, captureCurrency),
+			true,
+		);
+	}
+
+	getPullRequestNotification(
+		options: PullRequestNotificationOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestNotificationResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isPullRequestNotification,
+			(integration, input, isCurrent) =>
+				integration.getPullRequestNotification(input, isCurrent, captureCurrency),
+		);
+	}
+
+	preparePullRequestNotification(
+		options: PullRequestNotificationPrepareOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+		captureConnectionProof?: (proof: string) => void,
+	): Promise<PullRequestNotificationPrepareResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			isPullRequestNotification,
+			(integration, input, isCurrent) =>
+				integration.preparePullRequestNotification(input, isCurrent, captureCurrency, captureConnectionProof),
+		);
+	}
+
+	writePullRequestNotification(
+		options: PullRequestNotificationWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<PullRequestNotificationWriteResult> {
+		return this.runIssueOperation(
+			options,
+			isHostSessionCurrent,
+			input => isPullRequestNotification(input, true),
+			(integration, input, isCurrent) =>
+				integration.writePullRequestNotification(input, isCurrent, captureCurrency),
 			true,
 		);
 	}

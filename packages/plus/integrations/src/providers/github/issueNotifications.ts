@@ -40,3 +40,14 @@ export function isIssueNotificationChange(input: unknown, write: boolean): boole
 		Number.isFinite(Date.parse(input.updatedAt))
 	);
 }
+
+export function isPullRequestNotification(input: unknown, write = false): boolean {
+	return (
+		hasSelection(input) &&
+		isIssuePin(input.pullRequest, write) &&
+		(!write ||
+			(hasText(input.expectedConnectionProof) &&
+				hasText(input.viewerLogin) &&
+				input.viewerLogin.toLowerCase() === String(input.expectedLogin).toLowerCase()))
+	);
+}
