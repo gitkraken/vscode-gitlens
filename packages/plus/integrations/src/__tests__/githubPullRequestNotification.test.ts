@@ -132,6 +132,7 @@ async function setup() {
 	}
 	return {
 		manager: manager,
+		http: runtime.http,
 		prepare: prepare,
 		writes: writes,
 		state: state,
@@ -160,6 +161,21 @@ suite('IntegrationManager GitHub PR notifications', () => {
 				assert.ok(again.ok && again.unchanged);
 			}
 			assert.deepEqual(ctx.writes, ['PATCH', 'DELETE', 'POST']);
+		} finally {
+			ctx.dispose();
+		}
+	});
+	test('uses the host mutation transport installed after preparation', async () => {
+		const ctx = await setup();
+		try {
+			const hook = ctx.http.fetchMutation;
+			assert.ok(hook);
+			delete ctx.http.fetchMutation;
+			const input = await ctx.prepare('read');
+			ctx.http.fetchMutation = hook;
+			const result = await ctx.manager.writePullRequestNotification(input);
+			assert.ok(result.ok && !result.unchanged);
+			assert.deepEqual(ctx.writes, ['PATCH']);
 		} finally {
 			ctx.dispose();
 		}

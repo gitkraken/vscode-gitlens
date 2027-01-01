@@ -466,7 +466,7 @@ export class ProvidersApi implements Disposable {
 		const providerApis = makeProviderAPIs({ request: this.request });
 		this.github = providerApis.github;
 		this.githubRelationships = this.github;
-		this.githubRelationshipMutation = http.fetchMutation == null ? undefined : this.request;
+		this.githubRelationshipMutation = this.request;
 		this.azureRestApi = providerApis.azureDevOps;
 		this.azureServerDiscoveryApi = this.createAzureServerDiscoveryApi();
 		this.providers = {
