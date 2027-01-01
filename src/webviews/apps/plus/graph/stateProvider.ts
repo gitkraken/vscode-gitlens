@@ -15,7 +15,6 @@ import { appendRowsAtCursor } from '@gitlens/git/utils/graph.utils.js';
 import { decodeReachabilitySet } from '@gitlens/git/utils/reachability.utils.js';
 import { compareReachableRefs } from '@gitlens/git/utils/sorting.js';
 import { fromBase64ToString } from '@gitlens/utils/base64.js';
-import { debounce } from '@gitlens/utils/debounce.js';
 import { getBranchId } from '@gitlens/utils/gitRefs.js';
 import { LruMap } from '@gitlens/utils/lruMap.js';
 import { areEqual, hasKeys } from '@gitlens/utils/object.js';
@@ -402,20 +401,20 @@ export class GraphStateProvider implements Disposable {
 		return this._isBusy.get();
 	}
 
-	@signalState(false)
+	@signalState()
 	accessor loading: AppState['loading'] = false;
 
 	/** The host's rows walk failed before shipping anything — the status overlay swaps its spinner for a
 	 *  Retry affordance. Cleared by a load starting (the host's own reset, or the Retry click) and by any
 	 *  rows emission landing. */
-	@signalState(false)
+	@signalState()
 	accessor rowsError: AppState['rowsError'] = false;
 
 	/**
 	 * Delayed loading state for targeted row loads. It is independent from paging's `loading` flag,
 	 * and reference-counted because search navigation and an external reveal can overlap.
 	 */
-	@signalState(false)
+	@signalState()
 	accessor ensureLoading: boolean = false;
 	private _ensureLoadingCount = 0;
 	private _ensureLoadingTimer?: ReturnType<typeof setTimeout>;
@@ -452,13 +451,13 @@ export class GraphStateProvider implements Disposable {
 	 * lifecycle — setScope owns this signal end-to-end (set on a delay timer, cleared in its
 	 * finally), independent from the paging and targeted-row loading signals.
 	 */
-	@signalState(false)
+	@signalState()
 	accessor scopeLoading: boolean = false;
 
-	@signalState<AppState['navigating']>(false)
+	@signalState<AppState['navigating']>()
 	accessor navigating: AppState['navigating'] = false;
 
-	@signalState(false)
+	@signalState()
 	accessor searching: AppState['searching'] = false;
 
 	@signalState()
@@ -504,7 +503,7 @@ export class GraphStateProvider implements Disposable {
 		return this._searchResultsLoadedCount.get();
 	}
 
-	@signalState<AppState['activeFilterColumns']>(new Set())
+	@signalState<AppState['activeFilterColumns']>()
 	accessor activeFilterColumns: AppState['activeFilterColumns'] = new Set();
 
 	@signalState()
@@ -516,7 +515,7 @@ export class GraphStateProvider implements Disposable {
 	@signalState()
 	accessor searchRelaxations: AppState['searchRelaxations'];
 
-	@signalState<AppState['searchSession']>(0)
+	@signalState<AppState['searchSession']>()
 	accessor searchSession: AppState['searchSession'] = 0;
 
 	@signalState()
@@ -571,7 +570,7 @@ export class GraphStateProvider implements Disposable {
 	@signalState()
 	accessor currentBranchMergeTarget: State['currentBranchMergeTarget'];
 
-	@signalState<State['mergeTargetsEpoch']>(undefined, {
+	@signalState<State['mergeTargetsEpoch']>({
 		// Whichever channel delivers it (its event, or a full state push), drop the merge targets it voids
 		afterChange: (target: GraphStateProvider, value) => target.dropInvalidatedMergeTargets(value),
 	})
@@ -603,7 +602,7 @@ export class GraphStateProvider implements Disposable {
 
 	// Bumped on every authoritative refsMetadata REPLACE (`onRefsMetadataChanged`) so the graph component
 	// can re-arm its per-id request dedup even when the strip preserves a non-empty (upstream) map.
-	@signalState(0)
+	@signalState()
 	accessor refsMetadataResetToken: AppState['refsMetadataResetToken'] = 0;
 
 	@signalState()
@@ -641,7 +640,7 @@ export class GraphStateProvider implements Disposable {
 	accessor wipRowsById: State['wipRowsById'];
 
 	/** Hot per-worktree WIP state, keyed by the same row ids as {@link wipRowsById}. */
-	@signalState<State['wipStateById']>(undefined, {
+	@signalState<State['wipStateById']>({
 		// Maintain a sticky cache of last-known `workDirStats` keyed by WIP row id so that
 		// `mergeWipState` can recover stats for an entry that briefly disappears from
 		// `wipStateById` (e.g. host worktree-list flap, transient `wt.sha == null`,
@@ -710,7 +709,7 @@ export class GraphStateProvider implements Disposable {
 	@signalState()
 	accessor overviewRecentThreshold: State['overviewRecentThreshold'];
 
-	@signalState<AppState['agentSessions']>([])
+	@signalState<AppState['agentSessions']>()
 	accessor agentSessions: AppState['agentSessions'] = [];
 
 	/** Worktree-keyed index over {@link agentSessions}, rebuilt only when the session list changes.
@@ -723,13 +722,13 @@ export class GraphStateProvider implements Disposable {
 		return this._agentSessionIndex.get();
 	}
 
-	@signalState<AppState['runningWorktreeTasks']>({})
+	@signalState<AppState['runningWorktreeTasks']>()
 	accessor runningWorktreeTasks: AppState['runningWorktreeTasks'] = {};
 
 	@signalState()
 	accessor overviewWip: AppState['overviewWip'];
 
-	@signalState<AppState['overviewEnrichment']>(undefined, {
+	@signalState<AppState['overviewEnrichment']>({
 		// When enrichment arrives (or refreshes) for the currently-scoped branch, backfill the
 		// scope's `mergeTargetTipSha` so the graph's merge-target anchor appears without requiring
 		// the user to re-scope. The row-marker target rides the same correction — it resolves through a
@@ -1250,8 +1249,6 @@ export class GraphStateProvider implements Disposable {
 
 	dispose(): void {
 		this._providerDisposed = true;
-		// Cancel any pending debounced provider update to prevent post-dispose updates
-		this.fireProviderUpdate.cancel?.();
 		if (this._resyncRetryTimer != null) {
 			clearTimeout(this._resyncRetryTimer);
 			this._resyncRetryTimer = undefined;
@@ -1555,7 +1552,7 @@ export class GraphStateProvider implements Disposable {
 	 * `scopeToBranch` parked until a state push carries an attached branch. Any scope set or
 	 * clear — even automatic — cancels it, so it can't override a scope change made in the meantime.
 	 */
-	@signalState(false)
+	@signalState()
 	accessor pendingScopeToBranch: AppState['pendingScopeToBranch'] = false;
 
 	/**
@@ -3015,8 +3012,6 @@ export class GraphStateProvider implements Disposable {
 		this.updateState({ wipDrafts: merged });
 	}
 
-	private fireProviderUpdate = debounce(() => this.provider.setValue(this, true), 100);
-
 	/**
 	 * Applies a state patch by assigning each key to its signal accessor — the accessors are the ONLY
 	 * store; nothing is mirrored back into `_state` (the base's bootstrap snapshot). Base webview keys
@@ -3116,7 +3111,6 @@ export class GraphStateProvider implements Disposable {
 		if (silent || !hasChanges) return;
 
 		this.options.onStateUpdate?.(partial);
-		this.fireProviderUpdate();
 	}
 }
 

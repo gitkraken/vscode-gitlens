@@ -234,25 +234,25 @@ The raw VS Code webview API surface itself is wrapped by `getHostIpcApi()`
 
 Two group primitives, differing only in persistence:
 
-- **`createSignalGroup()`** (`apps/shared/state/signals.ts:31`) — ephemeral. Returns
-  `{ signal, resetAll }`. Used by the shared contexts (`ai`, `integrations`, `launchpad`,
+- **`createSignalGroup()`** (`apps/shared/state/signals.ts:39`) — ephemeral. Returns
+  `{ signal, object, resetAll }`. Used by the shared contexts (`ai`, `integrations`, `launchpad`,
   `onboarding`) and the Graph's `detailsState`.
-- **`createStateGroup(options?)`** (`apps/shared/state/signals.ts:85`) — adds persistence.
-  Returns `{ signal, persisted, resetAll, startAutoPersist, dispose }`
-  (`signals.ts:57`). Used by Commit Details, Settings, and Timeline.
+- **`createStateGroup(options?)`** (`apps/shared/state/signals.ts:97`) — adds persistence.
+  Returns `{ signal, object, persisted, resetAll, startAutoPersist, dispose }`
+  (`signals.ts:68`). Used by Commit Details, Settings, and Timeline.
 
-`persisted(key, initialValue, opts?)` (`signals.ts:175`) restores from the checkpoint **at
+`persisted(key, initialValue, opts?)` (`signals.ts:191`) restores from the checkpoint **at
 creation time**, so persisted values are readable before RPC connects — that is what lets a
 surface paint its restored layout without waiting on the host.
 
-`startAutoPersist()` (`signals.ts:229`) attaches a `Signal.subtle.Watcher` that microtask-batches
+`startAutoPersist()` (`signals.ts:245`) attaches a `Signal.subtle.Watcher` that microtask-batches
 writes and returns a stop function. There is no manual `persistState()` call in migrated
 surfaces.
 
 ### The checkpoint
 
 All persisted keys for a surface live in one blob written to `HostStorage`, alongside three
-reserved keys (`signals.ts:72-75`):
+reserved keys (`signals.ts:84-87`):
 
 | Key    | Meaning                                                                      |
 | ------ | ---------------------------------------------------------------------------- |
@@ -405,13 +405,14 @@ optimization, not a correctness dependency.
 
 ## Available but unused
 
-Two mechanisms exist and are tested but have no production callers. Know they exist before
-building a replacement:
+One mechanism exists and is tested but has no production callers. Know it exists before building a
+replacement:
 
-- **`restoreKey`** (`signals.ts:88`) — discards a checkpoint outright when the key doesn't match,
+- **`restoreKey`** (`signals.ts:100`) — discards a checkpoint outright when the key doesn't match,
   for breaking continuity across logical sessions (a different repo or entity). Tested at
   `apps/shared/state/__tests__/stateGroup.test.ts:118`. Every current `createStateGroup` call
   passes only `storage` and `version: 1`.
-- **`CancellableRequest`** (`apps/shared/cancellableRequest.ts:26`) — superseded by
-  `createResource()`, which owns cancellation and staleness. See the note at
-  `apps/commitDetails/actions.ts:10`.
+
+`CancellableRequest` (`apps/shared/cancellableRequest.ts:26`) predates `createResource()`, which owns
+cancellation and staleness. Its one remaining caller is the Graph search
+(`apps/plus/graph/search/searchActions.ts`); use a resource for anything new.

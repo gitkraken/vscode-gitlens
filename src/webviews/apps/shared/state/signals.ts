@@ -1,4 +1,5 @@
 import { signal as litSignal, Signal } from '@lit-labs/signals';
+import { signalObject } from 'signal-utils/object';
 import type { HostStorage } from '../host/storage.js';
 
 // ============================================================
@@ -28,6 +29,13 @@ export interface ReadableSignal<T> {
  * export function resetState(): void { resetAll(); }
  * ```
  */
+function createResettableObject<T extends Record<PropertyKey, unknown>>(initialValue: T, resets: Array<() => void>): T {
+	const initial = { ...initialValue };
+	const s = signalObject(initialValue);
+	resets.push(() => Object.assign(s, initial));
+	return s;
+}
+
 export function createSignalGroup() {
 	const resets: Array<() => void> = [];
 
@@ -36,6 +44,9 @@ export function createSignalGroup() {
 			const s = litSignal(initialValue);
 			resets.push(() => s.set(initialValue));
 			return s;
+		},
+		object: function <T extends Record<PropertyKey, unknown>>(initialValue: T): T {
+			return createResettableObject(initialValue, resets);
 		},
 		resetAll: function () {
 			for (const reset of resets) {
@@ -56,6 +67,7 @@ export interface PersistedOptions<T> {
 
 export interface StateGroup {
 	signal<T>(initialValue: T): Signal.State<T>;
+	object<T extends Record<PropertyKey, unknown>>(initialValue: T): T;
 	persisted<T>(key: string, initialValue: T, options?: PersistedOptions<T>): Signal.State<T>;
 	resetAll(): void;
 	startAutoPersist(): () => void;
@@ -170,6 +182,10 @@ export function createStateGroup(options?: {
 			const s = litSignal(initialValue);
 			ephemeralResets.push(() => s.set(initialValue));
 			return s;
+		},
+
+		object: function <T extends Record<PropertyKey, unknown>>(initialValue: T): T {
+			return createResettableObject(initialValue, ephemeralResets);
 		},
 
 		persisted: function <T>(key: string, initialValue: T, opts?: PersistedOptions<T>): Signal.State<T> {
