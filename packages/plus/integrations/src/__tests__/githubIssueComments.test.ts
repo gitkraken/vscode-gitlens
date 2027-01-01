@@ -930,6 +930,19 @@ const enterprise = {
 };
 
 suite('IntegrationManager GitHub Enterprise issue comments', () => {
+	test('requires the selected viewer login before reading issue comments', async () => {
+		const ctx = await setup(enterpriseOrigin);
+		try {
+			const { providerId, connectionId, domain } = enterprise;
+			const target = { providerId: providerId, connectionId: connectionId, domain: domain, issue: issue };
+			assert.deepEqual(await ctx.manager.getIssueComments(target), invalid);
+			assert.deepEqual(await ctx.manager.getIssueComment({ ...target, commentId: 'IC_1' }), invalid);
+			assert.equal(ctx.calls.total, 0);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
 	test('pins origin, credential and viewer through preparation, dispatch and read-back', async () => {
 		const ctx = await setup(enterpriseOrigin);
 		try {

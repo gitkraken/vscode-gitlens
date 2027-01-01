@@ -139,6 +139,25 @@ suite('IntegrationManager GitHub Enterprise pull request conversation comments',
 		domain: origin,
 	};
 
+	test('requires the selected viewer login before reading pull request comments', async () => {
+		const ctx = await createConversationFixture(origin);
+		try {
+			const { providerId, connectionId, domain, pullRequest } = scope;
+			const request = {
+				providerId: providerId,
+				connectionId: connectionId,
+				domain: domain,
+				pullRequest: pullRequest,
+			};
+			const invalid = { ok: false, reason: 'invalid-input' };
+			assert.deepEqual(await ctx.manager.getPullRequestComments(request), invalid);
+			assert.deepEqual(await ctx.manager.getPullRequestComment({ ...request, commentId: 'IC1' }), invalid);
+			assert.equal(ctx.state.calls, 0);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
 	test('confirms create and delete against the canonical PR and its ordinary comments', async () => {
 		const ctx = await createConversationFixture(origin);
 		try {
