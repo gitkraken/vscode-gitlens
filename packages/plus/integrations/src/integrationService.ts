@@ -328,6 +328,7 @@ import type {
 	IssueTransferResult,
 	IssueTransferWriteOptions,
 	IssueTransferWriteResult,
+	LinkedBranchesOptions,
 	LinkedBranchesResult,
 	LinkedBranchPrepareOptions,
 	LinkedBranchPrepareResult,
@@ -2795,11 +2796,16 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueRelationshipsResult> {
-		if (options == null) return { ok: false, reason: 'invalid-input' };
+		const input = cloneIssueInput(options);
+		if (input == null) return { ok: false, reason: 'invalid-input' };
+		if (input.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && input.domain === undefined) {
+			return { ok: false, reason: 'unsupported' };
+		}
 
-		const input = structuredClone(options);
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-		return target.ok ? target.integration.getIssueRelationships(input, target.isCurrent, captureCurrency) : target;
+		const target = await this.getGitHubInstallationConnection(input, false, isHostSessionCurrent);
+		return target.ok
+			? target.integration.getIssueRelationships(target.input, target.isCurrent, captureCurrency)
+			: target;
 	}
 
 	async writeIssueRelationship(
@@ -2807,18 +2813,25 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<IssueRelationshipWriteResult> {
-		if (options == null) {
+		const input = cloneIssueInput(options);
+		if (input == null) {
 			return { ok: false, reason: 'invalid-input', mutationDispatched: false, outcome: 'not-sent' };
 		}
 
-		const input = structuredClone(options);
-		if (input.action === 'add' && input.replaceParent !== undefined && !input.expectedConnectionProof) {
+		const enterprise = input.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise;
+		if (enterprise && input.domain === undefined) {
+			return { ok: false, reason: 'unsupported', mutationDispatched: false, outcome: 'not-sent' };
+		}
+		if (
+			(enterprise || (input.action === 'add' && input.replaceParent !== undefined)) &&
+			!input.expectedConnectionProof
+		) {
 			return { ok: false, reason: 'invalid-input', mutationDispatched: false, outcome: 'not-sent' };
 		}
 
-		const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
+		const target = await this.getGitHubInstallationConnection(input, true, isHostSessionCurrent);
 		return target.ok
-			? target.integration.writeIssueRelationship(input, target.isCurrent, captureCurrency)
+			? target.integration.writeIssueRelationship(target.input, target.isCurrent, captureCurrency)
 			: { ...target, mutationDispatched: false, outcome: 'not-sent' };
 	}
 
@@ -2879,7 +2892,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 	}
 
 	async getLinkedBranches(
-		options: IssueRelationshipsOptions,
+		options: LinkedBranchesOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<LinkedBranchesResult> {
