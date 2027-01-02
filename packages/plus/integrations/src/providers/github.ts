@@ -458,6 +458,13 @@ function toIssueEtagFields(node: GitHubIssueEtagNode, etagIncludes: readonly Iss
 	return fields;
 }
 
+export type GitHubMetadataSession = {
+	metadata: Omit<MetadataApi, 'assignees' | 'labels'>;
+	assignees: GitHubIssueAssignees;
+	labels: GitHubIssueLabels;
+	milestones: GitHubIssueMilestones;
+};
+
 abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends GitHostIntegration<
 	ID,
 	GitHubRepositoryDescriptor
@@ -647,6 +654,164 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 	): Promise<T | IssueCommentFailure> {
 		const result = this.checkCommentAuthor(await prepare.catch((ex: unknown) => issueWriteFailure(ex)));
 		return result.ok ? write() : { ...result, mutationDispatched: false, outcome: 'not-sent' };
+	}
+
+	protected async withSelectionSession<T extends { ok: true } | { ok: false; reason: string }>(
+		options: IssueRelationshipConnection & { expectedLogin: string; installationOrigin?: string },
+		isHostSessionCurrent: () => boolean,
+		captureCurrency: CaptureRelationshipCurrency | undefined,
+		run: (session: {
+			github: GitHubApi;
+			providers: ProvidersApi;
+			token: GitHubTokenInfo;
+			proof: string;
+			isCurrent: () => boolean;
+			isSessionCurrent: () => Promise<boolean>;
+			onUnauthorized: () => void;
+			beforeDispatch: () => boolean;
+		}) => Promise<T>,
+	): Promise<T | Extract<IssueWriteResult, { ok: false }>> {
+		const selected = await this.getIssueSession(options, isHostSessionCurrent);
+		if (!selected.ok) return { ...selected, mutationDispatched: false };
+
+		const { credential, isCurrent, isSessionCurrent } = selected;
+		const disconnected = { ok: false, reason: 'no-connection', mutationDispatched: false } as const;
+		const uncertain = { ok: false, reason: 'unknown' } as const;
+		let dispatched = false;
+		let unauthorized = false;
+		const onUnauthorized = () => {
+			unauthorized = true;
+		};
+		let result: T | Extract<IssueWriteResult, { ok: false }>;
+		try {
+			const github = await this.authenticationService.apis.github;
+			if (github == null) return { ok: false, reason: 'unsupported', mutationDispatched: false };
+
+			const providers = await this.getProvidersApi();
+			if (!(await isSessionCurrent()) || !isCurrent()) return disconnected;
+
+			captureCurrency?.(isCurrent);
+			const mismatch = await this.checkIssueLogin(
+				credential.session,
+				options.expectedLogin,
+				isCurrent,
+				onUnauthorized,
+			);
+			if (mismatch != null) {
+				result = { ok: false, reason: mismatch, mutationDispatched: false };
+			} else if ((await isSessionCurrent()) && isCurrent()) {
+				const token = toTokenWithInfo(this.id, credential.session);
+				const beforeDispatch = () => {
+					if (dispatched || !isCurrent()) return false;
+
+					dispatched = true;
+					return true;
+				};
+				result = await run({
+					github: github,
+					providers: providers,
+					token: token,
+					proof: credential.proof,
+					isCurrent: isCurrent,
+					isSessionCurrent: isSessionCurrent,
+					onUnauthorized: onUnauthorized,
+					beforeDispatch: beforeDispatch,
+				});
+			} else {
+				return disconnected;
+			}
+		} catch (ex) {
+			result = toIssueSelectionFailure(ex, dispatched, onUnauthorized);
+		}
+
+		if (!(await isSessionCurrent().catch(() => false)) || !isCurrent()) {
+			return dispatched ? uncertain : disconnected;
+		}
+		if (unauthorized) {
+			this.handleConnectionAuthenticationRejection(options.connectionId, true, credential.session.accessToken);
+			if (!result.ok && result.reason === 'no-connection') return result;
+
+			return dispatched ? uncertain : disconnected;
+		}
+
+		return result;
+	}
+
+	async withMetadataSession<T extends { ok: true } | { ok: false; reason: string }>(
+		options: IssueRelationshipConnection & { expectedLogin: string; installationOrigin?: string },
+		isHostSessionCurrent: () => boolean,
+		captureCurrency: CaptureRelationshipCurrency | undefined,
+		run: (api: GitHubMetadataSession) => Promise<T>,
+	): Promise<T | Extract<IssueWriteResult, { ok: false }>> {
+		return this.withSelectionSession(
+			options,
+			isHostSessionCurrent,
+			captureCurrency,
+			({ github, providers, token, proof, isSessionCurrent, onUnauthorized, beforeDispatch }) => {
+				const origin = options.installationOrigin;
+				return run({
+					metadata: {
+						proof: proof,
+						current: isSessionCurrent,
+						target: github.getPullRequestMetadataApi(this, token, onUnauthorized, beforeDispatch, origin),
+						readLabels: (input, ids) =>
+							github.getRepositoryLabels(this, token, input, ids, onUnauthorized, origin),
+						milestones: input =>
+							providers.getGitHubIssueChoices('milestones', token.accessToken, input, origin),
+					},
+					assignees: new GitHubIssueAssignees(
+						proof,
+						isSessionCurrent,
+						(input, checkPermission) =>
+							github.getIssueAssignees(this, token, input, checkPermission, onUnauthorized, origin),
+						input => providers.getGitHubIssueAssignableUsers(token.accessToken, input, origin),
+						(action, issueId, ids) =>
+							providers.writeGitHubIssueSelection(
+								'assignees',
+								token.accessToken,
+								action,
+								issueId,
+								ids,
+								beforeDispatch,
+								origin,
+							),
+					),
+					milestones: new GitHubIssueMilestones(
+						proof,
+						isSessionCurrent,
+						(input, ids, checkPermission) =>
+							github.getIssueMilestone(this, token, input, ids, checkPermission, onUnauthorized, origin),
+						input => providers.getGitHubIssueChoices('milestones', token.accessToken, input, origin),
+						input =>
+							providers.writeGitHubIssueMilestone(
+								token.accessToken,
+								input,
+								input.milestone,
+								beforeDispatch,
+								origin,
+							),
+					),
+					labels: new GitHubIssueLabels(
+						proof,
+						isSessionCurrent,
+						(input, checkPermission) =>
+							github.getIssueLabels(this, token, input, checkPermission, onUnauthorized, origin),
+						input => providers.getGitHubIssueChoices('labels', token.accessToken, input, origin),
+						(input, ids) => github.getRepositoryLabels(this, token, input, ids, onUnauthorized, origin),
+						(action, issueId, ids) =>
+							providers.writeGitHubIssueSelection(
+								'labels',
+								token.accessToken,
+								action,
+								issueId,
+								ids,
+								beforeDispatch,
+								origin,
+							),
+					),
+				});
+			},
+		);
 	}
 
 	protected async getIssueSession(
@@ -3306,10 +3471,6 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		run: (api: {
 			clonePrefill: ReadIssueClone;
 			templates: (input: { owner: string; repo: string }) => Promise<GitHubIssueTemplatesResult>;
-			metadata: Omit<MetadataApi, 'assignees' | 'labels'>;
-			assignees: GitHubIssueAssignees;
-			labels: GitHubIssueLabels;
-			milestones: GitHubIssueMilestones;
 			projects: GitHubIssueProjects;
 			pullRequestProjects: GitHubIssueProjects<
 				GitHubPullRequestWriteTarget,
@@ -3320,44 +3481,13 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			types: GitHubIssueTypes;
 		}) => Promise<T>,
 	): Promise<T | Extract<IssueWriteResult, { ok: false }>> {
-		const selected = await this.getIssueSession(options, isHostSessionCurrent);
-		if (!selected.ok) return { ...selected, mutationDispatched: false };
-
-		const { credential, isCurrent, isSessionCurrent } = selected;
-		const disconnected = { ok: false, reason: 'no-connection', mutationDispatched: false } as const;
-		const uncertain = { ok: false, reason: 'unknown' } as const;
-		let dispatched = false;
-		let unauthorized = false;
-		const onUnauthorized = () => {
-			unauthorized = true;
-		};
-		let result: T | Extract<IssueWriteResult, { ok: false }>;
-		try {
-			const github = await this.authenticationService.apis.github;
-			if (github == null) return { ok: false, reason: 'unsupported', mutationDispatched: false };
-
-			const providers = await this.getProvidersApi();
-			if (!(await isSessionCurrent()) || !isCurrent()) return disconnected;
-
-			captureCurrency?.(isCurrent);
-			const mismatch = await this.checkIssueLogin(
-				credential.session,
-				options.expectedLogin,
-				isCurrent,
-				onUnauthorized,
-			);
-			if (mismatch != null) {
-				result = { ok: false, reason: mismatch, mutationDispatched: false };
-			} else if ((await isSessionCurrent()) && isCurrent()) {
-				const token = toTokenWithInfo(this.id, credential.session);
-				const beforeDispatch = () => {
-					if (dispatched || !isCurrent()) return false;
-
-					dispatched = true;
-					return true;
-				};
+		return this.withSelectionSession(
+			options,
+			isHostSessionCurrent,
+			captureCurrency,
+			({ github, providers, token, proof, isCurrent, isSessionCurrent, onUnauthorized, beforeDispatch }) => {
 				const projectApi = providers.getGitHubProjectApi(token.accessToken, beforeDispatch);
-				result = await run({
+				return run({
 					clonePrefill: input =>
 						providers.getIssueClonePrefill(input, options.expectedLogin, {
 							token: token.accessToken,
@@ -3366,56 +3496,33 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 							onUnauthorized: onUnauthorized,
 						}),
 					templates: input => github.getIssueTemplates(this, token, input, onUnauthorized),
-					metadata: {
-						proof: credential.proof,
-						current: isSessionCurrent,
-						target: github.getPullRequestMetadataApi(this, token, onUnauthorized, beforeDispatch),
-						readLabels: (input, ids) => github.getRepositoryLabels(this, token, input, ids, onUnauthorized),
-						milestones: input => providers.getGitHubIssueChoices('milestones', token.accessToken, input),
-					},
-					assignees: new GitHubIssueAssignees(
-						credential.proof,
-						isSessionCurrent,
-						(input, checkPermission) =>
-							github.getIssueAssignees(this, token, input, checkPermission, onUnauthorized),
-						input => providers.getGitHubIssueAssignableUsers(token.accessToken, input),
-						(action, issueId, ids) =>
-							providers.writeGitHubIssueSelection(
-								'assignees',
-								token.accessToken,
-								action,
-								issueId,
-								ids,
-								beforeDispatch,
-							),
-					),
 					projects: new GitHubIssueProjects(
-						credential.proof,
+						proof,
 						isSessionCurrent,
 						input => github.getIssueProjectTarget(this, token, input, onUnauthorized),
 						projectApi,
 					),
 					pullRequestProjects: new GitHubIssueProjects(
-						credential.proof,
+						proof,
 						isSessionCurrent,
 						(input: GitHubPullRequestWriteTarget) =>
 							github.getPullRequestProjectTarget(this, token, input, onUnauthorized),
 						projectApi,
 					),
 					statuses: new GitHubIssueStatuses(
-						credential.proof,
+						proof,
 						isSessionCurrent,
 						input => providers.readGitHubIssueStatus(token.accessToken, input),
 						input => providers.mutateGitHubIssueStatus(token.accessToken, input, beforeDispatch),
 					),
 					fields: new GitHubIssueFields(
-						credential.proof,
+						proof,
 						isSessionCurrent,
 						input => github.getIssueFieldTarget(this, token, input, onUnauthorized),
 						providers.getGitHubIssueFieldApi(token.accessToken, beforeDispatch),
 					),
 					types: new GitHubIssueTypes(
-						credential.proof,
+						proof,
 						isSessionCurrent,
 						(input, checkPermission) =>
 							github.getIssueType(this, token, input, checkPermission, onUnauthorized),
@@ -3423,56 +3530,9 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 						(issueId, typeId) =>
 							providers.writeGitHubIssueType(token.accessToken, issueId, typeId, beforeDispatch),
 					),
-					milestones: new GitHubIssueMilestones(
-						credential.proof,
-						isSessionCurrent,
-						(input, ids, checkPermission) =>
-							github.getIssueMilestone(this, token, input, ids, checkPermission, onUnauthorized),
-						input => providers.getGitHubIssueChoices('milestones', token.accessToken, input),
-						input =>
-							providers.writeGitHubIssueMilestone(
-								token.accessToken,
-								input,
-								input.milestone,
-								beforeDispatch,
-							),
-					),
-					labels: new GitHubIssueLabels(
-						credential.proof,
-						isSessionCurrent,
-						(input, checkPermission) =>
-							github.getIssueLabels(this, token, input, checkPermission, onUnauthorized),
-						input => providers.getGitHubIssueChoices('labels', token.accessToken, input),
-						(input, ids) => github.getRepositoryLabels(this, token, input, ids, onUnauthorized),
-						(action, issueId, ids) =>
-							providers.writeGitHubIssueSelection(
-								'labels',
-								token.accessToken,
-								action,
-								issueId,
-								ids,
-								beforeDispatch,
-							),
-					),
 				});
-			} else {
-				return disconnected;
-			}
-		} catch (ex) {
-			result = toIssueSelectionFailure(ex, dispatched, onUnauthorized);
-		}
-
-		if (!(await isSessionCurrent().catch(() => false)) || !isCurrent()) {
-			return dispatched ? uncertain : disconnected;
-		}
-		if (unauthorized) {
-			this.handleConnectionAuthenticationRejection(options.connectionId, true, credential.session.accessToken);
-			if (!result.ok && result.reason === 'no-connection') return result;
-
-			return dispatched ? uncertain : disconnected;
-		}
-
-		return result;
+			},
+		);
 	}
 
 	protected override apiBaseUrlFor(_session: ProviderAuthenticationSession): string | undefined {

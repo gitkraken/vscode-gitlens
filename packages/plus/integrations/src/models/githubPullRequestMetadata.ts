@@ -9,6 +9,7 @@ type Scope = IssueRelationshipConnection &
 	GitHubPullRequestWriteTarget & {
 		expectedLogin: string;
 		domain?: string;
+		installationOrigin?: string;
 		expectedRepositoryNodeId?: string;
 	};
 type Pin = { expectedRepositoryNodeId: string; expectedConnectionProof: string };
@@ -33,6 +34,7 @@ export type GitHubPullRequestMetadataResult =
 	| ({
 			ok: true;
 			connectionProof: string;
+			installationOrigin?: string;
 			selected: PullRequestMetadataChange | null;
 			choices?: (
 				| { assignees: GitHubIssueAssignee[] }
@@ -43,4 +45,9 @@ export type GitHubPullRequestMetadataResult =
 
 export type GitHubPullRequestMetadataWriteResult =
 	| (GitHubIssueAssigneeFailure & { observed?: PullRequestMetadata })
-	| ({ ok: true; connectionProof: string; selected: PullRequestMetadataChange } & PullRequestMetadata);
+	| ({
+			ok: true;
+			connectionProof: string;
+			installationOrigin?: string;
+			selected: PullRequestMetadataChange;
+	  } & PullRequestMetadata);

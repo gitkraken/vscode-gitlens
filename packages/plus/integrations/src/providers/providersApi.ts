@@ -730,18 +730,37 @@ export class ProvidersApi implements Disposable {
 		return result;
 	}
 
+	private metadataOptions(token: string, origin?: string) {
+		return origin == null ? { token: token } : { token: token, baseUrl: origin, installationOrigin: origin };
+	}
+
+	private metadataRequest(origin?: string): ProviderRequestFunction {
+		if (origin == null) return this.request;
+
+		return (init, intent) => {
+			if (init.url !== `${origin}/api/graphql`) throw new Error('Unexpected GitHub installation');
+
+			const headers = { ...init.headers };
+			// KEEP: GHES lifecycle targets use the server's default node IDs.
+			delete headers['X-Github-Next-Global-ID'];
+			return this.request({ ...init, headers: headers, redirect: 'error' }, intent);
+		};
+	}
+
 	async getGitHubIssueAssignableUsers(
 		token: string,
 		options: Pick<GitHubIssueAssignableUsersOptions, 'owner' | 'repo' | 'query' | 'cursor' | 'limit'>,
+		origin?: string,
 	): Promise<{ repositoryNodeId: string; users: GitHubIssueAssignee[]; nextCursor?: string }> {
-		const page = await this.github.getAssignableUsersForRepo(
+		const github = origin == null ? this.github : new GitHub({ request: this.metadataRequest(origin) });
+		const page = await github.getAssignableUsersForRepo(
 			{
 				repo: { namespace: options.owner, name: options.repo },
 				query: options.query,
 				cursor: options.cursor,
 				maxPageSize: options.limit,
 			},
-			{ token: token },
+			this.metadataOptions(token, origin),
 		);
 		const users = page.data.map(account => {
 			if (!account.username || !account.graphQLId) throw new Error('Missing GitHub account identity');
@@ -759,10 +778,12 @@ export class ProvidersApi implements Disposable {
 		kind: 'labels' | 'milestones',
 		token: string,
 		options: { owner: string; repo: string; cursor?: string },
+		origin?: string,
 	): Promise<{ ids: string[]; nextCursor?: string }> {
+		const request = this.metadataRequest(origin);
 		const github = new GitHub({
 			request: async <T>(init: ProviderRequestOptions) => {
-				const response = await this.request<T>(init);
+				const response = await request<T>(init);
 				const errors = getProviderGraphQLErrors(response.body);
 				if (errors.length) {
 					throw Object.assign(new Error('Cannot read GitHub issue choices'), { graphQLErrors: errors });
@@ -780,10 +801,11 @@ export class ProvidersApi implements Disposable {
 			},
 		});
 		const input = { repo: { namespace: options.owner, name: options.repo }, cursor: options.cursor };
+		const connection = this.metadataOptions(token, origin);
 		const page =
 			kind === 'labels'
-				? await github.getLabelsForRepo(input, { token: token })
-				: await github.getMilestonesForRepo(input, { token: token });
+				? await github.getLabelsForRepo(input, connection)
+				: await github.getMilestonesForRepo(input, connection);
 		const ids = page.data.map(choice => {
 			if (!choice.graphQLId) throw new Error('Missing GitHub choice identity');
 
@@ -866,6 +888,7 @@ export class ProvidersApi implements Disposable {
 		issue: GitHubIssueDelete,
 		milestone: GitHubIssueMilestone | null,
 		beforeDispatch: () => boolean,
+		origin?: string,
 	): Promise<void> {
 		return this.github.setIssueMilestone(
 			{
@@ -877,17 +900,18 @@ export class ProvidersApi implements Disposable {
 				},
 				milestone: milestone === null ? null : { id: String(milestone.number), graphQLId: milestone.nodeId },
 			},
-			this.issueMutationOptions(token, beforeDispatch),
+			this.issueMutationOptions(token, beforeDispatch, origin),
 		);
 	}
 
-	private issueMutationOptions(token: string, beforeDispatch: () => boolean) {
+	private issueMutationOptions(token: string, beforeDispatch: () => boolean, origin?: string) {
+		const request = this.metadataRequest(origin);
 		const requestMutation: ProviderRequestFunction = init => {
 			if (!beforeDispatch()) throw new Error('GitHub issue selection expired');
 
-			return this.request(init, 'mutation');
+			return request(init, 'mutation');
 		};
-		return { token: token, requestMutation: requestMutation };
+		return { ...this.metadataOptions(token, origin), requestMutation: requestMutation };
 	}
 
 	writeGitHubIssueSelection(
@@ -897,8 +921,9 @@ export class ProvidersApi implements Disposable {
 		issueId: string,
 		ids: string[],
 		beforeDispatch: () => boolean,
+		origin?: string,
 	): Promise<void> {
-		const options = this.issueMutationOptions(token, beforeDispatch);
+		const options = this.issueMutationOptions(token, beforeDispatch, origin);
 		if (selection === 'labels') {
 			const labels = { issueGraphQLId: issueId, labelGraphQLIds: ids };
 			return action === 'add'

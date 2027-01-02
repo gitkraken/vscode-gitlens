@@ -23,18 +23,20 @@ function labelNode(label: GitHubIssueLabel) {
 	return { id: label.nodeId, name: label.name, repository: { id: 'R_12' } };
 }
 
-async function fixture() {
+async function fixture(origin?: string) {
+	const providerId = origin == null ? scope.providerId : GitSelfManagedHostIntegrationId.CloudGitHubEnterprise;
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
 	const store = async (id: string, token: string) =>
-		configured.storeSession(scope.providerId, {
+		configured.storeSession(providerId, {
 			id: id,
 			accessToken: token,
 			account: { id: id, label: id },
 			scopes: ['repo'],
 			cloud: true,
 			type: 'oauth',
-			domain: 'github.com',
+			domain: origin == null ? 'github.com' : new URL(origin).host,
+			baseUrl: origin,
 		});
 	await store('primary', 'primary-token');
 	await store(scope.connectionId, 'selected-token');
@@ -47,7 +49,7 @@ async function fixture() {
 			viewerCanLabel: true,
 			id: issue.expectedNodeId,
 			number: issue.number,
-			url: 'https://github.com/Org/Repo/issues/42',
+			url: `${origin ?? 'https://github.com'}/Org/Repo/issues/42`,
 			title: 'Title',
 			body: 'Body',
 			state: 'OPEN',
@@ -354,5 +356,119 @@ suite('IntegrationManager GitHub issue labels', () => {
 			});
 			assert.equal(ctx.mutations().length, 1);
 		});
+	});
+});
+
+suite('GitHub Enterprise Server issue labels', () => {
+	const origin = 'https://ghes.example.org:8443';
+	const target = { ...issue, providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise, domain: origin };
+
+	test('binds choices and writes to the selected installation before sending requests', async () => {
+		const ctx = await fixture(origin);
+		try {
+			const other = 'https://ghes.example.org';
+			for (const patch of [
+				{ domain: `${origin}/` },
+				{ domain: `${origin}/api/v3` },
+				{ installationOrigin: other },
+				{ ...scope, installationOrigin: origin },
+			]) {
+				assert.deepEqual(
+					await ctx.manager.listGitHubIssueLabels({ ...target, ...patch }),
+					rejected('invalid-input'),
+				);
+			}
+			assert.deepEqual(
+				await ctx.manager.listGitHubIssueLabels({ ...target, domain: other }),
+				rejected('no-connection'),
+			);
+			assert.deepEqual(await ctx.manager.listGitHubIssueProjects(target), rejected('unsupported'));
+			assert.deepEqual(await ctx.manager.listGitHubIssueStatuses(target), rejected('unsupported'));
+			assert.deepEqual(await ctx.manager.listGitHubIssueFields(target), rejected('unsupported'));
+			assert.deepEqual(await ctx.manager.listGitHubIssueTypes(target), rejected('unsupported'));
+			assert.deepEqual(await ctx.manager.listGitHubIssueTemplates(target), rejected('unsupported'));
+			assert.deepEqual(
+				await ctx.manager.getGitHubIssueClonePrefill({ ...target, source: target, destination: target }),
+				rejected('unsupported'),
+			);
+			assert.equal(ctx.requests.length, 0);
+			const page = await ctx.manager.listGitHubIssueLabels(target);
+			assert.ok(page.ok && page.nextCursor);
+			assert.equal(page.installationOrigin, origin);
+			const pinned = {
+				...target,
+				expectedConnectionProof: page.connectionProof,
+				expectedRepositoryNodeId: page.repositoryNodeId,
+			};
+			const next = await ctx.manager.listGitHubIssueLabels({ ...pinned, cursor: page.nextCursor });
+			assert.ok(next.ok);
+			assert.deepEqual(next.labels, [help]);
+			const write = { ...pinned, action: 'add', labels: next.labels } as const;
+			const count = ctx.requests.length;
+			for (const installationOrigin of [undefined, other]) {
+				assert.deepEqual(
+					await ctx.manager.writeGitHubIssueLabels({ ...write, installationOrigin: installationOrigin }),
+					rejected('invalid-input'),
+				);
+			}
+			assert.equal(ctx.requests.length, count);
+			const approved = { ...write, installationOrigin: next.installationOrigin };
+			assert.deepEqual(
+				await ctx.manager.writeGitHubIssueLabels({ ...approved, expectedLogin: 'other' }),
+				rejected('no-connection'),
+			);
+			assert.deepEqual(
+				await ctx.manager.writeGitHubIssueLabels({ ...approved, labels: [{ ...help, nodeId: 'L_missing' }] }),
+				rejected('not-found'),
+			);
+			ctx.state.issue.viewerCanLabel = false;
+			assert.deepEqual(await ctx.manager.writeGitHubIssueLabels(approved), rejected('forbidden'));
+			ctx.state.issue.viewerCanLabel = true;
+			assert.equal(ctx.mutations().length, 0);
+			const changed = await ctx.manager.writeGitHubIssueLabels(approved);
+			assert.ok(changed.ok);
+			assert.equal(changed.installationOrigin, origin);
+			assert.deepEqual(changed.labels, [bug, help, concurrent]);
+			assert.equal(ctx.mutations().length, 1);
+			for (const request of ctx.requests) {
+				assert.equal(request.url, `${origin}/api/graphql`);
+				assert.equal(request.init?.redirect, 'error');
+				const headers = new Headers(request.init?.headers);
+				assert.ok(headers.get('authorization')?.endsWith(' selected-token'));
+				assert.equal(headers.has('x-github-next-global-id'), false);
+			}
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('refuses a rejected credential without retrying the catalog on another connection', async () => {
+		const ctx = await fixture(origin);
+		try {
+			ctx.state.page = Response.json({ message: 'unauthorized' }, { status: 401 });
+			assert.deepEqual(await ctx.manager.listGitHubIssueLabels(target), rejected('no-connection'));
+			assert.equal(
+				ctx.requests.filter(request => graphqlOperation(request).includes('getLabelsForRepo')).length,
+				1,
+			);
+			assert.ok(ctx.requests.every(request => request.url === `${origin}/api/graphql`));
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('keeps installation pins out of GitHub.com and refuses foreign pins before HTTP', async () => {
+		const ctx = await fixture();
+		try {
+			assert.deepEqual(
+				await ctx.manager.listGitHubIssueLabels({ ...scope, installationOrigin: origin }),
+				rejected('invalid-input'),
+			);
+			assert.equal(ctx.requests.length, 0);
+			const result = await ctx.manager.listGitHubIssueLabels(scope);
+			assert.ok(result.ok && !('installationOrigin' in result));
+		} finally {
+			ctx.dispose();
+		}
 	});
 });

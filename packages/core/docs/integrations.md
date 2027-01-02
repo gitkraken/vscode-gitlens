@@ -1572,9 +1572,28 @@ A failed verification leaves the confirmed issue intact. Reconcile any missing f
 issue and approve any further changes separately. If the creation result is `unknown` without
 `mutationDispatched: false`, check the destination for the new issue before doing anything else.
 
-### GitHub.com issue assignees
+### GitHub Enterprise Server issue and pull request metadata
 
-Use the selected GitHub.com `providerId`, `connectionId`, `expectedLogin`, `owner`, and `repo` on all three
+The assignee, label and milestone methods below and the [pull request metadata methods](#github-pull-request-metadata)
+accept `providerId: 'cloud-github-enterprise'`. Pass the exact installation origin in `domain`, including
+the scheme and any non-default port, for example `https://git.example.org:8443`. Use the selected
+`connectionId` and `expectedLogin` throughout. Use the same server's default GraphQL node IDs as the issue
+or pull request read. An issue and a pull request with the same number are different targets.
+
+Every successful Enterprise Server call returns `installationOrigin`. Check it against the approved
+`domain` and pass it back unchanged on writes, along with the resource, repository and connection pins.
+Reads may omit it. A mismatched origin stops the operation before any provider request. For GitHub.com
+omit `installationOrigin` on all calls. GitHub.com results omit the field.
+
+Core checks repository triage permission for assignee and milestone changes on Enterprise Server and
+`viewerCanLabel` for labels. A permission refusal returns `forbidden`. An unknown choice can return
+`not-assignable`, `not-assigned` or `not-found`. Label and assignee changes affect only the selected IDs.
+A fresh read confirms the requested change and includes concurrent additions. If a dispatched write
+returns `unknown`, reconcile with a fresh read and never automatically retry it.
+
+### GitHub issue assignees
+
+Use the selected GitHub `providerId`, `connectionId`, `expectedLogin`, `owner`, and `repo` on all three
 calls. Core checks the viewer with the selected credential. Each success includes a `connectionProof` and
 `repositoryNodeId`. Return these as `expectedConnectionProof` and `expectedRepositoryNodeId` when continuing
 a list or submitting an approved change. A manager restart or credential change invalidates the proof.
@@ -1605,9 +1624,9 @@ assignees, even if a concurrent edit could explain the change. Never replay an u
 automatically. A rejected credential can be refreshed on a later operation. Resolve the selection again
 with the same account before submitting another change.
 
-### GitHub.com issue labels
+### GitHub issue labels
 
-Use the same GitHub.com connection, viewer, repository and optional session callbacks as for issue
+Use the same GitHub connection, viewer, repository and optional session callbacks as for issue
 assignees. Each successful call returns a `connectionProof` and `repositoryNodeId`. Pass them back as
 `expectedConnectionProof` and `expectedRepositoryNodeId` to keep the selection tied to that credential
 and repository. A label has a display `name` and a GraphQL `nodeId`.
@@ -1629,9 +1648,9 @@ dispatch. `mutationDispatched: false` means no write was sent. If the result is 
 flag, read the issue again before deciding how to proceed. This includes a failed confirmation or the
 loss of an unrelated label. Never replay an unconfirmed write automatically.
 
-### GitHub.com issue milestones
+### GitHub issue milestones
 
-Use the selected GitHub.com `providerId`, `connectionId`, `expectedLogin`, `owner`, `repo` and issue
+Use the selected GitHub `providerId`, `connectionId`, `expectedLogin`, `owner`, `repo` and issue
 `number` throughout. Pass the same session callbacks as for labels.
 
 1. `listGitHubIssueMilestones` returns the canonical `issue`, a page of `milestones` and the
@@ -1639,7 +1658,7 @@ Use the selected GitHub.com `providerId`, `connectionId`, `expectedLogin`, `owne
    pass `nextCursor` as `cursor` and pin `expectedConnectionProof`, `expectedRepositoryNodeId` and
    `expectedNodeId` to the returned `connectionProof`, `repositoryNodeId` and `issue.nodeId`.
 2. `resolveGitHubIssueMilestone` reads the current value. Pass a milestone node ID as `milestoneNodeId`
-   to assign or explicit `null` to clear. Either intent checks `viewerCanSetMilestone` and returns
+   to assign or explicit `null` to clear. Either intent checks permission and returns
    `selected` for approval. Display the account, issue, current value and requested change.
 3. `writeGitHubIssueMilestone` requires all three pins, `selected` as `milestone` and
    `current?.nodeId ?? null` as `expectedCurrentNodeId`. Core rechecks permission, repository and
@@ -2825,9 +2844,11 @@ pull request attached to the queue entry. If the selected credential changes whi
 a write, a confirmed result still carries its status and adds `credentialChanged: true`. Use that
 status to refresh by origin and read the snapshot under the current credential.
 
-### GitHub.com pull request metadata
+### GitHub pull request metadata
 
-Call `resolveGitHubPullRequestMetadata` with `providerId: 'github'`, `connectionId`, `expectedLogin`,
+Use `providerId: 'github'` for GitHub.com. For [GitHub Enterprise Server](#github-enterprise-server-issue-and-pull-request-metadata),
+use `providerId: 'cloud-github-enterprise'`, supply `domain` and preserve the returned `installationOrigin` on writes.
+Call `resolveGitHubPullRequestMetadata` with the selected provider, `connectionId`, `expectedLogin`,
 the base repository's `owner` and `repo`, the PR `number` and its GraphQL ID as `expectedNodeId`.
 Use the base repository even when the head comes from a fork. The result includes the canonical
 `pullRequest`, human `assignees`, `otherAssigneeIds`, `labels` and nullable `milestone`. Reviewers

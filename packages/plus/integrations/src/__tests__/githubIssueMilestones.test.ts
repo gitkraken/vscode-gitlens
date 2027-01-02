@@ -21,18 +21,20 @@ function node(m: GitHubIssueMilestone) {
 	return { id: m.nodeId, title: m.title, number: m.number, repository: { id: 'R_12' } };
 }
 
-async function fixture() {
+async function fixture(origin?: string) {
+	const providerId = origin == null ? scope.providerId : GitSelfManagedHostIntegrationId.CloudGitHubEnterprise;
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
 	const store = async (id: string, token: string) =>
-		configured.storeSession(scope.providerId, {
+		configured.storeSession(providerId, {
 			id: id,
 			accessToken: token,
 			account: { id: id, label: id },
 			scopes: ['repo'],
 			cloud: true,
 			type: 'oauth',
-			domain: 'github.com',
+			domain: origin == null ? 'github.com' : new URL(origin).host,
+			baseUrl: origin,
 		});
 	await store('primary', 'primary-token');
 	await store(scope.connectionId, 'selected-token');
@@ -42,10 +44,11 @@ async function fixture() {
 		repository: repository,
 		issue: {
 			__typename: 'Issue',
+			triageRepository: { viewerPermission: 'WRITE' as string | undefined },
 			viewerCanSetMilestone: true,
 			id: issue.expectedNodeId,
 			number: issue.number,
-			url: 'https://github.com/Org/Repo/issues/42',
+			url: `${origin ?? 'https://github.com'}/Org/Repo/issues/42`,
 			title: 'Title',
 			body: 'Body',
 			state: 'OPEN',
@@ -254,5 +257,46 @@ suite('IntegrationManager GitHub issue milestones', () => {
 		};
 		assert.deepEqual(await ctx.manager.writeGitHubIssueMilestone(write), { ok: false, reason: 'unknown' });
 		assert.equal(ctx.mutations().length, 1);
+	});
+});
+
+suite('GitHub Enterprise Server issue milestones', () => {
+	test('validates repository access and does not retry an unacknowledged update', async () => {
+		const origin = 'https://ghes.example.org';
+		const ctx = await fixture(origin);
+		try {
+			const target = {
+				...issue,
+				providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
+				domain: origin,
+			};
+			const page = await ctx.manager.listGitHubIssueMilestones(target);
+			assert.ok(page.ok && page.nextCursor);
+			assert.equal(page.installationOrigin, origin);
+			const pins = {
+				...target,
+				installationOrigin: page.installationOrigin,
+				expectedConnectionProof: page.connectionProof,
+				expectedRepositoryNodeId: page.repositoryNodeId,
+			};
+			const write = { ...pins, milestone: first, expectedCurrentNodeId: last.nodeId };
+			ctx.state.issue.triageRepository.viewerPermission = undefined;
+			assert.deepEqual(await ctx.manager.writeGitHubIssueMilestone(write), rejected('unknown'));
+			ctx.state.issue.triageRepository.viewerPermission = 'READ';
+			assert.deepEqual(await ctx.manager.writeGitHubIssueMilestone(write), rejected('forbidden'));
+			ctx.state.issue.triageRepository.viewerPermission = 'TRIAGE';
+			ctx.state.mutate = () => {
+				throw new Error('lost reply');
+			};
+			assert.deepEqual(await ctx.manager.writeGitHubIssueMilestone(write), { ok: false, reason: 'unknown' });
+			assert.equal(ctx.mutations().length, 1);
+			assert.ok(
+				ctx.requests.every(
+					r => r.url === `${origin}/api/graphql` && !graphqlOperation(r).includes('viewerCanSetMilestone'),
+				),
+			);
+		} finally {
+			ctx.dispose();
+		}
 	});
 });

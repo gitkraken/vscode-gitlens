@@ -226,27 +226,30 @@ suite('GitHub issue assignee selection', () => {
 	}
 });
 
-async function setup(host?: IntegrationAuthenticationProvider) {
+async function setup(host?: IntegrationAuthenticationProvider, origin?: string) {
+	const providerId = origin == null ? scope.providerId : GitSelfManagedHostIntegrationId.CloudGitHubEnterprise;
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
 	const store = async (id: string, token: string) =>
-		configured.storeSession(scope.providerId, {
+		configured.storeSession(providerId, {
 			id: id,
 			accessToken: token,
 			account: { id: id, label: id },
 			scopes: ['repo'],
 			cloud: true,
 			type: 'oauth',
-			domain: 'github.com',
+			domain: origin == null ? 'github.com' : new URL(origin).host,
+			baseUrl: origin,
 		});
 	await store('primary', 'primary-token');
 	await store(scope.connectionId, 'selected-token');
 	const node = {
 		__typename: 'Issue',
+		triageRepository: { viewerPermission: 'WRITE' as string | undefined },
 		viewerCanAssign: true,
 		id: issue.expectedNodeId,
 		number: issue.number,
-		url: 'https://github.com/Org/Repo/issues/42',
+		url: `${origin ?? 'https://github.com'}/Org/Repo/issues/42`,
 		title: 'Title',
 		body: 'Body',
 		state: 'OPEN',
@@ -620,6 +623,59 @@ suite('IntegrationManager GitHub issue assignees', () => {
 			});
 			assert.deepEqual(invalid, { ok: false, reason: 'not-found', mutationDispatched: false });
 			assert.ok(ctx.requests.every(request => request.intent == null));
+		} finally {
+			ctx.dispose();
+		}
+	});
+});
+
+suite('GitHub Enterprise Server issue assignees', () => {
+	test('uses repository permission and distinguishes an unassignable user from a forbidden write', async () => {
+		const origin = 'https://ghes.example.org';
+		const ctx = await setup(undefined, origin);
+		try {
+			const target = {
+				...issue,
+				providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
+				domain: origin,
+			};
+			ctx.state.respond = query =>
+				query.includes('GetAssignableUsersForRepo')
+					? candidates()
+					: Response.json({ message: 'denied' }, { status: 403 });
+			const selection = { ...target, action: 'add' } as const;
+			const invalid = await ctx.manager.resolveGitHubIssueAssignees({ ...selection, logins: ['other'] });
+			assert.deepEqual(invalid, { ok: false, reason: 'not-assignable', mutationDispatched: false });
+			const valid = await ctx.manager.resolveGitHubIssueAssignees({ ...selection, logins: [alice.login] });
+			assert.ok(valid.ok);
+			const write = {
+				...target,
+				installationOrigin: valid.installationOrigin,
+				expectedConnectionProof: valid.connectionProof,
+				expectedRepositoryNodeId: valid.repositoryNodeId,
+				assignees: valid.selected,
+				action: 'add',
+			} as const;
+			ctx.state.node.triageRepository.viewerPermission = undefined;
+			assert.deepEqual(await ctx.manager.writeGitHubIssueAssignees(write), {
+				ok: false,
+				reason: 'unknown',
+				mutationDispatched: false,
+			});
+			ctx.state.node.triageRepository.viewerPermission = 'READ';
+			assert.deepEqual(await ctx.manager.writeGitHubIssueAssignees(write), {
+				ok: false,
+				reason: 'forbidden',
+				mutationDispatched: false,
+			});
+			ctx.state.node.triageRepository.viewerPermission = 'WRITE';
+			assert.deepEqual(await ctx.manager.writeGitHubIssueAssignees(write), { ok: false, reason: 'forbidden' });
+			assert.equal(ctx.requests.filter(r => r.intent === 'mutation').length, 1);
+			assert.ok(
+				ctx.requests.every(
+					r => r.url === `${origin}/api/graphql` && !graphqlOperation(r).includes('viewerCanAssign'),
+				),
+			);
 		} finally {
 			ctx.dispose();
 		}

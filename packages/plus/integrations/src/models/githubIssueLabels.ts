@@ -6,6 +6,7 @@ export type GitHubIssueLabel = { name: string; nodeId: string };
 type Scope = IssueRelationshipConnection & {
 	expectedLogin: string;
 	domain?: string;
+	installationOrigin?: string;
 	owner: string;
 	repo: string;
 	expectedRepositoryNodeId?: string;
@@ -23,7 +24,7 @@ export type GitHubIssueLabelsWriteOptions = Scope &
 	GitHubIssueDelete &
 	Pinned & { action: 'add' | 'remove'; labels: GitHubIssueLabel[] };
 
-type Selection = { ok: true; connectionProof: string; repositoryNodeId: string };
+type Selection = { ok: true; connectionProof: string; installationOrigin?: string; repositoryNodeId: string };
 type Failure = Extract<IssueWriteResult, { ok: false }>;
 
 export type GitHubIssueLabelsListResult = (Selection & { labels: GitHubIssueLabel[]; nextCursor?: string }) | Failure;

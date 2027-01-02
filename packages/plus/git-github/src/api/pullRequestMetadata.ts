@@ -1,5 +1,5 @@
 import type { GitHubIssueMilestone, IssueWriteResult, MilestoneNode } from './issueWrites.js';
-import { toMilestone, validLabel, validMilestone } from './issueWrites.js';
+import { canTriage, toMilestone, validLabel, validMilestone } from './issueWrites.js';
 import type { GitHubPullRequestWriteTarget, PullRequestNode, RepositoryNode } from './pullRequestWrites.js';
 import { isCanonicalPullRequest, repositoryFields } from './pullRequestWrites.js';
 
@@ -21,7 +21,7 @@ export type PullRequestMetadataChange =
 
 type MetadataNode = Pick<PullRequestNode, 'id' | 'number' | 'url' | 'repository' | 'title'> & {
 	__typename: string;
-	viewerCanAssign: boolean;
+	viewerCanAssign?: boolean;
 	viewerCanLabel: boolean;
 	assignedActors: { totalCount: number; nodes: { __typename: string; id: string; login: string }[] };
 	labels: {
@@ -45,15 +45,20 @@ type Result =
 	| Extract<IssueWriteResult, { ok: false }>
 	| ({ ok: true; milestones: GitHubIssueMilestone[] } & PullRequestMetadata);
 
-function canChange(repository: RepositoryNode, pr: MetadataNode, field: PullRequestMetadataChange['field']): boolean {
+function canChange(
+	repository: RepositoryNode,
+	pr: MetadataNode,
+	field: PullRequestMetadataChange['field'],
+	enterprise: boolean,
+): boolean | undefined {
 	if (repository.isArchived !== false || repository.isLocked !== false || repository.isDisabled !== false) {
 		return false;
 	}
 
-	if (field === 'assignees') return pr.viewerCanAssign === true;
+	if (field === 'assignees' && !enterprise) return pr.viewerCanAssign === true;
 	if (field === 'labels') return pr.viewerCanLabel === true;
 
-	return ['TRIAGE', 'MODERATE', 'WRITE', 'MAINTAIN', 'ADMIN'].includes(repository.viewerPermission ?? '');
+	return canTriage(repository.viewerPermission);
 }
 
 export async function readPullRequestMetadata(
@@ -61,7 +66,9 @@ export async function readPullRequestMetadata(
 	input: GitHubPullRequestWriteTarget,
 	milestoneIds: string[],
 	field?: PullRequestMetadataChange['field'],
+	installationOrigin?: string,
 ): Promise<Result> {
+	const origin = installationOrigin ?? 'https://github.com';
 	const { owner, repo, number, expectedNodeId } = input;
 	const labels: Label[] = [];
 	const cursors = new Set<string>();
@@ -81,8 +88,11 @@ export async function readPullRequestMetadata(
 					${repositoryFields}
 					pullRequest(number:$number) {
 						__typename id number url title repository { id owner { login } name }
-						viewerCanAssign viewerCanLabel
-						assignedActors(first:10) { totalCount nodes { __typename ... on Node { id } ... on User { login } } }
+						${
+							installationOrigin == null
+								? 'viewerCanAssign viewerCanLabel assignedActors(first:10) { totalCount nodes { __typename ... on Node { id } ... on User { login } } }'
+								: 'viewerCanLabel assignedActors: assignees(first:10) { totalCount nodes { __typename id login } }'
+						}
 						labels(first:100, after:$cursor) { totalCount nodes { id name repository { id } } pageInfo { hasNextPage endCursor } }
 						milestone { ${milestoneFields} }
 					}
@@ -95,16 +105,20 @@ export async function readPullRequestMetadata(
 		const pr = repository?.pullRequest;
 		if (
 			!repository?.id ||
-			!isCanonicalPullRequest(input, repository, pr, 'https://github.com') ||
+			!isCanonicalPullRequest(input, repository, pr, origin) ||
 			pr.id !== expectedNodeId ||
-			pr.url.toLowerCase() !== `https://github.com/${owner}/${repo}/pull/${number}`.toLowerCase() ||
+			pr.url.toLowerCase() !== `${origin}/${owner}/${repo}/pull/${number}`.toLowerCase() ||
 			(repositoryId !== undefined && repository.id !== repositoryId)
 		) {
 			return missing;
 		}
 
 		repositoryId = repository.id;
-		if (field != null && !canChange(repository, pr, field)) return { ok: false, reason: 'forbidden' };
+		if (field != null) {
+			const permitted = canChange(repository, pr, field, installationOrigin != null);
+			if (permitted === undefined && installationOrigin != null) return unknown;
+			if (!permitted) return { ok: false, reason: 'forbidden' };
+		}
 
 		const page = pr.labels;
 		total ??= page?.totalCount;
