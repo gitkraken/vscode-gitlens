@@ -113,6 +113,7 @@ function nativePullRequestNode(): GitHubPullRequestFixture {
 			assignees: { nodes: [member] },
 			changedFiles: 2,
 			deletions: 1,
+			labels: { nodes: [{ color: 'ff0000', name: 'bug' }] },
 			latestReviews: { nodes: [{ id: 'R_1', author: reviewer, state: 'APPROVED', commit: { oid: 'head' } }] },
 			reviewRequests: { nodes: [{ asCodeOwner: true, requestedReviewer: reviewer }] },
 			commits: { totalCount: 4, nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] },
@@ -132,6 +133,7 @@ const fullOnlyPullRequestFields = [
 	'changedFiles',
 	'checksUrl',
 	'deletions',
+	'labels',
 	'mergeable',
 	'mergedBy',
 	'reviewDecision',
@@ -221,7 +223,7 @@ function selectSdkPullRequest(query: string): Node {
 		mergeable: 'MERGEABLE',
 		mergeStateStatus: 'CLEAN',
 		milestone: sdkMilestone,
-		labels: { nodes: [] },
+		labels: { nodes: [{ color: 'ff0000', description: '', id: 'L_1', name: 'bug' }] },
 		viewerCanMergeAsAdmin: false,
 	};
 	if (!/\bcommits\(/.test(query)) {
@@ -436,6 +438,7 @@ suite('Field presence: every GitHub read stamps its tag, and its table holds for
 			const presence = assertPullRequestRow(pr, 'point');
 			assert.equal(presence.stack, 'fetched');
 			assert.equal(presence.mergeable, 'not-requested');
+			assert.equal(presence.labels, 'not-requested');
 			// The lite fragment selects it too.
 			assert.deepEqual(pr?.milestone, mappedMilestone);
 		}
@@ -571,6 +574,7 @@ suite('Field presence: every GitHub read stamps its tag, and its table holds for
 			assert.equal(presence.reviewRequests, 'not-requested');
 			assert.deepEqual(pr.latestReviews, []);
 			assert.equal(presence.reviews, 'not-requested');
+			assert.deepEqual(pr.labels, [{ color: '#ff0000', name: 'bug' }]);
 			// Keyed by the node id, as GitLens' own reads key it, not by provider-apis' per-repository number.
 			assert.deepEqual(pr.milestone, mappedMilestone);
 		}
@@ -670,6 +674,8 @@ function assertFullRow(
 	assert.equal(presence.access, 'fetched');
 	assert.equal(row.thumbsUpCount, undefined);
 	assert.equal(presence.reactions, 'not-requested');
+	assert.deepEqual(row.labels, [{ color: 'ff0000', name: 'bug' }]);
+	assert.equal(presence.labels, 'fetched');
 	assert.deepEqual(row.milestone, mappedMilestone);
 	assert.equal(presence.milestone, 'fetched');
 }

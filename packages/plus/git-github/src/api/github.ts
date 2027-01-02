@@ -662,6 +662,12 @@ assignees(first: 25) {
 changedFiles
 checksUrl
 deletions
+labels(first: 50) {
+	nodes {
+		color
+		name
+	}
+}
 mergeable
 mergedBy {
 	login

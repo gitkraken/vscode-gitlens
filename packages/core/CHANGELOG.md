@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds `labels` to GitHub and GitHub Enterprise pull requests on the full reads (search, account, batch, branch and repository-scoped reads) and a `labels` field-presence group, with no extra request per pull request ([#6859](https://github.com/gitkraken/vscode-gitlens/issues/6859))
+
 ## [0.122.0] - 2027-01-02
 
 ### Added

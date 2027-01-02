@@ -36,6 +36,8 @@ export type PullRequestFieldGroup =
 	| 'reviewDecision'
 	/** `assignees`. */
 	| 'assignees'
+	/** `labels`. */
+	| 'labels'
 	/** `statusCheckRollupState`, on the `PullRequest` class. */
 	| 'checks'
 	/** `mergeableState`. */
@@ -99,6 +101,7 @@ const pullRequestFieldGroups: readonly PullRequestFieldGroup[] = [
 	'reviewRequests',
 	'reviewDecision',
 	'assignees',
+	'labels',
 	'checks',
 	'mergeable',
 	'diffStats',
@@ -177,6 +180,7 @@ const gitHubFullGroups: readonly PullRequestFieldGroup[] = [
 	'reviewRequests',
 	'reviewDecision',
 	'assignees',
+	'labels',
 	'checks',
 	'mergeable',
 	'diffStats',
@@ -203,6 +207,7 @@ const gitHubPullRequests: PresenceTable<PullRequestProjection, PullRequestFieldG
 	repos: pullRequestPresenceOf([
 		'description',
 		'assignees',
+		'labels',
 		'checks',
 		'mergeable',
 		'diffStats',
@@ -215,6 +220,7 @@ const gitHubPullRequests: PresenceTable<PullRequestProjection, PullRequestFieldG
 	'repos-summary': pullRequestPresenceOf([
 		'description',
 		'assignees',
+		'labels',
 		'mergeable',
 		'diffStats',
 		'comments',

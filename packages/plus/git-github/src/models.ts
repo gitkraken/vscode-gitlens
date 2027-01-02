@@ -288,6 +288,7 @@ export interface GitHubPullRequest extends GitHubPullRequestLite {
 	changedFiles: number;
 	checksUrl: string;
 	deletions: number;
+	labels?: { nodes: IssueLabel[] };
 	mergeable: GitHubPullRequestMergeableState;
 	reviewDecision: GitHubPullRequestReviewDecision;
 	latestReviews: {
@@ -847,6 +848,12 @@ export function fromGitHubPullRequest(
 		fromGitHubMergeQueueRemoval(pr.mergeQueueEvents),
 		checkRuns?.contexts.map(fromGitHubCheckContext).filter((run): run is PullRequestCheckRun => run != null),
 		checkRuns?.truncated ? true : undefined,
+		pr.labels?.nodes == null
+			? undefined
+			: pr.labels.nodes.map(label => ({
+					color: label.color,
+					name: label.name,
+				})),
 	);
 	return copyReadProvenance(result, pr);
 }

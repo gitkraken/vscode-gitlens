@@ -89,6 +89,7 @@ export function gitHubPullRequest(
 		changedFiles: 1,
 		checksUrl: '',
 		deletions: 1,
+		labels: { nodes: [] },
 		mergeable: 'MERGEABLE',
 		mergedBy: null,
 		reviewDecision: 'APPROVED',

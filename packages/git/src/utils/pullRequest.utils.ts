@@ -376,6 +376,13 @@ export function serializePullRequest(value: PullRequest): PullRequestShape {
 		reviewRequests: value.reviewRequests,
 		latestReviews: value.latestReviews,
 		assignees: value.assignees,
+		labels:
+			value.labels == null
+				? undefined
+				: value.labels.map(label => ({
+						color: label.color,
+						name: label.name,
+					})),
 		authoredByMe: value.authoredByMe,
 		viewer: value.viewer != null ? { id: value.viewer.id, username: value.viewer.username } : undefined,
 		viewerUnresolved: value.viewerUnresolved,
