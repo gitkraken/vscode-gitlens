@@ -1,0 +1,272 @@
+{
+  "tests/e2e/fixtures/gkSignIn.ts": {
+    "playwright/no-nth-methods": {
+      "count": 3
+    }
+  },
+  "tests/e2e/graphHelpers.ts": {
+    "playwright/no-force-option": {
+      "count": 1
+    },
+    "playwright/no-nth-methods": {
+      "count": 12
+    },
+    "playwright/no-wait-for-timeout": {
+      "count": 1
+    }
+  },
+  "tests/e2e/graphScopeHelpers.ts": {
+    "playwright/no-nth-methods": {
+      "count": 13
+    }
+  },
+  "tests/e2e/pageObjects/components/activityBar.ts": {
+    "playwright/no-nth-methods": {
+      "count": 1
+    }
+  },
+  "tests/e2e/pageObjects/components/quickPick.ts": {
+    "playwright/no-force-option": {
+      "count": 1
+    },
+    "playwright/no-nth-methods": {
+      "count": 7
+    },
+    "playwright/no-wait-for-timeout": {
+      "count": 15
+    }
+  },
+  "tests/e2e/pageObjects/components/secondarySidebar.ts": {
+    "playwright/no-nth-methods": {
+      "count": 1
+    }
+  },
+  "tests/e2e/pageObjects/components/sidebar.ts": {
+    "playwright/no-nth-methods": {
+      "count": 1
+    }
+  },
+  "tests/e2e/pageObjects/components/statusBar.ts": {
+    "playwright/no-nth-methods": {
+      "count": 2
+    }
+  },
+  "tests/e2e/pageObjects/gitLensPage.ts": {
+    "playwright/no-nth-methods": {
+      "count": 5
+    },
+    "playwright/no-wait-for-timeout": {
+      "count": 3
+    }
+  },
+  "tests/e2e/pageObjects/vscodePage.ts": {
+    "playwright/no-wait-for-timeout": {
+      "count": 1
+    }
+  },
+  "tests/e2e/specs/aiGenerationGraph.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 3
+    }
+  },
+  "tests/e2e/specs/blame.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 4
+    },
+    "playwright/no-wait-for-timeout": {
+      "count": 2
+    }
+  },
+  "tests/e2e/specs/branchesView.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 4
+    }
+  },
+  "tests/e2e/specs/cloudPatches.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 2
+    }
+  },
+  "tests/e2e/specs/codeLens.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 3
+    },
+    "playwright/no-wait-for-timeout": {
+      "count": 1
+    }
+  },
+  "tests/e2e/specs/fileAnnotations.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 1
+    }
+  },
+  "tests/e2e/specs/fileLineHistory.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 1
+    }
+  },
+  "tests/e2e/specs/graphBranchIndicator.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 2
+    }
+  },
+  "tests/e2e/specs/graphConflictResolution.test.ts": {
+    "playwright/no-force-option": {
+      "count": 2
+    },
+    "playwright/no-nth-methods": {
+      "count": 9
+    }
+  },
+  "tests/e2e/specs/graphDetails.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 35
+    }
+  },
+  "tests/e2e/specs/graphHeader.test.ts": {
+    "playwright/no-force-option": {
+      "count": 1
+    },
+    "playwright/no-nth-methods": {
+      "count": 9
+    },
+    "playwright/no-wait-for-timeout": {
+      "count": 2
+    }
+  },
+  "tests/e2e/specs/graphHeaderGitActions.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 9
+    }
+  },
+  "tests/e2e/specs/graphHostContract.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 7
+    }
+  },
+  "tests/e2e/specs/graphPin.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 12
+    },
+    "playwright/no-wait-for-timeout": {
+      "count": 10
+    }
+  },
+  "tests/e2e/specs/graphReview.test.ts": {
+    "playwright/no-force-option": {
+      "count": 1
+    },
+    "playwright/no-nth-methods": {
+      "count": 8
+    }
+  },
+  "tests/e2e/specs/graphRowActions.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 2
+    }
+  },
+  "tests/e2e/specs/graphScoping.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 1
+    }
+  },
+  "tests/e2e/specs/hovers.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 1
+    }
+  },
+  "tests/e2e/specs/integrationEnrichmentSignedIn.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 10
+    }
+  },
+  "tests/e2e/specs/kepler.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 4
+    }
+  },
+  "tests/e2e/specs/launchpadSignedIn.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 7
+    }
+  },
+  "tests/e2e/specs/localization.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 3
+    }
+  },
+  "tests/e2e/specs/quickWizard.test.ts": {
+    "playwright/no-wait-for-timeout": {
+      "count": 20
+    }
+  },
+  "tests/e2e/specs/rebase.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 34
+    },
+    "playwright/no-wait-for-timeout": {
+      "count": 20
+    }
+  },
+  "tests/e2e/specs/remoteActions.test.ts": {
+    "playwright/no-wait-for-timeout": {
+      "count": 1
+    }
+  },
+  "tests/e2e/specs/rtl.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 7
+    }
+  },
+  "tests/e2e/specs/searchAndCompareOpenFile.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 2
+    },
+    "playwright/no-wait-for-timeout": {
+      "count": 2
+    }
+  },
+  "tests/e2e/specs/signIn.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 2
+    }
+  },
+  "tests/e2e/specs/smoke.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 8
+    }
+  },
+  "tests/e2e/specs/startWorkSignedIn.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 1
+    }
+  },
+  "tests/e2e/specs/stashSelectedFiles.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 2
+    }
+  },
+  "tests/e2e/specs/stashesView.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 1
+    }
+  },
+  "tests/e2e/specs/subscriptionGates.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 3
+    }
+  },
+  "tests/e2e/specs/treeView.test.ts": {
+    "playwright/no-force-option": {
+      "count": 1
+    },
+    "playwright/no-nth-methods": {
+      "count": 15
+    }
+  },
+  "tests/e2e/specs/worktreesView.test.ts": {
+    "playwright/no-nth-methods": {
+      "count": 5
+    }
+  }
+}

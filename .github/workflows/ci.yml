@@ -31,6 +31,8 @@ jobs:
         steps:
             - name: Checkout
               uses: actions/checkout@v7
+              with:
+                  fetch-depth: 2
 
             - name: Calc tools versions
               id: tools-versions
@@ -54,6 +56,11 @@ jobs:
 
             - name: Check formatting
               run: pnpm run fmt:check
+
+            - name: Check E2E lint baseline
+              run: node --test scripts/__tests__/e2eLintRatchet.test.mjs && pnpm run check:e2e-ratchet
+              env:
+                  E2E_LINT_BASE: HEAD^1
 
             # `--stats` writes out/webviews-stats.json from this same compilation (assets + entrypoints
             # only, no analyzer instrumentation, no forced source maps), so the bundle budget below

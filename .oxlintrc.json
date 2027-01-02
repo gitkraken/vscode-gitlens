@@ -1052,6 +1052,15 @@
 			"rules": {
 				"no-loop-func": "off"
 			}
+		},
+		{
+			"files": ["tests/e2e/**/*.ts"],
+			"jsPlugins": [{ "name": "playwright", "specifier": "eslint-plugin-playwright" }],
+			"rules": {
+				"playwright/no-force-option": "error",
+				"playwright/no-nth-methods": "error",
+				"playwright/no-wait-for-timeout": "error"
+			}
 		}
 	]
 }
