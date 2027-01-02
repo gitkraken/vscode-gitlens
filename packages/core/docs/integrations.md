@@ -430,7 +430,7 @@ connection itself still fails the pull request, since it nulls the whole rollup.
 null, so an error there loses its check. None of these is verified live, as GitHub hasn't been seen to raise one there.
 Measured on github.com, 8 aliased pull requests with 70 checks cost 1
 point and 808 nodes, about 200 ms more than a rollup-only read. By GitHub's rate-limit formula a 25-target batch goes
-from 100 requests to 125 (1 point either way), and the cheap check adds one connection per pull request. `isRequired`
+from 125 requests (1 point) to 150 (2 points), and the cheap check adds one connection per pull request. `isRequired`
 showed no measurable cost, though it was measured only on a repository without required checks. With `checkRuns` the
 batch read's cheap check selects each check's kind, name, status, conclusion and what its `id` is built from, and both
 reads make them etag inputs, so a check that fails or finishes while the rollup and update time stay the same still
@@ -706,8 +706,8 @@ The cells that aren't obvious from the projection names:
 - `checkRuns` is read only by the batch reads, and only for a read that asks for it (`checkRuns: true`; see §4). The
   `batch` cells read `fetched` for such a read; a `batch` row without `checkRuns` answers `not-requested`, which
   `getPullRequestFieldPresence` derives from the row, since a read that selected check runs always sets it.
-- `labels` is read only by the full fragment, at most 50 per pull request (provider-apis' `repos` rows carry up to
-  100): a pull request with more reports only the first 50. Each label's `color` is GitHub's hex, without `#` on
+- `labels` carries at most 50 labels on GitLens' own rows and 100 on `repos` rows; a pull request with more reports
+  only the first 50 or 100. Each label's `color` is GitHub's hex, without `#` on
   GitLens' own rows and with it on `repos` rows, as for issues.
 - Cost of the full fragment's `labels(first: 50)`: one more connection per full row. By GitHub's rate-limit formula (a
   request per connection per parent node, summed, divided by 100 and rounded, minimum 1) a 30-row full search page
