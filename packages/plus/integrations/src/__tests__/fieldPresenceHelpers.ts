@@ -17,6 +17,7 @@ const pullRequestFields: Record<PullRequestFieldGroup, (pr: PullRequest) => unkn
 	reviewRequests: pr => [pr.reviewRequests],
 	reviewDecision: pr => [pr.reviewDecision],
 	assignees: pr => [pr.assignees],
+	labels: pr => [pr.labels],
 	checks: pr => [pr.statusCheckRollupState],
 	mergeable: pr => [pr.mergeableState],
 	diffStats: pr => [pr.additions, pr.deletions, pr.filesChanged],

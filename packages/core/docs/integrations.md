@@ -624,7 +624,7 @@ Both return `undefined` for an untagged row, and for a tag the row's provider ne
 
 A group is `fetched` only if every field in it is. Pull request groups: `description` (`body`), `reviews`
 (`latestReviews`), `reviewRequests` (who is requested; each request's `isCodeOwner` is set only by GitLens' own GitHub
-reads, and is `undefined` elsewhere), `reviewDecision`, `assignees`, `checks` (`statusCheckRollupState`), `mergeable`
+reads, and is `undefined` elsewhere), `reviewDecision`, `assignees`, `labels`, `checks` (`statusCheckRollupState`), `mergeable`
 (`mergeableState`), `diffStats` (`additions`, `deletions`, `filesChanged`), `commitCount`, `comments` (`commentsCount`),
 `reactions` (`thumbsUpCount`), `access` (`viewerCanUpdate` and `repository.accessLevel`), `authoredByMe` (with `viewer`,
 the identity it was matched against), `stack`, `milestone`, `mergeQueue` and `checkRuns` (`checkRuns` and
@@ -648,6 +648,7 @@ differ, and `—` means that host never produces the tag.
 | reviewRequests | not-requested         | fetched               | not-requested         | fetched               | fetched               | not-requested         | not-requested           | not-requested | fetched               |
 | reviewDecision | not-requested         | fetched               | not-requested         | fetched               | fetched               | not-requested         | not-requested           | not-requested | fetched               |
 | assignees      | not-requested         | fetched               | not-requested         | fetched               | fetched               | not-requested         | fetched                 | fetched       | fetched               |
+| labels         | not-requested         | fetched               | not-requested         | fetched               | fetched               | not-requested         | fetched                 | fetched       | fetched               |
 | checks         | not-requested         | fetched               | not-requested         | fetched               | fetched               | not-requested         | fetched / not-requested | not-requested | fetched               |
 | mergeable      | not-requested         | fetched               | not-requested         | fetched               | fetched               | not-requested         | fetched                 | fetched       | fetched               |
 | diffStats      | not-requested         | fetched               | not-requested         | fetched               | fetched               | not-requested         | fetched                 | fetched       | fetched               |
@@ -747,6 +748,7 @@ What holds for all of them:
 | reviewRequests | not-requested | fetched                 | not-requested | fetched                 | fetched                 | fetched                 | fetched                 | fetched                 |
 | reviewDecision | not-requested | not-requested           | not-requested | not-requested           | not-requested           | not-requested           | not-requested           | not-requested           |
 | assignees      | not-requested | fetched                 | not-requested | fetched                 | fetched                 | fetched                 | fetched                 | fetched                 |
+| labels         | not-requested | not-requested           | not-requested | not-requested           | not-requested           | not-requested           | not-requested           | not-requested           |
 | checks         | not-requested | fetched                 | not-requested | fetched                 | fetched                 | fetched                 | fetched                 | fetched                 |
 | mergeable      | not-requested | fetched                 | not-requested | fetched                 | fetched                 | fetched                 | fetched                 | fetched                 |
 | diffStats      | not-requested | not-requested           | not-requested | not-requested           | not-requested           | not-requested           | not-requested           | not-requested           |
@@ -791,6 +793,7 @@ What holds for all of them:
 | reviewRequests | fetched       | fetched       | — / fetched       | fetched       | fetched       | fetched         | fetched       | fetched       | fetched       |
 | reviewDecision | not-requested | not-requested | — / not-requested | not-requested | not-requested | not-requested   | not-requested | not-requested | not-requested |
 | assignees      | unavailable   | unavailable   | — / unavailable   | unavailable   | unavailable   | unavailable     | unavailable   | unavailable   | unavailable   |
+| labels         | not-requested | not-requested | — / not-requested | not-requested | not-requested | not-requested   | not-requested | not-requested | not-requested |
 | checks         | not-requested | not-requested | — / not-requested | not-requested | not-requested | not-requested   | not-requested | not-requested | not-requested |
 | mergeable      | fetched       | fetched       | — / fetched       | fetched       | fetched       | fetched         | fetched       | fetched       | fetched       |
 | diffStats      | not-requested | not-requested | — / not-requested | not-requested | not-requested | not-requested   | not-requested | not-requested | not-requested |
@@ -830,6 +833,7 @@ What holds for all of them:
 | reviewRequests | not-requested / fetched | fetched       | — / fetched       | fetched       | fetched       | fetched         | fetched       | fetched       | fetched                 |
 | reviewDecision | not-requested           | not-requested | — / not-requested | not-requested | not-requested | not-requested   | not-requested | not-requested | not-requested           |
 | assignees      | unavailable             | unavailable   | — / unavailable   | unavailable   | unavailable   | unavailable     | unavailable   | unavailable   | unavailable             |
+| labels         | not-requested           | not-requested | — / not-requested | not-requested | not-requested | not-requested   | not-requested | not-requested | not-requested           |
 | checks         | not-requested           | not-requested | — / not-requested | not-requested | not-requested | not-requested   | not-requested | not-requested | not-requested           |
 | mergeable      | not-requested           | not-requested | — / not-requested | not-requested | not-requested | not-requested   | not-requested | not-requested | not-requested           |
 | diffStats      | not-requested           | not-requested | — / not-requested | not-requested | not-requested | not-requested   | not-requested | not-requested | not-requested           |

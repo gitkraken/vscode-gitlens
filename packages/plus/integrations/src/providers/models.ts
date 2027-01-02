@@ -1407,8 +1407,13 @@ export function fromProviderPullRequest(
 		options?.projection,
 		options?.currentAccount ?? undefined,
 		options?.currentAccount === null && pullRequestNamesPeople(pr) ? true : undefined,
-		// Only GitHub and GitLab report it; `undefined` stays "not read" rather than "none".
 		pr.milestone !== undefined ? toIssueMilestone(pr.milestone) : undefined,
+		undefined, // mergeQueue
+		undefined, // mergeQueueRequired
+		undefined, // mergeQueueRemoval
+		undefined, // checkRuns
+		undefined, // checkRunsTruncated
+		pr.labels?.map(label => ({ color: label.color ?? undefined, name: label.name })),
 	);
 	return copyReadProvenance(result, pr);
 }

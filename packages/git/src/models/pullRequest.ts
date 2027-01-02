@@ -2,7 +2,7 @@ import { formatDate, fromNow } from '@gitlens/utils/date.js';
 import { loggable } from '@gitlens/utils/decorators/log.js';
 import { serializable } from '@gitlens/utils/decorators/serializable.js';
 import type { RequireSome, RequireSomeWithProps } from '@gitlens/utils/types.js';
-import type { IssueProject, IssueRepository } from './issue.js';
+import type { IssueLabel, IssueProject, IssueRepository } from './issue.js';
 import type {
 	IssueMilestone,
 	IssueOrPullRequest,
@@ -65,6 +65,7 @@ export interface PullRequestShape extends IssueOrPullRequest {
 	 */
 	readonly latestReviews?: PullRequestReviewer[];
 	readonly assignees?: PullRequestMember[];
+	readonly labels?: IssueLabel[];
 	readonly project?: IssueProject;
 	readonly stack?: PullRequestStackInfo;
 	/**
@@ -160,12 +161,9 @@ export class PullRequest implements PullRequestShape {
 		public readonly statusCheckRollupState?: PullRequestStatusCheckRollupState,
 		public readonly project?: IssueProject,
 		public readonly version?: number,
-		/** Commits on the head that aren't on the base. Appended rather than slotted with the other counts:
-		 *  this constructor is positional and every mapper passes through it. */
 		public readonly commitCount?: number,
 		public readonly stack?: PullRequestStackInfo,
 		public readonly filesChanged?: number,
-		/** The pull request's description, as markdown. */
 		public readonly body?: string,
 		public readonly number?: number,
 		public readonly authoredByMe?: boolean,
@@ -178,6 +176,7 @@ export class PullRequest implements PullRequestShape {
 		public readonly mergeQueueRemoval?: PullRequestMergeQueueRemoval,
 		public readonly checkRuns?: readonly PullRequestCheckRun[],
 		public readonly checkRunsTruncated?: true,
+		public readonly labels?: IssueLabel[],
 	) {}
 
 	get closed(): boolean {
