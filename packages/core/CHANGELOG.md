@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.123.0] - 2027-01-02
+
 ### Added
 
 - Adds `labels` to GitHub and GitHub Enterprise pull requests on the full reads (search, account, batch, branch and repository-scoped reads) and a `labels` field-presence group, with no extra request per pull request ([#6859](https://github.com/gitkraken/vscode-gitlens/issues/6859))
@@ -2151,7 +2153,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.122.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.123.0...core
+[0.123.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.122.0..releases/core/v0.123.0
 [0.122.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.121.0..releases/core/v0.122.0
 [0.121.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.120.0..releases/core/v0.121.0
 [0.120.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.119.0..releases/core/v0.120.0
