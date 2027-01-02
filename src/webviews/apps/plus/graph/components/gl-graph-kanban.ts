@@ -479,7 +479,7 @@ even when the subtitle is missing so the Open Session stays visually anchored. *
 	/** Drives only the coach-mark auto-show trigger; mounting this view is itself the mode entry. */
 	@property({ type: Boolean, attribute: 'graph-ready' }) graphReady = false;
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	private graphState!: typeof graphStateContext.__context__;
 
 	/** Periodic re-render driver. Connected on `connectedCallback`, cleared on disconnect so we

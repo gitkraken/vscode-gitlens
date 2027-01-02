@@ -751,7 +751,7 @@ would expose the graph through fade or at the gap left by the translate). */
 	@consume({ context: sidebarActionsContext, subscribe: true })
 	private _actions!: SidebarActions;
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	private readonly _state!: AppState;
 
 	@consume({ context: aiContext })

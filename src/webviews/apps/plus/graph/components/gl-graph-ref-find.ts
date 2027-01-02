@@ -75,7 +75,7 @@ export function renderGitLensGraphRefFinder(context: GraphRefFinderRenderContext
 export class GlGraphRefFind extends SignalWatcher(LitElement) {
 	static override styles = [graphRefFindStyles];
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	private _graphState!: AppState;
 
 	@consume({ context: sidebarActionsContext, subscribe: true })

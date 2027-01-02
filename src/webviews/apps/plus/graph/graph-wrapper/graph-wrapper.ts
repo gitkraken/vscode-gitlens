@@ -449,7 +449,7 @@ export class GlGraphWrapper extends SignalWatcher(LitElement) {
 		return this;
 	}
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	private readonly graphState!: typeof graphStateContext.__context__;
 
 	@consume({ context: graphCrossPaneContext })

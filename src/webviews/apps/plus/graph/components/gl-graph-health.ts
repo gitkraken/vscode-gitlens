@@ -153,7 +153,7 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 	@property({ attribute: false })
 	coachmarkAnchor?: () => HTMLElement | undefined;
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	private graphState!: typeof graphStateContext.__context__;
 
 	@state()

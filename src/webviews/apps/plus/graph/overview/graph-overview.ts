@@ -282,7 +282,7 @@ export class GlGraphOverview extends SignalWatcher(LitElement) {
 		`,
 	];
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	private readonly _state!: AppState;
 
 	@consume({ context: graphServicesContext, subscribe: true })

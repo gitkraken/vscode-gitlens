@@ -198,7 +198,7 @@ export class GlGraphEmptyState extends SignalWatcher(LitElement) {
 		`,
 	];
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	graphState!: typeof graphStateContext.__context__;
 
 	override render(): unknown {

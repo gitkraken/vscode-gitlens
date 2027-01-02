@@ -5,7 +5,6 @@ import { hasDirtyCounts } from '@gitkraken/commit-graph-ui/contracts/state.js';
 import { getGraphDebugDiagnostics } from '@gitkraken/commit-graph-ui/debug.js';
 import { createWipRowId, isWipRowId } from '@gitkraken/commit-graph/wip/identity.js';
 import { Signal } from '@lit-labs/signals';
-import { ContextProvider } from '@lit/context';
 import * as l10n from '@vscode/l10n';
 import type { ReactiveControllerHost } from 'lit';
 import type { GitGraphRow, GraphReachabilityTable } from '@gitlens/git/models/graph.js';
@@ -67,7 +66,6 @@ import type { Disposable } from '../../shared/events.js';
 import { subscribeAll } from '../../shared/events/subscriptions.js';
 import { emitTelemetrySentEvent } from '../../shared/telemetry.js';
 import type { AppState } from './context.js';
-import { graphStateContext } from './context.js';
 import { restampId, restampScope } from './utils/rebind.utils.js';
 import { getSelectedRepoPath, worktreeDisplayName } from './utils/repository.utils.js';
 
@@ -335,9 +333,6 @@ export class GraphStateProvider implements Disposable {
 	get timestamp(): number {
 		return this._state.timestamp;
 	}
-
-	/** Exposes this provider as the `graphStateContext` value — components read state through it. */
-	private readonly provider: ContextProvider<typeof graphStateContext, ReactiveElementHost>;
 
 	// App state members moved from GraphAppState
 	@signalState()
@@ -856,8 +851,6 @@ export class GraphStateProvider implements Disposable {
 		// must be revived — a plain JSON.parse would silently deliver raw tag objects.
 		this._state = deserializeWireData<State>(fromBase64ToString(context));
 		this.logger?.debug(`bootstrap duration=${Date.now() - this._state.timestamp}ms`);
-
-		this.provider = new ContextProvider(this.host, { context: graphStateContext, initialValue: this });
 
 		// Subscribed before the bootstrap state is applied (and before any RPC handshake can deliver),
 		// so no rows emission can ever interleave ahead of these listeners — but a subscribe deferred

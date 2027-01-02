@@ -450,7 +450,7 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 	@consume({ context: sidebarActionsContext, subscribe: true })
 	private _actions!: SidebarActions;
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	private readonly _state!: typeof graphStateContext.__context__;
 
 	private _suppressTransition = true;

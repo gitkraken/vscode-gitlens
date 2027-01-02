@@ -93,7 +93,7 @@ export class GlGraphPreviewBanner extends SignalWatcher(LitElement) {
 		}
 	`;
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	private graphState!: typeof graphStateContext.__context__;
 
 	/** Hourly re-render so the remaining-time copy stays honest through long-idle windows — the

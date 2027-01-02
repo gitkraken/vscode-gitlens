@@ -707,7 +707,7 @@ export class GlGraphGitHealth extends SignalWatcher(LitElement) {
 	`;
 	static override styles = [scrollableBase, srOnly, GlGraphGitHealth.componentStyles];
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	private graphState!: typeof graphStateContext.__context__;
 
 	@consume({ context: graphServicesContext, subscribe: true })
