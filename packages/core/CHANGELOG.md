@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.121.0] - 2027-01-02
+
 ### Added
 
 - Adds support for listing and changing labels, assignees and milestones on GitHub Enterprise Server issues and pull requests using the selected installation and account ([#6853](https://github.com/gitkraken/vscode-gitlens/issues/6853))
@@ -2139,7 +2141,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.120.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.121.0...core
+[0.121.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.120.0..releases/core/v0.121.0
 [0.120.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.119.0..releases/core/v0.120.0
 [0.119.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.118.1..releases/core/v0.119.0
 [0.118.1]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.118.0..releases/core/v0.118.1
