@@ -1,10 +1,11 @@
 import * as assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
-import { GitCloudHostIntegrationId } from '../constants.js';
+import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
 import { createIntegrationManager } from '../index.js';
+import type { GitHubPullRequestMetadataSelection } from '../models/githubPullRequestMetadata.js';
 import { createFakeRuntime } from './fakeRuntime.js';
-import { recordHttpRequests } from './recordingHttp.js';
+import { graphqlOperation, recordHttpRequests } from './recordingHttp.js';
 
 const target = {
 	providerId: GitCloudHostIntegrationId.GitHub,
@@ -28,32 +29,46 @@ const bug = { id: 'L_bug', name: 'bug', repository: repository };
 const help = { id: 'L_help', name: 'help', repository: repository };
 
 const milestone = { id: 'MI_1', number: 1, title: 'Release', repository: repository };
+const alice = { __typename: 'User', id: 'U_1', login: 'Alice' };
 
-async function fixture() {
+async function fixture(origin?: string) {
+	const providerId = origin == null ? target.providerId : GitSelfManagedHostIntegrationId.CloudGitHubEnterprise;
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
-	await configured.storeSession(target.providerId, {
+	await configured.storeSession(providerId, {
 		id: target.connectionId,
 		accessToken: 'test',
 		account: { id: 'viewer', label: 'viewer' },
 		scopes: ['repo'],
 		cloud: true,
 		type: 'oauth',
-		domain: 'github.com',
+		domain: origin == null ? 'github.com' : new URL(origin).host,
+		baseUrl: origin,
 	});
 	const pr = {
 		__typename: 'PullRequest',
 		id: target.expectedNodeId,
 		number: 42,
-		url: 'https://github.com/Base/Repo/pull/42',
+		url: `${origin ?? 'https://github.com'}/Base/Repo/pull/42`,
 		title: 'Title',
 		repository: repository,
 		viewerCanLabel: true,
-		assignedActors: { nodes: [{ __typename: 'Bot', id: 'BOT_1', login: 'Claude' }], totalCount: 1 },
-		viewerCanAssign: true,
+		assignedActors:
+			origin == null
+				? { nodes: [{ __typename: 'Bot', id: 'BOT_1', login: 'Claude' }], totalCount: 1 }
+				: { nodes: [], totalCount: 0 },
+		...(origin == null && { viewerCanAssign: true }),
 		milestone: null as typeof milestone | null,
 	};
-	const state = { labels: [bug], labelName: help.name, loseReply: false, apply: true, errorPath: [] as string[] };
+	const state = {
+		viewerPermission: repository.viewerPermission as string | undefined,
+		concurrent: false,
+		labels: [bug],
+		labelName: help.name,
+		loseReply: false,
+		apply: true,
+		errorPath: [] as string[],
+	};
 	runtime.http.fetch = async (_url, init) => {
 		assert.ok(typeof init?.body === 'string');
 		const { query, variables } = JSON.parse(init.body) as {
@@ -65,8 +80,34 @@ async function fixture() {
 			const labels = { totalCount: state.labels.length, nodes: state.labels, pageInfo: { hasNextPage: false } };
 			return Response.json({
 				data: {
-					repository: { ...repository, pullRequest: { ...pr, labels: labels } },
+					repository: {
+						...repository,
+						viewerPermission: state.viewerPermission,
+						pullRequest: { ...pr, labels: labels },
+					},
 					nodes: variables.ids.map(() => milestone),
+				},
+			});
+		}
+		if (query.includes('GetAssignableUsersForRepo')) {
+			return Response.json({
+				data: {
+					repository: {
+						id: repository.id,
+						nameWithOwner: 'Base/Repo',
+						assignableUsers: {
+							nodes: [
+								{
+									...alice,
+									databaseId: 1,
+									name: null,
+									url: `${origin}/Alice`,
+									avatarUrl: `${origin}/avatars/1`,
+								},
+							],
+							pageInfo: { hasNextPage: false, endCursor: null },
+						},
+					},
 				},
 			});
 		}
@@ -80,14 +121,29 @@ async function fixture() {
 		}
 
 		if (query.includes('mutation SetPullRequestMilestone')) {
-			assert.deepEqual(variables, { id: pr.id, milestone: null });
-			pr.milestone = null;
+			assert.deepEqual(variables, { id: pr.id, milestone: pr.milestone == null ? milestone.id : null });
+			pr.milestone = variables.milestone == null ? null : milestone;
 			return Response.json({ data: { updatePullRequest: { pullRequest: { id: pr.id } } } });
+		}
+
+		const operation = query.match(/\b(addAssigneesToAssignable|removeAssigneesFromAssignable)\b/)?.[1];
+		if (operation != null) {
+			assert.deepEqual(variables, { id: pr.id, ids: [alice.id] });
+			if (state.apply) {
+				pr.assignedActors =
+					operation === 'addAssigneesToAssignable'
+						? { nodes: [alice], totalCount: 1 }
+						: { nodes: [], totalCount: 0 };
+			}
+			return Response.json({ data: { [operation]: { assignable: { id: pr.id } } } });
 		}
 
 		assert.match(query, /addLabelsToLabelable/);
 		assert.deepEqual(variables, { id: pr.id, ids: [help.id] });
 		if (state.apply) {
+			if (state.concurrent) {
+				state.labels.push({ ...bug, id: 'L_sibling', name: 'sibling' });
+			}
 			state.labels.push(help);
 		}
 		if (state.loseReply) throw new Error('lost reply');
@@ -102,8 +158,9 @@ async function fixture() {
 	};
 	const requests = recordHttpRequests(runtime.http);
 	const manager = createIntegrationManager(runtime);
+	const input = { ...target, providerId: providerId, domain: origin };
 	const prepared = await manager.resolveGitHubPullRequestMetadata({
-		...target,
+		...input,
 		selection: { field: 'labels', action: 'add', labelNodeIds: [bug.id, help.id] },
 	});
 	assert.ok(prepared.ok && prepared.selected);
@@ -112,14 +169,30 @@ async function fixture() {
 		action: 'add',
 		labels: [{ name: help.name, nodeId: help.id }],
 	});
+	assert.equal(prepared.installationOrigin, origin);
 	const write = {
-		...target,
+		...input,
+		...(origin != null && { installationOrigin: prepared.installationOrigin }),
 		change: prepared.selected,
 		expectedConnectionProof: prepared.connectionProof,
 		expectedRepositoryNodeId: prepared.repositoryNodeId,
 	};
 	return {
+		input: input,
+		applySelection: async (selection: GitHubPullRequestMetadataSelection) => {
+			const result = await manager.resolveGitHubPullRequestMetadata({ ...input, selection: selection });
+			assert.ok(result.ok && result.selected);
+			assert.equal(result.installationOrigin, origin);
+			return manager.writeGitHubPullRequestMetadata({
+				...input,
+				installationOrigin: result.installationOrigin,
+				expectedConnectionProof: result.connectionProof,
+				expectedRepositoryNodeId: result.repositoryNodeId,
+				change: result.selected,
+			});
+		},
 		pr: pr,
+		requests: requests,
 		state: state,
 		write: write,
 		manager: manager,
@@ -133,6 +206,22 @@ async function fixture() {
 }
 
 suite('GitHub pull request metadata', () => {
+	test('leaves a GitHub.com label change unconfirmed when an unrelated label appears', async () => {
+		const ctx = await fixture();
+		try {
+			ctx.state.concurrent = true;
+			const result = await ctx.manager.writeGitHubPullRequestMetadata(ctx.write);
+			assert.ok(!result.ok && result.reason === 'unknown');
+			assert.deepEqual(
+				result.observed?.labels.map(l => l.name),
+				['bug', 'sibling', 'help'],
+			);
+			assert.equal(ctx.mutations().length, 1);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
 	test('rechecks the approved PR, base repository, login, permission and selected label before dispatch', async () => {
 		const ctx = await fixture();
 		try {
@@ -252,6 +341,145 @@ suite('GitHub pull request metadata', () => {
 				['bug', 'help'],
 			);
 			assert.equal(ctx.mutations().length, 2);
+		} finally {
+			ctx.dispose();
+		}
+	});
+});
+
+suite('GitHub Enterprise Server pull request metadata', () => {
+	const origin = 'https://ghes.example.org';
+
+	test('adds and removes a PR assignee using the GHES 3.16 assignees field and repository permission', async () => {
+		const ctx = await fixture(origin);
+		try {
+			for (const action of ['add', 'remove'] as const) {
+				const result = await ctx.applySelection({ field: 'assignees', action: action, logins: [alice.login] });
+				assert.ok(result.ok);
+				assert.equal(result.installationOrigin, origin);
+				assert.deepEqual(result.assignees, action === 'add' ? [{ login: alice.login, nodeId: alice.id }] : []);
+			}
+			const queries = ctx.requests.map(graphqlOperation).filter(q => q.includes('query PullRequestMetadata'));
+			assert.ok(queries.length > 0);
+			for (const query of queries) {
+				assert.doesNotMatch(query, /\bviewerCanAssign\b|\bassignedActors\s*\(/);
+				assert.match(query, /\bassignedActors\s*:\s*assignees\s*\(/);
+				assert.match(query, /\bviewerPermission\b/);
+			}
+			const mutations = ctx.mutations().map(graphqlOperation);
+			assert.equal(mutations.length, 2);
+			assert.match(mutations[0], /addAssigneesToAssignable/);
+			assert.match(mutations[1], /removeAssigneesFromAssignable/);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('sets and clears the PR milestone with updatePullRequest', async () => {
+		const ctx = await fixture(origin);
+		try {
+			const set = await ctx.applySelection({ field: 'milestone', milestoneNodeId: milestone.id });
+			assert.ok(set.ok);
+			assert.deepEqual(set.milestone, { nodeId: milestone.id, number: milestone.number, title: milestone.title });
+			const clear = await ctx.applySelection({ field: 'milestone', milestoneNodeId: null });
+			assert.ok(clear.ok);
+			assert.equal(clear.milestone, null);
+			assert.equal(ctx.mutations().length, 2);
+			for (const mutation of ctx.mutations()) {
+				assert.match(graphqlOperation(mutation), /updatePullRequest\s*\(/);
+			}
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('leaves a removal unconfirmed when the approved assignee is still present', async () => {
+		const ctx = await fixture(origin);
+		try {
+			ctx.pr.assignedActors = { nodes: [alice], totalCount: 1 };
+			ctx.state.apply = false;
+			const result = await ctx.applySelection({ field: 'assignees', action: 'remove', logins: [alice.login] });
+			assert.ok(!result.ok && result.reason === 'unknown');
+			assert.equal(result.mutationDispatched, undefined);
+			assert.deepEqual(result.observed?.assignees, [{ login: alice.login, nodeId: alice.id }]);
+			assert.equal(ctx.mutations().length, 1);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('distinguishes a missing repository permission from read-only access', async () => {
+		const ctx = await fixture(origin);
+		try {
+			for (const [permission, reason] of [
+				[undefined, 'unknown'],
+				['READ', 'forbidden'],
+			] as const) {
+				ctx.state.viewerPermission = permission;
+				const result = await ctx.manager.resolveGitHubPullRequestMetadata({
+					...ctx.input,
+					selection: { field: 'milestone', milestoneNodeId: milestone.id },
+				});
+				assert.deepEqual(result, { ok: false, reason: reason, mutationDispatched: false });
+			}
+			assert.equal(ctx.mutations().length, 0);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('rejects origin and kind mismatches and confirms a delta alongside a concurrent addition', async () => {
+		const ctx = await fixture(origin);
+		try {
+			const count = ctx.requests.length;
+			for (const installationOrigin of [undefined, 'https://other.example.org']) {
+				assert.deepEqual(
+					await ctx.manager.writeGitHubPullRequestMetadata({
+						...ctx.write,
+						installationOrigin: installationOrigin,
+					}),
+					{ ok: false, reason: 'invalid-input', mutationDispatched: false },
+				);
+			}
+			assert.equal(ctx.requests.length, count);
+			ctx.pr.__typename = 'Issue';
+			assert.deepEqual(await ctx.manager.writeGitHubPullRequestMetadata(ctx.write), {
+				ok: false,
+				reason: 'not-found',
+				mutationDispatched: false,
+			});
+			ctx.pr.__typename = 'PullRequest';
+			ctx.pr.url = 'https://github.com/Base/Repo/pull/42';
+			assert.deepEqual(await ctx.manager.writeGitHubPullRequestMetadata(ctx.write), {
+				ok: false,
+				reason: 'not-found',
+				mutationDispatched: false,
+			});
+			ctx.pr.url = `${origin}/Base/Repo/pull/42`;
+			ctx.state.concurrent = true;
+			const result = await ctx.manager.writeGitHubPullRequestMetadata(ctx.write);
+			assert.ok(result.ok);
+			assert.equal(result.installationOrigin, origin);
+			assert.deepEqual(
+				result.labels.map(l => l.name),
+				['bug', 'sibling', 'help'],
+			);
+			assert.equal(ctx.mutations().length, 1);
+			assert.ok(ctx.requests.every(r => r.url === `${origin}/api/graphql` && r.init?.redirect === 'error'));
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('reports an applied change with a lost reply as unconfirmed', async () => {
+		const ctx = await fixture(origin);
+		try {
+			ctx.state.loseReply = true;
+			const result = await ctx.manager.writeGitHubPullRequestMetadata(ctx.write);
+			assert.ok(!result.ok && result.reason === 'unknown');
+			assert.equal(result.mutationDispatched, undefined);
+			assert.ok(result.observed?.labels.some(label => label.nodeId === help.id));
+			assert.equal(ctx.mutations().length, 1);
 		} finally {
 			ctx.dispose();
 		}

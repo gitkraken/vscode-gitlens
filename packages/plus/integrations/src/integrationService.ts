@@ -441,7 +441,7 @@ import {
 	isBitbucketServerPullRequestScope,
 	isBitbucketServerPullRequestWrite,
 } from './providers/bitbucketServerPullRequestWrites.js';
-import type { GitHubEnterpriseIntegration, GitHubIntegration } from './providers/github.js';
+import type { GitHubEnterpriseIntegration, GitHubIntegration, GitHubMetadataSession } from './providers/github.js';
 import {
 	invalidIssueArtifactPrepare,
 	invalidIssueArtifactRead,
@@ -3634,12 +3634,23 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		const validation = validate(input);
 		if (validation !== true) return { ok: false, reason: 'invalid-input', ...validation, ...notSent };
 
+		const target = await this.getGitHubInstallationConnection(input, write, isHostSessionCurrent);
+		if (!target.ok) return { ...target, ...notSent };
+
+		return run(target.integration, target.input, target.isCurrent);
+	}
+
+	private async getGitHubInstallationConnection<T extends GitHubCommentConnection & { installationOrigin?: string }>(
+		input: T,
+		write: boolean,
+		isHostSessionCurrent?: () => boolean,
+	) {
 		const { providerId, domain, installationOrigin } = input;
 		if (providerId !== GitSelfManagedHostIntegrationId.CloudGitHubEnterprise) {
-			if (installationOrigin !== undefined) return { ok: false, reason: 'invalid-input', ...notSent };
+			if (installationOrigin !== undefined) return { ok: false, reason: 'invalid-input' } as const;
 
 			const target = await this.getGitHubIssueConnection(input, isHostSessionCurrent);
-			return target.ok ? run(target.integration, input, target.isCurrent) : { ...target, ...notSent };
+			return target.ok ? { ...target, input: input } : target;
 		}
 
 		if (
@@ -3647,19 +3658,19 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 			domain !== URL.parse(domain)?.origin ||
 			(write ? installationOrigin !== domain : installationOrigin !== undefined && installationOrigin !== domain)
 		) {
-			return { ok: false, reason: 'invalid-input', ...notSent };
+			return { ok: false, reason: 'invalid-input' } as const;
 		}
 
-		const target = await this.getGitHubSelectedConnection(input, 'comment', isHostSessionCurrent);
-		if (!target.ok) return { ...target, ...notSent };
+		const target = await this.getGitHubSelectedConnection(input, 'installation', isHostSessionCurrent);
+		if (!target.ok) return target;
 		if (
 			target.integration.id !== GitSelfManagedHostIntegrationId.CloudGitHubEnterprise ||
 			target.installationOrigin !== domain
 		) {
-			return { ok: false, reason: 'no-connection', ...notSent };
+			return { ok: false, reason: 'no-connection' } as const;
 		}
 
-		return run(target.integration, { ...input, installationOrigin: target.installationOrigin }, target.isCurrent);
+		return { ...target, input: { ...input, installationOrigin: target.installationOrigin } };
 	}
 
 	private async runIssueOperation<T extends IssueRelationshipConnection, R extends { ok: boolean }>(
@@ -3701,7 +3712,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 	private async getGitHubSelectedConnection(
 		options: Pick<GitHubCommentConnection, 'providerId' | 'connectionId' | 'expectedLogin' | 'domain'>,
-		kind: 'issue' | 'comment',
+		kind: 'issue' | 'installation',
 		isHostSessionCurrent?: () => boolean,
 	) {
 		const selectionCurrent = await this.configuredIntegrationService
@@ -3720,15 +3731,44 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		} as const;
 	}
 
+	private async withGitHubMetadataConnection<
+		T extends GitHubCommentConnection & { expectedLogin: string; installationOrigin?: string },
+		R extends { ok: true } | { ok: false; reason: string },
+	>(
+		options: T,
+		isHostSessionCurrent: (() => boolean) | undefined,
+		captureCurrency: CaptureRelationshipCurrency | undefined,
+		write: boolean,
+		run: (api: GitHubMetadataSession, input: T) => Promise<R>,
+	): Promise<R | Extract<IssueWriteResult, { ok: false }>> {
+		const input = cloneIssueInput(options);
+		if (typeof input?.expectedLogin !== 'string') {
+			return { ok: false, reason: 'invalid-input', mutationDispatched: false };
+		}
+		if (input.providerId === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise && input.domain === undefined) {
+			return { ok: false, reason: 'unsupported', mutationDispatched: false };
+		}
+
+		const target = await this.getGitHubInstallationConnection(input, write, isHostSessionCurrent);
+		if (!target.ok) return { ...target, mutationDispatched: false };
+
+		const result = await target.integration.withMetadataSession(
+			target.input,
+			target.isCurrent,
+			captureCurrency,
+			api => run(api, target.input),
+		);
+		const origin = target.input.installationOrigin;
+		return result.ok && origin != null ? { ...result, installationOrigin: origin } : result;
+	}
+
 	resolveGitHubPullRequestMetadata(
 		options: GitHubPullRequestMetadataOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubPullRequestMetadataResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				resolveMetadata({ ...api.metadata, assignees: api.assignees, labels: api.labels }, input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			resolveMetadata({ ...api.metadata, assignees: api.assignees, labels: api.labels }, input),
 		);
 	}
 
@@ -3737,13 +3777,12 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubPullRequestMetadataWriteResult> {
-		const result = await this.withGitHubIssueConnection(
+		const result = await this.withGitHubMetadataConnection(
 			options,
 			isHostSessionCurrent,
-			(integration, input, isCurrent) =>
-				integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-					writeMetadata({ ...api.metadata, assignees: api.assignees, labels: api.labels }, input),
-				),
+			captureCurrency,
+			true,
+			(api, input) => writeMetadata({ ...api.metadata, assignees: api.assignees, labels: api.labels }, input),
 		);
 		if (result.ok || result.mutationDispatched !== false) {
 			this.ctx.cache.deletePullRequests();
@@ -3757,8 +3796,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueAssignableUsersResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.assignees.list(input)),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.assignees.list(input),
 		);
 	}
 
@@ -3767,10 +3806,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueAssigneesResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.assignees.resolve(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.assignees.resolve(input),
 		);
 	}
 
@@ -3779,8 +3816,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueAssigneesResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.assignees.write(input)),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, true, (api, input) =>
+			api.assignees.write(input),
 		);
 	}
 
@@ -3789,8 +3826,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueLabelsListResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.labels.list(input)),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.labels.list(input),
 		);
 	}
 
@@ -3799,8 +3836,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueLabelsResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.labels.resolve(input)),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.labels.resolve(input),
 		);
 	}
 
@@ -3809,8 +3846,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueLabelsResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.labels.write(input)),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, true, (api, input) =>
+			api.labels.write(input),
 		);
 	}
 
@@ -3819,8 +3856,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueMilestonesListResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.milestones.list(input)),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.milestones.list(input),
 		);
 	}
 
@@ -3829,10 +3866,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueMilestoneResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.milestones.resolve(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.milestones.resolve(input),
 		);
 	}
 
@@ -3841,10 +3876,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueMilestoneResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.milestones.write(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, true, (api, input) =>
+			api.milestones.write(input),
 		);
 	}
 
@@ -4225,7 +4258,7 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 
 	private async getGitHubWriteConnection(
 		{ providerId, connectionId, domain, expectedLogin }: Omit<PullRequestCreateCapabilityOptions, 'owner' | 'repo'>,
-		kind: 'issue' | 'pull-request' | 'comment',
+		kind: 'issue' | 'pull-request' | 'installation',
 	): Promise<
 		| { ok: true; integration: GitHubIntegration | GitHubEnterpriseIntegration; installationOrigin?: string }
 		| { ok: false; reason: 'unsupported' | 'invalid-input' | 'no-connection' | 'unknown' }

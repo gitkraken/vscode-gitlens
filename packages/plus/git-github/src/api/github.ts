@@ -3913,11 +3913,14 @@ export class GitHubApi {
 		input: GitHubIssueAddress,
 		checkPermission: boolean,
 		onUnauthorized: () => void,
+		origin?: string,
 	): Promise<GitHubIssueAssigneeTarget> {
+		const baseUrl = origin == null ? undefined : `${origin}/api/v3`;
 		return readGitHubIssueAssignees(
-			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
 			input,
 			checkPermission,
+			origin,
 		);
 	}
 
@@ -3977,11 +3980,14 @@ export class GitHubApi {
 		input: GitHubIssueAddress,
 		checkPermission: boolean,
 		onUnauthorized: () => void,
+		origin?: string,
 	): Promise<GitHubIssueLabelTarget> {
+		const baseUrl = origin == null ? undefined : `${origin}/api/v3`;
 		return readGitHubIssueLabels(
-			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
 			input,
 			checkPermission,
+			origin,
 		);
 	}
 
@@ -3992,12 +3998,15 @@ export class GitHubApi {
 		ids: string[],
 		checkPermission: boolean,
 		onUnauthorized: () => void,
+		origin?: string,
 	): Promise<GitHubIssueMilestoneTarget> {
+		const baseUrl = origin == null ? undefined : `${origin}/api/v3`;
 		return readGitHubIssueMilestone(
-			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
 			input,
 			ids,
 			checkPermission,
+			origin,
 		);
 	}
 
@@ -4007,9 +4016,11 @@ export class GitHubApi {
 		input: Pick<GitHubIssueAddress, 'owner' | 'repo'>,
 		ids: string[],
 		onUnauthorized: () => void,
+		origin?: string,
 	): Promise<GitHubRepositoryLabels> {
+		const baseUrl = origin == null ? undefined : `${origin}/api/v3`;
 		return readGitHubRepositoryLabels(
-			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
 			input,
 			ids,
 		);
@@ -4082,14 +4093,17 @@ export class GitHubApi {
 		token: GitHubTokenInfo,
 		onUnauthorized: () => void,
 		beforeDispatch: () => boolean,
+		origin?: string,
 	): PullRequestMetadataApi {
+		const baseUrl = origin == null ? undefined : `${origin}/api/v3`;
 		return {
 			read: (input: GitHubPullRequestWriteTarget, ids: string[], field?: PullRequestMetadataChange['field']) =>
 				readPullRequestMetadata(
-					(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+					(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
 					input,
 					ids,
 					field,
+					origin,
 				),
 			write: (id: string, change: PullRequestMetadataChange) =>
 				changePullRequestMetadata(
@@ -4102,7 +4116,7 @@ export class GitHubApi {
 							query,
 							variables,
 							onUnauthorized,
-							undefined,
+							baseUrl,
 							'mutation',
 						);
 					},

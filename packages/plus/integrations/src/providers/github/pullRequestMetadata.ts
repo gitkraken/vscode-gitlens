@@ -163,11 +163,16 @@ function selectionFor(change: PullRequestMetadataChange): GitHubPullRequestMetad
 	}
 }
 
-function matches(before: PullRequestMetadata, after: PullRequestMetadata, change: PullRequestMetadataChange): boolean {
+function matches(
+	before: PullRequestMetadata,
+	after: PullRequestMetadata,
+	change: PullRequestMetadataChange,
+	allowAdditions: boolean,
+): boolean {
 	if (change.field === 'milestone') return sameMilestone(after.milestone, change.milestone);
 	if (
 		change.field === 'assignees' &&
-		(before.otherAssigneeIds.length !== after.otherAssigneeIds.length ||
+		((!allowAdditions && before.otherAssigneeIds.length !== after.otherAssigneeIds.length) ||
 			before.otherAssigneeIds.some(id => !after.otherAssigneeIds.includes(id)))
 	) {
 		return false;
@@ -178,7 +183,8 @@ function matches(before: PullRequestMetadata, after: PullRequestMetadata, change
 	for (const item of before[change.field]) {
 		expected.set(item.nodeId, name(item));
 	}
-	for (const item of change.field === 'labels' ? change.labels : change.assignees) {
+	const changed = change.field === 'labels' ? change.labels : change.assignees;
+	for (const item of changed) {
 		if (change.action === 'add') {
 			expected.set(item.nodeId, name(item));
 		} else {
@@ -186,7 +192,17 @@ function matches(before: PullRequestMetadata, after: PullRequestMetadata, change
 		}
 	}
 	const actual = after[change.field];
-	return actual.length === expected.size && actual.every(item => expected.get(item.nodeId) === name(item));
+	if (!allowAdditions) {
+		return actual.length === expected.size && actual.every(item => expected.get(item.nodeId) === name(item));
+	}
+
+	const observed = new Map(actual.map(item => [item.nodeId, name(item)]));
+	if (change.action === 'remove' && changed.some(item => observed.has(item.nodeId))) return false;
+
+	for (const [id, value] of expected) {
+		if (observed.get(id) !== value) return false;
+	}
+	return true;
 }
 
 function sameMilestone(a: PullRequestMetadata['milestone'], b: PullRequestMetadata['milestone']): boolean {
@@ -245,7 +261,7 @@ export async function writeMetadata(
 	if (!after?.ok || after.repositoryNodeId !== before.repositoryNodeId) return uncertain;
 
 	const { ok, milestones: _milestones, ...observed } = after;
-	if (lostReply || !matches(before, observed, before.selected)) {
+	if (lostReply || !matches(before, observed, before.selected, input.installationOrigin != null)) {
 		return { ...uncertain, observed: observed };
 	}
 

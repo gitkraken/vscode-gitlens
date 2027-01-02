@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds support for listing and changing labels, assignees and milestones on GitHub Enterprise Server issues and pull requests using the selected installation and account ([#6853](https://github.com/gitkraken/vscode-gitlens/issues/6853))
+
 ## [0.120.0] - 2027-01-01
 
 ### Added

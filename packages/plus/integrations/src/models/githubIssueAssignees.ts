@@ -6,6 +6,7 @@ export type GitHubIssueAssignee = { login: string; nodeId: string };
 type Scope = IssueRelationshipConnection & {
 	expectedLogin: string;
 	domain?: string;
+	installationOrigin?: string;
 	owner: string;
 	repo: string;
 	expectedRepositoryNodeId?: string;
@@ -32,7 +33,7 @@ export type GitHubIssueAssigneeFailure = {
 	mutationDispatched?: false;
 };
 
-type Selection = { ok: true; connectionProof: string; repositoryNodeId: string };
+type Selection = { ok: true; connectionProof: string; installationOrigin?: string; repositoryNodeId: string };
 
 export type GitHubIssueAssignableUsersResult =
 	| (Selection & { users: GitHubIssueAssignee[]; nextCursor?: string })

@@ -91,6 +91,7 @@ type WriteTarget = {
 				__typename: string;
 				viewerCanDelete?: boolean;
 				viewerCanAssign?: boolean;
+				triageRepository?: { viewerPermission: string | null };
 				viewerCanType?: boolean;
 				fieldRepository?: { viewerPermission: string | null; owner: { __typename: string; id: string } };
 				issueType?: { id: string; name: string } | null;
@@ -291,14 +292,19 @@ function matchIssue(target: WriteTarget | undefined, input: GitHubIssueAddress, 
 	return issue;
 }
 
-function checkIssueTarget(target: WriteTarget | undefined, input: GitHubIssueAddress) {
-	const issue = matchIssue(target, input, 'https://github.com');
+export function canTriage(permission: string | null | undefined): boolean | undefined {
+	if (permission === undefined) return undefined;
+
+	return ['TRIAGE', 'MODERATE', 'WRITE', 'MAINTAIN', 'ADMIN'].includes(permission ?? '');
+}
+
+function checkIssueTarget(target: WriteTarget | undefined, input: GitHubIssueAddress, origin = 'https://github.com') {
+	const issue = matchIssue(target, input, origin);
 	if (
 		issue == null ||
 		(input.expectedNodeId != null && input.expectedNodeId !== issue.id) ||
 		target?.repository == null ||
-		issue.url.toLowerCase() !==
-			`https://github.com/${input.owner}/${input.repo}/issues/${input.number}`.toLowerCase()
+		issue.url.toLowerCase() !== `${origin}/${input.owner}/${input.repo}/issues/${input.number}`.toLowerCase()
 	) {
 		return { ok: false, reason: 'not-found' } as const;
 	}
@@ -322,18 +328,20 @@ export async function readGitHubIssueAssignees(
 	graphql: GraphqlRequest,
 	input: GitHubIssueAddress,
 	checkPermission: boolean,
+	origin?: string,
 ): Promise<GitHubIssueAssigneeTarget> {
 	const target = await readIssueTarget(
 		graphql,
 		input,
-		`${checkPermission ? 'viewerCanAssign' : ''} assignees(first: 10) { totalCount nodes { id login } }`,
+		`${checkPermission ? (origin == null ? 'viewerCanAssign' : 'triageRepository: repository { viewerPermission }') : ''} assignees(first: 10) { totalCount nodes { id login } }`,
 	);
-	const checked = checkIssueTarget(target, input);
+	const checked = checkIssueTarget(target, input, origin);
 	if (!checked.ok) return checked;
 
 	const { issue } = checked;
-	if (checkPermission && issue.viewerCanAssign !== true) {
-		return { ok: false, reason: issue.viewerCanAssign === false ? 'forbidden' : 'unknown' };
+	const permitted = origin == null ? issue.viewerCanAssign : canTriage(issue.triageRepository?.viewerPermission);
+	if (checkPermission && permitted !== true) {
+		return { ok: false, reason: permitted === false ? 'forbidden' : 'unknown' };
 	}
 
 	const current = issue.assignees;
@@ -676,6 +684,7 @@ export async function readGitHubIssueLabels(
 	graphql: GraphqlRequest,
 	input: GitHubIssueAddress,
 	checkPermission: boolean,
+	origin?: string,
 ): Promise<GitHubIssueLabelTarget> {
 	const labels: IssueLabel[] = [];
 	const cursors = new Set<string>();
@@ -692,7 +701,7 @@ export async function readGitHubIssueLabels(
 			}`,
 			cursor,
 		);
-		const checked = checkIssueTarget(target, input);
+		const checked = checkIssueTarget(target, input, origin);
 		if (!checked.ok) return checked;
 
 		const { issue } = checked;
@@ -765,6 +774,7 @@ export async function readGitHubIssueMilestone(
 	input: GitHubIssueAddress,
 	ids: string[],
 	checkPermission: boolean,
+	origin?: string,
 ): Promise<GitHubIssueMilestoneTarget> {
 	const fields = 'id number title repository { id }';
 	const result = await graphql<{
@@ -785,7 +795,7 @@ export async function readGitHubIssueMilestone(
 				id hasIssuesEnabled isArchived
 				issue(number: $number) {
 					__typename ${issueFields}
-					${checkPermission ? 'viewerCanSetMilestone' : ''}
+					${checkPermission ? (origin == null ? 'viewerCanSetMilestone' : 'triageRepository: repository { viewerPermission }') : ''}
 					milestone { ${fields} }
 				}
 			}
@@ -795,13 +805,16 @@ export async function readGitHubIssueMilestone(
 	);
 	const repository = result?.repository;
 	const issue = repository?.issue;
-	const checked = checkIssueTarget({ repository: repository ?? null, node: issue }, input);
+	const checked = checkIssueTarget({ repository: repository ?? null, node: issue }, input, origin);
 	if (!checked.ok) return checked;
 	if (!repository?.id || !issue?.id || !Array.isArray(result?.nodes) || result.nodes.length !== ids.length) {
 		return { ok: false, reason: 'unknown' };
 	}
-	if (checkPermission && issue.viewerCanSetMilestone !== true) {
-		return { ok: false, reason: issue.viewerCanSetMilestone === false ? 'forbidden' : 'unknown' };
+
+	const permitted =
+		origin == null ? issue.viewerCanSetMilestone : canTriage(issue.triageRepository?.viewerPermission);
+	if (checkPermission && permitted !== true) {
+		return { ok: false, reason: permitted === false ? 'forbidden' : 'unknown' };
 	}
 	if (issue.milestone !== null && !validMilestone(issue.milestone, repository.id)) {
 		return { ok: false, reason: 'unknown' };
