@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import type { HostStorage } from '../../host/storage.js';
 import { InMemoryStorage } from '../../host/storage.js';
-import { createStateGroup } from '../signals.js';
+import { createSignalGroup, createStateGroup } from '../signals.js';
 
 suite('createStateGroup Test Suite', () => {
 	suite('signal()', () => {
@@ -58,6 +58,29 @@ suite('createStateGroup Test Suite', () => {
 			group.resetAll();
 
 			assert.strictEqual(p.get(), 20, 'persisted signal should use the latest stored value');
+		});
+	});
+
+	suite('object()', () => {
+		test('should reset a state group object to its initial values', () => {
+			const group = createStateGroup();
+			const o = group.object({ a: false, b: 1 });
+
+			o.a = true;
+			o.b = 2;
+			group.resetAll();
+
+			assert.deepStrictEqual({ ...o }, { a: false, b: 1 });
+		});
+
+		test('should reset a signal group object to its initial values', () => {
+			const group = createSignalGroup();
+			const o = group.object({ a: false });
+
+			o.a = true;
+			group.resetAll();
+
+			assert.strictEqual(o.a, false);
 		});
 	});
 

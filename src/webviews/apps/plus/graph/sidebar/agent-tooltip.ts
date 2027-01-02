@@ -173,7 +173,7 @@ export class GlAgentTooltip extends SignalWatcher(LitElement) {
 		}
 	`;
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	private readonly _state!: typeof graphStateContext.__context__;
 
 	@property({ attribute: false })

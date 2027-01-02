@@ -8,7 +8,7 @@ suite('signal-utils', () => {
 		class Host {
 			readonly marker = 'instance';
 
-			@signalState<number | undefined>(undefined, { afterChange: (target, value) => seen.push([target, value]) })
+			@signalState<number | undefined>({ afterChange: (target, value) => seen.push([target, value]) })
 			accessor value: number | undefined;
 		}
 
@@ -28,11 +28,8 @@ suite('signal-utils', () => {
 		class Host {
 			readonly marker = 'instance';
 
-			@signalObjectState<{ count: number }>(
-				{ count: 0 },
-				{ afterChange: (target, value) => seen.push([target, value]) },
-			)
-			accessor value!: { count: number };
+			@signalObjectState<{ count: number }>({ afterChange: (target, value) => seen.push([target, value]) })
+			accessor value: { count: number } = { count: 0 };
 		}
 
 		const host = new Host();
@@ -40,5 +37,62 @@ suite('signal-utils', () => {
 
 		assert.strictEqual(host.value.count, 3);
 		assert.deepStrictEqual(seen, [[host, { count: 3 }]]);
+	});
+
+	test('signalState seeds each instance from the accessor initializer', () => {
+		class Host {
+			@signalState()
+			accessor mode: string = 'normal';
+
+			@signalState()
+			accessor items: string[] = [];
+		}
+
+		const a = new Host();
+		const b = new Host();
+
+		assert.strictEqual(a.mode, 'normal');
+		assert.notStrictEqual(a.items, b.items);
+	});
+
+	test('signalState keeps instances independent', () => {
+		class Host {
+			@signalState()
+			accessor value: number | undefined;
+		}
+
+		const a = new Host();
+		a.value = 1;
+		const b = new Host();
+
+		assert.strictEqual(a.value, 1);
+		assert.strictEqual(b.value, undefined);
+	});
+
+	test('signalObjectState keeps instances independent and seeds from the initializer', () => {
+		class Host {
+			@signalObjectState()
+			accessor value: { count: number } = { count: 0 };
+		}
+
+		const a = new Host();
+		a.value = { count: 5 };
+		const b = new Host();
+
+		assert.strictEqual(a.value.count, 5);
+		assert.strictEqual(b.value.count, 0);
+	});
+
+	test('signalState works on an instance built without its constructor', () => {
+		class Host {
+			@signalState()
+			accessor value: number = 1;
+		}
+
+		const fake = Object.create(Host.prototype) as Host;
+		assert.strictEqual(fake.value, undefined);
+
+		fake.value = 2;
+		assert.strictEqual(fake.value, 2);
 	});
 });

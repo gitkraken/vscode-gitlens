@@ -1,6 +1,5 @@
 import type { Signal } from '@lit-labs/signals';
 import { createContext } from '@lit/context';
-import { signalObject } from 'signal-utils/object';
 import type { GraphWalkthroughProgress, WalkthroughProgress } from '../../../../constants.walkthroughs.js';
 import type { WalkthroughProgressPayload } from '../../../rpc/walkthroughService.js';
 import { createSignalGroup } from '../state/signals.js';
@@ -49,9 +48,9 @@ export function getActiveWalkthrough(onboarding: OnboardingState): ActiveWalkthr
 function noop(): void {}
 
 export function createOnboardingState(): OnboardingState {
-	const { signal, resetAll } = createSignalGroup();
+	const { signal, object, resetAll } = createSignalGroup();
 	return {
-		banners: signalObject({
+		banners: object({
 			integrationBanner: false,
 			agentsBanner: false,
 		}),

@@ -20,7 +20,6 @@
  * - explainState → explainResource.value
  */
 import { computed } from '@lit-labs/signals';
-import { signalObject } from 'signal-utils/object';
 import type { IssueOrPullRequest } from '@gitlens/git/models/issueOrPullRequest.js';
 import type { PullRequestShape } from '@gitlens/git/models/pullRequest.js';
 import type { GitCommitSearchContext } from '@gitlens/git/models/search.js';
@@ -50,7 +49,7 @@ export interface ExplainState {
  * @param storage - Optional host storage for persisting UI state.
  */
 export function createCommitDetailsState(storage?: HostStorage) {
-	const { signal, persisted, resetAll, startAutoPersist, dispose } = createStateGroup({
+	const { signal, object, persisted, resetAll, startAutoPersist, dispose } = createStateGroup({
 		storage: storage,
 		version: 1,
 	});
@@ -86,7 +85,7 @@ export function createCommitDetailsState(storage?: HostStorage) {
 	/** Whether the user has a GitKraken account — connected to remote signal once RPC connects. Single `.get()`. */
 	const hasAccount = createRemoteSignalBridge(false);
 
-	const capabilities = signalObject({ hasIntegrationsConnected: false, autolinksEnabled: false });
+	const capabilities = object({ hasIntegrationsConnected: false, autolinksEnabled: false });
 
 	// ── Repository context ──
 

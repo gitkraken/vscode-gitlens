@@ -23,7 +23,7 @@ import { subscribeAll } from '../../shared/events/subscriptions.js';
 import { RpcController } from '../../shared/rpc/rpcController.js';
 import type { ThemeChangeEvent } from '../../shared/theme.js';
 import { coachMarkSeenContext, createCoachMarkSeenStore } from './coachMarkSeen.js';
-import { graphServicesContext } from './context.js';
+import { graphServicesContext, graphStateContext } from './context.js';
 import type { GraphApp } from './graph-app.js';
 import { applyGraphThemeVariables } from './graph-wrapper/graph-theme-bridge.js';
 import { createSearchActions } from './search/searchActions.js';
@@ -48,6 +48,7 @@ function computeHooksAgents(infos: readonly AgentInfo[]): { id: string; displayN
 @customElement('gl-graph-apphost')
 export class GraphAppHost extends SignalWatcherWebviewApp {
 	private _stateProvider!: GraphStateProvider;
+	private _stateContextProvider = new ContextProvider(this, { context: graphStateContext });
 
 	get state(): State {
 		return this._stateProvider.state;
@@ -323,11 +324,7 @@ export class GraphAppHost extends SignalWatcherWebviewApp {
 
 		const context = this.consumeContext();
 
-		// Recreated per mount: the provider permanently captures this mount's context (and its rows
-		// channel listeners), and its Lit context registration must die with the element it was
-		// created against. KNOWN TRADEOFF: each startup-churn remount registers another Lit context
-		// provider on this host (nothing detaches them); bounded to the few pre-session churn mounts,
-		// and each old provider itself is disposed below.
+		// KEEP: recreated per mount — the provider captures this mount's context and its rows channel listeners
 		this._stateProvider = new GraphStateProvider(this, context, this._logger, {
 			rowsChannel: this._rowsChannel,
 			onStateUpdate: partial => {
@@ -342,6 +339,7 @@ export class GraphAppHost extends SignalWatcherWebviewApp {
 				}
 			},
 		});
+		this._stateContextProvider.setValue(this._stateProvider);
 		this.disposables.push(this._stateProvider);
 
 		// StateProvider dispatches webview-directed events on this element (the apphost). We listen

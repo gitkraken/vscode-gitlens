@@ -118,7 +118,7 @@ export class GlGraphTimeline extends SignalWatcher(LitElement) {
 	@property({ type: Boolean, attribute: 'graph-ready' })
 	graphReady = false;
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	private graphState!: typeof graphStateContext.__context__;
 
 	@consume({ context: graphServicesContext, subscribe: true })

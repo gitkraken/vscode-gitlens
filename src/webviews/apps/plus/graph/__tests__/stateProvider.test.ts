@@ -1588,7 +1588,6 @@ suite('GraphStateProvider — worktreePerspective derives from the host binding'
 		priv(fake)._pendingPerspective = undefined;
 		priv(fake)._wips = { pin: () => {}, unpin: () => {} };
 		priv(fake).options = {};
-		priv(fake).fireProviderUpdate = () => {};
 		priv(fake)._mergeBaseCache = new Map<string, ResolvedScopeAnchor | undefined>();
 		return fake;
 	}
@@ -1708,7 +1707,6 @@ suite('GraphStateProvider — worktree perspective rebind side-channel', () => {
 		// Reached by the tests that drive a host push through `updateState`.
 		priv(fake)._wips = { pin: () => {}, unpin: () => {} };
 		priv(fake).options = {};
-		priv(fake).fireProviderUpdate = () => {};
 		priv(fake).host = {
 			dispatchEvent: (e: CustomEvent<{ message: string }>) => {
 				if (e.type === 'gl-graph-request-rebind-failed') {
@@ -2170,8 +2168,8 @@ suite('GraphStateProvider updateState — same-family rebind vs cross-family swi
 	// calls OTHER prototype methods via `this.xxx(...)` (`restampScopeStateForRebind`, `cancelPendingScope`,
 	// `clearScope`, `setScope`) — those resolve at runtime only if the fake actually inherits from
 	// `GraphStateProvider.prototype`, so this fake is a real (constructor-bypassed) instance, same
-	// approach as `pendingScopeToBranch cancellation` above. Field initializers (`_wips`, `options`,
-	// `fireProviderUpdate`) never run under `Object.create` (no constructor call), so they're seeded
+	// approach as `pendingScopeToBranch cancellation` above. Field initializers (`_wips`, `options`) never
+	// run under `Object.create` (no constructor call), so they're seeded
 	// manually below — through `priv()`, since they (and `_pendingScope`/`_mergeBaseCache`) are private
 	// and only reachable from a differently-typed view of the same object, not through `t` itself.
 	function priv(t: GraphStateProvider): Record<string, unknown> {
@@ -2189,7 +2187,6 @@ suite('GraphStateProvider updateState — same-family rebind vs cross-family swi
 		priv(fake)._pendingPerspective = undefined;
 		priv(fake)._wips = { pin: () => {}, unpin: () => {} };
 		priv(fake).options = {};
-		priv(fake).fireProviderUpdate = () => {};
 		priv(fake)._mergeBaseCache = new Map<string, ResolvedScopeAnchor | undefined>();
 		return fake;
 	}

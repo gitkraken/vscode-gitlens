@@ -643,7 +643,7 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		return this;
 	}
 
-	@consume({ context: graphStateContext, subscribe: false })
+	@consume({ context: graphStateContext, subscribe: true })
 	graphState!: typeof graphStateContext.__context__;
 
 	@consume({ context: onboardingDismissalsContext, subscribe: true })
