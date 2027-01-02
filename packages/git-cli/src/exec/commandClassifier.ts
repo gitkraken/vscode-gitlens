@@ -1074,8 +1074,10 @@ function getNamedChanges(command: LeadingCommand): NamedChanges | null | undefin
  * ref nothing cached reads — otherwise the {@link RepositoryChange} kinds it announces, the refs it names when argv
  * proves them, the `-C` re-scope target (if any), and which of those kinds every worktree sees.
  */
-export function getChangesForCommand(args: readonly string[]): CommandChanges | undefined {
-	const command = leadingCommand(args);
+export function getChangesForCommand(
+	args: readonly string[],
+	command = leadingCommand(args),
+): CommandChanges | undefined {
 	if (command.readOnly || objectOnlyVerbs.has(command.verb)) return undefined;
 
 	const named = getNamedChanges(command);

@@ -66,6 +66,7 @@ import type { CliGitProviderInternal } from '../cliGitProvider.js';
 import type { Git } from '../exec/git.js';
 import { classifySearchError, gitConfigsLog } from '../exec/git.js';
 import {
+	getGraphBoundaryParser,
 	getGraphParser,
 	getShaAndDatesLogParser,
 	getShaAndDatesWithFilesLogParser,
@@ -245,6 +246,19 @@ type GraphCommitRecord = {
 	stats?: GitGraphRowStats;
 };
 
+function incrementalExclusions(tips: ReadonlyMap<string, string>, stashShas: ReadonlySet<string>): string {
+	const shas = new Set(tips.values());
+	for (const sha of stashShas) {
+		shas.add(sha);
+	}
+
+	let stdin = '';
+	for (const sha of shas) {
+		stdin += `^${sha}\n`;
+	}
+	return stdin;
+}
+
 /** Compare the inputs that can rewrite existing commits without moving branch tips. */
 function getAncestryChange(
 	prior: Pick<GitGraph, 'shallowBoundary' | 'refTips'>,
@@ -360,6 +374,69 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 			newSha,
 		);
 		return result.exitCode === 0;
+	}
+
+	private async readGraphBoundary(
+		repoPath: string,
+		headRef: string,
+		previousTip: string,
+		currentTip: string,
+		stdin: string,
+		cancellation?: AbortSignal,
+	): Promise<{ newCommits: GraphCommitRecord[]; oldBoundary?: GraphCommitRecord } | undefined> {
+		const parser = getGraphBoundaryParser();
+		const result = await this.git.run(
+			{ cwd: repoPath, configs: gitConfigsLog, cancellation: cancellation, stdin: stdin, errors: 'ignore' },
+			'log',
+			...parser.arguments,
+			'--date-order',
+			'--all',
+			'--stdin',
+			'--',
+		);
+		if (cancellation?.aborted) throw new CancellationError();
+		if (result.exitCode !== 0) return undefined;
+
+		const newCommits: GraphCommitRecord[] = [];
+		let boundary: GraphCommitRecord | undefined;
+		let boundaryCount = 0;
+		for (const entry of parser.parse(result.stdout)) {
+			if (entry.marker === '>') {
+				if (entry.sha === currentTip && !entry.tips.split(', ').includes(`HEAD -> ${headRef}`)) {
+					return undefined;
+				}
+
+				newCommits.push(entry);
+			} else if (entry.marker === '-') {
+				boundaryCount++;
+				if (entry.sha === previousTip) {
+					if (
+						entry.tips
+							.split(', ')
+							.some(ref => ref === headRef || ref === 'HEAD' || ref.startsWith('HEAD -> '))
+					) {
+						return undefined;
+					}
+
+					boundary = entry;
+				}
+			} else {
+				return undefined;
+			}
+		}
+
+		const next = newCommits[0];
+		if (
+			newCommits.length !== 1 ||
+			next?.sha !== currentTip ||
+			next.parents !== previousTip ||
+			boundaryCount !== 1 ||
+			boundary == null
+		) {
+			return { newCommits: newCommits };
+		}
+
+		return { newCommits: newCommits, oldBoundary: boundary };
 	}
 
 	async getCommitVisibility(
@@ -1531,6 +1608,8 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 			// Reused rows whose ref badges / current-HEAD flag changed and must be rebuilt from raw git.
 			const affected = new Set<string>();
 			const ffPairs: [string, string][] = [];
+			let movedRef: string | undefined;
+			let createdRef = false;
 			// A moved/new REMOTE ref also changes its tracking branches' ahead/behind — baked into those
 			// branch pills' serialized contexts (`+ahead`/`+behind` drive Push/Pull menu gating) — while the
 			// LOCAL tips stay put; refetch those rows too so a plain fetch corrects them without a full walk.
@@ -1555,6 +1634,7 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 
 				if (cur !== oldSha) {
 					ffPairs.push([oldSha, cur]);
+					movedRef = refname;
 					if (seedShas.has(oldSha)) {
 						affected.add(oldSha);
 					}
@@ -1564,19 +1644,58 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 					addTrackingBranchRows(refname);
 				}
 			}
-			// New refs (present now, absent from the seed) landing on an already-loaded row.
 			for (const [refname, cur] of currentTips) {
 				if (!isMoveableGraphRef(refname) || seed.tips.has(refname)) continue;
 
+				createdRef = true;
 				if (seedShas.has(cur)) {
 					affected.add(cur);
 				}
 				addTrackingBranchRows(refname);
 			}
-			if (ffPairs.length > 0) {
-				// Bounded fan-out: a mass-moved-ref fetch can produce hundreds of pairs — an unbounded
-				// `Promise.all` would monopolize (or overflow) the git queue. Small chunks stay well under the
-				// queue's slot count, and the first non-fast-forward bails without paying for the rest.
+			const priorHeadRow = seed.rows.find(r => r.heads?.some(h => h.isCurrentHead));
+			const priorHeadSha = priorHeadRow?.sha;
+			const priorHeadName = priorHeadRow?.heads?.find(h => h.isCurrentHead)?.name;
+			const currentHeadName = headBranch?.name;
+			const currentStashShas =
+				gitStash?.stashes != null ? new Set<string>(gitStash.stashes.keys()) : new Set<string>();
+			const priorStashShas = seed.rows.filter(r => r.kind === 'stash').map(r => r.sha);
+			const [onlyAdvance] = ffPairs;
+			const comparableHeadAdvance =
+				ffPairs.length === 1 &&
+				!createdRef &&
+				rebindFromRepoPath == null &&
+				shallowBoundary === '' &&
+				hiddenRefs.patterns.length === 0 &&
+				currentStashShas.size === 0 &&
+				seed.decorationFingerprint === decorationFingerprint &&
+				priorHeadName != null &&
+				priorHeadName === currentHeadName &&
+				movedRef === `refs/heads/${priorHeadName}` &&
+				priorHeadSha != null &&
+				currentHeadSha != null &&
+				onlyAdvance?.[0] === priorHeadSha &&
+				onlyAdvance[1] === currentHeadSha &&
+				affected.size === 1 &&
+				affected.has(priorHeadSha) &&
+				!seedShas.has(currentHeadSha) &&
+				priorStashShas.length === 0 &&
+				![...currentTips.keys()].some(ref => ref.startsWith('refs/replace/'))
+					? { ref: movedRef, tips: onlyAdvance }
+					: undefined;
+			const boundary =
+				comparableHeadAdvance != null
+					? await this.readGraphBoundary(
+							repoPath,
+							comparableHeadAdvance.ref,
+							comparableHeadAdvance.tips[0],
+							comparableHeadAdvance.tips[1],
+							incrementalExclusions(seed.tips, currentStashShas),
+							cancellation,
+						)
+					: undefined;
+
+			if (boundary?.oldBoundary == null && ffPairs.length > 0) {
 				const ffCheckChunkSize = 4;
 				for (let i = 0; i < ffPairs.length; i += ffCheckChunkSize) {
 					const results = await Promise.all(
@@ -1591,14 +1710,6 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 				}
 			}
 
-			// HEAD move (checkout) — old/new HEAD rows need their `isCurrentHead` re-derived from raw git. A
-			// checkout between two branches sitting on the SAME commit moves no sha yet flips which head carries
-			// `isCurrentHead`, so compare the current-head ref NAME too (both are git short refnames; a detached
-			// HEAD has an undefined branch name). Either sha or name differing re-derives both endpoints' rows.
-			const priorHeadRow = seed.rows.find(r => r.heads?.some(h => h.isCurrentHead));
-			const priorHeadSha = priorHeadRow?.sha;
-			const priorHeadName = priorHeadRow?.heads?.find(h => h.isCurrentHead)?.name;
-			const currentHeadName = headBranch?.name;
 			if (priorHeadSha !== currentHeadSha || priorHeadName !== currentHeadName) {
 				if (priorHeadSha != null && seedShas.has(priorHeadSha)) {
 					affected.add(priorHeadSha);
@@ -1608,10 +1719,6 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 				}
 			}
 
-			// Stash-set gate: any push/pop/drop changes the injected rows.
-			const currentStashShas =
-				gitStash?.stashes != null ? new Set<string>(gitStash.stashes.keys()) : new Set<string>();
-			const priorStashShas = seed.rows.filter(r => r.kind === 'stash').map(r => r.sha);
 			if (priorStashShas.length !== currentStashShas.size || priorStashShas.some(s => !currentStashShas.has(s))) {
 				fallback('stash-changed');
 				return undefined;
@@ -1693,30 +1800,25 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 				}
 			}
 
-			// Enumerate the new commits (reachable now but not from any prior tip) + boundary check.
-			// Stashes' rows are already in the seed, so their shas join the EXCLUSIONS (passing them via
-			// `--all` would re-emit them as "new"). The exclusions are fed as `^sha` lines over stdin, NOT
-			// argv — a repo can carry more distinct ref tips (tags, PR refs) than a command line holds
-			// (Windows caps ~32K chars), and stdin is unbounded.
-			const notShas = new Set<string>(seed.tips.values());
-			for (const s of currentStashShas) {
-				notShas.add(s);
+			let newCommits = boundary?.newCommits;
+			if (newCommits == null) {
+				const enumResult = await this.git.run(
+					{
+						cwd: repoPath,
+						configs: gitConfigsLog,
+						cancellation: cancellation,
+						stdin: incrementalExclusions(seed.tips, currentStashShas),
+					},
+					'log',
+					...parser.arguments,
+					'--date-order',
+					...hiddenRefExcludes,
+					'--all',
+					'--stdin',
+					'--',
+				);
+				newCommits = [...parser.parse(enumResult.stdout)];
 			}
-			let exclusionsStdin = '';
-			for (const s of notShas) {
-				exclusionsStdin += `^${s}\n`;
-			}
-			const enumResult = await this.git.run(
-				{ cwd: repoPath, configs: gitConfigsLog, cancellation: cancellation, stdin: exclusionsStdin },
-				'log',
-				...parser.arguments,
-				'--date-order',
-				...hiddenRefExcludes,
-				'--all',
-				'--stdin',
-				'--',
-			);
-			const newCommits = [...parser.parse(enumResult.stdout)];
 
 			// Stitch soundness: the result must equal [...new, ...seed]. That holds iff every new commit is
 			// strictly newer than the seam (the max date across the seed window) — an equal/older date could
@@ -1783,12 +1885,13 @@ export class GraphGitSubProvider implements GitGraphSubProvider {
 				}
 			}
 
-			// Rebuild the affected reused rows from raw git (bounded `--no-walk`) so their ref badges + emojified
-			// message + current-HEAD flag are exactly what a full walk would produce (git owns %D ordering).
 			const refetched = new Map<string, GitGraphRow>();
-			if (affected.size > 0) {
-				// SHAs over stdin, not argv — a mass-moved-ref fetch can put hundreds of retained rows in
-				// `affected`, past what a command line holds (see the enumeration above).
+			if (boundary?.oldBoundary != null && affected.size === 1) {
+				const built = buildRowFromCommit(boundary.oldBoundary);
+				if (built != null) {
+					refetched.set(built.row.sha, built.row);
+				}
+			} else if (affected.size > 0) {
 				const refetchResult = await this.git.run(
 					{ cwd: repoPath, configs: gitConfigsLog, cancellation: cancellation, stdin: join(affected, '\n') },
 					'log',

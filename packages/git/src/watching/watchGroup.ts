@@ -80,6 +80,7 @@ export interface WatchGroupHooks {
 		overflow?: boolean,
 		configBranches?: ReadonlySet<string>,
 		movedWorktree?: string,
+		polled?: boolean,
 	) => void;
 	readonly onMetadataCoverageChanged?: (live: boolean) => void;
 	readonly onFetchHeadChanged?: (repoPath: string) => void;
@@ -624,12 +625,12 @@ export class WatchGroup implements UnifiedDisposable {
 
 					if (this._sessions.get(entry.repoPath) !== entry) {
 						if (this.isRetiringTarget(target)) {
-							this.onCommonEvent(event, true);
+							this.onCommonEvent(event, true, true);
 						}
 						return;
 					}
 
-					this.onRootEvent(event, entry);
+					this.onRootEvent(event, entry, true);
 					if (probe.path === 'logs/HEAD' && !entry.coversCommon) {
 						this.onLinkedHeadMoved();
 					}
@@ -687,7 +688,7 @@ export class WatchGroup implements UnifiedDisposable {
 				gitDirProbesByEmittedPath,
 				event => {
 					if (this._commonTarget === target || this.isRetiringTarget(target)) {
-						this.onCommonEvent(event);
+						this.onCommonEvent(event, undefined, true);
 					}
 				},
 			);
@@ -806,7 +807,7 @@ export class WatchGroup implements UnifiedDisposable {
 	 * An event of a watcher on the common dir that delivers to linked sessions only: the common watcher, or a root watcher
 	 * whose session went (`sharedOnly`, since it watched that session's own files too)
 	 */
-	private onCommonEvent(event: FileWatchEvent, sharedOnly?: boolean): void {
+	private onCommonEvent(event: FileWatchEvent, sharedOnly?: boolean, polled?: boolean): void {
 		if (event.reason === 'overflow') {
 			for (const entry of this._sessions.values()) {
 				if (entry.coversCommon) continue;
@@ -817,14 +818,13 @@ export class WatchGroup implements UnifiedDisposable {
 			return;
 		}
 
-		// Compute relative path from common git dir
 		if (!isDescendant(event.path, this.commonGitDir)) return;
 
 		const relativePath = relative(this.commonGitDir, event.path);
 		if (shouldIgnoreRepoPath(relativePath)) return;
 		if (sharedOnly && !isGitDirCommonPath(relativePath)) return;
 
-		this.onGitDirChanged(relativePath, event.reason, undefined, true, true);
+		this.onGitDirChanged(relativePath, event.reason, undefined, true, true, polled);
 	}
 
 	private deliverOverflow(entry: SessionEntry): void {
@@ -834,7 +834,7 @@ export class WatchGroup implements UnifiedDisposable {
 		entry.hooks.onIgnoresChanged?.(entry.repoPath, true);
 	}
 
-	private onRootEvent(event: FileWatchEvent, entry: SessionEntry): void {
+	private onRootEvent(event: FileWatchEvent, entry: SessionEntry, polled?: boolean): void {
 		if (event.reason === 'overflow') {
 			this.deliverOverflow(entry);
 			if (entry.coversCommon) {
@@ -853,13 +853,13 @@ export class WatchGroup implements UnifiedDisposable {
 		const relativePath = relative(entry.gitDirPath, event.path);
 		if (shouldIgnoreRepoPath(relativePath)) return;
 
-		// Linked sessions hear a common file through a root watcher on the common dir, and nothing else it sees
 		this.onGitDirChanged(
 			relativePath,
 			event.reason,
 			entry,
 			entry.coversCommon && isGitDirCommonPath(relativePath),
 			entry.coversCommon,
+			polled,
 		);
 	}
 
@@ -873,14 +873,13 @@ export class WatchGroup implements UnifiedDisposable {
 		entry: SessionEntry | undefined,
 		linked: boolean,
 		common: boolean,
+		polled?: boolean,
 	): void {
 		if (relativePath === 'FETCH_HEAD') {
-			// Each worktree updates its last-fetched state
 			this.callHook(entry, linked, 'onFetchHeadChanged');
 			return;
 		}
 
-		// A linked worktree's git dir isn't the common one, so no file there is the shared config
 		if (common && this.readFile != null && isConfigFile(relativePath)) {
 			this.onConfigReported();
 			return;
@@ -889,10 +888,7 @@ export class WatchGroup implements UnifiedDisposable {
 		const changes = withWorktreeEntryHead(classifyGitDirChange(relativePath), relativePath, reason);
 		if (changes != null) {
 			const ref = getChangedRef(relativePath);
-			// A linked worktree's git dir isn't the common one, so no path there is a worktree's admin entry
 			const movedWorktree = common ? getReportedWorktreeId(relativePath, changes) : undefined;
-			// `worktrees/<n>/HEAD`: the owner hears its own HEAD from its root watcher. Its `locked` and `gitdir` aren't in
-			// the root glob, so the owner hears those only from here
 			const ownerId = common ? getMovedWorktreeId(relativePath) : undefined;
 
 			if (common && this.isWorktreesReport(changes)) {
@@ -911,18 +907,18 @@ export class WatchGroup implements UnifiedDisposable {
 					for (const e of reached) {
 						if (this._disposed || this._sessions.get(e.repoPath) !== e) continue;
 
-						deliverRepoChanged(e, changes, ref, movedWorktree);
+						deliverRepoChanged(e, changes, ref, movedWorktree, polled);
 					}
 				});
 			} else {
 				if (entry != null && (ownerId == null || entry.worktreeId !== ownerId)) {
-					deliverRepoChanged(entry, changes, ref, movedWorktree);
+					deliverRepoChanged(entry, changes, ref, movedWorktree, polled);
 				}
 				if (linked) {
 					for (const e of this._sessions.values()) {
 						if (e.coversCommon || (ownerId != null && e.worktreeId === ownerId)) continue;
 
-						deliverRepoChanged(e, changes, ref, movedWorktree);
+						deliverRepoChanged(e, changes, ref, movedWorktree, polled);
 					}
 				}
 			}
@@ -1496,8 +1492,11 @@ function deliverRepoChanged(
 	changes: RepositoryChange[],
 	ref: string | false | undefined,
 	movedWorktree: string | undefined,
+	polled: boolean | undefined,
 ): void {
-	if (movedWorktree != null) {
+	if (polled) {
+		entry.hooks.onRepoChanged(entry.repoPath, changes, ref, undefined, undefined, movedWorktree, true);
+	} else if (movedWorktree != null) {
 		entry.hooks.onRepoChanged(entry.repoPath, changes, ref, undefined, undefined, movedWorktree);
 	} else {
 		entry.hooks.onRepoChanged(entry.repoPath, changes, ref);

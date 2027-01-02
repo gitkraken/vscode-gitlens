@@ -1,0 +1,69 @@
+{
+  "gitlensBase": "53fe0128992e552cb5bf03012cfbe28c6a917ab0",
+  "gitlensCandidate": "6c5ba5ec2d56b31d8fabab2c12fa8933d4d198d6",
+  "gitVersion": "git version 2.56.1",
+  "fixture": {
+    "linkedWorktrees": 133,
+    "commits": 9000
+  },
+  "testCases": {
+    "integration": 68,
+    "format": true,
+    "lint": true,
+    "packageTypeScriptBuild": true
+  },
+  "verifiedDtoPairs": [
+    "initial",
+    "commit-1",
+    "commit-2",
+    "commit-3",
+    "commit-4",
+    "commit-5",
+    "commit-6",
+    "commit-7",
+    "commit-8",
+    "commit-9",
+    "commit-10",
+    "pagination-after-ordinary",
+    "deep-commit-1",
+    "deep-commit-2",
+    "deep-commit-3",
+    "tag-create",
+    "other-worktree-advance",
+    "checkout-detached",
+    "checkout-branch",
+    "forced-rewind",
+    "tag-delete",
+    "tracking-retarget-alongside-direct",
+    "merge-child",
+    "backdated-direct-child",
+    "unknown-ref-alongside-direct"
+  ],
+  "excludedDtoFields": [
+    "generation"
+  ],
+  "ordinary500Rows": {
+    "pairs": 10,
+    "medianBaselineMs": 47.425,
+    "medianCandidateMs": 38.7,
+    "medianPairedSavingsMs": 8.34,
+    "candidateFasterPairs": 10,
+    "baselineGitProcesses": 70,
+    "candidateGitProcesses": 50,
+    "candidateBoundaryProofs": 10
+  },
+  "ordinaryAfterPagination": {
+    "pairs": 3,
+    "medianBaselineMs": 50.43,
+    "medianCandidateMs": 42.69,
+    "medianPairedSavingsMs": 8.159999999999997,
+    "candidateFasterPairs": 3,
+    "baselineGitProcesses": 22,
+    "candidateGitProcesses": 14,
+    "candidateBoundaryProofs": 3
+  },
+  "artifactsSha256": {
+    "gitlens-graph-boundary-v066-dto.ndjson": "3eeab223c98c06ba201e1c39276d4e7e596300a530282b4b99c390ae32192357",
+    "gitlens-graph-boundary-v066-timing.ndjson": "69a3f162c3e0bea1fedee8326d81a241ecbf7833b18ae68ec148c83303b63134"
+  }
+}

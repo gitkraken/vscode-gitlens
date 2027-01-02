@@ -1,4 +1,5 @@
 import assert from 'node:assert';
+import type { TestContext } from 'node:test';
 import { describe, it, mock } from 'node:test';
 import { mixinDisposable } from '@gitlens/utils/disposable.js';
 import { normalizePath } from '@gitlens/utils/path.js';
@@ -108,6 +109,194 @@ function assertHandle(
 }
 
 describe('RepositoryWatchService', () => {
+	describe('leading external named ref changes', () => {
+		function setupLeadingWatch(canLeadRefChanges?: () => boolean) {
+			const { factory, watchers } = createMockFactory();
+			const service = new RepositoryWatchService({
+				watchingProvider: factory,
+				canLeadRefChanges: canLeadRefChanges,
+			});
+			const primary = service.watch('/repo', standardGitDir('/repo/.git'));
+			const linked = service.watch('/linked', worktreeGitDir('/repo/.git/worktrees/linked', '/repo/.git'));
+			assertHandle(primary);
+			assertHandle(linked);
+			const primarySub = primary.session.subscribe();
+			const linkedSub = linked.session.subscribe();
+			const primaryWatch = watchers.find(w => w.basePath === '/repo/.git');
+			const linkedWatch = watchers.find(w => w.basePath === '/repo/.git/worktrees/linked');
+			assert.ok(primaryWatch);
+			assert.ok(linkedWatch);
+			const global: WatcherRepoChangeEvent[] = [];
+			const local: WatcherRepoChangeEvent[] = [];
+			service.onDidChangeRepository(e => global.push(e));
+			primarySub.onDidChange(e => {
+				assert.strictEqual(global.at(-1), e);
+				local.push(e);
+			});
+			linkedSub.onDidChange(e => {
+				assert.strictEqual(global.at(-1), e);
+				local.push(e);
+			});
+			return {
+				service: service,
+				primarySub: primarySub,
+				linkedSub: linkedSub,
+				global: global,
+				local: local,
+				fire: (path: string) => primaryWatch.fire({ path: `/repo/.git/${path}`, reason: 'change' }),
+				fireLinked: (path: string) =>
+					linkedWatch.fire({ path: `/repo/.git/worktrees/linked/${path}`, reason: 'change' }),
+			};
+		}
+
+		function clockFor(t: TestContext): (ms: number) => void {
+			t.mock.timers.enable({ apis: ['setTimeout'] });
+			let now = 0;
+			t.mock.method(performance, 'now', () => now);
+			return ms => {
+				now += ms;
+				t.mock.timers.tick(ms);
+			};
+		}
+
+		it('delivers one cache-fenced event to each worktree after a quiet multi-ref batch', t => {
+			const tick = clockFor(t);
+			const { service, local, fire } = setupLeadingWatch(() => true);
+			using cleanup = service;
+
+			fire('refs/heads/main');
+			fire('refs/tags/v1');
+			tick(119);
+			assert.strictEqual(local.length, 0);
+			tick(1);
+			assert.strictEqual(local.length, 2);
+			assert.deepStrictEqual(new Set(local.map(e => e.repoPath)), new Set(['/repo', '/linked']));
+			for (const event of local) {
+				assert.deepStrictEqual([...event.refs], ['refs/heads/main', 'refs/tags/v1']);
+				assert.strictEqual(event.unnamedRefKinds.size, 0);
+				assert.ok(event.observedAt != null);
+			}
+			tick(250);
+			assert.strictEqual(local.length, 2);
+		});
+
+		for (const interval of [75, 119]) {
+			it(`delivers independent batches ${interval} ms apart only on the trailing path`, async t => {
+				const tick = clockFor(t);
+				const { service, local, fire } = setupLeadingWatch(() => true);
+				using cleanup = service;
+				const expected = ['refs/heads/one', 'refs/heads/two', 'refs/heads/three'];
+				for (const [index, ref] of expected.entries()) {
+					if (index > 0) {
+						tick(interval);
+					}
+					fire(ref);
+					await Promise.resolve();
+				}
+				tick(249);
+				assert.strictEqual(local.length, 0);
+				tick(1);
+				assert.strictEqual(local.length, 2);
+				for (const event of local) {
+					assert.deepStrictEqual([...event.refs], expected);
+				}
+				const previousOrdinal = Math.max(...local.map(e => e.observedAt!));
+				fire('refs/heads/final');
+				tick(120);
+				assert.strictEqual(local.length, 4);
+				for (const event of local.slice(2)) {
+					assert.deepStrictEqual([...event.refs], ['refs/heads/final']);
+					assert.ok(event.observedAt! > previousOrdinal);
+				}
+			});
+		}
+
+		it('delivers the linked index alongside a same-batch branch ref without widening sibling events', t => {
+			const tick = clockFor(t);
+			const { service, local, fire, fireLinked } = setupLeadingWatch(() => true);
+			using cleanup = service;
+
+			fireLinked('index');
+			fire('refs/heads/main');
+			tick(120);
+			assert.strictEqual(local.length, 2);
+			const primary = local.find(e => e.repoPath === '/repo');
+			const linked = local.find(e => e.repoPath === '/linked');
+			assert.deepStrictEqual([...primary!.changes], ['heads']);
+			assert.deepStrictEqual([...linked!.changes], ['index', 'heads']);
+			assert.deepStrictEqual([...linked!.refs], ['refs/heads/main']);
+		});
+
+		for (const mode of [
+			'disabled',
+			'index only',
+			'index with tag',
+			'index with remote',
+			'late index',
+			'late HEAD',
+			'packed',
+			'in-flight',
+			'announcement',
+			'suspended',
+			'disposed',
+		] as const) {
+			it(`keeps ${mode} reports on the ordinary path`, async t => {
+				const tick = clockFor(t);
+				let inFlight = mode === 'in-flight';
+				const { service, primarySub, linkedSub, global, local, fire, fireLinked } = setupLeadingWatch(
+					mode === 'disabled' ? undefined : () => !inFlight,
+				);
+				using cleanup = service;
+
+				if (mode === 'index only' || mode === 'index with tag' || mode === 'index with remote') {
+					fireLinked('index');
+					if (mode !== 'index only') {
+						fire(mode === 'index with tag' ? 'refs/tags/v1' : 'refs/remotes/origin/main');
+					}
+				} else {
+					fire('refs/heads/main');
+				}
+				if (mode === 'late index' || mode === 'late HEAD') {
+					await Promise.resolve();
+					fireLinked(mode === 'late index' ? 'index' : 'HEAD');
+				} else if (mode === 'packed') {
+					fire('packed-refs');
+				} else if (mode === 'announcement') {
+					service.noteSelfWrite('/linked', ['heads'], ['refs/heads/main']);
+					fire('refs/heads/main');
+				} else if (mode === 'suspended') {
+					service.suspendAll();
+				} else if (mode === 'disposed') {
+					primarySub.dispose();
+					linkedSub.dispose();
+				}
+				tick(1);
+				inFlight = false;
+				tick(119);
+				assert.strictEqual(local.length, 0);
+				if (mode === 'suspended') {
+					tick(250);
+					assert.strictEqual(local.length, 0);
+					service.resumeAll();
+					tick(120);
+				}
+				tick(130);
+				assert.strictEqual(local.length, mode === 'disposed' ? 0 : mode === 'index only' ? 1 : 2);
+				assert.strictEqual(global.length, local.length);
+				const linked = local.find(e => e.repoPath === '/linked');
+				if (mode.startsWith('index') || mode === 'late index') {
+					assert.ok(linked?.changes.has('index'));
+				} else if (mode === 'late HEAD') {
+					assert.ok(linked?.changes.has('head'));
+				} else if (mode === 'packed') {
+					assert.ok(linked?.unnamedRefKinds.has('heads'));
+				} else if (mode === 'announcement') {
+					assert.deepStrictEqual([...linked!.announced], ['heads']);
+				}
+			});
+		}
+	});
+
 	describe('watch', () => {
 		it('returns a handle with a session', () => {
 			const { factory } = createMockFactory();

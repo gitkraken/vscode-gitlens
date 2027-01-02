@@ -44,7 +44,7 @@ import { arePathsEqual, dirname, isAbsolute, isDescendant, joinPaths, normalizeP
 import { defer } from '@gitlens/utils/promise.js';
 import type { Mutable } from '@gitlens/utils/types.js';
 import { compare, fromString } from '@gitlens/utils/version.js';
-import type { CommandChanges } from './commandClassifier.js';
+import type { CommandChanges, LeadingCommand } from './commandClassifier.js';
 import { getChangesForCommand, leadingCommand, scanLeadingOptions } from './commandClassifier.js';
 import { EventLoopMonitor } from './eventLoopMonitor.js';
 import { CancelledRunError, RunError } from './exec.errors.js';
@@ -743,6 +743,8 @@ function isFullyQualified(path: string): boolean {
 }
 
 export interface GitOptions {
+	/** Tracks the lifetime of potentially mutating commands for a watcher that delivers idle ref changes early. */
+	trackRefWrites?: boolean;
 	/** Custom environment variables to add to every git command */
 	env?: Record<string, string | undefined>;
 	/** Dynamic environment provider called for each command (e.g., host-discovered SCM credentials) */
@@ -903,6 +905,8 @@ type PendingNotify =
 /** The refs a `notify`-flagged run proved it moved, as {@link Git.bindChangeNotifier} passes them on */
 export type NamedRefs = { readonly refs: readonly string[]; readonly configConfinedToRefs?: boolean };
 
+const refWriteEchoWindowMs = 250;
+
 export class Git {
 	/** Map of running git commands — avoids running duplicate overlapping commands */
 	private readonly pendingCommands = new Map<string, PendingCommand>();
@@ -945,6 +949,13 @@ export class Git {
 	private _ignoredWorktreeRootsReader: ((path: string) => Promise<readonly string[] | undefined>) | undefined;
 	/** The classifier behind `notify: 'infer'` — a field only so tests can substitute it */
 	private readonly _classify: typeof getChangesForCommand = getChangesForCommand;
+
+	private refWrites = 0;
+	private lastRefWriteAt = -Infinity;
+
+	get hasRecentRefWrites(): boolean {
+		return this.refWrites > 0 || performance.now() - this.lastRefWriteAt < refWriteEchoWindowMs;
+	}
 
 	constructor(
 		private readonly _locator: () => Promise<GitLocation>,
@@ -1280,22 +1291,38 @@ export class Git {
 	): Promise<GitResult<T | unknown>> {
 		this.assertTrusted(options.cwd, options.configs, args, options.env);
 
-		return this.runTrusted<T>(options, args);
+		const runArgs = args.filter(a => a != null);
+		if (!this.options.trackRefWrites) return this.runTrusted<T>(options, runArgs);
+
+		const parsed =
+			options.notify == null || options.notify === 'infer'
+				? leadingCommand(options.configs?.length ? [...options.configs, ...runArgs] : runArgs)
+				: undefined;
+		if (parsed?.readOnly) return this.runTrusted<T>(options, runArgs, parsed);
+
+		this.refWrites++;
+		try {
+			return await this.runTrusted<T>(options, runArgs, parsed);
+		} finally {
+			this.endRefWrite();
+		}
+	}
+
+	private endRefWrite(): void {
+		this.lastRefWriteAt = performance.now();
+		this.refWrites--;
 	}
 
 	/** The body of {@link run} once the trust gate has passed, so a re-entry (`notify`) doesn't ask the host again */
 	private async runTrusted<T extends string | Buffer = string>(
 		options: GitRunOptions,
-		args: readonly (string | undefined)[],
+		runArgs: string[],
+		parsed?: LeadingCommand,
 	): Promise<GitResult<T | unknown>> {
-		const runArgs = args.filter(a => a != null);
-
-		// `notify` announces once the run settles (success, failure or cancellation), which the bare
-		// `return <promise>` paths below don't wait for; callers without it never take this branch.
 		if (options.notify != null) {
-			const pending = await this.prepareNotify(options, runArgs);
+			const pending = await this.prepareNotify(options, runArgs, parsed);
 			try {
-				return await this.runTrusted<T>({ ...options, notify: undefined }, args);
+				return await this.runTrusted<T>({ ...options, notify: undefined }, runArgs);
 			} finally {
 				if (pending != null) {
 					await this.applyNotify(pending);
@@ -1368,7 +1395,11 @@ export class Git {
 	 * both `notify` and a {@link bindChangeNotifier bound} notifier are present, so an unflagged caller pays nothing.
 	 * A verb that moves only HEAD's branch reads HEAD here, since the run may move it.
 	 */
-	private async prepareNotify(options: GitRunOptions, args: readonly string[]): Promise<PendingNotify | undefined> {
+	private async prepareNotify(
+		options: GitRunOptions,
+		args: readonly string[],
+		parsed?: LeadingCommand,
+	): Promise<PendingNotify | undefined> {
 		const notify = options.notify;
 		if (notify == null || this._changeNotifier == null || options.cwd == null) return undefined;
 
@@ -1380,7 +1411,7 @@ export class Git {
 			return { cwd: options.cwd, pathOverride: leadingCommand(argv).pathOverride, changes: notify };
 		}
 
-		let command = this._classify(argv);
+		let command = this._classify(argv, parsed);
 		if (command == null) return undefined; // read-only or object-store-only — nothing to announce
 
 		if (command.worktreePaths != null && command.changes.includes('worktrees')) {
@@ -1890,7 +1921,12 @@ export class Git {
 		}
 
 		const command = await this.path();
+		const potentialWrite = this.options.trackRefWrites === true && !leadingCommand(runArgs).readOnly;
 		const proc = (this.options.spawn ?? spawnProcess)(command, runArgs, spawnOpts);
+		if (potentialWrite) {
+			this.refWrites++;
+			proc.once('close', () => this.endRefWrite());
+		}
 
 		if (stdin) {
 			endStdin(proc.stdin, stdin, stdinEncoding);
