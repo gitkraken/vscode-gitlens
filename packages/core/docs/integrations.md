@@ -921,7 +921,7 @@ What holds for all of them:
 - An Asana task's tags are its labels and its likes, a thumbs-up on the task, its reactions. Its comments are stories, which a task doesn't
   count, so reading them would cost a request per task. Asana has no batch read.
 
-### GitHub.com issue relationships
+### GitHub.com and GitHub Enterprise Server issue relationships
 
 Call `getIssueRelationships` with `providerId`, `connectionId` and an `issue` containing `owner`, `repo` and
 `number`. Supply `expectedNodeId` on the issue to verify its identity. Set `expectedLogin` to have Core verify
@@ -929,6 +929,12 @@ the GitHub login with the selected connection. A successful read returns the can
 parent, a page of direct children, overall completion progress, and a `connectionProof`. For the next page,
 repeat the original scope and pass `pageInfo.endCursor` as `cursor` and the proof as `expectedConnectionProof`.
 GitHub’s aggregate completion count on a paginated list can lag a recent write.
+
+For GitHub Enterprise Server, use `CloudGitHubEnterprise`, the selected `connectionId`, the canonical installation
+origin as `domain` (including any port, without a trailing slash or API path), and `expectedLogin` on every call.
+Every write also requires the read's `installationOrigin` and its `connectionProof` as `expectedConnectionProof`.
+The read also returns the viewer's GraphQL node ID as `accountId`. Pass it as `expectedAccountId` to verify
+the account before writing, even if a different account now uses the same login. Omit `installationOrigin` for GitHub.com.
 
 Call `writeIssueRelationship` with the same connection, an action, and `parent` and `child` targets. Every write
 target includes its repository owner, repository name, issue number and `expectedNodeId`. Use `add` to attach

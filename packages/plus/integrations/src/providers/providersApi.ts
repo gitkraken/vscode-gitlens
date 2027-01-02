@@ -409,7 +409,7 @@ export class ProvidersApi implements Disposable {
 	private readonly request: ProviderRequestFunction;
 	private readonly github: GitHub;
 	readonly githubRelationshipMutation: GitHubIssueRelationshipOptions['requestMutation'];
-	readonly githubEnterpriseCommentMutation: GitHubIssueRelationshipOptions['requestMutation'];
+	readonly githubEnterpriseRelationshipMutation: GitHubIssueRelationshipOptions['requestMutation'];
 	readonly githubRelationships: Pick<
 		GitHub,
 		| 'getIssueRelationships'
@@ -478,7 +478,7 @@ export class ProvidersApi implements Disposable {
 		this.github = providerApis.github;
 		this.githubRelationships = this.github;
 		this.githubRelationshipMutation = this.request;
-		this.githubEnterpriseCommentMutation = createProviderApiRequest(http, http.userAgent, 'required');
+		this.githubEnterpriseRelationshipMutation = createProviderApiRequest(http, http.userAgent, 'required');
 		this.azureRestApi = providerApis.azureDevOps;
 		this.azureServerDiscoveryApi = this.createAzureServerDiscoveryApi();
 		this.providers = {

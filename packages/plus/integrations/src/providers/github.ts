@@ -175,6 +175,7 @@ import type {
 	IssueTransferResult,
 	IssueTransferWriteOptions,
 	IssueTransferWriteResult,
+	LinkedBranchesOptions,
 	LinkedBranchesResult,
 	LinkedBranchPrepareOptions,
 	LinkedBranchPrepareResult,
@@ -484,6 +485,48 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 	override dispose(): void {
 		this.issueCredentials.clear();
 		super.dispose();
+	}
+
+	getIssueRelationships(
+		options: IssueRelationshipsOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueRelationshipsResult> {
+		return this.withRelationshipSession(
+			options,
+			false,
+			isHostSessionCurrent,
+			captureCurrency,
+			async (api, credentials, proof, accountId) => {
+				const result = await api.getIssueRelationships(options, credentials);
+				if (!result.ok) return result;
+
+				return {
+					...result,
+					connectionProof: proof,
+					...(options.installationOrigin != null && {
+						installationOrigin: options.installationOrigin,
+						accountId: accountId,
+					}),
+				};
+			},
+			{ verifyAccount: options.installationOrigin != null },
+		);
+	}
+
+	writeIssueRelationship(
+		options: IssueRelationshipWriteOptions,
+		isHostSessionCurrent?: () => boolean,
+		captureCurrency?: CaptureRelationshipCurrency,
+	): Promise<IssueRelationshipWriteResult> {
+		return this.withRelationshipSession(
+			options,
+			true,
+			isHostSessionCurrent,
+			captureCurrency,
+			(api, credentials) => api.writeIssueRelationship(options, credentials),
+			{ verifyAccount: options.installationOrigin != null, expectedAccountId: options.expectedAccountId },
+		);
 	}
 
 	getIssueComments(
@@ -872,8 +915,13 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			api: ProvidersApi['githubRelationships'],
 			credentials: GitHubIssueRelationshipOptions,
 			proof: string,
+			accountId?: string,
 		) => Promise<T>,
-		captureConnectionProof?: (proof: string) => void,
+		session?: {
+			captureConnectionProof?: (proof: string) => void;
+			verifyAccount?: boolean;
+			expectedAccountId?: string;
+		},
 	): Promise<T | IssueRelationshipFailure> {
 		const notSent = write ? ({ mutationDispatched: false, outcome: 'not-sent' } as const) : {};
 		const disconnected = { ok: false, reason: 'no-connection', ...notSent } as const;
@@ -895,18 +943,35 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			if (!(await isSessionCurrent()) || !isCurrent()) return disconnected;
 
 			captureCurrency?.(isCurrent);
+			let accountId: string | undefined;
 			const viewerFailure =
 				expectedLogin === undefined
 					? undefined
-					: await this.checkIssueLogin(credential.session, expectedLogin, isCurrent, onUnauthorized);
+					: await this.checkIssueLogin(
+							credential.session,
+							expectedLogin,
+							isCurrent,
+							onUnauthorized,
+							session?.verifyAccount
+								? id => {
+										accountId = id;
+									}
+								: undefined,
+						);
 
 			if (viewerFailure != null) {
 				result = { ok: false, reason: viewerFailure, ...notSent };
+			} else if (
+				session?.verifyAccount &&
+				(accountId == null ||
+					(session.expectedAccountId !== undefined && session.expectedAccountId !== accountId))
+			) {
+				result = disconnected;
 			} else if ((expectedLogin === undefined || (await isSessionCurrent())) && isCurrent()) {
 				sdkStarted = true;
 				const requestMutation =
 					this.id === GitSelfManagedHostIntegrationId.CloudGitHubEnterprise
-						? providers.githubEnterpriseCommentMutation
+						? providers.githubEnterpriseRelationshipMutation
 						: providers.githubRelationshipMutation;
 				result = await run(
 					providers.githubRelationships,
@@ -919,6 +984,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 						onUnauthorized: onUnauthorized,
 					},
 					credential.proof,
+					accountId,
 				);
 			} else {
 				result = disconnected;
@@ -963,7 +1029,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		}
 
 		if (result.ok) {
-			captureConnectionProof?.(credential.proof);
+			session?.captureConnectionProof?.(credential.proof);
 		}
 		return result;
 	}
@@ -973,6 +1039,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 		expectedLogin: string,
 		isCurrent: () => boolean,
 		onUnauthorized: () => void,
+		captureAccountId?: (id: string) => void,
 	): Promise<'no-connection' | 'unknown' | 'unsupported' | undefined> {
 		const github = await this.authenticationService.apis.github;
 		if (github == null) return 'unsupported';
@@ -983,6 +1050,7 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			toTokenWithInfo(this.id, session),
 			this.apiBaseUrlFor(session),
 			onUnauthorized,
+			captureAccountId,
 		);
 		if (!login) return 'unknown';
 		return login.toLowerCase() === expectedLogin.toLowerCase() ? undefined : 'no-connection';
@@ -2845,33 +2913,6 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		return metadata.domain;
 	}
 
-	getIssueRelationships(
-		options: IssueRelationshipsOptions,
-		isHostSessionCurrent?: () => boolean,
-		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<IssueRelationshipsResult> {
-		return this.withRelationshipSession(
-			options,
-			false,
-			isHostSessionCurrent,
-			captureCurrency,
-			async (api, credentials, proof) => {
-				const result = await api.getIssueRelationships(options, credentials);
-				return result.ok ? { ...result, connectionProof: proof } : result;
-			},
-		);
-	}
-
-	writeIssueRelationship(
-		options: IssueRelationshipWriteOptions,
-		isHostSessionCurrent?: () => boolean,
-		captureCurrency?: CaptureRelationshipCurrency,
-	): Promise<IssueRelationshipWriteResult> {
-		return this.withRelationshipSession(options, true, isHostSessionCurrent, captureCurrency, (api, credentials) =>
-			api.writeIssueRelationship(options, credentials),
-		);
-	}
-
 	getIssueLinks(
 		options: IssueLinksOptions,
 		isHostSessionCurrent?: () => boolean,
@@ -2927,7 +2968,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 	}
 
 	getLinkedBranches(
-		options: IssueRelationshipsOptions,
+		options: LinkedBranchesOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<LinkedBranchesResult> {
@@ -3087,7 +3128,7 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			isHostSessionCurrent,
 			captureCurrency,
 			(api, credentials) => api.prepareIssueReaction(options, credentials),
-			captureConnectionProof,
+			{ captureConnectionProof: captureConnectionProof },
 		);
 	}
 
@@ -3431,16 +3472,11 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		captureConnectionProof?: (proof: string) => void,
 	): Promise<T | IssueRelationshipFailure> {
 		let proof: string | undefined;
-		const result = await this.withRelationshipSession(
-			options,
-			write,
-			isHostSessionCurrent,
-			captureCurrency,
-			run,
-			value => {
+		const result = await this.withRelationshipSession(options, write, isHostSessionCurrent, captureCurrency, run, {
+			captureConnectionProof: value => {
 				proof = value;
 			},
-		);
+		});
 		if (!result.ok) return result;
 
 		const unchanged = 'unchanged' in result && result.unchanged;

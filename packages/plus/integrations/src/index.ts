@@ -357,6 +357,7 @@ export type {
 	IssueRelationshipReceipt,
 	IssueRelationshipFailure,
 	PullRequestReferenceReceipt,
+	LinkedBranchesOptions,
 	LinkedBranchesResult,
 	LinkedBranchPrepareOptions,
 	LinkedBranchPrepareResult,

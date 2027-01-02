@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Adds support for reading, attaching, detaching, reordering and reparenting sub-issues on GitHub Enterprise Server using the selected installation and account ([#6856](https://github.com/gitkraken/vscode-gitlens/issues/6856))
+
 ## [0.121.0] - 2027-01-02
 
 ### Added

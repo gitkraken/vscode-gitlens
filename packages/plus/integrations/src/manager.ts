@@ -261,6 +261,7 @@ import type {
 	IssueTransferResult,
 	IssueTransferWriteOptions,
 	IssueTransferWriteResult,
+	LinkedBranchesOptions,
 	LinkedBranchesResult,
 	LinkedBranchPrepareOptions,
 	LinkedBranchPrepareResult,
@@ -1709,7 +1710,7 @@ export interface IntegrationManager {
 
 	/** List one page of GitHub.com issue Development branches, including unavailable refs. */
 	getLinkedBranches(
-		options: IssueRelationshipsOptions,
+		options: LinkedBranchesOptions,
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<LinkedBranchesResult>;

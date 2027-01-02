@@ -18,6 +18,13 @@ import { createFakeRuntime } from './fakeRuntime.js';
 import { graphqlOperation, recordHttpRequests } from './recordingHttp.js';
 
 const selected = { providerId: GitCloudHostIntegrationId.GitHub, connectionId: 'selected' };
+const origin = 'https://ghes.example.org:8443';
+const enterprise = {
+	...selected,
+	providerId: GitSelfManagedHostIntegrationId.CloudGitHubEnterprise,
+	domain: origin,
+	expectedLogin: 'selected',
+};
 const parent = { owner: 'Org', repo: 'First', number: 4, expectedNodeId: 'I_parent' };
 const child = { owner: 'Org', repo: 'Second', number: 4, expectedNodeId: 'I_child' };
 const previous = { ...parent, number: 5, expectedNodeId: 'I_old' };
@@ -39,11 +46,14 @@ const empty: Extract<GitHubIssueRelationshipsResult, { ok: true }> = {
 	pageInfo: { hasNextPage: false, endCursor: null },
 };
 
-async function setup(host?: IntegrationAuthenticationProvider | (() => Promise<IntegrationAuthenticationProvider>)) {
+async function setup(
+	host?: IntegrationAuthenticationProvider | (() => Promise<IntegrationAuthenticationProvider>),
+	installation?: string,
+) {
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
 	const store = (id: string, token: string, expiresAt?: Date, accountId = id) =>
-		configured.storeSession(selected.providerId, {
+		configured.storeSession(installation == null ? selected.providerId : enterprise.providerId, {
 			id: id,
 			accessToken: token,
 			expiresAt: expiresAt,
@@ -51,7 +61,8 @@ async function setup(host?: IntegrationAuthenticationProvider | (() => Promise<I
 			scopes: ['repo'],
 			cloud: true,
 			type: 'oauth',
-			domain: 'github.com',
+			domain: installation == null ? 'github.com' : new URL(installation).host,
+			baseUrl: installation,
 		});
 	await store('primary', 'other-token');
 	await store(selected.connectionId, 'selected-token');
@@ -563,7 +574,7 @@ suite('IntegrationManager GitHub issue relationships', () => {
 		}
 	});
 
-	test('refuses an enterprise installation, absent selection and a different viewer before SDK dispatch', async () => {
+	test('refuses a missing enterprise domain, absent selection and a different viewer before SDK dispatch', async () => {
 		const ctx = await setup();
 		try {
 			const write = mock.method(GitHub.prototype, 'writeIssueRelationship');
@@ -588,6 +599,153 @@ suite('IntegrationManager GitHub issue relationships', () => {
 			}
 
 			assert.equal(write.mock.callCount(), 0);
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('binds GHES reads and writes to the selected installation, viewer and live credential', async () => {
+		const ctx = await setup(undefined, origin);
+		try {
+			const sdk = mock.method(GitHub.prototype, 'getIssueRelationships', async () => empty);
+			const mutation = mock.method(GitHub.prototype, 'writeIssueRelationship');
+			ctx.runtime.http.fetch = async () =>
+				Response.json({ data: { viewer: { id: 'U_selected', login: 'Selected' } } });
+			const requests = recordHttpRequests(ctx.runtime.http);
+			const requestCount = () => requests.length;
+			const other = 'https://ghes.example.org';
+			const read = { ...enterprise, issue: child };
+			for (const patch of [
+				{ domain: `${origin}/api/v3` },
+				{ installationOrigin: other },
+				{ expectedLogin: undefined },
+				{ ...selected, installationOrigin: origin },
+			]) {
+				assert.deepEqual(await ctx.manager.getIssueRelationships({ ...read, ...patch }), {
+					ok: false,
+					reason: 'invalid-input',
+				});
+			}
+			assert.deepEqual(await ctx.manager.getIssueRelationships({ ...read, domain: other }), {
+				ok: false,
+				reason: 'no-connection',
+			});
+			assert.deepEqual(await ctx.manager.getLinkedBranches(read), { ok: false, reason: 'unsupported' });
+			assert.equal(requestCount(), 0);
+			let current: (() => boolean) | undefined;
+			const page = await ctx.manager.getIssueRelationships(read, undefined, guard => {
+				current = guard;
+			});
+			assert.ok(page.ok);
+			assert.equal(page.installationOrigin, origin);
+			assert.equal(page.accountId, 'U_selected');
+			assert.equal(requestCount(), 1);
+			assert.match(graphqlOperation(requests[0]), /viewer \{ id login \}/);
+			assert.equal(current?.(), true);
+			assert.ok(page.connectionProof);
+			assert.equal(sdk.mock.callCount(), 1);
+			const [input, credentials] = sdk.mock.calls[0].arguments;
+			assert.partialDeepStrictEqual(input, { ...read, installationOrigin: origin });
+			assert.equal(credentials?.baseUrl, `${origin}/api/v3`);
+			assert.equal(credentials?.token, 'selected-token');
+			const write = {
+				...enterprise,
+				parent: parent,
+				child: child,
+				action: 'remove',
+				expectedConnectionProof: page.connectionProof,
+				expectedAccountId: page.accountId,
+				installationOrigin: page.installationOrigin,
+			} as const;
+			const notSent = { ok: false, mutationDispatched: false, outcome: 'not-sent' };
+			for (const patch of [
+				{ installationOrigin: undefined },
+				{ installationOrigin: other },
+				{ expectedConnectionProof: undefined },
+				{ expectedLogin: '' },
+			]) {
+				assert.deepEqual(await ctx.manager.writeIssueRelationship({ ...write, ...patch }), {
+					...notSent,
+					reason: 'invalid-input',
+				});
+			}
+			const disconnected = { ...notSent, reason: 'no-connection' };
+			for (const patch of [
+				{ connectionId: 'primary' },
+				{ expectedConnectionProof: 'stale' },
+				{ domain: other, installationOrigin: other },
+			]) {
+				assert.deepEqual(await ctx.manager.writeIssueRelationship({ ...write, ...patch }), disconnected);
+			}
+			assert.deepEqual(await ctx.manager.writeIssueRelationship(write, () => false), disconnected);
+			assert.equal(requestCount(), 1);
+			assert.deepEqual(
+				await ctx.manager.writeIssueRelationship({ ...write, expectedLogin: 'other' }),
+				disconnected,
+			);
+			assert.deepEqual(
+				await ctx.manager.writeIssueRelationship({ ...write, expectedAccountId: 'U_other' }),
+				disconnected,
+			);
+			assert.equal(requestCount(), 3);
+			await ctx.store('selected', 'replacement');
+			assert.equal(current?.(), false);
+			assert.deepEqual(await ctx.manager.writeIssueRelationship(write), disconnected);
+			assert.equal(requestCount(), 3);
+			assert.equal(mutation.mock.callCount(), 0);
+			for (const request of requests) {
+				assert.equal(request.url, `${origin}/api/graphql`);
+				assert.equal(request.init?.redirect, 'error');
+				assert.ok(new Headers(request.init?.headers).get('authorization')?.endsWith(' selected-token'));
+				assert.equal(request.intent, undefined);
+			}
+		} finally {
+			ctx.dispose();
+		}
+	});
+
+	test('keeps GHES detach evidence when the approved account retires during replacement', async () => {
+		const ctx = await setup(undefined, origin);
+		try {
+			let active = true;
+			let viewerId: string | undefined;
+			ctx.runtime.http.fetch = async () =>
+				Response.json({ data: { viewer: { id: viewerId, login: 'selected' } } });
+			const read = mock.method(GitHub.prototype, 'getIssueRelationships', async () => empty);
+			const target = { ...enterprise, issue: child };
+			assert.deepEqual(await ctx.manager.getIssueRelationships(target), { ok: false, reason: 'unknown' });
+			assert.equal(read.mock.callCount(), 0);
+			viewerId = 'U_selected';
+			const page = await ctx.manager.getIssueRelationships(target);
+			assert.ok(page.ok);
+			const partial = {
+				ok: false,
+				reason: 'no-connection',
+				phase: 'attach',
+				outcome: 'not-sent',
+				detached: true,
+			} as const;
+			const sdk = mock.method(GitHub.prototype, 'writeIssueRelationship', async () => {
+				active = false;
+				return partial;
+			});
+			const replacement = {
+				...enterprise,
+				action: 'add',
+				parent: parent,
+				child: child,
+				replaceParent: previous,
+				expectedConnectionProof: page.connectionProof,
+				installationOrigin: page.installationOrigin,
+				expectedAccountId: page.accountId,
+			} as const;
+			assert.deepEqual(await ctx.manager.writeIssueRelationship(replacement, () => active), partial);
+			assert.equal(sdk.mock.callCount(), 1);
+			const [input, credentials] = sdk.mock.calls[0].arguments;
+			assert.partialDeepStrictEqual(input, replacement);
+			assert.equal(credentials?.baseUrl, `${origin}/api/v3`);
+			assert.equal(credentials?.token, 'selected-token');
+			assert.equal(credentials?.isSessionCurrentNow?.(), false);
 		} finally {
 			ctx.dispose();
 		}
@@ -1135,14 +1293,22 @@ suite('IntegrationManager GitHub issue relationships', () => {
 		assert.equal(isCurrent?.(), false);
 	});
 
-	for (const rejected of [false, true]) {
-		test(`marks detach and attach separately with an ${rejected ? 'unsuccessful' : 'acknowledged'} attach`, async () => {
-			const ctx = await setup();
+	for (const [installation, outcome] of [
+		[undefined, 'success'],
+		[undefined, 'rejected'],
+		[origin, 'success'],
+		[origin, 'unsupported'],
+		[origin, 'retired'],
+	] as const) {
+		test(`replaces a parent on ${installation ?? 'GitHub.com'} with separate detach and attach intents (${outcome})`, async () => {
+			const ctx = await setup(undefined, installation);
+			const scope = installation == null ? selected : enterprise;
+			let active = true;
 			try {
 				const node = (pin: typeof parent) => ({
 					id: pin.expectedNodeId,
 					number: pin.number,
-					url: `https://github.com/${pin.owner}/${pin.repo}/issues/${pin.number}`,
+					url: `${installation ?? 'https://github.com'}/${pin.owner}/${pin.repo}/issues/${pin.number}`,
 					title: 'Fixture',
 					state: 'OPEN',
 					repository: {
@@ -1155,8 +1321,31 @@ suite('IntegrationManager GitHub issue relationships', () => {
 					subIssues: { totalCount: 0 },
 				});
 				ctx.runtime.http.fetch = async (input, init) => {
+					if (init?.method === 'GET') {
+						if (outcome === 'unsupported' && String(input).includes('/Second/')) {
+							return Response.json({ message: 'Not Found' }, { status: 404 });
+						}
+						return Response.json([]);
+					}
+
 					const query = graphqlOperation({ url: String(input), init: init });
 					switch (query.split(/[\s(]+/)[1]) {
+						case 'WriteViewer':
+							return Response.json({ data: { viewer: { id: 'U_selected', login: 'selected' } } });
+						case 'GetIssueRelationshipMutationSupport':
+							return Response.json({
+								data: {
+									mutations: { fields: [{ name: 'addSubIssue' }, { name: 'removeSubIssue' }] },
+									input: {
+										inputFields: [
+											{ name: 'issueId' },
+											{ name: 'subIssueId' },
+											{ name: 'replaceParent' },
+										],
+									},
+									payload: { fields: [{ name: 'issue' }, { name: 'subIssue' }] },
+								},
+							});
 						case 'GetIssueRelationships':
 							return Response.json({
 								data: {
@@ -1180,6 +1369,7 @@ suite('IntegrationManager GitHub issue relationships', () => {
 							});
 						case 'WriteIssueRelationship':
 							if (query.includes('removeSubIssue')) {
+								active = outcome !== 'retired';
 								return Response.json({
 									data: {
 										updated: { issue: node(previous), subIssue: { ...node(child), parent: null } },
@@ -1188,7 +1378,7 @@ suite('IntegrationManager GitHub issue relationships', () => {
 							}
 
 							assert.match(query, /addSubIssue/);
-							return rejected
+							return outcome === 'rejected'
 								? Response.json({ message: 'Rate limited' }, { status: 429 })
 								: Response.json({
 										data: {
@@ -1203,30 +1393,80 @@ suite('IntegrationManager GitHub issue relationships', () => {
 					}
 				};
 				const requests = recordHttpRequests(ctx.runtime.http);
-				const read = await ctx.manager.getIssueRelationships({ ...selected, issue: child });
+				const read = await ctx.manager.getIssueRelationships({ ...scope, issue: child });
 				assert.ok(read.ok);
-				const result = await ctx.manager.writeIssueRelationship({
-					...selected,
-					action: 'add',
-					parent: parent,
-					child: child,
-					replaceParent: previous,
-					expectedConnectionProof: read.connectionProof,
-				});
-				assert.equal(result.ok, !rejected);
-				if (!result.ok) {
+				if (installation != null) {
+					assert.equal(read.installationOrigin, installation);
+					assert.equal(read.accountId, 'U_selected');
+				}
+
+				const result = await ctx.manager.writeIssueRelationship(
+					{
+						...scope,
+						action: 'add',
+						parent: parent,
+						child: child,
+						replaceParent: previous,
+						expectedConnectionProof: read.connectionProof,
+						...(installation != null && {
+							expectedAccountId: read.accountId,
+							installationOrigin: read.installationOrigin,
+						}),
+					},
+					() => active,
+				);
+				if (installation != null) {
+					const probes = [];
+					for (const request of requests) {
+						const headers = new Headers(request.init?.headers);
+						assert.ok(headers.get('authorization')?.endsWith(' selected-token'));
+						assert.equal(headers.has('x-github-next-global-id'), false);
+						assert.equal(request.init?.redirect, 'error');
+						if (request.init.method === 'GET') {
+							assert.partialDeepStrictEqual(request.init, { cache: 'no-store' });
+							probes.push(request.url);
+						} else {
+							assert.equal(request.url, `${installation}/api/graphql`);
+						}
+					}
+
+					assert.deepEqual(probes.sort(), [
+						`${installation}/api/v3/repos/Org/First/issues/${previous.number}/sub_issues?per_page=1`,
+						`${installation}/api/v3/repos/Org/Second/issues/${child.number}/sub_issues?per_page=1`,
+					]);
+				} else {
+					assert.deepEqual(
+						requests.map(request => request.intent),
+						[undefined, undefined, 'detach', 'attach'],
+					);
+				}
+
+				const intents = requests.flatMap(request => (request.intent == null ? [] : [request.intent]));
+				if (outcome === 'unsupported') {
+					assert.deepEqual(intents, []);
 					assert.deepEqual(result, {
 						ok: false,
-						reason: 'rate-limit',
-						outcome: 'rejected',
-						phase: 'attach',
-						detached: true,
+						reason: 'unsupported',
+						outcome: 'not-sent',
+						mutationDispatched: false,
 					});
+					return;
 				}
-				assert.deepEqual(
-					requests.map(request => request.intent),
-					[undefined, undefined, 'detach', 'attach'],
-				);
+
+				assert.deepEqual(intents, outcome === 'retired' ? ['detach'] : ['detach', 'attach']);
+				if (outcome === 'success') {
+					assert.ok(result.ok);
+					assert.equal(result.previousParent?.nodeId, previous.expectedNodeId);
+					return;
+				}
+
+				assert.deepEqual(result, {
+					ok: false,
+					reason: outcome === 'rejected' ? 'rate-limit' : 'no-connection',
+					outcome: outcome === 'rejected' ? 'rejected' : 'not-sent',
+					phase: 'attach',
+					detached: true,
+				});
 			} finally {
 				ctx.dispose();
 			}

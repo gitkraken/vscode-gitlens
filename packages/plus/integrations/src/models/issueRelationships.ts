@@ -142,14 +142,18 @@ export type IssueRelationshipConnection = {
 export type IssueRelationshipPin = GitHubIssueRelationshipPin;
 export type IssueRelationshipReceipt = GitHubIssueRelationshipReceipt;
 export type IssueRelationshipFailure = GitHubIssueRelationshipFailure;
-export type IssueRelationshipsOptions = IssueRelationshipConnection & GitHubGetIssueRelationshipsInput;
+type RelationshipTarget = IssueRelationshipConnection & { domain?: string; installationOrigin?: string };
+export type IssueRelationshipsOptions = RelationshipTarget & GitHubGetIssueRelationshipsInput;
 export type IssueRelationshipsResult =
-	| (Extract<GitHubIssueRelationshipsResult, { ok: true }> & { connectionProof: string })
+	| (Extract<GitHubIssueRelationshipsResult, { ok: true }> & {
+			connectionProof: string;
+			installationOrigin?: string;
+			accountId?: string;
+	  })
 	| IssueRelationshipFailure;
 
 type Add = Extract<GitHubWriteIssueRelationshipInput, { action: 'add' }>;
-export type IssueRelationshipWriteOptions = IssueRelationshipConnection &
-	(
+export type IssueRelationshipWriteOptions = RelationshipTarget & { expectedAccountId?: string } & (
 		| Exclude<GitHubWriteIssueRelationshipInput, Add>
 		| (Add &
 				(
@@ -176,6 +180,7 @@ export type ClosingReferencesResult =
 export type ClosingReferenceWriteOptions = IssueRelationshipConnection & GitHubWriteClosingReferenceInput;
 export type ClosingReferenceWriteResult = GitHubWriteClosingReferenceResult;
 
+export type LinkedBranchesOptions = IssueRelationshipConnection & GitHubGetIssueRelationshipsInput;
 export type LinkedBranchesResult =
 	| (Extract<GitHubLinkedBranchesResult, { ok: true }> & { connectionProof: string })
 	| IssueRelationshipFailure;

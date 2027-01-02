@@ -4076,15 +4076,24 @@ export class GitHubApi {
 		token: GitHubTokenInfo,
 		baseUrl: string | undefined,
 		onUnauthorized: () => void,
+		captureAccountId?: (id: string) => void,
 	): Promise<string | undefined> {
-		const result = await this.writeGraphql<{ viewer?: { login: string } }>(
+		const result = await this.writeGraphql<{ viewer?: { id?: string; login: string } }>(
 			provider,
 			token,
-			'query WriteViewer { viewer { login } }',
+			captureAccountId == null
+				? 'query WriteViewer { viewer { login } }'
+				: 'query WriteViewer { viewer { id login } }',
 			{},
 			onUnauthorized,
 			baseUrl,
 		);
+		if (captureAccountId != null) {
+			const id = result?.viewer?.id;
+			if (typeof id !== 'string' || !id.trim() || id !== id.trim()) return undefined;
+
+			captureAccountId(id);
+		}
 		return result?.viewer?.login;
 	}
 
