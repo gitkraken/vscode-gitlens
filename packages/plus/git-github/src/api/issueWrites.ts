@@ -886,8 +886,9 @@ export type GitHubIssueProjectTarget =
 export async function readGitHubIssueProjectTarget(
 	graphql: GraphqlRequest,
 	input: GitHubIssueAddress,
+	origin?: string,
 ): Promise<GitHubIssueProjectTarget> {
-	const checked = checkIssueTarget(await readIssueTarget(graphql, input, ''), input);
+	const checked = checkIssueTarget(await readIssueTarget(graphql, input, ''), input, origin);
 	if (!checked.ok) return checked;
 
 	const { issue } = checked;

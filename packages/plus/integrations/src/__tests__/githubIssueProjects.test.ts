@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { setup, suite, teardown, test } from 'mocha';
 import { ConfiguredIntegrationService } from '../authentication/configuredIntegrationService.js';
-import { GitCloudHostIntegrationId } from '../constants.js';
+import { GitCloudHostIntegrationId, GitSelfManagedHostIntegrationId } from '../constants.js';
 import type {
 	GitHubIssueProjectFieldWriteOptions,
 	GitHubIssueProjectStatusWriteOptions,
@@ -28,22 +28,31 @@ function projectSuite(name: string, run: (contentType: ContentType) => void): vo
 	}
 }
 
-async function fixture(contentType: ContentType) {
+async function fixture(contentType: ContentType, origin?: string) {
+	const providerId = origin == null ? scope.providerId : GitSelfManagedHostIntegrationId.CloudGitHubEnterprise;
+	const web = origin ?? 'https://github.com';
 	const isPullRequest = contentType === 'PullRequest';
-	const target = { ...scope, expectedNodeId: isPullRequest ? 'PR_42' : 'I_42', number: 42 };
+	const target = {
+		...scope,
+		providerId: providerId,
+		domain: origin,
+		expectedNodeId: isPullRequest ? 'PR_42' : 'I_42',
+		number: 42,
+	};
 	const itemTarget = { ...target, projectOwner: 'org', projectId: 'P1', itemId: 'T1' };
 	const otherType: ContentType = isPullRequest ? 'Issue' : 'PullRequest';
 	const runtime = createFakeRuntime();
 	const configured = new ConfiguredIntegrationService(runtime);
 	const store = async (id: string, token: string) =>
-		configured.storeSession(scope.providerId, {
+		configured.storeSession(providerId, {
 			id: id,
 			accessToken: token,
 			account: { id: id, label: id },
 			scopes: ['repo'],
 			cloud: true,
 			type: 'oauth',
-			domain: 'github.com',
+			domain: new URL(web).host,
+			baseUrl: origin,
 		});
 	await store('primary', 'primary-token');
 	await store(scope.connectionId, 'selected-token');
@@ -64,7 +73,7 @@ async function fixture(contentType: ContentType) {
 			__typename: contentType,
 			id: target.expectedNodeId,
 			number: target.number,
-			url: `https://github.com/Org/Repo/${isPullRequest ? 'pull' : 'issues'}/42`,
+			url: `${web}/Org/Repo/${isPullRequest ? 'pull' : 'issues'}/42`,
 			title: 'Title',
 			body: 'Body',
 			state: 'OPEN',
@@ -86,7 +95,7 @@ async function fixture(contentType: ContentType) {
 		number: 1,
 		title: 'Roadmap',
 		owner: { id: 'O1', login: 'org' },
-		url: 'https://github.com/orgs/org/projects/1',
+		url: `${web}/orgs/org/projects/1`,
 		closed: false,
 		viewerCanUpdate: true,
 	};
@@ -217,6 +226,12 @@ async function fixture(contentType: ContentType) {
 			});
 		}
 
+		if (query.includes('query ProjectFieldSchema')) {
+			return respond({
+				field: { fields: [{ name: 'dataType' }] },
+				value: { possibleTypes: [{ name: 'ProjectV2ItemFieldSingleSelectValue' }] },
+			});
+		}
 		if (query.includes('query ProjectItemFields')) {
 			assert.equal(variables.itemId, 'T1');
 			fields.onRead();
@@ -341,6 +356,51 @@ async function fixture(contentType: ContentType) {
 		},
 	};
 }
+
+projectSuite('on Enterprise Server', contentType => {
+	test('requires the approved origin and verifies the new Status with the selected credential', async () => {
+		const origin = 'https://ghes.example.org:8443';
+		const ctx = await fixture(contentType, origin);
+		try {
+			ctx.items.push({ id: 'T1', project: ctx.project, isArchived: false });
+			const read = await ctx.resolveStatus({ ...ctx.itemTarget, forWrite: true });
+			assert.ok(read.ok);
+			assert.equal(read.installationOrigin, origin);
+			const write = {
+				...ctx.itemTarget,
+				expectedRepositoryNodeId: read.repositoryNodeId,
+				expectedConnectionProof: read.connectionProof,
+				expectedViewerId: read.viewerId,
+				expectedProjectOwnerId: read.project.owner.id,
+				expectedFieldId: read.field.id,
+				expectedCurrent: read.current,
+				option: progress,
+			};
+			const before = ctx.requests.length;
+			for (const installationOrigin of [undefined, 'https://ghes.example.org']) {
+				assert.deepEqual(await ctx.writeStatus({ ...write, installationOrigin: installationOrigin }), {
+					ok: false,
+					reason: 'invalid-input',
+					mutationDispatched: false,
+				});
+			}
+			assert.equal(ctx.requests.length, before);
+			const changed = await ctx.writeStatus({ ...write, installationOrigin: read.installationOrigin });
+			assert.ok(changed.ok && changed.changed);
+			assert.deepEqual(structuredClone(changed.current), progress);
+			assert.equal(ctx.mutations().length, 1);
+			for (const request of ctx.requests) {
+				assert.equal(request.url, `${origin}/api/graphql`);
+				assert.equal(request.init?.redirect, 'error');
+				const headers = new Headers(request.init?.headers);
+				assert.ok(headers.get('authorization')?.endsWith(' selected-token'));
+				assert.equal(headers.has('x-github-next-global-id'), false);
+			}
+		} finally {
+			ctx.dispose();
+		}
+	});
+});
 
 projectSuite('memberships', contentType => {
 	let ctx: Awaited<ReturnType<typeof fixture>>;

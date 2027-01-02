@@ -315,7 +315,7 @@ export class GitHubIssueProjects<
 
 		const item = target.memberships.find(m => m.project.id === project.id) ?? null;
 		if (!item && (input.action === 'archive' || input.action === 'restore')) return failure('not-found');
-		if (item && 'pullRequest' in target) {
+		if (item) {
 			if (item.project.owner.id !== project.owner.id) return failure('project-changed');
 			if (item.project.closed || !item.project.viewerCanUpdate) return failure('forbidden');
 		}

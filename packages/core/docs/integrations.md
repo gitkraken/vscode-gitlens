@@ -1688,9 +1688,15 @@ Use the selected GitHub `providerId`, `connectionId`, `expectedLogin`, `owner`, 
 A failure with `mutationDispatched: false` means no mutation was sent. Otherwise read the issue
 again before deciding what to do. Never retry an uncertain write automatically.
 
-### GitHub.com issue membership in Projects v2
+### GitHub issue membership in Projects v2
 
-1. Call `listGitHubIssueProjects` with the selected GitHub.com connection, expected login,
+For GitHub Enterprise Server issue and pull request Projects operations, pass the selected
+connection's canonical web origin as `domain`, including any non-default port. Keep the
+returned `installationOrigin` with the approval and supply it unchanged on every write.
+Use only node IDs returned by that installation and account. A server may lack Projects
+or individual field types. Keep ordinary issue and pull request reads independent.
+
+1. Call `listGitHubIssueProjects` with the selected GitHub connection, expected login,
    repository and issue number. The result includes active and archived memberships. Supply
    `projectOwner` to include accessible projects owned by a user or organization.
 2. Call `resolveGitHubIssueProject` with the issue node ID, owner, project ID and action.
@@ -1705,7 +1711,7 @@ again before deciding what to do. Never retry an uncertain write automatically.
 GitHub OAuth requires `read:project` or `project` to read and `project` to write.
 For `project-scope`, prompt the user to reconnect GitHub with Projects permission.
 
-### GitHub.com project item Status
+### GitHub project item Status
 
 1. Pick a membership from `listGitHubIssueProjects`. Pass its `projectOwner` (login),
    `projectId` and `itemId` with the selected connection, expected login and issue
@@ -1725,7 +1731,7 @@ For `project-scope`, prompt the user to reconnect GitHub with Projects permissio
    automation. If confirmation fails after dispatch, refresh the issue and projects
    before seeking a new approval. Never replay a mutation automatically.
 
-### GitHub.com project item fields
+### GitHub project item fields
 
 1. Use the same connection, issue address, project owner, project ID and item ID as
    for Status. Call `resolveGitHubIssueProjectFields` to read `fields` for that item.
@@ -1759,9 +1765,9 @@ For `project-scope`, prompt the user to reconnect GitHub with Projects permissio
 Live verification through Kepler's native MCP awaits the GitHub OAuth `project`
 scope. Track the remaining checks in [Kepler #6911](https://github.com/gitkraken/kepler/issues/6911).
 
-### GitHub.com pull request Projects v2
+### GitHub pull request Projects v2
 
-Use the selected GitHub.com connection and expected login with the pull request's base repository,
+Use the selected GitHub connection and expected login with the pull request's base repository,
 number and canonical GraphQL node ID (`expectedNodeId`). `listGitHubPullRequestProjects` returns the
 canonical `pullRequest` with its state and active and archived memberships. Supply `projectOwner`
 to include the accessible project catalog for that user or organization.

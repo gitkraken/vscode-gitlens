@@ -3947,10 +3947,13 @@ export class GitHubApi {
 		token: GitHubTokenInfo,
 		input: GitHubIssueAddress,
 		onUnauthorized: () => void,
+		origin?: string,
 	): Promise<GitHubIssueProjectTarget> {
+		const baseUrl = origin == null ? undefined : `${origin}/api/v3`;
 		return readGitHubIssueProjectTarget(
-			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
 			input,
+			origin,
 		);
 	}
 
@@ -3959,10 +3962,13 @@ export class GitHubApi {
 		token: GitHubTokenInfo,
 		input: GitHubPullRequestWriteTarget,
 		onUnauthorized: () => void,
+		origin?: string,
 	): Promise<GitHubPullRequestProjectTarget> {
+		const baseUrl = origin == null ? undefined : `${origin}/api/v3`;
 		return readGitHubPullRequestProjectTarget(
-			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized),
+			(query, variables) => this.writeGraphql(provider, token, query, variables, onUnauthorized, baseUrl),
 			input,
+			origin,
 		);
 	}
 

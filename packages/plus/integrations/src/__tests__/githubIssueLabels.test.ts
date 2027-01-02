@@ -382,7 +382,6 @@ suite('GitHub Enterprise Server issue labels', () => {
 				await ctx.manager.listGitHubIssueLabels({ ...target, domain: other }),
 				rejected('no-connection'),
 			);
-			assert.deepEqual(await ctx.manager.listGitHubIssueProjects(target), rejected('unsupported'));
 			assert.deepEqual(await ctx.manager.listGitHubIssueStatuses(target), rejected('unsupported'));
 			assert.deepEqual(await ctx.manager.listGitHubIssueFields(target), rejected('unsupported'));
 			assert.deepEqual(await ctx.manager.listGitHubIssueTypes(target), rejected('unsupported'));

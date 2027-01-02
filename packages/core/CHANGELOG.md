@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Support GitHub Enterprise Server Projects v2 memberships, Status and field edits for issues and pull requests on the selected installation ([#6862](https://github.com/gitkraken/vscode-gitlens/issues/6862))
+
 ## [0.123.0] - 2027-01-02
 
 ### Added
