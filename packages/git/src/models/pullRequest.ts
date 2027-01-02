@@ -65,6 +65,7 @@ export interface PullRequestShape extends IssueOrPullRequest {
 	 */
 	readonly latestReviews?: PullRequestReviewer[];
 	readonly assignees?: PullRequestMember[];
+	/** `undefined` means not read; ask `getPullRequestFieldPresence` (`@gitlens/integrations`) for the row's `labels` group. */
 	readonly labels?: IssueLabel[];
 	readonly project?: IssueProject;
 	readonly stack?: PullRequestStackInfo;
@@ -164,6 +165,7 @@ export class PullRequest implements PullRequestShape {
 		public readonly commitCount?: number,
 		public readonly stack?: PullRequestStackInfo,
 		public readonly filesChanged?: number,
+		/** The pull request's description, as markdown. */
 		public readonly body?: string,
 		public readonly number?: number,
 		public readonly authoredByMe?: boolean,

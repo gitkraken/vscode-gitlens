@@ -287,9 +287,10 @@ before any target was read.
 
 The hosts with a cheap check select only the change state:
 
-- **GitHub/GHE:** one aliased document per 25 targets, like the full read. Assigning or clearing a milestone moves
-  the update time, so the etag sees it; editing the milestone itself (its title, due date or state) doesn't, and a row
-  that compares unchanged keeps the milestone as it was read. Against github.com it also selects each pull request's
+- **GitHub/GHE:** one aliased document per 25 targets, like the full read. Assigning or clearing a milestone, or
+  applying or removing a label, moves the update time, so the etag sees it; editing the milestone itself (its title,
+  due date or state) or renaming or recoloring a label doesn't, and a row that compares unchanged keeps the milestone
+  and labels as they were read. Against github.com it also selects each pull request's
   merge-queue entry (its `state` and `enqueuedAt` only), because joining, moving through and leaving the queue don't
   move the update time. Only a queued pull request's etag carries it, with no `etagIncludes` needed, so a pull request
   that isn't queued keeps its queue-free etag plus the read marker described below, under any include set. All of
@@ -705,15 +706,23 @@ The cells that aren't obvious from the projection names:
 - `checkRuns` is read only by the batch reads, and only for a read that asks for it (`checkRuns: true`; see §4). The
   `batch` cells read `fetched` for such a read; a `batch` row without `checkRuns` answers `not-requested`, which
   `getPullRequestFieldPresence` derives from the row, since a read that selected check runs always sets it.
+- `labels` is read only by the full fragment, at most 50 per pull request (provider-apis' `repos` rows carry up to
+  100): a pull request with more reports only the first 50. Each label's `color` is GitHub's hex, without `#` on
+  GitLens' own rows and with it on `repos` rows, as for issues.
+- Cost of the full fragment's `labels(first: 50)`: one more connection per full row. By GitHub's rate-limit formula (a
+  request per connection per parent node, summed, divided by 100 and rounded, minimum 1) a 30-row full search page
+  goes from 121 requests (1 point) to 151 (2 points), a 25-target batch read from 100 to 125 (1 point), and the filtered
+  search's costliest page, ten facets of 2 full rows, from 90 to 110 (1 point). Lite rows and the cheap check don't pay
+  it. Measured against `org:microsoft is:pr is:open` on 2027-01-02, 20 full rows took 3.9–5.6s with labels and
+  4.1–5.6s without, so the filtered search's time budget holds.
 - Cost, which only a read that selects merge-queue data pays (any other pays nothing; see the per-read `mergeQueue`
   option in §4): the merge-queue selection adds one connection per
-  pull request (`timelineItems(last: 1)`). By GitHub's rate-limit formula (a request per connection per parent node,
-  summed, divided by 100 and rounded, minimum 1) that is one more request per pull request read: a 30-row full search
-  page goes from 121 requests (1 point) to 151 (2 points), a 100-row lite page from 1 to 101 (1 point either way), a
-  25-target batch read from 100 to 125 (1 point), and the cheap check's 25 targets from 0 or 25 (with `'checks'`) to 25
-  or 50 (1 point either way). The filtered search's pages are bounded per document (20 full rows, 100 lite rows,
-  across all facets), so every page of it costs 1 point either way: its costliest, ten facets of 2 full rows or of 10
-  lite rows, goes from 90 requests to 110 and from 10 to 110.
+  pull request (`timelineItems(last: 1)`), one more request per pull request read: a 30-row full search page goes
+  from 151 requests (2 points) to 181 (2 points), a 100-row lite page from 1 to 101 (1 point either way), a 25-target
+  batch read from 125 to 150 (2 points), and the cheap check's 25 targets from 0 or 25 (with `'checks'`) to 25 or 50
+  (1 point either way). The filtered search's pages are bounded per document (20 full rows, 100 lite rows, across all
+  facets), so every page of it costs 1 point either way: its costliest, ten facets of 2 full rows or of 10 lite rows,
+  goes from 110 requests to 130 and from 10 to 110.
 
 #### Every other provider
 
