@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+## [0.124.0] - 2027-01-02
+
 ### Added
 
 - Support GitHub Enterprise Server Projects v2 memberships, Status and field edits for issues and pull requests on the selected installation ([#6862](https://github.com/gitkraken/vscode-gitlens/issues/6862))
@@ -2157,7 +2159,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Initial release. Bundles `@gitlens/utils`, `@gitlens/git`, `@gitlens/git-cli`, `@gitlens/ai`, and `@gitlens/git-github` into a single core npm package with subpath exports.
 
-[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.123.0...core
+[unreleased]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.124.0...core
+[0.124.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.123.0..releases/core/v0.124.0
 [0.123.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.122.0..releases/core/v0.123.0
 [0.122.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.121.0..releases/core/v0.122.0
 [0.121.0]: https://github.com/gitkraken/vscode-gitlens/compare/releases/core/v0.120.0..releases/core/v0.121.0
