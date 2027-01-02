@@ -460,6 +460,11 @@ function toIssueEtagFields(node: GitHubIssueEtagNode, etagIncludes: readonly Iss
 }
 
 export type GitHubMetadataSession = {
+	projects: GitHubIssueProjects;
+	pullRequestProjects: GitHubIssueProjects<
+		GitHubPullRequestWriteTarget,
+		Extract<GitHubPullRequestProjectTarget, { ok: true }>
+	>;
 	metadata: Omit<MetadataApi, 'assignees' | 'labels'>;
 	assignees: GitHubIssueAssignees;
 	labels: GitHubIssueLabels;
@@ -792,7 +797,21 @@ abstract class GitHubIntegrationBase<ID extends GitHubIntegrationIds> extends Gi
 			captureCurrency,
 			({ github, providers, token, proof, isSessionCurrent, onUnauthorized, beforeDispatch }) => {
 				const origin = options.installationOrigin;
+				const projectApi = providers.getGitHubProjectApi(token.accessToken, beforeDispatch, origin);
 				return run({
+					projects: new GitHubIssueProjects(
+						proof,
+						isSessionCurrent,
+						input => github.getIssueProjectTarget(this, token, input, onUnauthorized, origin),
+						projectApi,
+					),
+					pullRequestProjects: new GitHubIssueProjects(
+						proof,
+						isSessionCurrent,
+						(input: GitHubPullRequestWriteTarget) =>
+							github.getPullRequestProjectTarget(this, token, input, onUnauthorized, origin),
+						projectApi,
+					),
 					metadata: {
 						proof: proof,
 						current: isSessionCurrent,
@@ -3507,11 +3526,6 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 		run: (api: {
 			clonePrefill: ReadIssueClone;
 			templates: (input: { owner: string; repo: string }) => Promise<GitHubIssueTemplatesResult>;
-			projects: GitHubIssueProjects;
-			pullRequestProjects: GitHubIssueProjects<
-				GitHubPullRequestWriteTarget,
-				Extract<GitHubPullRequestProjectTarget, { ok: true }>
-			>;
 			statuses: GitHubIssueStatuses;
 			fields: GitHubIssueFields;
 			types: GitHubIssueTypes;
@@ -3522,7 +3536,6 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 			isHostSessionCurrent,
 			captureCurrency,
 			({ github, providers, token, proof, isCurrent, isSessionCurrent, onUnauthorized, beforeDispatch }) => {
-				const projectApi = providers.getGitHubProjectApi(token.accessToken, beforeDispatch);
 				return run({
 					clonePrefill: input =>
 						providers.getIssueClonePrefill(input, options.expectedLogin, {
@@ -3532,19 +3545,6 @@ export class GitHubIntegration extends GitHubIntegrationBase<GitCloudHostIntegra
 							onUnauthorized: onUnauthorized,
 						}),
 					templates: input => github.getIssueTemplates(this, token, input, onUnauthorized),
-					projects: new GitHubIssueProjects(
-						proof,
-						isSessionCurrent,
-						input => github.getIssueProjectTarget(this, token, input, onUnauthorized),
-						projectApi,
-					),
-					pullRequestProjects: new GitHubIssueProjects(
-						proof,
-						isSessionCurrent,
-						(input: GitHubPullRequestWriteTarget) =>
-							github.getPullRequestProjectTarget(this, token, input, onUnauthorized),
-						projectApi,
-					),
 					statuses: new GitHubIssueStatuses(
 						proof,
 						isSessionCurrent,

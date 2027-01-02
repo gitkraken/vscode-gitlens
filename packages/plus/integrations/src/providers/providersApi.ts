@@ -839,18 +839,18 @@ export class ProvidersApi implements Disposable {
 						),
 		};
 	}
-	getGitHubProjectApi(token: string, beforeDispatch: () => boolean): GitHubProjectApi {
+	getGitHubProjectApi(token: string, beforeDispatch: () => boolean, origin?: string): GitHubProjectApi {
+		const github = origin == null ? this.github : new GitHub({ request: this.metadataRequest(origin) });
+		const readOptions = this.metadataOptions(token, origin);
+		const writeOptions = this.issueMutationOptions(token, beforeDispatch, origin);
 		return {
-			listGitHubProjects: input => this.github.listGitHubProjects(input, { token: token }),
-			listGitHubIssueProjectItems: input => this.github.listGitHubIssueProjectItems(input, { token: token }),
-			readGitHubProjectItemFields: input => this.github.readGitHubProjectItemFields(input, { token: token }),
-			mutateGitHubProjectItemField: input =>
-				this.github.mutateGitHubProjectItemField(input, this.issueMutationOptions(token, beforeDispatch)),
-			readGitHubProjectItemStatus: input => this.github.readGitHubProjectItemStatus(input, { token: token }),
-			mutateGitHubProjectItemStatus: input =>
-				this.github.mutateGitHubProjectItemStatus(input, this.issueMutationOptions(token, beforeDispatch)),
-			mutateGitHubProjectItem: input =>
-				this.github.mutateGitHubProjectItem(input, this.issueMutationOptions(token, beforeDispatch)),
+			listGitHubProjects: input => github.listGitHubProjects(input, readOptions),
+			listGitHubIssueProjectItems: input => github.listGitHubIssueProjectItems(input, readOptions),
+			readGitHubProjectItemFields: input => github.readGitHubProjectItemFields(input, readOptions),
+			mutateGitHubProjectItemField: input => github.mutateGitHubProjectItemField(input, writeOptions),
+			readGitHubProjectItemStatus: input => github.readGitHubProjectItemStatus(input, readOptions),
+			mutateGitHubProjectItemStatus: input => github.mutateGitHubProjectItemStatus(input, writeOptions),
+			mutateGitHubProjectItem: input => github.mutateGitHubProjectItem(input, writeOptions),
 		};
 	}
 

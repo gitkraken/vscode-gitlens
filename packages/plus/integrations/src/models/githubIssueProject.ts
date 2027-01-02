@@ -19,6 +19,7 @@ export type GitHubIssueProjectsListOptions = IssueRelationshipConnection &
 	GitHubIssueAddress & {
 		expectedLogin: string;
 		domain?: string;
+		installationOrigin?: string;
 		expectedRepositoryNodeId?: string;
 		projectOwner?: string;
 	};
@@ -46,6 +47,7 @@ export type GitHubProjectContentTarget = Extract<
 	{ ok: true }
 >;
 export type GitHubProjectTarget<Content extends GitHubProjectContentTarget> = Content & {
+	installationOrigin?: string;
 	connectionProof: string;
 	viewerId: string;
 	memberships: GitHubProjectItem[];

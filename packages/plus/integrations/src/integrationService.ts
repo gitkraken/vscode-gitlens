@@ -3899,8 +3899,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueProjectsListResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.projects.list(input)),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.projects.list(input),
 		);
 	}
 
@@ -3909,10 +3909,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueProjectResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.projects.resolve(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.projects.resolve(input),
 		);
 	}
 
@@ -3921,8 +3919,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueProjectWriteResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api => api.projects.write(input)),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, true, (api, input) =>
+			api.projects.write(input),
 		);
 	}
 
@@ -3931,10 +3929,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueProjectStatusResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.projects.resolveStatus(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.projects.resolveStatus(input),
 		);
 	}
 
@@ -3943,10 +3939,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueProjectStatusResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.projects.writeStatus(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, true, (api, input) =>
+			api.projects.writeStatus(input),
 		);
 	}
 
@@ -3955,10 +3949,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueProjectFieldsResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.projects.resolveFields(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.projects.resolveFields(input),
 		);
 	}
 
@@ -3967,10 +3959,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubIssueProjectFieldsResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.projects.writeField(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, true, (api, input) =>
+			api.projects.writeField(input),
 		);
 	}
 
@@ -3979,10 +3969,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubPullRequestProjectsListResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.pullRequestProjects.list(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.pullRequestProjects.list(input),
 		);
 	}
 
@@ -3991,10 +3979,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubPullRequestProjectResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.pullRequestProjects.resolve(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.pullRequestProjects.resolve(input),
 		);
 	}
 
@@ -4003,10 +3989,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubPullRequestProjectWriteResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.pullRequestProjects.write(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, true, (api, input) =>
+			api.pullRequestProjects.write(input),
 		);
 	}
 
@@ -4015,10 +3999,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubPullRequestProjectStatusResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.pullRequestProjects.resolveStatus(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.pullRequestProjects.resolveStatus(input),
 		);
 	}
 
@@ -4027,10 +4009,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubPullRequestProjectStatusResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.pullRequestProjects.writeStatus(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, true, (api, input) =>
+			api.pullRequestProjects.writeStatus(input),
 		);
 	}
 
@@ -4039,10 +4019,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubPullRequestProjectFieldsResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.pullRequestProjects.resolveFields(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, false, (api, input) =>
+			api.pullRequestProjects.resolveFields(input),
 		);
 	}
 
@@ -4051,10 +4029,8 @@ export class IntegrationService implements Disposable, IntegrationManager, Repos
 		isHostSessionCurrent?: () => boolean,
 		captureCurrency?: CaptureRelationshipCurrency,
 	): Promise<GitHubPullRequestProjectFieldsResult> {
-		return this.withGitHubIssueConnection(options, isHostSessionCurrent, (integration, input, isCurrent) =>
-			integration.withIssueSelectionSession(input, isCurrent, captureCurrency, api =>
-				api.pullRequestProjects.writeField(input),
-			),
+		return this.withGitHubMetadataConnection(options, isHostSessionCurrent, captureCurrency, true, (api, input) =>
+			api.pullRequestProjects.writeField(input),
 		);
 	}
 

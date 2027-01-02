@@ -22,6 +22,7 @@ export type GitHubPullRequestProjectTarget =
 export async function readGitHubPullRequestProjectTarget(
 	graphql: GraphqlRequest,
 	input: GitHubPullRequestWriteTarget,
+	origin = 'https://github.com',
 ): Promise<GitHubPullRequestProjectTarget> {
 	if (!isValidTarget(input)) return { ok: false, reason: 'invalid-input' };
 
@@ -50,8 +51,8 @@ export async function readGitHubPullRequestProjectTarget(
 		!pr.repository?.owner?.login ||
 		!pr.repository.name ||
 		typeof pr.url !== 'string' ||
-		!isCanonicalPullRequest(input, repository, pr, 'https://github.com') ||
-		pr.url.toLowerCase() !== `https://github.com/${owner}/${repo}/pull/${number}`.toLowerCase()
+		!isCanonicalPullRequest(input, repository, pr, origin) ||
+		pr.url.toLowerCase() !== `${origin}/${owner}/${repo}/pull/${number}`.toLowerCase()
 	) {
 		return { ok: false, reason: 'not-found' };
 	}
